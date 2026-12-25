@@ -8,13 +8,13 @@ Double-click a mod to open it.
 
 ![A mod's window](../.gitbook/assets/mod-window.png)
 
-| Tab | What it's for |
-|-----|---------------|
-| **Files** | Everything in the mod, and what you changed |
-| **Text Files** | Read and edit its settings |
-| **Conflicts** | Which files it wins and loses |
-| **Nexus Mods** | Its page, without opening your browser |
-| **Notes** | Anything you want to remember about it |
+| Tab            | What it's for                               |
+| -------------- | ------------------------------------------- |
+| **Files**      | Everything in the mod, and what you changed |
+| **Text Files** | Read and edit its settings                  |
+| **Conflicts**  | Which files it wins and loses               |
+| **Nexus Mods** | Its page, without opening your browser      |
+| **Notes**      | Anything you want to remember about it      |
 
 `Alt+Up` and `Alt+Down` go to the previous and the next mod.
 
@@ -32,11 +32,11 @@ The Files tab works like a file explorer: rename with `F2`, cut, copy, paste, de
 
 ## See What You Changed
 
-| Letter | It means |
-|--------|----------|
-| **M** | You changed this file |
-| **A** | You added it |
-| **R** | You moved or renamed it |
+| Letter | It means                |
+| ------ | ----------------------- |
+| **M**  | You changed this file   |
+| **A**  | You added it            |
+| **R**  | You moved or renamed it |
 
 Your changes survive an update, if you want them to. See [Update Mods](update.md).
 

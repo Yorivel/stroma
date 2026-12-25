@@ -18,8 +18,9 @@ Your mods stay in their own folders and are layered over the game when it starts
 
 [list]
 [*][b]Start your game however you like.[/b] From Stroma, from Steam or from a desktop shortcut: your mods are there. Stroma doesn't even have to be open.
-[*][b]Nothing is copied into the game.[/b] Stroma's own virtual file system shows the game its mods while it runs. The game's own files are never replaced.
+[*][b]Your mods stay out of the game's folder.[/b] Stroma's own virtual file system shows the game its mods while it runs. The game's own files are never replaced.
 [*][b]Familiar from the first click.[/b] If you have used VS Code, you already know Stroma: the activity bar, side bars, panel, tabs, command palette ([font=Consolas][color=#cccccc]Ctrl+Shift+P[/color][/font]), keyboard shortcuts, settings and colour themes all work the same way.
+[*][b]Bring your setup along.[/b] Stroma copies your mods, profiles and order from Mod Organizer 2 or Vortex, and leaves the other manager as it is.
 [*][b]Hard to break.[/b] [font=Consolas][color=#cccccc]Ctrl+Z[/color][/font] undoes changes to your mod list, deleted mods go to the Recycle Bin, and an update asks before it goes over files you changed.
 [*][b]Built around Nexus Mods.[/b] Mod Manager Download links, update checks, tracked and endorsed mods, requirements, collections, and Premium downloads that install themselves.
 [*][b]Fast with big mod lists.[/b] Hundreds of mods scroll as smoothly as ten.
@@ -49,7 +50,7 @@ Your mods stay in their own folders and are layered over the game when it starts
 Press Play in Steam, double-click a desktop shortcut, or let another launcher start it: the game still plays the mods of the profile you picked in Stroma. Stroma asks for each game whether you want that, and one click on Home turns it off again. A small notice in the corner of the screen says which profile is playing and how much of it loaded, then shrinks to an icon. It never shows over the game.
 
 [list]
-[*]For that, one small DLL of Stroma's own, and a note beside it, stay in the game folder. The DLL loads the mods into the game while it runs, and does nothing when you choose [i]Play Vanilla[/i]. Nothing else goes into the game folder, and Stroma takes both away again when you remove the game from Stroma.
+[*]For that, one small DLL of Stroma's own, and a note beside it, stay in the game folder. The DLL loads the mods into the game while it runs. Nothing else of Stroma's goes into the game folder. Both leave it for a [i]Play Vanilla[/i] run, and for good when you remove the game from Stroma.
 [*]Online modes can ban modded games. Turn it off, or use [i]Play Vanilla[/i], before you play online.
 [*]Change your mods in Stroma and the next start from Steam already has them. A mod list that can't work right now isn't played half-way: the game starts without mods instead.
 [*]After a game update, the notice asks before the game starts with mods made for the old version, and gets them ready for the new one.
@@ -127,6 +128,21 @@ While a game runs, however it was started, Stroma locks itself so nothing change
 [*]Mods Stroma can't place on its own open in a window where you sort their files yourself.
 [/list]
 
+[size=4][b]Coming from another mod manager[/b][/size]
+[list]
+[*][i]Import from Another Mod Manager...[/i] brings in a setup of Mod Organizer 2 or Vortex: mods with their versions, Nexus pages and notes, and each profile with its order, separators and what is on. Mod Organizer 2's Overwrite folder comes along as a mod.
+[*]The other manager's files are only read, never changed. Import again and only what is missing is copied.
+[*]Not brought over: plugin orders, Vortex's choices for single files, and Mod Organizer 2's own saves for each profile.
+[/list]
+
+[size=4][b]A game folder that already has mods[/b][/size]
+[list]
+[*]Stroma compares the folder with Steam's record of it and shows what doesn't belong: extra, changed and missing files. Steam restores its own.
+[*]You choose what happens to the rest: [i]Move to Found Files[/i], [i]Move to Game Output[/i] so the game gets them through Stroma, or [i]Delete for Good[/i] for a fresh start. Files that look like saves are never deleted.
+[*]Found Files, in the Explorer, puts files back where they were or makes a mod of them.
+[*]Like your folder as it is? [i]Play Anyway[/i] puts your mods on top of it.
+[/list]
+
 [size=4][b]Skyrim's plugins[/b][/size]
 [img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/plugins.png[/img]
 [list]
@@ -146,9 +162,9 @@ While a game runs, however it was started, Stroma locks itself so nothing change
 [img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/home.png[/img]
 [list]
 [*]Home shows all your games as covers, banners or a list. Launch a game, switch its profile, and see its updates from there.
-[*]Mods live in a [font=Consolas]StromaLibrary[/font] folder on the drive you choose. The Explorer view shows every library, game and profile.
-[*][b]Storage[/b]: back up games to a plain .zip, move them to another drive, and see what takes up space.
-[*][i]Check Game Files[/i] compares the game folder with Steam's record of it, file by file.
+[*]Mods live in a [font=Consolas]StromaLibrary[/font] folder on the drive you choose. The Explorer view shows the game's folder as the game sees it, and which mod each file comes from.
+[*][b]Storage[/b]: back up games to a plain .zip and find your backups in one list, move games' mods to another drive, and see what takes up space.
+[*]A profile can have its own saves and settings, apart from the other profiles.
 [*]After a game update, Stroma tells you which mods replace files the update changed.
 [*]Games whose anti-cheat may ban for mods get a warning before you launch them.
 [/list]
@@ -171,7 +187,7 @@ While a game runs, however it was started, Stroma locks itself so nothing change
 [list=1]
 [*]Download [font=Consolas]StromaSetup.exe[/font] from the [url=https://github.com/Yorivel/stroma/releases/latest]latest release[/url].
 [*]Run it. Like VS Code's User Setup it installs for your Windows account only, no admin rights needed.
-[*]On first start, sign in to Nexus Mods and pick a colour theme. Stroma finds your Steam games, and [i]Add a Game...[/i] sets one up.
+[*]On first start, sign in to Nexus Mods and pick a colour theme. Stroma finds your Steam games, and [i]Add a Game...[/i] sets one up. Did you use Mod Organizer 2 or Vortex for it? Stroma offers to bring that setup in.
 [/list]
 
 Stroma updates itself: it tells you when a new version is ready and installs it when you restart or quit. Uninstalling keeps your mods, profiles and settings unless you ask to remove them.

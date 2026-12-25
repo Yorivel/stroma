@@ -15,43 +15,21 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 
 ## Pages
 
-| Section         | Page                         | What it answers                                                         | State   |
-| --------------- | ---------------------------- | ----------------------------------------------------------------------- | ------- |
-| Start here      | Home                         | What Stroma is, which games                                             | drafted |
-|                 | Quick Setup                  | From the download to the first mod                                      | drafted |
-|                 | Coming from MO2 or Vortex    | What is called what, what is different                                  |         |
-|                 | How Stroma works             | Why the game's files stay as they are                                   |         |
-| Mods            | Install mods                 | Nexus, archives, installers with options, a chosen place in the list    |         |
-|                 | Fix a mod Stroma can't place | Choose Files, Fix Files, use as game folder                             |         |
-|                 | The mod list                 | On and off, order, separators, flags, find and filter, undo             |         |
-|                 | Conflicts                    | Who wins, turning it round, ignoring one                                |         |
-|                 | A mod's window               | Files, text files, notes; your own changes and updates                  |         |
-|                 | Update mods                  | Updates, another version, what happens to your changes                  |         |
-|                 | Delete and clean up          | The Recycle Bin, Clean Up Unused Mods                                   |         |
-| Nexus Mods      | Account and downloads        | Free and Premium, download links, pause and resume                      |         |
-|                 | Browse, track and endorse    | The Nexus Mods tab                                                      |         |
-|                 | Collections                  | Installing one, what is optional                                        |         |
-| Play            | Start the game               | Launch, the lock, vanilla, when the mods didn't come in                 |         |
-|                 | Start it outside Stroma      | Steam and shortcuts, online games                                       |         |
-|                 | Profiles, saves and settings | Several setups, saves of their own                                      |         |
-|                 | After a game update          | What to check first                                                     |         |
-|                 | Tools                        | Programs that see the mods, where they write                            |         |
-| Your games      | One page per game            | Crimson Desert, Cyberpunk 2077, The Witcher; Skyrim once it is released |         |
-| Your setup      | Libraries and storage        | Where mods live, moving, backing up, another PC                         |         |
-|                 | The window                   | Views, commands, shortcuts, themes                                      |         |
-|                 | Settings                     | Every setting                                                           |         |
-|                 | Update and uninstall Stroma  | What stays                                                              |         |
-| When it's wrong | Problems and answers         | By what is seen                                                         |         |
-|                 | Report a problem             | What to send, what to leave out                                         |         |
+All of `guide/SUMMARY.md` is written, from the code of the version that brings the UX update, the import and Skyrim. None of it
+has been followed step by step in the real app yet. Skyrim's page is written from `feat/skyrim`: check it again once that is merged.
 
 ## To try in the real app
 
 - Quick Setup from start to end on a clean Windows user: the installer's boxes, the sign-in, the first check, the first launch.
+- On a throwaway modded setup: the import from Mod Organizer 2 and Vortex, each choice of Clean Up, Put Back, Play Anyway.
+- Profiles' own saves on and off, the notice of a start from Steam, a backup and its import, the uninstaller's questions.
+- Skyrim: SKSE, the Plugins view's fixes, LOOT with Undo.
 
 ## For the user
 
 - A GitBook space connected to this repository (Git Sync, branch `main`), once the guide is merged.
 - Until Nexus Mods gives Stroma its own sign-in (#32), Quick Setup explains the API key; it changes with that.
+- Known Issues (`guide/help/known-issues.md`): a fixed one goes out in the commit that fixes it. The warning about 0.50.0 stays while people may still have it.
 
 ## The Nexus Mods page
 
@@ -59,7 +37,7 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 `docs/GUIDE-MEDIA.md`. **Not before that release, and only at the user's word:** the page loads its pictures from the
 `nexus` branch, so what is pushed there is public at once.
 
-1. Take the pictures, and check every line of the text against the released build.
+1. Take the pictures, and check every line of the text against the released build. Once the guide is public, add its link at the top.
 2. On the `nexus` branch: the text into `description.bbcode`, The Witcher and Skyrim into `summary.txt`, the pictures into
    `media/`, the numbered old ones out only after the new text is on the page.
 3. `publish.py`, then look at the page.

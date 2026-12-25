@@ -16,8 +16,32 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 [Quick Setup](start/quick-setup.md)
 {% endcontent-ref %}
 
+{% content-ref url="start/coming-from.md" %}
+[Coming from MO2 or Vortex](start/coming-from.md)
+{% endcontent-ref %}
+
 {% content-ref url="mods/README.md" %}
 [Mods](mods/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="nexus/README.md" %}
+[Nexus Mods](nexus/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="play/README.md" %}
+[Play](play/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="games/README.md" %}
+[Your Games](games/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="setup/README.md" %}
+[Your Setup](setup/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="help/README.md" %}
+[When It's Wrong](help/README.md)
 {% endcontent-ref %}
 
 ## Supported Games
@@ -27,6 +51,7 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 | Crimson Desert                | Yes              | Yes                  |
 | Cyberpunk 2077                | Yes              | Yes                  |
 | The Witcher: Enhanced Edition | Yes              | Yes                  |
+| Skyrim Special Edition        | Yes              | Yes                  |
 | Any other Steam game          | Not yet          | Yes                  |
 
 ## Requirements
@@ -39,6 +64,6 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 
 ## Good to Know
 
-- **Your game's own files are never replaced.** The one thing Stroma may put into a game's folder is a small file of its own (a DLL) that brings the mods in. Playing with mods from Steam needs it to stay there, and you decide that per game.
+- **Your game's own files are never replaced.** The one thing Stroma may put into a game's folder is a small file of its own (a DLL) that brings the mods in. It stays there only if you want your mods when you start the game from Steam, and you decide that per game.
 - **Online modes can ban modded games.** Before you play online, right-click the game on Home and choose **Play Vanilla**.
-- **Found a problem?** [Tell us on GitHub](https://github.com/Yorivel/stroma/issues/new): what you did, what you expected, and what happened.
+- **Found a problem?** [Look here first](help/problems.md), or [tell us](help/report.md).

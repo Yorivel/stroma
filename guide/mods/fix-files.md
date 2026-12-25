@@ -33,10 +33,10 @@ Cyberpunk 2077 looks for a folder called `archive`. So the folder that holds it 
 
 ## Leave Files Out, or Move Them
 
-* **Untick** what you don't want, such as pictures or a second version of the mod
-* **Drag** files into another folder. Pick several with `Ctrl` or `Shift` first
-* **New Folder...**, in a folder's right-click menu, makes one that's missing
-* **Unpack** opens an archive inside the archive
+- **Untick** what you don't want, such as pictures or a second version of the mod
+- **Drag** files into another folder. Pick several with `Ctrl` or `Shift` first
+- **New Folder...**, in a folder's right-click menu, makes one that's missing
+- **Unpack** opens an archive inside the archive
 
 {% hint style="info" %}
 **Not sure?** Look at the mod's page. Authors usually write which folder goes where.

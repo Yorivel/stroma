@@ -6,12 +6,12 @@ description: From Nexus Mods, from a file, or right where you want it in the lis
 
 Stroma takes `.zip`, `.7z` and `.rar` archives. Pick whichever way suits you:
 
-| You have | Do this |
-|----------|---------|
-| A page on Nexus Mods | Press **Mod Manager Download** there, then **Install** in Stroma |
-| A file on your PC | Drag it from Windows onto the mod list |
-| A file, and Stroma isn't in front of you | Right-click it in Windows and choose **Install with Stroma** |
-| A download from earlier | Open the **Downloads** view and press **Install** |
+| You have                                 | Do this                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| A page on Nexus Mods                     | Press **Mod Manager Download** there, then **Install** in Stroma |
+| A file on your PC                        | Drag it from Windows onto the mod list                           |
+| A file, and Stroma isn't in front of you | Right-click it in Windows and choose **Install with Stroma**     |
+| A download from earlier                  | Open the **Downloads** view and press **Install**                |
 
 A new mod is switched on in the profile you install it in. In your other profiles it starts off.
 
@@ -29,27 +29,27 @@ Drop the file between two mods and it installs right there. This works for archi
 
 Some mods ask what you want before they go in:
 
-* **Modules** — tick as many as you like. You can change them later, for each profile
-* **Variants** — pick one. The others stay in the mod, so you can switch without installing again
-* **An installer** — some authors include their own steps, with pictures and choices. Go through them and press **Install**
+- **Modules** — tick as many as you like. You can change them later, for each profile
+- **Variants** — pick one. The others stay in the mod, so you can switch without installing again
+- **An installer** — some authors include their own steps, with pictures and choices. Go through them and press **Install**
 
 To change modules or variants later, press the gear beside the mod's name.
 
 ## The Mod Is Already There
 
-| Your answer | What happens |
-|-------------|--------------|
-| **Replace** | The new one takes the old one's place in your list |
-| **Keep Both** | The new one goes in beside it, as "Name (2)" |
+| Your answer   | What happens                                       |
+| ------------- | -------------------------------------------------- |
+| **Replace**   | The new one takes the old one's place in your list |
+| **Keep Both** | The new one goes in beside it, as "Name (2)"       |
 
 <details>
 <summary>Something isn't right</summary>
 
-| What you see | What to do |
-|--------------|------------|
-| Stroma can't tell how to install the mod | Sort its files yourself: see [Fix a Mod's Files](fix-files.md) |
-| Nothing happens after **Mod Manager Download** | Turn on Nexus Mods links in Stroma's settings, under Windows |
-| The mod is installed but not switched on | The setting **Mods: Enable New** may be off. Tick the mod in the list |
+| What you see                                   | What to do                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| Stroma can't tell how to install the mod       | Sort its files yourself: see [Fix a Mod's Files](fix-files.md)        |
+| Nothing happens after **Mod Manager Download** | Turn on **Nexus Mods Links** in Stroma's settings, under Windows      |
+| The mod is installed but not switched on       | The setting **Mods: Enable New** may be off. Tick the mod in the list |
 
 </details>
 

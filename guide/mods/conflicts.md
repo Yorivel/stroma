@@ -12,11 +12,11 @@ A conflict isn't an error. It only means that two mods bring the same file, and 
 
 Click a mod in the list. The others light up:
 
-| Colour | It means |
-|--------|----------|
-| **Green** | This one wins files from the mod you clicked |
-| **Red** | This one loses files to the mod you clicked |
-| **Yellow** | Some of both |
+| Colour     | It means                                     |
+| ---------- | -------------------------------------------- |
+| **Green**  | This one wins files from the mod you clicked |
+| **Red**    | This one loses files to the mod you clicked  |
+| **Yellow** | Some of both                                 |
 
 For the files themselves, open the **Conflicts** view, or right-click the mod and choose **Show Conflicts**.
 
@@ -31,9 +31,9 @@ Your list, from top to bottom: **HD Roads**, **Better Rain**
 
 Both have `road_wet.dds`.
 
-* As it is → the game uses **Better Rain**'s, because it is lower
-* Drag **HD Roads** below **Better Rain** → the game uses **HD Roads**'s
-* All their other files work as before. Only the shared one changes
+- As it is → the game uses **Better Rain**'s, because it is lower
+- Drag **HD Roads** below **Better Rain** → the game uses **HD Roads**'s
+- All their other files work as before. Only the shared one changes
 
 </details>
 
@@ -41,8 +41,8 @@ Both have `road_wet.dds`.
 
 Some games pack mods' files into archives of their own, like Cyberpunk 2077's `.archive`. There the game's own order decides, not your list. Stroma shows these conflicts too:
 
-* **Let This Mod Win** — this mod's files win from now on
-* **Use the Game's Order** — takes that back
+- **Let This Mod Win** — this mod's files win from now on
+- **Use the Game's Order** — takes that back
 
 ## Compare Two Versions
 
@@ -57,10 +57,10 @@ Two mods with a `readme.txt`? Right-click the file and choose **Ignore Conflict*
 <details>
 <summary>Something isn't right</summary>
 
-| What you see | What to do |
-|--------------|------------|
+| What you see                     | What to do                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------ |
 | A mod is dimmed although it's on | Other mods win every one of its files, so it does nothing. Move it lower, or switch it off |
-| A patch has no effect | It has to be below the mods it patches |
+| A patch has no effect            | It has to be below the mods it patches                                                     |
 
 </details>
 

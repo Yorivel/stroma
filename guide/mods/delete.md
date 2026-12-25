@@ -22,10 +22,12 @@ It goes to Windows' Recycle Bin, so you can restore it there.
 
 **Clean Up Unused Mods...**, in the Mods menu, lists the mods that no profile uses. A tick means **delete**. What an update left behind is ticked already; the rest is up to you.
 
+This is about your mods. For leftover files in the game's own folder, see [A Clean Game Folder](../play/clean-folder.md).
+
 ## What Stays
 
-* **The download** — deleting a mod keeps its archive in Downloads, so you can install it again
-* **Your saves** — Stroma doesn't touch them. A save made with a mod may still miss it, so check the mod's page first
+- **The download** — deleting a mod keeps its archive in Downloads, so you can install it again
+- **Your saves** — Stroma doesn't touch them. A save made with a mod may still miss it, so check the mod's page first
 
 Mods can't be deleted while their game runs. Close it first.
 

@@ -18,10 +18,10 @@ Drag a mod to where you want it. A line shows where it lands. Pick several first
 
 ![Order by dragging](../.gitbook/assets/order.gif)
 
-| Without dragging | How |
-|------------------|-----|
-| One step up or down | `Alt+Up`, `Alt+Down` |
-| Far away | Right-click, **Move To**, then **Top**, **Bottom** or **Mod or Separator...** |
+| Without dragging    | How                                                                           |
+| ------------------- | ----------------------------------------------------------------------------- |
+| One step up or down | `Alt+Up`, `Alt+Down`                                                          |
+| Far away            | Right-click, **Move To**, then **Top**, **Bottom** or **Mod or Separator...** |
 
 {% hint style="info" %}
 **Can't drag?** Sort the list by **Priority** first. In any other order, "between these two mods" has no meaning.
@@ -36,10 +36,10 @@ A separator is a heading you can fold. Right-click the list, choose **New Separa
 
 A list that stays easy to read:
 
-* **Frameworks** — what other mods need
-* **Gameplay**
-* **Looks** — textures and models
-* **Patches** — made to win over the mods they fix, so they go last
+- **Frameworks** — what other mods need
+- **Gameplay**
+- **Looks** — textures and models
+- **Patches** — made to win over the mods they fix, so they go last
 
 </details>
 
@@ -55,21 +55,21 @@ A list that stays easy to read:
 
 Small icons beside a mod tell you something about it. Rest on one to read what.
 
-| Flag | It means |
-|------|----------|
-| Arrows, green | The mod wins files that other mods have too |
-| Arrows, red | Other mods win files from it |
-| Arrows, yellow | Some of both |
-| Warning | It needs a look: a missing requirement, files that don't fit the game, or a game update that touched the same files |
-| Pencil | You changed its files yourself |
+| Flag           | It means                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Arrows, green  | The mod wins files that other mods have too                                                                         |
+| Arrows, red    | Other mods win files from it                                                                                        |
+| Arrows, yellow | Some of both                                                                                                        |
+| Warning        | It needs a look: a missing requirement, files that don't fit the game, or a game update that touched the same files |
+| Pencil         | You changed its files yourself                                                                                      |
 
 There are flags for updates and for mods you track or endorsed on Nexus Mods, too.
 
 ## Find a Mod
 
-* **`Ctrl+F`** searches this list
-* **`Ctrl+P`** jumps to any mod, and to any file of the game
-* **Filter Mods**, in the Edit menu, shows only some of them: updates, conflicts, switched off, and more
+- **`Ctrl+F`** searches this list
+- **`Ctrl+P`** jumps to any mod, and to any file of the game
+- **Filter Mods**, in the Edit menu, shows only some of them: updates, conflicts, switched off, and more
 
 {% content-ref url="conflicts.md" %}
 [Conflicts](conflicts.md)

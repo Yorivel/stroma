@@ -5,7 +5,7 @@ description: From the download to a running game with its first mod
 # Quick Setup
 
 {% hint style="info" %}
-**Modded this game before?** That's fine. Stroma finds the leftover files and offers to move them out of the game's folder. You can put them back or make a mod of them later.
+**Modded this game before?** That's fine. Stroma can [copy your setup from Mod Organizer 2 or Vortex](coming-from.md), and it helps you with files that are still in the game's folder.
 {% endhint %}
 
 ## 1. Install Stroma
@@ -35,10 +35,14 @@ Press your game's button on Home, or **Add a Game...** for every Steam game you 
 
 Stroma asks where its mods should live. The first answer is right for most people. Then it compares the game's folder with what Steam installed:
 
-| Stroma says                     | What to do                                                                                                                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Is as Steam Installed It**    | Press **Continue**                                                                                                                                                                   |
-| **Isn't as Steam Installed It** | Press **Clean Up...** to move the extra and changed files into Stroma's library folder. With **Not Now** nothing moves, but the game won't start with mods until the folder is clean |
+| Stroma says                     | What to do                                                                                                                              |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Is as Steam Installed It**    | Press **Continue**                                                                                                                      |
+| **Isn't as Steam Installed It** | Press **Clean Up**. The files Stroma ticked move to **Found Files**, where you can get them back. Or press **Not Now** and decide later |
+
+[A Clean Game Folder](../play/clean-folder.md) explains the other choices.
+
+Last, Stroma asks if your mods should also load when you start the game from Steam. **Turn On** is handy; for a game you play online, choose **Keep It Off**.
 
 ## 4. Install a mod
 
@@ -63,15 +67,19 @@ That's it! Stroma locks itself while the game runs, so nothing changes under it,
 <details>
 <summary>Something isn't right</summary>
 
-| What you see                              | What to do                                                                                         |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Your game isn't in the list               | Stroma finds games installed through Steam. Install it there first                                 |
-| "Wasn't Started", with a list of files    | Press **Clean Up...**, let Steam restore its own files, then **Check Again**                       |
-| The game runs without a mod               | Look for its tick, then at the flags beside its name: they show conflicts and missing requirements |
-| "Open a game to install the archive into" | Open the game in Stroma, then choose **Install with Stroma** again                                 |
+| What you see                              | What to do                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Your game isn't in the list               | Stroma finds games installed through Steam. Install it there first                                                                        |
+| "Wasn't Started", with a list of files    | Press **Clean Up**, let Steam restore its own files, then **Check Again**. Or press **Play Anyway**: your mods go on top of what is there |
+| The game runs without a mod               | Look for its tick, then at the flags beside its name: they show conflicts and missing requirements                                        |
+| "Open a game to install the archive into" | Open the game in Stroma, then choose **Install with Stroma** again                                                                        |
 
 </details>
 
 {% content-ref url="../mods/README.md" %}
 [Mods](../mods/README.md)
+{% endcontent-ref %}
+
+{% content-ref url="../play/README.md" %}
+[Play](../play/README.md)
 {% endcontent-ref %}

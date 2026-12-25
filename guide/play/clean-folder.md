@@ -1,0 +1,65 @@
+---
+description: Leftovers from other mods, and what you can do with them
+---
+
+# A Clean Game Folder
+
+Stroma adds your mods while the game runs. Mods that are already in the game's folder load beside them, and two that change the same part of the game can crash it. So Stroma looks at the folder when you add a game and before you play.
+
+You can check it yourself at any time: right-click the game and choose **Check Game Files**.
+
+## If Stroma Finds Something
+
+You see a list of the files: extra ones, changed ones, missing ones. Tick the ones to take out, then pick what happens to them.
+
+| Your choice             | What happens                                                                                                                 | Good for                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Move to Found Files** | They leave the folder, and Stroma keeps them for you                                                                         | Most people. You can put them back |
+| **Move to Game Output** | The game still gets them, but from Stroma. A copy stays in Found Files. The game's own files that were changed only go there | A setup you want to keep playing   |
+| **Delete for Good**     | They are gone, without a copy                                                                                                | A fresh start                      |
+
+Then press **Clean Up**. If the game's own files were changed or are missing, Steam restores them. Wait until it's done, then press **Check Again**.
+
+{% hint style="warning" %}
+**Delete for Good can't be undone,** not even from the Recycle Bin. Files that look like saves always stay.
+{% endhint %}
+
+## Or Play Anyway
+
+Happy with your folder as it is? Press **Play Anyway** when you start the game. Your Stroma mods go on top of what's there, and Stroma doesn't stop you again. It only tells you when something new turns up.
+
+One file may have to move: if another program's file is where Stroma's own goes, it goes to Found Files. Stroma says so before you press the button.
+
+If something doesn't work later, clean up first.
+
+## Get Files Back
+
+What was moved out is in **Found Files**, at the bottom of the **Explorer** view. It's folded at first, and only there if there is something in it. Right-click a file, or a whole clean-up:
+
+- **Put Back** returns it to where it was. Stroma asks before it replaces anything
+- **Make a Mod** turns it into a mod you can switch on and off
+- **Reveal in File Explorer** shows it in Windows
+- **Delete** moves it to the Recycle Bin
+
+{% hint style="info" %}
+**Coming from Vortex?** Its files aren't ticked. **Purge Mods** in Vortex takes them out itself, and does it better.
+{% endhint %}
+
+<details>
+<summary>Something isn't right</summary>
+
+| What you see                            | What to do                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| You want to be really sure              | After a clean check, **Read Every File** looks into every file, not only the ones that changed since the last check |
+| A file couldn't be moved                | Something is using it. Close the game and its tools, then try again                                                 |
+| "Steam has no list of the game's files" | The game starts all the same. In Steam, **Verify integrity of game files** brings the list back                     |
+
+</details>
+
+{% content-ref url="launch.md" %}
+[Start the Game](launch.md)
+{% endcontent-ref %}
+
+{% content-ref url="../start/coming-from.md" %}
+[Coming from MO2 or Vortex](../start/coming-from.md)
+{% endcontent-ref %}
