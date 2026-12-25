@@ -292,13 +292,16 @@ pub fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
-/// The library a game installed at `install` goes into by default: the one made its drive's default (#43), else the
-/// drive's `StromaLibrary`, made when there is none (Windows' drive too: one library per drive).
+/// Where a game installed at `install` goes by default: the library made its drive's default (#43), else the drive's
+/// `StromaLibrary` (Windows' drive too: one library per drive). Add Game's question names it, [`for_game`] uses it.
+pub fn dir_for_game(data: &UserData, install: &Path) -> PathBuf {
+    drive_default(data, install)
+        .map_or_else(|| crate::user_data::placement::default_library(install), |library| library.dir)
+}
+
+/// The library a game installed at `install` goes into by default ([`dir_for_game`]), made when there is none.
 pub fn for_game(data: &UserData, install: &Path) -> Result<Library> {
-    if let Some(library) = drive_default(data, install) {
-        return Ok(library);
-    }
-    let dir = crate::user_data::placement::default_library(install);
+    let dir = dir_for_game(data, install);
     match available(data).into_iter().find(|l| same_dir(&l.dir, &dir)) {
         Some(library) => Ok(library),
         None => add(data, &dir),
@@ -375,6 +378,7 @@ mod tests {
 
         set_drive_default(&data, &a.id, true).unwrap();
         assert_eq!(for_game(&data, &install).unwrap().id, a.id);
+        assert_eq!(dir_for_game(&data, &install), a.dir, "Add Game names the place it uses");
         assert!(is_drive_default(&data, &a));
         let text = std::fs::read_to_string(data.libraries_file()).unwrap();
         assert!(text.contains("default = true") && text.contains("# true: Add Game puts"), "{text}");

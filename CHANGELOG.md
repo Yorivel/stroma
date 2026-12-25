@@ -140,6 +140,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Add Game's question names the library the game's mods really go into: with another one made its drive's default (Storage), it still said `StromaLibrary`
 - Skyrim Special Edition is called so when it is added; it was "TESV - Skyrim", the name in its exe. A game that was moved since is recognized in Mod Organizer 2's and Vortex's setups by that name too
 - With the lock turned off, a start cancelled in Steam left the game as running until Stroma was closed: its menu has Stop Waiting now, and Home says Starting
 - What Clean Up takes out, and a backup's name, have your calendar's day; around midnight it could be the day before or after

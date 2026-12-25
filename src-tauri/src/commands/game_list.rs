@@ -158,7 +158,7 @@ pub(super) async fn accepts_anti_cheat(
     Ok(asked.is_some())
 }
 
-/// Where a game's mods go unless the user picks a folder of their own: its drive's library, for Add Game's question.
+/// Where a game's mods go unless the user picks a folder of their own, for Add Game's question.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GamePlace {
@@ -171,10 +171,11 @@ pub struct GamePlace {
 /// [`GamePlace`] for the installed Steam game `app_id`.
 #[tauri::command]
 pub fn game_place(state: State, app_id: u32) -> Answer<GamePlace> {
+    let data = answer(state.user_data())?;
     let apps = state.steam_apps(false);
     let app = apps.iter().find(|a| a.app_id == app_id);
     answer(app.ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string())).map(|app| {
-        let dir = crate::user_data::placement::default_library(&app.folder);
+        let dir = crate::libraries::dir_for_game(data, &app.folder);
         GamePlace { free: crate::desktop::disk_space(&dir).map(|s| s.free), dir: dir.display().to_string() }
     }))
 }
