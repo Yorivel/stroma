@@ -9,9 +9,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   released: that waits for the user's word. The changelog's Unreleased says what is new.
 - **Last done:** the live tests on Windows, the seven small faults they found repaired and tried again, the merge.
 - **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Step 1 of 5 is built: the game check knows
-  official content (`games/official.rs`); on the real folder it finds nothing foreign any more (16,297 files before). Next, step 2: the
-  rest of the game file, the virtual file system's answer to `GetModuleFileNameA`, starting through SKSE. Then the plugin list per
-  profile, conflicts inside BSA archives, known tools with LOOT's order.
+  official content (`games/official.rs`); on the real folder it finds nothing foreign any more (16,297 files before). Of step 2, the virtual
+  file system answers `GetModuleFileNameA`: SKSE's loader starts Skyrim by itself (tried as a tool; its DLL is in the game). Next: Launch
+  itself going through SKSE when the profile has it, and the rest of the game file. Then the plugin list per profile, conflicts inside
+  BSA archives, known tools with LOOT's order.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
 - **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but

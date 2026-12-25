@@ -34,6 +34,7 @@ tools = [1946180]
 unpacked = { 'Data\Scripts.zip' = 'Data' }
 written = ['CreationKitPrefs.ini', 'CreationKitCustom.ini', 'Debug.log', 'Logs\*']
 
+# Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]
 saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']
-settings = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Skyrim.ini', '%DOCUMENTS%\My Games\Skyrim Special Edition\SkyrimPrefs.ini', '%LOCALAPPDATA%\Skyrim Special Edition']
+settings = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Skyrim.ini', '%DOCUMENTS%\My Games\Skyrim Special Edition\SkyrimPrefs.ini', '%LOCALAPPDATA%\Skyrim Special Edition', '%DOCUMENTS%\My Games\Skyrim Special Edition\SKSE']

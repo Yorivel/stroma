@@ -223,6 +223,7 @@ All notable changes to Stroma are recorded here. The format follows
 - New File... in a mod's window opens the file just made. The Text Files tab showed the mod's first text file instead
 - Choose Nexus Page... says that the list of mods is still being read, how far it is, or that it couldn't be, and finds what is there meanwhile. It said "No matching mods"
 - Deleting something larger than the Recycle Bin asks once, in Stroma. Windows' own question came up as well, and after a Yes there the log said that something was deleted for good although it was still there
+- A tool mod put into the game finds the game beside itself also when it asks Windows for its place in the old way. SKSE's loader does, and said that it couldn't find Skyrim
 
 ## [0.50.0] - 2026-12-22
 

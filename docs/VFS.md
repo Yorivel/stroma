@@ -429,7 +429,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    current folder, opened with it before the hooks were in: a command prompt's `echo x> file`), through the path the
    file system gives that folder (2026-12-19: such a write went into the real game folder).
    A program started from a mod's folder as if from its place in the game (#56, a tool mod "Into the Game"):
-   `STROMA_VFS_SELF` names that place, which `GetModuleFileNameW` answers for its own module, and `STROMA_VFS_DIR`
+   `STROMA_VFS_SELF` names that place, which `GetModuleFileNameW` and `GetModuleFileNameA` answer for its own module, and `STROMA_VFS_DIR`
    the folder it starts in, set by the DLL through the hooks (it may be there only through the mods). Both are taken
    out of the environment as the DLL starts, so the programs it starts are themselves. Still open: renaming a folder a mod or the game has
    (refused), rename targets relative to another handle (refused), the review.

@@ -187,8 +187,9 @@ fn start() {
             let detour = names::get_final_path_name_by_handle_w as *mut c_void;
             hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
             if own.is_some() {
-                let detour = names::get_module_file_name_w as *mut c_void;
-                hook_in(kernelbase, s!("GetModuleFileNameW"), detour, &names::GET_MODULE_FILE_NAME_W);
+                let (wide, ansi) = (names::get_module_file_name_w as *mut _, names::get_module_file_name_a as *mut _);
+                hook_in(kernelbase, s!("GetModuleFileNameW"), wide, &names::GET_MODULE_FILE_NAME_W);
+                hook_in(kernelbase, s!("GetModuleFileNameA"), ansi, &names::GET_MODULE_FILE_NAME_A);
             }
         }
         hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);

@@ -20,7 +20,8 @@
 //! exe checks it). Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
 //! opened file by (`std::fs::canonicalize`: `GetFinalPathNameByHandleW`), relative to the folder when inside it.
 //! A program started from a mod's folder as if from the game's (#56): `where:self` prints its own path
-//! (`GetModuleFileNameW`) and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
+//! (`GetModuleFileNameW`), `where:self-ansi` the same by `GetModuleFileNameA`, `where:cut` that call's answer with a
+//! buffer of four, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
 //! reads a file beside its own exe; `env:<name>` prints an environment variable (`unset` when there is none).
 
 use std::path::Path;
@@ -97,9 +98,22 @@ fn printed(folder: &str, path: &str) -> Option<String> {
     if let Some(target) = path.strip_prefix("canon:") {
         return Some(format!("canon\t{target}\t{}", named(folder, target)));
     }
+    if path == "where:cut" {
+        let mut buffer = [b'x'; 4];
+        // SAFETY: the buffer's length is passed on by the call; no module: this program.
+        let length = unsafe { windows::Win32::System::LibraryLoader::GetModuleFileNameA(None, &mut buffer) };
+        let error = std::io::Error::last_os_error().raw_os_error().unwrap_or_default();
+        return Some(format!("where\tcut\t{length} {error} {}", buffer.escape_ascii()));
+    }
     if let Some(what) = path.strip_prefix("where:") {
         let at = match what {
             "self" => std::env::current_exe(),
+            "self-ansi" => {
+                let mut buffer = [0; 1024];
+                // SAFETY: as above.
+                let length = unsafe { windows::Win32::System::LibraryLoader::GetModuleFileNameA(None, &mut buffer) };
+                Ok(String::from_utf8_lossy(&buffer[..length as usize]).into_owned().into())
+            }
             "cwd" => std::env::current_dir(),
             _ => Err(std::io::ErrorKind::InvalidInput.into()),
         };
