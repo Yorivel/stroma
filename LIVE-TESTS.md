@@ -312,13 +312,51 @@ changed.
   has just answered that; in VS Code's source nothing follows a Cancel there (`fileActions.ts`).
 - The same refusal is an ERROR in the log each time, also when the user then deletes for good.
 
+### On the user's screen: files from Windows, Maximize (2026-12-25)
+
+Same build (`a1b130f`'s code), debug, the throwaway library beside a real Explorer window, driven with real mouse input.
+
+| Test                                                                                   | What happened                                                                                                               | Result     |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| An archive over the mod list, Escape                                                   | "below Fixme" at the pointer; Escape: the drag is gone, nothing installed                                                   | passed     |
+| An archive dropped between two mods; two at once; below the last one                   | Installed where the label said, and selected. Of two, the one held by the pointer comes first, as Windows hands them over   | passed     |
+| An archive and a text file together                                                    | The archive is installed at its place; a notification says why the text file isn't                                          | passed     |
+| An archive with an installer dropped between two mods                                  | Its installer opens; after Install it is where it was dropped                                                               | passed     |
+| Only a text file, or only a folder, over the mod list                                  | Refused, but the label says "From another game"                                                                             | **FAILED** |
+| An archive over an editor with a file open (Game.toml)                                 | The sheet "Install into Small Game · Default"; Escape leaves nothing; dropped: asks Replace / Keep Both as the mod is there | passed     |
+| A text file, a folder over the same editor                                             | "Stroma installs .zip, .7z and .rar archives"                                                                               | passed     |
+| A file onto a folder of a mod's window; a file and a folder onto its top               | "Copy into 'data'", "Copy into 'Dragmod'"; they are there                                                                   | passed     |
+| The same file again                                                                    | Asks before it replaces                                                                                                     | passed     |
+| Copied in Explorer, Ctrl+V on a folder in the mod's window                             | Asks "Are you sure you want to paste 'extra.txt'?", then it is there                                                        | passed     |
+| Maximize: the light under a real pointer, pressed, clicked, let go beside it           | Lights up, darker while pressed, maximizes and restores to the same place; let go elsewhere: nothing                        | passed     |
+| Resting on Maximize                                                                    | Windows 11's layouts show, the button stays lit                                                                             | passed     |
+| The window's top edge above Maximize                                                   | The resize pointer; pulling it resizes the window                                                                           | passed     |
+| Double click on the title bar, pulled down from maximized, dragged to the screen's top | Maximizes; comes off at its old size; maximizes                                                                             | passed     |
+
+Not tried: 150 %, a second screen (this PC has one).
+
+#### FAILED (small): a file that is no archive "is from another game"
+
+Over the mod list, files without an archive have an empty `game`, and `over` in `ModList.svelte` answers "From another game" before
+anything else can say why. The editor's own place says it rightly ("Stroma installs .zip, .7z and .rar archives", `noDrop` in
+`Workbench.svelte`); the list lies over it.
+
+### Also, on the invisible desktop (2026-12-25)
+
+| Test                                                                                         | What happened                                                                                                              | Result |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Storage: a game dragged onto another library (its own, Esc, dropped)                         | Says nothing on its own library, "to ..." on the other; Esc: nothing; dropped: moved without a question, and says so       | passed |
+| 2.1 GB (3 files) dropped into a mod's folder                                                 | "Copying 3 files into Alpha" in the status bar, done in 0.4 s (same drive), worst gap between two frames 10 ms             | passed |
+| Dark and Light High Contrast: drop line, drag label, mod window, Storage, Conflicts, palette | Borders, the line and the label can be seen (looked at pictures, not measured)                                             | passed |
+| Parity checks (`*_bg.py`), run again                                                         | As before: 17 finished, 10 stopped. The ones that stopped want the dev server or the "Parity" profile, so they say nothing | open   |
+
 ### Still open
 
-- **With a game started:** a start slower than ten seconds, a launcher of its own, Cancel while mods are prepared, a save made in the
+- **With a game started:** a start slower than ten seconds, a launcher of its own (none of the games Stroma can start with mods opens one on
+  this PC), Cancel while mods are prepared, a save made in the
   game, the file commands of a mod's window greyed out, Show in Game Log, Own Settings' first start.
-- **The user's screen for some minutes:** archives and files dragged from Windows, paste from Windows, Maximize with a real pointer.
 - **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
 - **The user's account:** pause and resume, Mod Manager Download, Update All Mods, Install Another Version, Choose Nexus Page,
   descriptions, a collection's page.
-- **Not done:** Narrator by ear, 150 % display scale, a drive pulled out, an archive with an installer dropped in the list, a game dragged
-  onto another library, High Contrast in the new parts, copies over 1 GB, the parity checks (not run again).
+- **Not done:** Narrator by ear, 150 % display scale, a drive pulled out, the parity checks
+  that need the dev server.
