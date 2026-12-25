@@ -67,6 +67,14 @@ followed once **as the page says it**, in the build that is going to be released
       pictures.
 - [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
 
+**Merging this with `feat/skyrim`** (saved mod lists, `library/saved_order.rs`)
+
+- [ ] `commands/launch.rs`, `commands/mod_list.rs`, `lib.rs`, `library/install.rs` and the changelog conflict: keep both sides. In
+      `launch.rs`, `save_mod_list` comes right before the order is read.
+- [ ] The plugin order is part of the list, so a change to it has to be unsaved as well: every command that changes it goes through
+      `undoable`. `turned` compares the saved list with the one there is, so a plugin that only came with an install must be put into the
+      saved list too (`change_saved`), or the dot stays after undoing. Add a test for both.
+
 **Saving a mod list**
 
 - [ ] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
