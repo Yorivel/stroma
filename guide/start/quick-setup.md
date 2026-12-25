@@ -48,8 +48,6 @@ Last, Stroma asks if your mods should also load when you start the game from Ste
 
 Press **Mod Manager Download** on a mod's Nexus Mods page. When it's there, press **Install**.
 
-![From Nexus Mods into the list](../.gitbook/assets/install-from-nexus.gif)
-
 A tick in the list means the mod is on.
 
 {% hint style="info" %}
@@ -59,8 +57,6 @@ A tick in the list means the mod is on.
 ## 5. Play
 
 Press the play button at the top right of the mod list (**Launch Profile**, `Ctrl+F5`). The first start takes longer, because Stroma reads the game's files first.
-
-![While the game runs](../.gitbook/assets/running.png)
 
 That's it! Stroma locks itself while the game runs, so nothing changes under it, and shows what loaded.
 

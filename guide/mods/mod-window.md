@@ -24,8 +24,6 @@ The Files tab works like a file explorer: rename with `F2`, cut, copy, paste, de
 
 **Files from Windows** go in the same way. Drag them onto a folder, or copy them in Windows and press `Ctrl+V`. The originals stay where they are.
 
-![Files from Windows into a mod](../.gitbook/assets/files-from-windows.gif)
-
 {% hint style="info" %}
 **A `.zip` dropped here** is copied into the mod as a file. To install it as a mod, drop it on the mod list instead.
 {% endhint %}

@@ -19,8 +19,6 @@ A new mod is switched on in the profile you install it in. In your other profile
 
 Drop the file between two mods and it installs right there. This works for archives from Windows, downloads, and cards from the Nexus Mods tab.
 
-![Drop an archive where you want it](../.gitbook/assets/drop-archive.gif)
-
 {% hint style="info" %}
 **Tip** — Rest on a folded separator while you drag. It opens, so you can drop the mod inside.
 {% endhint %}

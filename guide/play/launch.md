@@ -15,8 +15,6 @@ The first start of a game takes longer, because Stroma reads its files once.
 
 ## While It Runs
 
-![While the game runs](../.gitbook/assets/running.png)
-
 Stroma locks itself, because taking away a mod the game is using can crash it. The card says which profile is playing and whether its mods came in.
 
 - **Unlock** opens Stroma for the rest of this run. Changes to your mods count from the next start

@@ -11,7 +11,7 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 - Every step is read in the code or tried, never written from memory. What wasn't tried in the real app is listed below.
 - What can go wrong is folded away at the end of a page: what is seen, and what to do.
 - A feature and its page change in the same commit. Nothing is described before it is released.
-- Pictures are placeholders until the real ones are taken: `docs/GUIDE-MEDIA.md` lists each one.
+- Pictures: `docs/GUIDE-MEDIA.md` lists each one. Five are still to be taken and left out of the pages until then.
 
 ## Pages
 
