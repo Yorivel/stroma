@@ -155,6 +155,8 @@
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    CleanedUp,
+    CleanUpKind,
     ActivityBadge,
     ListPlace,
     SavesView,
@@ -1897,22 +1899,18 @@
     gameCheck = report ? { ...gameCheck, phase: 'result', report } : null;
   }
 
-  /** The card's Clean Up...: the core asks first (and checks again); declined, the card shows the result again. */
-  async function cleanUpGameFiles() {
+  /** The card's Clean Up: the files ticked, taken out as `how` says (the core checks again, and asks before it deletes);
+   *  not done after all, the card shows the result again. */
+  async function cleanUpGameFiles(paths: string[], how: CleanUpKind) {
     const check = gameCheck;
     if (!check) return;
     gameCheck = { ...check, phase: 'cleaning' };
-    const moved = await call<number | null>('clean_up_game_files', { game: check.game.id });
-    if (moved === null || moved === undefined) gameCheck = check;
-    else if (moved === 0)
-      // (as Steam installed it by now: the check before the clean-up found nothing)
-      gameCheck = {
-        ...check,
-        launch: false,
-        phase: 'result',
-        report: { changed: [], missing: [], extra: [], checked: check.report?.checked ?? 0 },
-      };
-    else gameCheck = { ...check, launch: false, phase: 'cleaned', moved };
+    const done = await call<CleanedUp | null>('clean_up_game_files', { game: check.game.id, paths, how });
+    if (!done) gameCheck = check;
+    // (none of them is there any more: what is, is read again)
+    else if (!done.files && !done.failed.length && !done.repairing) await checkGameFiles(check.game);
+    else gameCheck = { ...check, launch: false, phase: 'cleaned', cleaned: { ...done, how } };
+    if (done?.used) await refresh(); // (Game Output's row)
   }
 
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
@@ -4604,7 +4602,7 @@
   <GameCheck
     check={gameCheck}
     oncancel={() => void call('cancel_task', { id: gameCheck?.prepared == null ? 'vanilla-check' : 'prepare-mods' })}
-    oncleanup={() => void cleanUpGameFiles()}
+    oncleanup={(paths, how) => void cleanUpGameFiles(paths, how)}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
     onopenfound={() => gameCheck && void call('reveal_location', { place: { kind: 'found', game: gameCheck.game.id } })}

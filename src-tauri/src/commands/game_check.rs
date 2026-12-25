@@ -105,6 +105,23 @@ pub async fn check_game_files(
     answer(checked?)
 }
 
+/// Another program's file where the game's folder DLL goes, as a path in the game's folder; it is among the report's
+/// extra files then (the check leaves that place out).
+pub(super) fn in_the_way(
+    managed: &ManagedGame,
+    steam_app: &SteamApp,
+    report: &mut crate::games::vanilla::Report,
+) -> Result<Option<&'static str>> {
+    let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) else { return Ok(None) };
+    if !crate::folder_dll::in_the_way(&managed.setup, &steam_app.folder, dll)? {
+        return Ok(None);
+    }
+    if !report.extra.iter().any(|p| crate::files::same_name(p, dll.path)) {
+        report.extra.insert(0, dll.path.to_owned());
+    }
+    Ok(Some(dll.path))
+}
+
 /// What Stroma was started with (or a second start handed over) for the interface to do: "Mod Manager Download"
 /// links to download, archives to install ("Install with Stroma").
 #[derive(Debug, Default, Serialize)]
@@ -268,6 +285,7 @@ pub(super) fn check_files(
         let ours = crate::folder_dll::game_paths(&steam_app.folder, dll);
         report.extra.retain(|p| !ours.iter().any(|o| crate::files::name_key(o) == crate::files::name_key(p)));
     }
+    report.sort_out(&steam_app.folder);
     log::info!(
         "vanilla check, {name}: {} files, {} changed, {} missing, {} extra",
         report.checked,

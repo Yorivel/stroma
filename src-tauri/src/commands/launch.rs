@@ -73,20 +73,14 @@ fn check_folder(
         }
         Err(e) => return Err(e),
     };
-    let dll = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll);
-    let in_the_way = match dll {
-        Some(dll) if crate::folder_dll::in_the_way(&managed.setup, &steam_app.folder, dll)? => Some(dll.path),
-        _ => None,
-    };
-    if let Some(path) = in_the_way {
-        if !report.extra.iter().any(|p| crate::files::name_key(p) == crate::files::name_key(path)) {
-            report.extra.insert(0, path.to_owned()); // (over Stroma's own, which the check leaves out)
-        }
+    if let Some(path) = super::game_check::in_the_way(managed, steam_app, &mut report)? {
         if !anyway {
             return Ok(Err(Launch::NotVanilla { report, in_the_way: Some(path.to_owned()) }));
         }
         let into = found_folder(&managed.setup.dir);
-        vanilla::move_out(&steam_app.folder, std::iter::once(&path.to_owned()), &into)?;
+        if let Some((_, why)) = vanilla::take_out(&steam_app.folder, &[path.to_owned()], Some(&into)).failed.pop() {
+            return Err(Error::Refused { what: "File", name: path.to_owned(), reason: why });
+        }
         log::info!("{name}: moved {path} to {}: Stroma's folder DLL goes there", into.display());
         report.extra.retain(|p| crate::files::name_key(p) != crate::files::name_key(path));
     }
@@ -303,57 +297,164 @@ pub async fn stop_waiting(app: tauri::AppHandle, state: State<'_>, game: String)
         .map_err(|e| e.to_string())
 }
 
-/// The vanilla check's clean-up, asked first: the extra and changed files move out of the game's folder into
-/// `Found in Game Folder\<date>\` in its library folder (paths kept), then Steam's own repair restores the changed and
-/// missing ones. How many files moved; None when not asked to.
+/// What a clean-up does with the files taken out of a game's folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CleanUp {
+    /// They move into `Found in Game Folder\<date>\` in its library folder, their paths kept.
+    BackUp,
+    /// The same, and those that aren't Steam's also go into Game Output, where the game gets them through Stroma.
+    Use,
+    /// They are deleted for good.
+    Delete,
+}
+
+/// What a clean-up did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanedUp {
+    /// How many files are out of the game's folder.
+    files: usize,
+    /// Those that couldn't be taken out, and why.
+    failed: Vec<(String, String)>,
+    /// How many of them went into Game Output.
+    used: usize,
+    /// Those Game Output had already: its own stayed.
+    kept: Vec<String>,
+    /// Steam was asked to restore its own files.
+    repairing: bool,
+}
+
+/// The vanilla check's clean-up: the files at `paths` (of those a new check finds) taken out of the game's folder, as
+/// `how` says, then Steam's own repair restores the changed and missing ones. Only deleting asks first: the rest can be
+/// put back. What the user left there is played as it is from then on. None: not done after all.
 #[tauri::command]
 pub async fn clean_up_game_files(
     window: tauri::WebviewWindow,
     state: State<'_>,
     game: String,
-) -> Answer<Option<usize>> {
+    paths: Vec<String>,
+    how: CleanUp,
+) -> Answer<Option<CleanedUp>> {
     let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     answer(state.hold(&data, &managed))?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let app = tauri::Manager::app_handle(&window).clone();
-    let moved = tauri::async_runtime::spawn_blocking(move || -> Result<Option<usize>> {
+    let done = tauri::async_runtime::spawn_blocking(move || -> Result<Option<CleanedUp>> {
+        let state: State = tauri::Manager::state(&app);
+        let _at_work = state.work_on(&managed)?;
         let name = managed.name.as_str();
         let report = check_files(&app, &data, name, &steam_app, &steam, false);
         crate::progress::done(&app, VANILLA_TASK);
-        let Some(report) = report? else { return Ok(None) };
-        if report.is_vanilla() {
-            return Ok(Some(0));
+        let Some(mut report) = report? else { return Ok(None) };
+        let in_the_way = super::game_check::in_the_way(&managed, &steam_app, &mut report)?;
+        let paths = to_take(&report, &paths, how);
+        if paths.is_empty() && report.missing.is_empty() {
+            return Ok(Some(CleanedUp::default()));
         }
-        let to_move = report.extra.len() + report.changed.len();
-        let repair = !report.changed.is_empty() || !report.missing.is_empty();
-        let into = found_folder(&managed.setup.dir);
-        let ask = crate::desktop::ask(
-            hwnd,
-            crate::desktop::DialogKind::Warning,
-            &format!("Clean up {name}'s folder?"),
-            &format!(
-                "{to_move} file(s) that aren't as Steam installed them move to {}, where you can put them back or \
-                 make a mod of them.{}",
-                into.display(),
-                if repair { " Steam then restores the game's own files." } else { "" }
-            ),
-            &["&Clean Up"],
-            0,
-        );
-        if ask != Some(0) {
+        if how == CleanUp::Delete && !paths.is_empty() && !may_delete(hwnd, name, &paths) {
             return Ok(None);
         }
-        let moved = crate::games::vanilla::clean_up(&steam_app.folder, &report, &into)?;
-        log::info!("vanilla check, {name}: moved {moved} file(s) to {}", into.display());
-        if repair {
-            let url = format!("steam://validate/{}", steam_app.app_id);
-            crate::desktop::open_url(&url);
+        let _turn = alone(&managed.id.to_string());
+        if let Some(busy) = crate::running::busy(&managed.id.to_string(), name) {
+            return Err(Error::Refused { what: "Game", name: name.to_owned(), reason: busy });
         }
-        Ok(Some(moved))
+        let folder = &steam_app.folder;
+        let done = clean_up(folder, &managed.setup, &report, &paths, how, in_the_way)?;
+        log::info!("clean-up, {name}: {} file(s) out ({how:?}), {} failed", done.files, done.failed.len());
+        keep_playing_the_rest(&data, &steam_app, &report)?;
+        if done.used > 0 {
+            managed.keep_index_current();
+        }
+        if done.repairing {
+            crate::desktop::open_url(&format!("steam://validate/{}", steam_app.app_id));
+        }
+        Ok(Some(done))
     })
     .await
     .map_err(|e| e.to_string())?;
-    answer(moved)
+    answer(done)
+}
+
+/// Which of the files the user picked a clean-up takes out: those the check still finds, and no save when it deletes.
+fn to_take(report: &crate::games::vanilla::Report, picked: &[String], how: CleanUp) -> Vec<String> {
+    let found = report.extra.iter().chain(&report.changed);
+    let picked = |path: &&String| picked.iter().any(|p| crate::files::same_name(p, path));
+    found.filter(picked).filter(|p| how != CleanUp::Delete || !crate::games::vanilla::is_save(p)).cloned().collect()
+}
+
+/// Asks before files are deleted for good, naming the first of them (VS Code's question, fileActions.ts).
+fn may_delete(hwnd: isize, name: &str, paths: &[String]) -> bool {
+    const NAMED: usize = 10; // (dialogs.ts, MAX_CONFIRM_FILES)
+    let count = if paths.len() == 1 { "this file".to_owned() } else { format!("these {} files", paths.len()) };
+    let named = paths.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join("\n");
+    let more = if paths.len() > NAMED { format!("\n...{} more not shown", paths.len() - NAMED) } else { String::new() };
+    let detail = format!("{named}{more}\n\nNo backup is kept. This action is irreversible!");
+    let message = format!("Are you sure you want to permanently delete {count} from {name}'s folder?");
+    crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &["&Delete"], 0).is_some()
+}
+
+/// Takes `paths` out of the game's `folder` as `how` says ([`clean_up_game_files`]).
+fn clean_up(
+    folder: &std::path::Path,
+    setup: &crate::library::GameSetup,
+    report: &crate::games::vanilla::Report,
+    paths: &[String],
+    how: CleanUp,
+    in_the_way: Option<&str>,
+) -> Result<CleanedUp> {
+    use crate::files::same_name;
+    use crate::user_data::placement::drive_of;
+    let into = (how != CleanUp::Delete).then(|| found_folder(&setup.dir));
+    if into.is_some() {
+        let size: u64 = paths.iter().map(|p| crate::files::size_of(&folder.join(p))).sum();
+        let copies = u64::from(how == CleanUp::Use) + u64::from(drive_of(folder) != drive_of(&setup.dir));
+        if let Some(space) = crate::desktop::disk_space(&setup.dir).filter(|s| s.free < size * copies) {
+            let (needs, free) = ((size * copies).div_ceil(1 << 20), space.free >> 20);
+            let reason = format!("the files need {needs} MB on the library's drive, and it has {free} MB free");
+            return Err(Error::refused("Folder", setup.dir.display().to_string(), reason));
+        }
+    }
+    let taken = crate::games::vanilla::take_out(folder, paths, into.as_deref());
+    let mut done = CleanedUp { files: taken.files.len(), failed: taken.failed, ..CleanedUp::default() };
+    if let (CleanUp::Use, Some(backup)) = (how, &into) {
+        // (Steam's own come back from Steam, Vortex's lists mean nothing here, and Stroma's DLL is where that one was)
+        let used = |p: &&String| {
+            let own = report.changed.iter().any(|c| same_name(c, p)) || in_the_way.is_some_and(|w| same_name(w, p));
+            let list = p.to_lowercase();
+            !own && !list.contains("vortex.deployment.") && !list.ends_with(".vortex_backup")
+        };
+        for path in taken.files.iter().filter(used) {
+            let to = setup.output_dir().join(path);
+            if to.exists() {
+                done.kept.push(path.clone());
+                continue;
+            }
+            match crate::files::copy_in_place_of(&backup.join(path), &to) {
+                Ok(()) => done.used += 1,
+                Err(e) => done.failed.push((path.clone(), e.to_string())),
+            }
+        }
+    }
+    // (Steam's repair would overwrite a changed file the user kept: not started then)
+    let gone = |p: &String| taken.files.iter().any(|t| same_name(t, p));
+    let changed_stays = report.changed.iter().any(|p| !gone(p));
+    done.repairing = !changed_stays && (!report.changed.is_empty() || !report.missing.is_empty());
+    Ok(done)
+}
+
+/// Notes what a clean-up left in the game's folder as what the user plays with ([`vanilla::Verified::accept`]), so the
+/// next launch doesn't ask about it again.
+fn keep_playing_the_rest(data: &UserData, steam_app: &SteamApp, before: &crate::games::vanilla::Report) -> Result<()> {
+    use crate::games::vanilla::{Report, Verified};
+    let there = |list: &[String]| -> Vec<String> {
+        list.iter().filter(|p| crate::files::literal(&steam_app.folder.join(p)).exists()).cloned().collect()
+    };
+    let left = Report { extra: there(&before.extra), changed: there(&before.changed), ..Report::default() };
+    let record = data.verified_file(steam_app.app_id);
+    let mut verified = Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
+    verified.accept(&left, true);
+    verified.write(&record)
 }
 
 /// Make a Mod of a clean-up's folder in `Found in Game Folder` (`folder`, else the newest); answers with the mod's name.
@@ -421,4 +522,58 @@ pub(super) async fn reveal_in_windows(path: std::path::PathBuf) -> Answer<()> {
     .await
     .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
     answer(shown.map_err(crate::error::io("show", path)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::games::vanilla::Report;
+
+    fn paths(list: &[&str]) -> Vec<String> {
+        list.iter().map(|p| (*p).to_owned()).collect()
+    }
+
+    /// A game's folder with a loader, its settings, a save and a changed file of Steam's; its setup in Stroma.
+    fn modded(tmp: &tempfile::TempDir) -> (std::path::PathBuf, crate::library::GameSetup, Report) {
+        let folder = tmp.path().join("Game");
+        let extra = ["bin\\winmm.dll", "bin\\mod.asi", "bin\\mod.ini", "saves\\1.sav"];
+        crate::testing::touch(&folder, &extra);
+        crate::testing::touch(&folder, &["0.paz"]);
+        let setup = crate::library::GameSetup::at(tmp.path().join("Library"));
+        setup.create_folders().unwrap();
+        (folder, setup, Report { extra: paths(&extra), changed: paths(&["0.paz"]), ..Report::default() })
+    }
+
+    #[test]
+    fn a_clean_up_hands_the_files_to_game_output_and_keeps_a_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (folder, setup, report) = modded(&tmp);
+        crate::testing::files(&setup.output_dir(), &[("bin\\mod.ini", "the game's own")]);
+        let picked =
+            to_take(&report, &paths(&["BIN\\winmm.dll", "bin\\mod.asi", "bin\\mod.ini", "0.paz", "x"]), CleanUp::Use);
+        assert_eq!(picked.len(), 4, "only what the check found");
+        let done = clean_up(&folder, &setup, &report, &picked, CleanUp::Use, Some("bin\\winmm.dll")).unwrap();
+        assert_eq!((done.files, done.used, done.failed.len(), done.repairing), (4, 1, 0, true));
+        assert_eq!(done.kept, ["bin\\mod.ini"]);
+        let output = setup.output_dir();
+        assert!(output.join("bin\\mod.asi").is_file());
+        assert!(!output.join("bin\\winmm.dll").exists() && !output.join("0.paz").exists());
+        assert_eq!(std::fs::read_to_string(output.join("bin\\mod.ini")).unwrap(), "the game's own");
+        let backup = setup.found_dir().join(&setup.found_folders()[0]);
+        assert!(picked.iter().all(|p| backup.join(p).is_file() && !folder.join(p).exists()), "every one is backed up");
+        assert!(folder.join("saves\\1.sav").is_file(), "what wasn't picked stays");
+    }
+
+    #[test]
+    fn deleting_keeps_no_backup_and_never_takes_a_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (folder, setup, report) = modded(&tmp);
+        let picked = to_take(&report, &report.extra, CleanUp::Delete);
+        assert_eq!(picked, report.extra[..3]);
+        let done = clean_up(&folder, &setup, &report, &picked, CleanUp::Delete, None).unwrap();
+        assert_eq!((done.files, done.used), (3, 0));
+        assert!(!done.repairing, "Steam would overwrite the changed file that was kept");
+        assert!(folder.join("saves\\1.sav").is_file() && folder.join("0.paz").is_file());
+        assert_eq!(setup.found_folders(), Vec::<String>::new());
+    }
 }

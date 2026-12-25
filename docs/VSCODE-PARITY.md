@@ -1277,7 +1277,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   a large codicon where the logo is. It locks the window while a check or a clean-up runs (no close button, Escape
   and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
-  check) or the files found with Clean Up... and Not Now, where the sign-in step turns into the account.
+  check) or the files found with Clean Up and Not Now, where the sign-in step turns into the account. The files have
+  ticks by folder with one for all on top (VS Code's quick pick, `canPickMany`), and under them a choice of three: back
+  up, that and into Game Output, or delete. Only deleting asks again, in VS Code's words for a permanent delete.
 - The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
   thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:

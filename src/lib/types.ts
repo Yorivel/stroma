@@ -64,6 +64,29 @@ export interface VanillaReport {
   extra: string[];
   /** How many files Steam installed. */
   checked: number;
+  /** Those of `extra` and `changed` that Vortex put there. */
+  vortex: string[];
+  /** Those of `extra` that do nothing by themselves (logs, settings). */
+  idle: string[];
+  /** Those of `extra` that look like saves: never deleted. */
+  saves: string[];
+}
+
+/** What Clean Up does with the files: a backup, that and into Game Output, or deleted for good. */
+export type CleanUpKind = 'backUp' | 'use' | 'delete';
+
+/** What a clean-up did (core: commands::CleanedUp). */
+export interface CleanedUp {
+  /** How many files are out of the game's folder. */
+  files: number;
+  /** Those that couldn't be taken out, and why. */
+  failed: [string, string][];
+  /** How many of them went into Game Output. */
+  used: number;
+  /** Those Game Output had already. */
+  kept: string[];
+  /** Steam was asked to restore its own files. */
+  repairing: boolean;
 }
 
 /** A game's update since its mods were last played (core: games::version::Updated). */
@@ -96,8 +119,8 @@ export interface GameCheckState {
   report?: VanillaReport;
   /** Another program's file where Stroma's own goes: Play Anyway moves it out (a launch). */
   inTheWay?: string | null;
-  /** How many files Clean Up moved. */
-  moved?: number;
+  /** What Clean Up did, and which kind it was. */
+  cleaned?: CleanedUp & { how: CleanUpKind };
 }
 
 /** A game starting or running now (core: running::RunningGame). */

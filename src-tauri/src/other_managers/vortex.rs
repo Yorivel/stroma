@@ -233,21 +233,37 @@ fn is_meant(reference: &Value, (id, m): (&String, &Value)) -> bool {
     }
 }
 
-/// Whether Vortex's mods are in the game's `folder`: it leaves a list of them where it put them.
-pub fn is_deployed(folder: &Path) -> bool {
-    let has_list = |dir: &Path| {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|f| {
-            let name = f.file_name().to_string_lossy().to_lowercase();
-            name.starts_with("vortex.deployment.") && name.ends_with("json") && {
-                // (after a purge the list is there still, and empty)
-                let text = std::fs::read(f.path()).unwrap_or_default();
-                let list: Value = serde_json::from_slice(&text).unwrap_or_default();
-                at(&list, &["files"]).and_then(Value::as_array).is_some_and(|files| !files.is_empty())
-            }
-        })
-    };
+/// The files Vortex put into the game's `folder` ([`crate::files::name_key`] of each path in it), with the lists it keeps
+/// of them there (`vortex.deployment.*.json`); none after its Purge Mods, which leaves its lists empty.
+pub fn deployed(folder: &Path) -> HashSet<String> {
+    let mut all = HashSet::new();
     let inside = crate::files::subfolders(folder).unwrap_or_default();
-    has_list(folder) || inside.iter().any(|name| has_list(&folder.join(name)))
+    for place in std::iter::once("").chain(inside.iter().map(String::as_str)) {
+        for file in std::fs::read_dir(folder.join(place)).into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().to_lowercase();
+            if !(name.starts_with("vortex.deployment.") && name.ends_with("json")) {
+                continue;
+            }
+            let list: Value =
+                serde_json::from_slice(&std::fs::read(file.path()).unwrap_or_default()).unwrap_or_default();
+            let files = at(&list, &["files"]).and_then(Value::as_array).cloned().unwrap_or_default();
+            if files.is_empty() {
+                continue;
+            }
+            let key = |path: PathBuf| crate::files::name_key(&path.display().to_string().replace('/', "\\"));
+            all.insert(key(Path::new(place).join(&name)));
+            for f in files {
+                let Some(path) = text(&f, &["relPath"]) else { continue };
+                all.insert(key(Path::new(place).join(text(&f, &["target"]).unwrap_or_default()).join(path)));
+            }
+        }
+    }
+    all
+}
+
+/// Whether Vortex's mods are in the game's `folder`.
+pub fn is_deployed(folder: &Path) -> bool {
+    !deployed(folder).is_empty()
 }
 
 #[cfg(test)]
