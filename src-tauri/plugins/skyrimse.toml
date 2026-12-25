@@ -12,22 +12,58 @@ nexus-mods-id = 1704
 through = ['skse64_loader.exe']
 
 [mods]
-folders = ["Data"]
+# (ENB and ReShade lie beside the exe, with their folders there)
+folders = ["Data", "enbseries", "reshade-shaders"]
 
-# Files that lie loose in a mod's archive, and the folder they belong in.
+# Files that lie loose in a mod's archive, and the folder they belong in. A plugin's .ini goes with it by its name; an ENB's
+# stays beside the exe.
 [mods.loose-files]
 "*.esp" = 'Data'
 "*.esm" = 'Data'
 "*.esl" = 'Data'
 "*.bsa" = 'Data'
+"*.modgroups" = 'Data'
+# (settings that SKSE plugins look for in Data by the end of their names: SPID, KID, Base Object Swapper, AnimObject Swapper,
+# FormList Manipulator)
+"*_DISTR.ini" = 'Data'
+"*_KID.ini" = 'Data'
+"*_SWAP.ini" = 'Data'
+"*_ANIO.ini" = 'Data'
+"*_FLM.ini" = 'Data'
 
 # A mod's archive mostly starts inside Data.
 [mods.top-folders]
+# (the game's own)
 textures = 'Data\textures'
 meshes = 'Data\meshes'
 scripts = 'Data\scripts'
+source = 'Data\source'
 interface = 'Data\interface'
+sound = 'Data\sound'
+music = 'Data\music'
+video = 'Data\video'
+strings = 'Data\strings'
+seq = 'Data\seq'
+fonts = 'Data\fonts'
+materials = 'Data\materials'
+shaders = 'Data\shaders'
+shadersfx = 'Data\shadersfx'
+grass = 'Data\grass'
+lodsettings = 'Data\lodsettings'
+trees = 'Data\trees'
+dialogueviews = 'Data\dialogueviews'
+# (those of SKSE's plugins and of tools)
 SKSE = 'Data\SKSE'
+MCM = 'Data\MCM'
+NetScriptFramework = 'Data\NetScriptFramework'
+DLLPlugins = 'Data\DLLPlugins'
+Platform = 'Data\Platform'
+CalienteTools = 'Data\CalienteTools'
+Nemesis_Engine = 'Data\Nemesis_Engine'
+Pandora_Engine = 'Data\Pandora_Engine'
+LightPlacer = 'Data\LightPlacer'
+PBRNifPatcher = 'Data\PBRNifPatcher'
+"SkyProc Patchers" = 'Data\SkyProc Patchers'
 
 # What belongs to the game though Steam's record of it says nothing: the Creations it downloads from Bethesda, each with
 # its archive, by the game's own list; and the Creation Kit, a Steam app of its own that older versions put here, with its

@@ -8,11 +8,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **`main`** has the UX audit, phases 1 to 6, since 2026-12-25 (from `claude/kind-hopper-9t1a1w`, fast-forward), on top of 0.50.0. Not
   released: that waits for the user's word. The changelog's Unreleased says what is new.
 - **Last done:** the live tests on Windows, the seven small faults they found repaired and tried again, the merge.
-- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Step 1 of 5 is built: the game check knows
-  official content (`games/official.rs`); on the real folder it finds nothing foreign any more (16,297 files before). Of step 2, the virtual
-  file system answers `GetModuleFileNameA`: SKSE's loader starts Skyrim by itself (tried as a tool; its DLL is in the game). Next: Launch
-  itself going through SKSE when the profile has it, and the rest of the game file. Then the plugin list per profile, conflicts inside
-  BSA archives, known tools with LOOT's order.
+- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Built, 2 of 5 steps: the game check
+  knows official content (`games/official.rs`; the real folder: 16,297 foreign files before, none now); the game file with its folders, and
+  Launch through SKSE's loader when a mod brings it (`[start] through`), followed on by the game it starts (`Process::started`). Tried with
+  the real game: SKSE in it, its end noticed, its own files unchanged. Next: the plugin list per profile, then conflicts inside BSA
+  archives, then known tools with LOOT's order.
+- **Not tried for Skyrim:** its main menu and playing, an SKSE that doesn't fit the game's version, ENB.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
 - **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but

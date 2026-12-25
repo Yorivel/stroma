@@ -18,7 +18,8 @@
 //! [mods]
 //! folders = ["archive", "bin"]            # the game's folders mods add to
 //! [mods.loose-files]
-//! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go
+//! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go, and with each the files of its name
+//!                                         # (`a.ini` beside `a.esp`; not a readme); also by more of the name, "*_KID.ini"
 //! [mods.top-folders]
 //! Override = 'Data\Override'              # a folder at a mod's top that belongs further in (The Witcher's)
 //!
@@ -250,7 +251,7 @@ impl Described {
         let profile = &file.profile_folders;
         profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
         let ending = |pattern: &str| match pattern.strip_prefix('*') {
-            Some(end) if end.starts_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
+            Some(end) if end.contains('.') && !end.ends_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
             _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
         };
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
@@ -328,14 +329,26 @@ impl GamePlugin for Described {
                 merge_into(&entry.path(), &root.join(place))?;
             }
         }
+        let mut loose = Vec::new();
         for entry in std::fs::read_dir(root).map_err(io("read", root))? {
             let entry = entry.map_err(io("read", root))?;
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            let folder = self.loose_files.iter().find(|(end, _)| name.ends_with(end));
-            let Some((_, folder)) = folder.filter(|_| entry.path().is_file()) else { continue };
-            let folder = root.join(folder);
+            if entry.path().is_file() {
+                loose.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_lowercase();
+        let place = |name: &str| {
+            let name = name.to_ascii_lowercase();
+            self.loose_files.iter().find(|(end, _)| name.ends_with(end)).map(|(_, folder)| folder)
+        };
+        let known: BTreeMap<String, &String> = loose.iter().filter_map(|n| Some((stem(n), place(n)?))).collect();
+        for name in &loose {
+            // (`a.ini` goes with `a.esp`: it is that plugin's)
+            let beside = || known.get(&stem(name)).copied().filter(|_| !is_document(name));
+            let Some(folder) = place(name).or_else(beside) else { continue };
+            let (from, folder) = (root.join(name), root.join(folder));
             std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
-            std::fs::rename(entry.path(), folder.join(entry.file_name())).map_err(io("move", entry.path()))?;
+            std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
         }
         Ok(Prepared::default())
     }
@@ -500,11 +513,17 @@ mod tests {
     #[test]
     fn loose_files_go_to_their_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        for file in ["a.archive", "README.txt"] {
+        for file in ["a.archive", "A.ini", "a.txt", "other.ini", "b_kid.ini", "README.txt"] {
             std::fs::write(tmp.path().join(file), "").unwrap();
         }
-        Described::read(TEXT).unwrap().prepare(tmp.path()).unwrap();
-        assert!(tmp.path().join(r"archive\mod\a.archive").is_file() && tmp.path().join("README.txt").is_file());
+        let text = TEXT.replace("loose-files = {", "loose-files = { \"*_KID.ini\" = 'bin',");
+        Described::read(&text).unwrap().prepare(tmp.path()).unwrap();
+        // (a file named as one that goes there goes with it, but a readme; another stays)
+        for file in
+            [r"archive\mod\a.archive", r"archive\mod\A.ini", r"bin\b_kid.ini", "a.txt", "other.ini", "README.txt"]
+        {
+            assert!(tmp.path().join(file).is_file(), "{file}");
+        }
     }
 
     #[test]
