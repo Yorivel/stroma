@@ -44,6 +44,10 @@ export interface FolderRow extends TreeRow {
 const OUTPUT = 'Game Output';
 
 /** The game's folder: each listed folder's entries, by path ('' the game's folder itself). */
+/** The game and profile a view is of. */
+const placeOf = (view: GameView | null) => (view ? `${view.game.id}\n${view.game.profile}` : '');
+const NOTHING_FOUND = { words: [], files: [], of: '' };
+
 export class GameFolder {
   /** The folders read, by path. */
   listed = $state<Record<string, FolderEntry[]>>({});
@@ -158,8 +162,8 @@ export class GameFolder {
     return this.unfoldTo(read?.path ?? path, is);
   }
 
-  /** The files the last search found, and what was typed for it. */
-  #found = $state.raw<{ words: string[]; files: FoundFile[] }>({ words: [], files: [] });
+  /** The files the last search found, what was typed for it, and the profile it looked in (of which game). */
+  #found = $state.raw<{ words: string[]; files: FoundFile[]; of: string }>(NOTHING_FOUND);
   /** The view the last search's index was compiled for: another one's mods may differ. */
   #searched: GameView | null = null;
   #typing: ReturnType<typeof setTimeout> | undefined;
@@ -168,18 +172,22 @@ export class GameFolder {
   found(typed: string): FoundFile[] {
     const words = wordsOf(typed);
     if (!words.length || !this.#found.words.length) return [];
-    return this.#found.files.filter((f) => words.every((w) => f.path.toLowerCase().includes(w)));
+    return this.#here.filter((f) => words.every((w) => f.path.toLowerCase().includes(w)));
+  }
+  /** What the last search found, when it was in the open profile: another game's files aren't this one's. */
+  get #here(): FoundFile[] {
+    return this.#found.of === placeOf(this.#host.current) ? this.#found.files : [];
   }
 
   /** The mod a found file comes from. */
-  modOf = (path: string) => this.#found.files.find((f) => f.path === path)?.mod;
+  modOf = (path: string) => this.#here.find((f) => f.path === path)?.mod;
 
   /** Asks the core for the files with the words of `typed`, a moment after the last key. */
   search(typed: string) {
     clearTimeout(this.#typing);
     const { current } = this.#host;
     const words = wordsOf(typed);
-    if (!current?.game.install || !words.length) return void (this.#found = { words: [], files: [] });
+    if (!current?.game.install || !words.length) return void (this.#found = NOTHING_FOUND);
     this.#typing = setTimeout(async () => {
       const { id: game, profile } = current.game;
       const fresh = this.#searched !== current;
@@ -189,7 +197,8 @@ export class GameFolder {
         return [];
       });
       // (another key came meanwhile: its own answer is on its way)
-      if (this.#host.current?.game.id === game && this.#asked === typed) this.#found = { words, files };
+      const of = placeOf(current);
+      if (placeOf(this.#host.current) === of && this.#asked === typed) this.#found = { words, files, of };
     }, TYPING_MS);
     this.#asked = typed;
   }

@@ -37,10 +37,13 @@ function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['
     return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
   };
   core.call = call;
+  const open = { current: { game } as GameView };
   const folder = new GameFolder({
     call,
     notify: () => {},
-    current: { game } as GameView,
+    get current() {
+      return open.current;
+    },
     ask: () => {},
     showInModList: (name) => void shown.push(name),
     hasConflicts: (name) => name === 'B',
@@ -50,7 +53,7 @@ function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['
     viewText: (path) => void texts.push(['(game)', path]),
     edit: async (command, args) => void edits.push([command, args]),
   });
-  return { folder, calls, edits, shown, texts };
+  return { folder, calls, edits, shown, texts, open };
 }
 const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label);
@@ -177,6 +180,31 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(asked()[1]).toEqual(['data/ab', false]); // (the same mods: the index is kept)
     folder.search('');
     expect(folder.found('data')).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it('finds no file of the game or profile that was open before', async () => {
+    vi.useFakeTimers();
+    const { folder, open } = host();
+    const answer = core.call!;
+    core.call = async (command, args) =>
+      command === 'find_game_files' ? [{ path: `data\\${args?.profile}.ini`, mod: 'B' }] : answer(command, args);
+    const paths = () => folder.found('data').map((f) => f.path);
+    folder.search('data');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(paths()).toEqual(['data\\P.ini']);
+    const { game } = open.current;
+    for (const other of [
+      { ...game, id: 'l/H' },
+      { ...game, profile: 'Q' },
+    ]) {
+      open.current = { game: other } as GameView;
+      expect(paths()).toEqual([]);
+      expect(folder.modOf('data\\P.ini')).toBeUndefined();
+    }
+    folder.search('data');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(paths()).toEqual(['data\\Q.ini']);
     vi.useRealTimers();
   });
 });
