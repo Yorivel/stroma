@@ -1,7 +1,7 @@
 //! The index compiled from a profile's mods: which file wins each path a mod provides, which mods lost it, and the
 //! merged listing of every folder a mod adds to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -99,9 +99,10 @@ impl Index {
         let mut index = Self::default();
         // (the layer that first made each folder: one side of a clash)
         let mut made_by: BTreeMap<Vec<u16>, usize> = BTreeMap::new();
+        let mut listed = HashSet::new();
         for (at, layer) in layers.iter().enumerate() {
             let target = name::normalize(&layer.target);
-            index.add_dir(&target, true, Some(&layer.dir));
+            index.add_dir(&mut listed, &target, true, Some(&layer.dir));
             for (relative, dir) in walk(&layer.dir, &layer.skip)? {
                 let path = name::join(&target, &relative);
                 let key = name::key(&path);
@@ -120,7 +121,7 @@ impl Index {
                 if let Some((file, folder)) = clash {
                     index.clashes.push(Clash { path: path.clone(), file, folder });
                 }
-                index.add_dir(&path, dir, Some(&layer.dir.join(&relative)));
+                index.add_dir(&mut listed, &path, dir, Some(&layer.dir.join(&relative)));
                 if !dir {
                     index.provide(game, &path, &layer.dir.join(&relative), at);
                 }
@@ -162,8 +163,9 @@ impl Index {
     }
 
     /// Records that `path` (a folder when `dir`, in a mod at `source`) exists in the virtual tree: in its folder's
-    /// listing, and every folder above it as a folder a mod adds to.
-    fn add_dir(&mut self, path: &str, dir: bool, source: Option<&Path>) {
+    /// listing, and every folder above it as a folder a mod adds to. `listed`: the keys of the paths that are there already
+    /// (a folder can have tens of thousands of files: its listing isn't searched for each).
+    fn add_dir(&mut self, listed: &mut HashSet<Vec<u16>>, path: &str, dir: bool, source: Option<&Path>) {
         if dir {
             let entry = self.dirs.entry(name::key(path)).or_insert_with(|| Dir {
                 path: path.to_owned(),
@@ -174,15 +176,13 @@ impl Index {
                 entry.source = source.map(Path::to_path_buf);
             }
         }
-        if path.is_empty() {
+        if path.is_empty() || !listed.insert(name::key(path)) {
             return;
         }
         let (parent, last) = name::split(path);
-        self.add_dir(parent, true, None);
-        let children = &mut self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)").children;
-        if !children.iter().any(|c| name::compare(&c.name, last).is_eq()) {
-            children.push(Child { name: last.to_owned(), dir });
-        }
+        self.add_dir(listed, parent, true, None);
+        let parent = self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)");
+        parent.children.push(Child { name: last.to_owned(), dir });
     }
 
     /// Layer `at` provides `path` from `source`: it wins it, the previous winner (if any) lost it.
@@ -210,12 +210,14 @@ impl Index {
             let real = game.join(path.as_str());
             if real.is_dir() {
                 *source = None;
+                let places: HashMap<Vec<u16>, usize> =
+                    children.iter().enumerate().map(|(at, c)| (name::key(&c.name), at)).collect();
                 for entry in std::fs::read_dir(&real)? {
                     let entry = entry?;
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let dir = entry.file_type()?.is_dir();
-                    match children.iter_mut().find(|c| name::compare(&c.name, &name).is_eq()) {
-                        Some(child) => child.name = name,
+                    match places.get(&name::key(&name)) {
+                        Some(&at) => children[at].name = name,
                         None => children.push(Child { name, dir }),
                     }
                 }
