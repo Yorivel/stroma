@@ -5,14 +5,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
-- **Branch `claude/kind-hopper-9t1a1w`, pushed:** release 0.51.0 = `main` + `feat/skyrim` (6cb8361) + saved mod lists, Skyrim from Steam, the
-  guide, plugin order in imports. It is being tested; **main, the release, the guide and the Nexus page wait for the user's final OK** (#93).
-- **Tested as far as it goes without Steam and the real screen** (entries below; `docs/GUIDE-PLAN.md` has the ticks). The report is with the user.
-- **Pictures:** 18 of 23 are in the guide. Left, as they need the real screen or a started game: `install-from-nexus.gif`,
-  `drop-archive.gif`, `files-from-windows.gif`, `running.png`, `outside-start.png`.
-- **Next, at the user's OK:** merge into `main`, release, guide, Nexus page; close #93.
-- **Not tested:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
-- **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
+- **0.51.0 is released** (`main` at 8b5f702, #93 closed): the UX update, Skyrim, saved mod lists, the import, the guide. The branch
+  `claude/kind-hopper-9t1a1w` is in `main`. This log entry is on the branch only.
+- **Before publishing:** the genuine 0.50.0 updated to the real release file on a test copy, nothing lost.
+- **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
+- **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+- **Next:** `feat/more-mod-forms` (merge `main` in first), then #91, #89 (approved), #95 and #96.
+- **Released without a test:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
 - **Gaps, both in the guide, neither blocks:** Cyberpunk's REDmods aren't loaded (#95); Crimson Desert's loose JSON alternatives all count (#96).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
