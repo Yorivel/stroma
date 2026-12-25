@@ -3,13 +3,15 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-25, late evening)
+## Where things stand (2026-12-26, night)
 
 - **Branch `claude/kind-hopper-9t1a1w`, pushed:** release 0.51.0 = `main` + `feat/skyrim` (6cb8361) + saved mod lists, Skyrim from Steam, the
   guide, plugin order in imports. It is being tested; **main, the release, the guide and the Nexus page wait for the user's final OK** (#93).
-- **Passed so far:** saved mod lists; moving plugins and LOOT's changes; the import from Mod Organizer 2 and from Vortex (entries below).
-- **Next:** the import through the window, updating a 0.50.0 copy, each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`, then the
-  guide's pictures (`docs/GUIDE-MEDIA.md`).
+- **Passed so far:** saved mod lists; moving plugins and LOOT's changes; the import from Mod Organizer 2 and from Vortex; updating a
+  0.50.0 setup (entries below).
+- **Pictures:** 18 of 23 are in the guide. Left, as they need the real screen or a started game: `install-from-nexus.gif`,
+  `drop-archive.gif`, `files-from-windows.gif`, `running.png`, `outside-start.png`.
+- **Next:** each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`; Skyrim from Steam once the user says yes.
 - **Waiting for the user:** their yes for the test of Skyrim from Steam (it puts a line into the game's Launch Options, emptied again after).
 - **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
 - **Gap to decide on:** Cyberpunk's REDmods aren't loaded; the guide says so.
@@ -24,6 +26,18 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
   slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
 - **Left as it was found:** "Mods Outside Stroma" is on for The Witcher 1, Cyberpunk 2077 and Crimson Desert. No test copy is running.
+
+## 2026-12-26
+
+- **Updating from 0.50.0, passed:** a library made by the released 0.50.0 (three games, 21 mods, three profiles each, own saves) updated to
+  a build of this branch. Cut and altered downloads are refused; ending Stroma while the update is ready, and at nine moments of
+  the update, leaves a Stroma that starts and all data as it was. Going back to 0.50.0 on the same data works too. The update key was
+  one made for the test, not the real one.
+- **Pictures:** 17 taken with the release build and a throwaway library (GUIDE-MEDIA.md).
+- **Fixed, found on the way:** undoing the move of mods that stood apart selected everything between them; a Nexus Mods file named
+  "....zip" made a mod with ".zip" in its name.
+- **Seen working:** a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
+  in the Nexus Mods tab have the guide's words.
 
 ## The user's decisions on the UX audit (2026-12-23), all built
 
