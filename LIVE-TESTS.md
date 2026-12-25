@@ -189,6 +189,7 @@ those were not all compared.
 - **Needs another machine or setup:** Cancel in the uninstaller, a drive pulled out, restoring from the Recycle Bin and the bin's size
   limits (it is off here), display scale 150 %.
 - **Would use the user's account:** pause and resume a download, Mod Manager Download, Update on several.
+- **The Recycle Bin on:** something larger than it asks once now (7 above).
 - **Not done:** Narrator by ear, files dragged in from Explorer, snap layouts, Move Game with its tabs open, conflicts inside archives,
   two games with the same mod number, dropping while the list changes.
 
@@ -205,6 +206,8 @@ Automated: interface 327 of 327, core 362 passed, 0 failed, 12 ignored.
 
 ### FAILED (small): Ctrl+P first shows the files of the game that was open before
 
+Repaired in `c2fb1ed`; see "The seven small failures, repaired".
+
 - Steps: on the real setup, looking only. Cyberpunk 2077 open, Ctrl+P, type `.ini`, Escape. Open Crimson Desert, Ctrl+P, type `.ini`.
 - Expected: Crimson Desert's files, or none until they are found.
 - Happened: Cyberpunk's (`global.ini` of Cyber Engine Tweaks and so on) for 0.2 s, then Crimson Desert's. The other way round for 0.9 s.
@@ -212,6 +215,8 @@ Automated: interface 327 of 327, core 362 passed, 0 failed, 12 ignored.
 - Why (INFERRED): `#found` in `gamefolder.svelte.ts` doesn't know its game, and stays while the words are the same.
 
 ### FAILED (small): New File... in a mod's window opens another file when no text file was open there yet
+
+Repaired in `b210e15`; see "The seven small failures, repaired".
 
 - Steps: open a mod's window, Files, right click on a folder, New File..., type `first.txt`, Enter.
 - Expected: the new file is open in Text Files, as VS Code does.
@@ -295,6 +300,8 @@ prepared.
 
 #### FAILED (small): the mod list deletes a mod while its game runs, the mod's window doesn't
 
+Repaired in `8b750a2`; see "The seven small failures, repaired".
+
 After Unlock, right click on a mod: Delete is not greyed, and Del asks "Are you sure you want to delete 'One'?". In a mod's own window
 the same Delete is off, with "... is running" (`windowActions` in `Workbench.svelte`; read in the code, not clicked). The list's command
 (`commands.delete` in `modlist.svelte.ts`) has no such check, and the core doesn't refuse either: a core call got as far as the Recycle
@@ -337,6 +344,8 @@ Not tried: 150 %, a second screen (this PC has one).
 
 #### FAILED (small): a file that is no archive "is from another game"
 
+Repaired in `1a0f828`; see "The seven small failures, repaired".
+
 Over the mod list, files without an archive have an empty `game`, and `over` in `ModList.svelte` answers "From another game" before
 anything else can say why. The editor's own place says it rightly ("Stroma installs .zip, .7z and .rar archives", `noDrop` in
 `Workbench.svelte`); the list lies over it.
@@ -377,11 +386,15 @@ Not tried: Retry after a failed download, a free account, Update All with severa
 
 #### FAILED (small): Choose Nexus Page finds nothing while the catalogue is read for the first time
 
+Repaired in `53dee91`; see "The seven small failures, repaired".
+
 `choosePage` searches `host.cards() ?? []`, so a catalogue that was never read looks like one without the mod: "No matching mods. Paste the
 link of its page". For a big game that lasts minutes. It should say that the mods are being read, and search what is there already, as the
 Nexus Mods tab does.
 
 #### FAILED (small): a long path runs out of a notification
+
+Repaired in `09b448f`; see "The seven small failures, repaired".
 
 A path without spaces is wider than the notification (462 px in 386 px) and is cut off at its edge. `.message` in `Notifications.svelte` has no
 `overflow-wrap`.
@@ -407,6 +420,8 @@ Not tried: Delete Permanently in that last case, a restore while the mod's name 
 
 #### FAILED (small): two questions for something larger than the Recycle Bin
 
+Repaired in `9f7aa8b`; see "The seven small failures, repaired".
+
 Windows shows its own first ("This folder is too big to recycle. Do you want to permanently delete it?", Yes or No). Whatever the answer,
 Stroma then asks "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?". After No, its reason reads "Windows'
 error 0x80270000"; after Yes, the log says "Windows deleted something for good", though everything was still there. In `recycle_bin.rs`,
@@ -416,6 +431,22 @@ error 0x80270000"; after Yes, the log says "Windows deleted something for good",
 
 It comes back at the bottom of the load order and off. Its old place is gone from every profile, as the question says ("It leaves every
 profile").
+
+### The seven small failures, repaired (2026-12-25)
+
+Commits `1a0f828` to `9f7aa8b`, tried on the invisible desktop in the test libraries. A build with the old interface, run first with the
+same steps, still showed 3, 4, 5 and 6. Automated: interface 331 of 331, core all passed; `lint:ui` and `lint:core` clean.
+
+| Failure                                    | What happens now                                                                                                                                                                                              | Result     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1. Deleting a mod while its game runs      | A tool with the mods running, after Unlock: Delete is greyed; Del says "Saves Game is running: its mods can be deleted once it is closed."; Clean Up Unused Mods is off; the core refuses. Back after the end | passed     |
+| 2. Ctrl+P after another game               | Skyrim's `.ini` files, then The Witcher's: none of Skyrim's showed, the right ones after 0.12 s                                                                                                               | passed     |
+| 3. New File... in a mod's window           | The new file is open; what was typed and saved is in it, the mod's first text file is unchanged                                                                                                               | passed     |
+| 4. A text file or a folder over the list   | "Stroma installs .zip, .7z and .rar archives"; an archive still shows its place. The window's drag events were sent by the test, not by a real drag                                                           | passed     |
+| 5. Choose Nexus Page, catalogue never read | "No matching mods yet: still reading the list (640 of 148416)", the line under the box moves; the mod shows when its page is in (22 s)                                                                        | passed     |
+| 6. A long path in a notification           | Goes on in the next line: 386 px in 386 px (462 before)                                                                                                                                                       | passed     |
+| 7. Something larger than the Recycle Bin   | With the bin off: one question from Stroma, nothing gone after Cancel                                                                                                                                         | passed     |
+| 7. The same with the bin on                | Needs the user's Recycle Bin turned on again. The comparison of sizes has a test of its own; reading the bin's limit from Windows hasn't run with the bin on                                                  | not tested |
 
 ### Still open
 
