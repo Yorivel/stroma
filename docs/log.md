@@ -7,14 +7,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **Branch `claude/kind-hopper-9t1a1w`, pushed:** release 0.51.0 = `main` + `feat/skyrim` (6cb8361) + saved mod lists, Skyrim from Steam, the
   guide, plugin order in imports. It is being tested; **main, the release, the guide and the Nexus page wait for the user's final OK** (#93).
-- **Passed so far:** saved mod lists; moving plugins and LOOT's changes; the import from Mod Organizer 2 and from Vortex; updating a
-  0.50.0 setup (entries below).
+- **Tested as far as it goes without Steam and the real screen** (entries below; `docs/GUIDE-PLAN.md` has the ticks). The report is with the user.
 - **Pictures:** 18 of 23 are in the guide. Left, as they need the real screen or a started game: `install-from-nexus.gif`,
   `drop-archive.gif`, `files-from-windows.gif`, `running.png`, `outside-start.png`.
-- **Next:** what is left in `docs/GUIDE-PLAN.md` without Steam and the screen, a last release build, then the report to the user.
+- **Next, at the user's OK:** merge into `main`, release, guide, Nexus page; close #93.
 - **Not tested:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
 - **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
-- **Gap to decide on:** Cyberpunk's REDmods aren't loaded; the guide says so.
+- **Gaps, both in the guide, neither blocks:** Cyberpunk's REDmods aren't loaded (#95); Crimson Desert's loose JSON alternatives all count (#96).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
 - **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
@@ -53,6 +52,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   without a difference, a start outside Stroma with its notice.
 - **Fixed, found with it:** a clean-up's and a backup's name had UTC's day; with the lock off, a start cancelled in Steam left the game as running
   until Stroma was closed (Stop Waiting is in the menus now); "default profile" where all else says main profile.
+- **Fixed:** Add Game's question named the drive's `StromaLibrary` when another library was made its drive's default; the mods went into the default.
+- **More with the stand-in game, passed:** the "Was Updated" card, a tool's file into its output mod, Get Started step by step from fresh data,
+  unsaved changes (a start outside plays the saved list, Launch saves first), Show in Game Log, loose files into `Data\Override`.
+- **On test copies, passed:** Own Settings, Copy Saves To, Let This Mod Win and back. A test covers two JSON mods changing the same text.
+- **Release build of d34b567:** four games, seven views each, no script error.
 - **Not a fault:** Escape in a right-click menu inside a window closes the window too, as VS Code's does.
 - **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
   in the Nexus Mods tab have the guide's words.

@@ -35,7 +35,7 @@ followed once **as the page says it**, in the build that is going to be released
       check, the question about Mods Outside Stroma (does it come last?), the first launch.
 - [ ] `start/coming-from.md`: the import from Mod Organizer 2 and from Vortex, cancelled halfway and done again; the offer when a game
       is added; Filter Mods > Needs Fixing after it. Are Mod Organizer 2's and Vortex's own words in the two tables right?
-- [ ] `start/how-it-works.md`: Game Output's row and its menu. Does the DLL come and go as `play/outside.md` says: Mods Outside
+- [x] `start/how-it-works.md`: Game Output's row and its menu. Does the DLL come and go as `play/outside.md` says: Mods Outside
       Stroma on, off, Play Vanilla, the game removed?
 
 **Mods**
@@ -55,26 +55,27 @@ followed once **as the page says it**, in the build that is going to be released
 **Play**
 
 - [x] `play/launch.md`: Launch on Home and above the list, Unlock, Don't Lock Again, Stop Waiting, Play Vanilla. With a stand-in game.
-- [ ] `play/outside.md`: a start from Steam, the notice and its buttons, a start after a game update (if one comes along).
-- [ ] `play/profiles.md`: Own Settings, Copy Saves To, and that Steam Cloud leaves a profile's own saves alone (read in the code only). Seen
-      working: Own Saves on (empty, the kept ones) and off (kept aside, deleted).
-- [ ] `play/game-update.md`: the "Was Updated" card. If no update comes, say that it wasn't seen.
-- [ ] `play/tools.md`: Mark as Tool, a file written into the output mod. Seen working: Add Tool, a tool with the mods, one with Sees the Mods
-      off beside the running game, Choose Output Mod.
+- [ ] `play/outside.md`: a start from Steam, the notice and its buttons, a start after a game update (if one comes along). Seen
+      working with a stand-in game: a start outside Stroma, Stroma open and closed, and its notice.
+- [ ] `play/profiles.md`: that Steam Cloud leaves a profile's own saves alone (read in the code only). Seen working: Own Saves on (empty,
+      the kept ones) and off (kept aside, deleted), Own Settings (copied, kept aside), Copy Saves To another profile.
+- [x] `play/game-update.md`: the "Was Updated" card. With a stand-in game and a made-up update; no real one came.
+- [x] `play/tools.md`: Mark as Tool, Add Tool, a tool with the mods, one with Sees the Mods off beside the running game, a file written into the
+      output mod.
 
 **The guide in Stroma**
 
 - [x] Help > Guide, Help > Search Guide..., a guide row of the Command Palette open the right page, with its pictures. (Learn More: seen,
       not pressed.)
-- [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
+- [x] A first start (a fresh user data folder): Get Started, each tick when its step really happened. The welcome: its picture only.
 
 **One release with everything** (the user's decision, 2026-12-25: UX, Skyrim and this branch together; #93)
 
 `claude/kind-hopper-9t1a1w` has `feat/skyrim` as of `6cb8361` merged in, the conflicts resolved. The main agent tests it on the user's PC
 and does the push to `main`; the user gives the final OK.
 
-- [ ] Commits on `feat/skyrim` after `6cb8361`: merge them in as well.
-- [ ] The conflicts were in `commands/launch.rs` (Play Anyway beside the mods' own loader), `commands/mod_list.rs`, `library/install.rs`
+- [x] Commits on `feat/skyrim` after `6cb8361`: there are none.
+- [x] The conflicts were in `commands/launch.rs` (Play Anyway beside the mods' own loader), `commands/mod_list.rs`, `library/install.rs`
       and `lib.rs`: read that merge once.
 - [ ] Skyrim through SKSE once more, its folder not as Steam installed it: Play Anyway, then the loader starts it.
 - [x] Move a plugin in the Plugins view: the profile's tab gets the dot; Ctrl+S; Don't Save brings the order back.
@@ -82,7 +83,7 @@ and does the push to `main`; the user gives the final OK.
 - [x] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
 - [x] Importing a Skyrim setup from Mod Organizer 2 and one from Vortex: the Plugins view has the same order, and the same ones on, for
       each profile. For Vortex, also for a profile that isn't in use, and after its Purge Mods.
-- [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so).
+- [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so; #95).
 
 **Skyrim from Steam** (`steam_start.rs`; nothing of it has met the real Steam yet, and the user is open to another way, Stroma writing the
 Launch Options itself too)
@@ -102,22 +103,24 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
 
 - [ ] Each game: do its "Your First Mod" step by step as a new user, and compare "At a Glance" with the app.
 - [ ] Skyrim: the menu texts of a marked plugin and of Load ... After, LOOT's take-over, the tools Add Tool... finds.
-- [ ] Cyberpunk 2077: a REDmod does nothing; the example in Who Wins in Archives.
+- [x] Cyberpunk 2077: the example in Who Wins in Archives. A REDmod installs like any other, and nothing in the list says that it does
+      nothing (#95).
 
 **Saving a mod list**
 
 - [x] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
       Stroma.
-- [ ] With unsaved changes: start the game from Steam (Mods Outside Stroma on) and see the saved list; Launch Profile saves and plays the
+- [x] With unsaved changes: start the game outside Stroma (Mods Outside Stroma on; a stand-in game) and see the saved list; Launch Profile saves and plays the
       new one, and the dot goes.
 - [x] With unsaved changes: install, rename and delete a mod, then Don't Save. The list is as before, those three stay done.
 - [x] End Stroma in the Task Manager with unsaved changes: they are back at the next start, with the dot.
 
 **Your games**
 
-- [ ] `games/crimson-desert.md`: an ASI plugin without a loader, two JSON mods on one file, modules and variants.
-- [ ] `games/cyberpunk-2077.md`: the launcher and the first screen are skipped, Let This Mod Win.
-- [ ] `games/the-witcher.md`: a mod of loose files lands in `Data\Override`; no Own Settings in its profiles' menus.
+- [ ] `games/crimson-desert`: an ASI plugin in the game without a loader. Seen working: where it goes, two JSON mods on one file (a test).
+      Corrected: loose JSON files that are alternatives aren't asked about (#96).
+- [ ] `games/cyberpunk-2077`: the launcher and the first screen are skipped. Seen working: Let This Mod Win.
+- [x] `games/the-witcher`: a mod of loose files lands in `Data\Override`; no Own Settings in its profiles' menus.
 - [ ] `games/skyrim.md`: written from `feat/skyrim`, read it again after the merge. SKSE as a mod, the fixes in a plugin's menu, LOOT
       with Undo, a second drive's tools offered by Add Tool.
 
@@ -127,7 +130,7 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
       removed and brought back from its backup without a difference.
 - [x] `setup/window.md`, `setup/settings.md`: every shortcut and every setting by its name on the page.
 - [ ] `setup/update-uninstall.md`: the uninstaller's question and its three answers, on the clean Windows user only.
-- [ ] `help/`: About's Copy, the log's folder, and whether each line of `known-issues.md` still holds.
+- [ ] `help/`: About's Copy. Seen: the log's folder, Show in Game Log, no sign-in in the log.
 
 **The Nexus Mods page**
 
