@@ -51,6 +51,17 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - SKSE itself says when the Address Library is too old for the game; Stroma doesn't yet.
 - Closing the game's window while it still loads ends it with 0xc0000005, with the builds before and after this work alike.
 
+### Updating from 0.50.0, tried in a test copy
+
+- A library made by the official 0.50.0 (3 games, 18 mods, 3 profiles each), updated to the branch through Restart to Update, with test builds
+  signed by a throwaway key and a local server: every file kept (one mod's `Mod.toml` got a new line), the same order, on and off, notes,
+  own saves, tools, settings and shortcuts.
+- Cut short: a download cut off or damaged leaves 0.50.0 usable; killed at nine moments around the restart, 0.51.0 starts and the data is
+  whole; quitting with the update ready puts it in place; 0.50.0 still opens the data afterwards.
+- Left as an issue: the moment in the swap in which no `Stroma.exe` is there (`update.rs`, `swap`).
+- **For the next test with new user data:** a first start adds every `StromaLibrary` on the PC's drives, the real ones too. Write
+  `last-version` into `State.toml` first.
+
 ### Skyrim, step by step
 
 - **Asked for on 2026-12-25, right after the plugin list and before the archives:** install many different mods of each supported game
