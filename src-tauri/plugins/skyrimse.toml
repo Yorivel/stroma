@@ -7,6 +7,10 @@ exe = 'SkyrimSE.exe'
 nexus-mods = "skyrimspecialedition"
 nexus-mods-id = 1704
 
+# SKSE's loader, when the profile has SKSE: it starts the game with SKSE in it.
+[start]
+through = ['skse64_loader.exe']
+
 [mods]
 folders = ["Data"]
 

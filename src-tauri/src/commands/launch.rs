@@ -1,6 +1,7 @@
 //! Launching a game (M3, session.rs).
 
 use super::*;
+use crate::folder_dll::ModsLoader;
 
 /// What a launch answers.
 #[derive(Debug, Serialize)]
@@ -25,11 +26,20 @@ pub enum Launch {
     },
 }
 
+/// The mods, prepared for a launch.
+#[derive(Debug, Default)]
+struct Ready {
+    /// What of them couldn't be used.
+    notes: Vec<String>,
+    /// Their loader, which starts the game in its exe's place.
+    loader: Option<ModsLoader>,
+}
+
 /// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
 /// then the game's folder must be as Steam installed it (the quick vanilla check) and the mods are compiled. A game
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
 /// its plugin puts into the folder put there for a session. Then Steam starts the game, or Stroma its exe
-/// (`running.rs`; the virtual file system serves the mods then too), and when it has ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
+/// (`running.rs`; the virtual file system serves the mods then too; a loader the mods bring, SKSE's, goes in its place), and when it has ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
 /// is only started when the user says so (`updated`). `prepare-progress` (per mille, and what is being done) says how far its mods are.
 #[tauri::command]
 pub async fn launch_game(
@@ -68,7 +78,7 @@ pub async fn launch_game(
         let (data, managed, steam_app) = (data.clone(), managed.clone(), steam_app.clone());
         let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
         // (Err: what the launch answers instead of starting the game)
-        move || -> Result<std::result::Result<Vec<String>, Launch>> {
+        move || -> Result<std::result::Result<Ready, Launch>> {
             let (order, _) = managed.load_order()?;
             let profile_dir = setup.profiles_dir().join(managed.profile());
             if !updated {
@@ -100,7 +110,7 @@ pub async fn launch_game(
                     built.deployed.len(),
                     built.served
                 );
-                return Ok(Ok(Vec::new()));
+                return Ok(Ok(Ready::default()));
             }
             let ready = match prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin) {
                 Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
@@ -114,7 +124,14 @@ pub async fn launch_game(
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
-            Ok(Ok(ready.notes))
+            let loader = match plugin.start() {
+                Start::Exe { through, .. } => crate::folder_dll::mods_loader(through, &ready.index),
+                Start::Store => None,
+            };
+            if let Some(loader) = &loader {
+                log::info!("{name}: started through {} ({})", loader.path, loader.source.display());
+            }
+            Ok(Ok(Ready { notes: ready.notes, loader }))
         }
     })
     .await
@@ -124,14 +141,14 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let notes = match answer(prepared.map_err(put_back))? {
-        Ok(notes) => notes,
+    let Ready { notes, loader } = match answer(prepared.map_err(put_back))? {
+        Ok(ready) => ready,
         Err(instead) => return Ok(instead),
     };
     let started = match plugin.start() {
         Start::Store => launching.start(&app, Some(&profile)),
-        Start::Exe { arguments } => launching.start_exe(&app, data.clone(), &profile, None, || {
-            crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments)
+        Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), &profile, None, || {
+            crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments, loader.as_ref())
         }),
     };
     answer(started.map_err(put_back))?;

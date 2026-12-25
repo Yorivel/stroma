@@ -194,6 +194,9 @@ pub enum Start<'a> {
     Exe {
         /// What the exe is given.
         arguments: &'a [&'static str],
+        /// Loaders that start the exe themselves, by their paths in the game's folder (a script extender's,
+        /// `skse64_loader.exe`): the first one the mods bring is started in the exe's place.
+        through: &'a [&'static str],
     },
 }
 

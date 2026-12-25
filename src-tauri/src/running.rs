@@ -169,6 +169,8 @@ fn tell(app: &tauri::AppHandle) {
 pub struct Launching {
     game: String,
     log: PathBuf,
+    /// The game's exe, in its folder.
+    exe: Option<&'static str>,
     app_id: u32,
     started: bool,
 }
@@ -196,11 +198,12 @@ impl Launching {
             app_id,
             own: false,
         });
-        Ok(Self { game, log: session_log(managed), app_id, started: false })
+        let exe = managed.plugin().map(|p| p.game().exe);
+        Ok(Self { game, log: session_log(managed), exe, app_id, started: false })
     }
 
     /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile`, and follows its
-    /// process until it has ended.
+    /// process until it has ended. A program that starts the game and ends (SKSE's loader) is followed by the game.
     ///
     /// # Errors
     /// It can't be started.
@@ -222,10 +225,19 @@ impl Launching {
         log::info!("{what}: started (process {})", process.pid);
         tell(app);
         let (app, game, profile) = (app.clone(), self.game.clone(), profile.to_owned());
-        let started = Instant::now();
+        let exe = self.exe.and_then(|exe| Path::new(exe).file_name());
+        let mut started = Instant::now();
         watch_arrival(&app, &game, None);
         std::thread::spawn(move || {
-            let code = match process.wait() {
+            let mut process = process;
+            let mut code = process.wait();
+            while let Some(next) = exe.and_then(|exe| process.started(exe)) {
+                log::info!("{what}: its program ended ({code:?}); the game it started is process {}", next.pid);
+                started = Instant::now();
+                process = next;
+                code = process.wait();
+            }
+            let code = match code {
                 Ok(code) => {
                     log::info!("{what}: ended (exit code {code:#x})");
                     Some((code, started.elapsed()))

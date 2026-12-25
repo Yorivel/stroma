@@ -11,6 +11,7 @@
 //!
 //! [start]                                 # Stroma starts the exe itself ([`Start::Exe`])
 //! arguments = ["--launcher-skip"]
+//! through = ['skse64_loader.exe']         # a script extender's loader: started in the exe's place when a mod brings it
 //! folder-dll = 'bin\x64\powrprof.dll'      # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
 //!                                         # so a start outside Stroma plays the mods ([`FolderDll`], [`FOLDER_DLLS`])
 //!
@@ -118,6 +119,8 @@ struct GameTable {
 struct StartTable {
     #[serde(default)]
     arguments: Vec<String>,
+    #[serde(default)]
+    through: Vec<String>,
     folder_dll: Option<String>,
 }
 
@@ -154,6 +157,7 @@ pub struct Described {
     pub name: String,
     game: Game,
     arguments: Vec<&'static str>,
+    through: Vec<&'static str>,
     folder_dll: Option<&'static str>,
     folders: Vec<&'static str>,
     /// What a mod's content can start with: `folders`, and the top folders' names.
@@ -211,7 +215,7 @@ impl Described {
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
-        paths.chain(&file.rebuilt.folders).chain(packed).try_for_each(inside)?;
+        paths.chain(&file.rebuilt.folders).chain(&file.start.through).chain(packed).try_for_each(inside)?;
         if let Some(official) = &file.official {
             let listed = official.listed.iter().flat_map(|l| [&l.list, &l.folder]);
             listed.chain(official.unpacked.iter().flat_map(|(zip, to)| [zip, to])).try_for_each(inside)?;
@@ -224,6 +228,10 @@ impl Described {
             })?;
         }
         if let Some(dll) = &file.start.folder_dll {
+            // (the loader would start a game that has the virtual file system twice: not built, as no game needs it)
+            if !file.start.through.is_empty() {
+                return Err(format!("\"{dll}\" can't be the folder DLL of a game started through a loader"));
+            }
             let (folder, name) = dll.rsplit_once('\\').unwrap_or(("", dll));
             let exe_folder = file.game.exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
             if !FOLDER_DLLS.iter().any(|known| known.eq_ignore_ascii_case(name)) {
@@ -280,6 +288,7 @@ impl Described {
                 nexus_game_id: file.game.nexus_mods_id,
             },
             arguments: file.start.arguments.into_iter().map(keep).collect(),
+            through: file.start.through.into_iter().map(keep).collect(),
             folder_dll: file.start.folder_dll.map(keep),
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
@@ -302,7 +311,7 @@ impl GamePlugin for Described {
     }
 
     fn start(&self) -> Start<'_> {
-        Start::Exe { arguments: &self.arguments }
+        Start::Exe { arguments: &self.arguments, through: &self.through }
     }
 
     fn content_folders(&self) -> &[&'static str] {
@@ -406,7 +415,7 @@ mod tests {
     fn a_game_is_read_from_its_file() {
         let game = Described::read(TEXT).unwrap();
         assert_eq!((game.game().exe, game.game().nexus_domain), (r"bin\game.exe", "agame"));
-        assert_eq!(game.start(), Start::Exe { arguments: &[] });
+        assert_eq!(game.start(), Start::Exe { arguments: &[], through: &[] });
         for (from, to, says) in [
             ("nexus-mods-id = 2", "nexus-mod-id = 2", "nexus-mod-id"),
             (r"bin\game.exe", r"..\game.exe", "isn't a path in the game's folder"),
@@ -415,6 +424,20 @@ mod tests {
         ] {
             let e = Described::read(&TEXT.replace(from, to)).unwrap_err();
             assert!(e.contains(says), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_loader_that_starts_the_game_is_named_by_its_path() {
+        let with = |start: &str| Described::read(&TEXT.replace("[mods]", &format!("[start]\n{start}\n[mods]")));
+        let game = with(r"through = ['bin\loader.exe']").unwrap();
+        assert_eq!(game.start(), Start::Exe { arguments: &[], through: &[r"bin\loader.exe"] });
+        for (start, says) in [
+            (r"through = ['..\loader.exe']", "isn't a path in the game's folder"),
+            ("through = ['loader.exe']\nfolder-dll = 'bin\\powrprof.dll'", "started through a loader"),
+        ] {
+            let e = with(start).unwrap_err();
+            assert!(e.contains(says), "{start}: {e}");
         }
     }
 
