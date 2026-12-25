@@ -1,29 +1,20 @@
 ---
-description: What is special about each game
+description: A guide of its own for every game
 ---
 
-# Your Games
+# Choose Your Game
 
 ![Supported games](../.gitbook/assets/supported-games.png)
 
-These games start with your mods. Everything else in this guide works the same for all of them.
+The rest of this guide is the same for every game. What is special about yours is here: how to start, what its mods need, who wins, and what to do when something isn't right.
+
+| Game                                       | What makes it special                                      |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| [Crimson Desert](crimson-desert/README.md) | Mods made for DMM, and several mods changing the same file |
+| [Cyberpunk 2077](cyberpunk-2077/README.md) | Frameworks that other mods build on, and archives          |
+| [The Witcher](the-witcher/README.md)       | Loose files that find their place by themselves            |
+| [Skyrim Special Edition](skyrim/README.md) | SKSE, plugins with an order of their own, and many tools   |
 
 {% hint style="info" %}
 **Your game isn't here?** Stroma still installs, sorts and updates its mods, but can't start it with them yet. [Ask for it on GitHub](https://github.com/Yorivel/stroma/issues/new?template=game.yml), or give an existing request a thumbs up.
 {% endhint %}
-
-{% content-ref url="crimson-desert.md" %}
-[Crimson Desert](crimson-desert.md)
-{% endcontent-ref %}
-
-{% content-ref url="cyberpunk-2077.md" %}
-[Cyberpunk 2077](cyberpunk-2077.md)
-{% endcontent-ref %}
-
-{% content-ref url="the-witcher.md" %}
-[The Witcher](the-witcher.md)
-{% endcontent-ref %}
-
-{% content-ref url="skyrim.md" %}
-[Skyrim Special Edition](skyrim.md)
-{% endcontent-ref %}

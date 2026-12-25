@@ -80,7 +80,16 @@ and does the push to `main`; the user gives the final OK.
 - [ ] LOOT changes the plugin list: taken over, with the dot (saved at once when the profile has no tab open), and Undo works.
 - [ ] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
 - [ ] Open: the import from Mod Organizer 2 and Vortex doesn't bring Skyrim's plugin order (`loadorder.txt`, `plugins.txt`) along.
-- [ ] Open: the guide has nothing about Skyrim's Plugins view or SKSE yet.
+- [ ] Open: Skyrim from Steam has no mods: a game started through a loader can't have the folder DLL (`game-api/src/described.rs`,
+      `folder_dll`). The guide says "not yet" (`games/skyrim/`); change it there once it is built.
+- [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so).
+
+**The game guides** (`guide/games/`, the user's decision: the general pages are for every game and only use games as examples; what is
+one game's own is in that game's guide, each built the same: At a Glance, Your First Mod, its own pages, its problems and known issues)
+
+- [ ] Each game: do its "Your First Mod" step by step as a new user, and compare "At a Glance" with the app.
+- [ ] Skyrim: the menu texts of a marked plugin and of Load ... After, LOOT's take-over, the tools Add Tool... finds.
+- [ ] Cyberpunk 2077: a REDmod does nothing; the example in Who Wins in Archives.
 
 **Saving a mod list**
 

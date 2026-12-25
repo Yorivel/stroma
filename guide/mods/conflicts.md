@@ -39,10 +39,7 @@ Both have `road_wet.dds`.
 
 ## Files Inside Archives
 
-Some games pack mods' files into archives of their own, like Cyberpunk 2077's `.archive`. There the game's own order decides, not your list. Stroma shows these conflicts too:
-
-- **Let This Mod Win** — this mod's files win from now on
-- **Use the Game's Order** — takes that back
+Some games pack mods' files into archives of their own, and there the game's own rules decide, not your list. The **Conflicts** view shows these conflicts too, and a file's right-click menu changes who wins. How it works for your game is in its guide: see [Choose Your Game](../games/README.md).
 
 ## Compare Two Versions
 

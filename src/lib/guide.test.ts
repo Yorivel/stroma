@@ -81,7 +81,9 @@ describe("Stroma's own guide", () => {
     ['put back', 'play/clean-folder.md'],
     ['own saves', 'play/profiles.md'],
     ['separators', 'mods/mod-list.md'],
-    ['skse', 'games/skyrim.md'],
+    ['skse', 'games/skyrim/README.md'],
+    ['loot', 'games/skyrim/tools.md'],
+    ['redmod', 'games/cyberpunk-2077/frameworks.md'],
     ['shortcuts', 'setup/window.md'],
     ['backup', 'setup/storage.md'],
     ['premium', 'nexus/downloads.md'],
@@ -90,6 +92,16 @@ describe("Stroma's own guide", () => {
   ])('answers "%s" with %s among the first three', (typed, page) => {
     const first = findInGuide(typed).slice(0, 3);
     expect(first.map((r) => r.id.slice(GUIDE_ROW.length).split('#')[0])).toContain(page);
+  });
+
+  it("answers a game's name with its guide first", () => {
+    for (const [typed, folder] of [
+      ['skyrim', 'skyrim'],
+      ['cyberpunk', 'cyberpunk-2077'],
+      ['crimson', 'crimson-desert'],
+      ['witcher', 'the-witcher'],
+    ])
+      expect(findInGuide(typed, true)[0].id).toBe(`${GUIDE_ROW}games/${folder}/README.md`);
   });
 
   const files = findInGuide('').map((row) => row.id.slice(GUIDE_ROW.length));
@@ -128,6 +140,7 @@ describe("Stroma's own guide", () => {
     expect(way('README.md')).toEqual(['Guide']);
     expect(way('mods/README.md')).toEqual(['Guide', 'Mods']);
     expect(way('mods/conflicts.md')).toEqual(['Guide', 'Mods', 'Conflicts']);
+    expect(way('games/skyrim/plugins.md')).toEqual(['Guide', 'Skyrim Special Edition', 'Plugins']);
     expect(way('start/quick-setup.md')).toEqual(['Guide', 'Quick Setup']);
   });
 });

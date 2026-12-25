@@ -89,7 +89,9 @@ function fit(part: GuidePart, words: RegExp[]): { sum: number; named: boolean } 
   if (part.section && !named && !words.every((w) => w.test(part.text))) return null;
   // (of two that fit as well, the one that says more of it)
   const said = words.reduce((n, w) => n + part.text.split(w).length - 1, 0);
-  return { sum: sum + Math.min(said, 9) / 10, named };
+  // (a chapter's own page before those in it: a game's guide before its problems)
+  const chapter = named && !part.section && part.place.endsWith(`/${GUIDE_HOME}`) ? 1 : 0;
+  return { sum: sum + chapter + Math.min(said, 9) / 10, named };
 }
 
 /** The parts that fit what is typed, best first; a page once, by its best part. Nothing typed: every page. `few`: what is

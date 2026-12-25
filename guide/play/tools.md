@@ -45,5 +45,5 @@ Right-click a tool:
 {% endcontent-ref %}
 
 {% content-ref url="../games/README.md" %}
-[Your Games](../games/README.md)
+[Choose Your Game](../games/README.md)
 {% endcontent-ref %}
