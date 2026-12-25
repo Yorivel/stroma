@@ -153,10 +153,13 @@ describe('Downloads', () => {
   it('puts a mod a free account fetches before the one that needs it, once that is there', async () => {
     const at = host();
     const d = new Downloads(at);
-    await d.getFile(8, undefined, { name: 'Needed', before: [9] });
-    expect([d.arriving.length, d.awaited('lib/Alba', 8)?.place]).toEqual([0, undefined]);
+    const place = { above: null, group: null, before: [9] };
+    await d.getFile(8, undefined, { name: 'Needed', place });
+    expect(d.arriving[0].place).toEqual(place);
     at.current!.entries[0].nexusId = 9;
-    expect(d.awaited('lib/Alba', 8, true)?.place).toEqual({ above: { name: 'Alpha', separator: false }, group: null });
+    await d.getFile(8, undefined, { name: 'Needed', place });
+    expect(d.arriving.map((a) => a.place)).toEqual([{ above: { name: 'Alpha', separator: false }, group: null }]);
+    expect(d.awaited('lib/Alba', 8, true)?.place).toEqual(place); // (the core finds it, whichever profile is open)
     expect(d.awaited('lib/Alba', 8)).toBeUndefined();
   });
 

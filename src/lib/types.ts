@@ -541,6 +541,8 @@ export interface ListPlace {
   above: { name: string; separator: boolean } | null;
   /** The separator it is under (null: above the first). */
   group: string | null;
+  /** The Nexus Mods pages of the mods that need it: before the first of them that is in the list, else as above. */
+  before?: number[];
 }
 
 /** A mod on its way to a place in the list. */

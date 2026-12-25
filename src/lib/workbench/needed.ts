@@ -162,10 +162,11 @@ export class NeededMods {
   /** Installs them one after the other as one task; those that don't come in are named, and the others are installed. */
   async #install(into: Place, { what, modIds, place }: Wanting, files: { mod: Needed; fileId?: number }[]) {
     const host = this.#host;
+    // (once what needs them is in the list, they go before it)
+    const before = { above: null, group: null, ...place, before: modIds };
     if (!host.premium) {
       // (they come by link, each when it is downloaded there: what needs them is mostly in the list by then)
-      for (const { mod } of files)
-        await host.getFile(mod.modId, undefined, { into, name: mod.name, place, before: modIds });
+      for (const { mod } of files) await host.getFile(mod.modId, undefined, { into, name: mod.name, place: before });
       return;
     }
     const id = `needed:${into.target.game}:${files.map((f) => f.mod.modId).join(',')}`;
@@ -185,7 +186,7 @@ export class NeededMods {
           }
           try {
             const within = { id, tell: (_: string, share?: number | null) => show(share ?? 0) };
-            const done = await host.getFile(mod.modId, fileId, { into, name: mod.name, place, within });
+            const done = await host.getFile(mod.modId, fileId, { into, name: mod.name, place: before, within });
             for (const f of done?.failed ?? []) failed.push({ mod, fileId, why: f.reason });
           } catch (e) {
             failed.push({ mod, fileId, why: String(e) }); // (the others go on)
@@ -195,11 +196,7 @@ export class NeededMods {
       },
     );
     if (!failed.length) return;
-    // (by the time it is tried again what needs them is there: they still go before it)
-    const again = () => {
-      const now = placeBefore(host.current, into.target, modIds) ?? place;
-      void this.#install(into, { what, modIds, place: now }, failed);
-    };
+    const again = () => void this.#install(into, { what, modIds, place }, failed);
     host.notify(
       'warning',
       `${what} needs ${failed.length === 1 ? 'a mod' : `${failed.length} mods`} that couldn't be installed. ${failed

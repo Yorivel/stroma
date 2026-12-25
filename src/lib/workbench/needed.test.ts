@@ -64,7 +64,8 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
     operations: new Operations({ notifications: new NotificationsModel(), notify: () => {}, showOutput: () => {} }),
     premium,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
-    getFile: async (modId, fileId, { place, before }) => {
+    getFile: async (modId, fileId, { place }) => {
+      const { before } = place!;
       const where = place?.above ? ` before ${place.above.name}` : before ? ` before page ${before}` : '';
       log.push(`get ${modId} ${fileId}${where}`);
       if (fails) throw fails;
@@ -93,7 +94,11 @@ describe('What a new mod needs', () => {
       ['Four', false, 'optional'],
     ]);
     expect(questions[1]).toMatchObject({ title: 'Two', placeholder: 'Which file should be installed?' });
-    expect(log).toEqual(['set_mod_enabled {"names":["Six (off)"],"enabled":true}', 'get 3 30', 'get 2 21']);
+    expect(log).toEqual([
+      'set_mod_enabled {"names":["Six (off)"],"enabled":true}',
+      'get 3 30 before page 1',
+      'get 2 21 before page 1',
+    ]);
   });
 
   it('is left out where nothing is ticked, and Escape installs nothing at all', async () => {
@@ -126,7 +131,7 @@ describe('What a new mod needs', () => {
     // (SkyUI is installed by now)
     entries.push({ name: 'Tools', isSeparator: true }, { name: 'SkyUI', nexusId: 1 });
     retry();
-    await vi.waitFor(() => expect(log).toContain('get 3 30 before SkyUI'));
+    await vi.waitFor(() => expect(log).toContain('get 3 30 before page 1'));
   });
 
   it('opens the pages for a free account', async () => {

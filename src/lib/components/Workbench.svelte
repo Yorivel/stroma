@@ -923,7 +923,7 @@
       ...(loadAfter
         ? [
             {
-              label: `Load ${loadAfter.own} After ${loadAfter.winner}`,
+              label: `Load ${loadAfter.own} After ${loadAfter.winner}${loadAfter.cannot ? ` (${loadAfter.cannot})` : ''}`,
               disabled: isRunning || !!loadAfter.cannot,
               run: () => void edit('move_plugin_below', { name: loadAfter.own, below: loadAfter.winner }),
             },

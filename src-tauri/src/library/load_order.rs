@@ -55,6 +55,9 @@ pub struct Place {
     pub above: Option<EntryRef>,
     /// The separator it is under (none: above the first).
     pub group: Option<String>,
+    /// The Nexus Mods pages of the mods that need it: right before the first of them that is in the list, else as above.
+    #[serde(default)]
+    pub before: Vec<u64>,
 }
 
 /// Which parts of a mod with parts a profile uses (their folder names).
@@ -401,9 +404,21 @@ impl LoadOrder {
 
     /// Moves the mods `names` together to `place`: above the entry that was below it, or, with that one gone, to the end
     /// of its group (or the list's, with that gone too).
-    pub fn put_at(&mut self, names: &[&str], place: &Place) -> Result<()> {
+    /// `page`: a mod's page on Nexus Mods.
+    pub fn put_at(&mut self, names: &[&str], place: &Place, page: impl Fn(&str) -> Option<u64>) -> Result<()> {
         let moving: Vec<EntryRef> =
             names.iter().map(|&name| EntryRef { name: name.to_owned(), separator: false }).collect();
+        let needs_it = |name: &&str| {
+            !names.iter().any(|n| same_name(n, name)) && page(name).is_some_and(|page| place.before.contains(&page))
+        };
+        let mut mods = self.entries.iter().filter_map(|e| match e {
+            Entry::Mod { name, .. } => Some(name.as_str()),
+            Entry::Separator { .. } => None,
+        });
+        let first = if place.before.is_empty() { None } else { mods.find(needs_it) };
+        if let Some(first) = first.map(|name| EntryRef { name: name.to_owned(), separator: false }) {
+            return self.move_entries(&moving, Some(&first));
+        }
         let above = match &place.above {
             Some(above) if self.position(above).is_err() => place.group.as_deref().and_then(|group| self.after(group)),
             above => above.clone(),
@@ -702,6 +717,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_mod_needs_goes_before_it() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "New"]));
+        let place = |before: &[u64]| Place { above: None, group: None, before: before.to_vec() };
+        // (page 1 is of two mods, one of them the new one)
+        let page = |name: &str| [("B", 1), ("New", 1), ("C", 2)].iter().find(|(n, _)| *n == name).map(|(_, id)| *id);
+        let mods = |order: &LoadOrder| order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ");
+        order.put_at(&["New"], &place(&[2, 1]), page).unwrap();
+        assert_eq!(mods(&order), "A New B C", "before the first of them");
+        order.put_at(&["New"], &place(&[7]), page).unwrap();
+        assert_eq!(mods(&order), "A B C New", "none is there: where it was given");
+    }
+
+    #[test]
     fn what_is_new_goes_to_the_place_it_was_given() {
         let mut order = LoadOrder::default();
         order.sync(&folders(&["A", "B", "C", "New"]));
@@ -710,7 +739,9 @@ mod tests {
         let put = |above: Option<(&str, bool)>, group: Option<&str>| {
             let mut order = order.clone();
             let above = above.map(|(name, separator)| EntryRef { name: name.into(), separator });
-            order.put_at(&["New"], &Place { above, group: group.map(Into::into) }).unwrap();
+            order
+                .put_at(&["New"], &Place { above, group: group.map(Into::into), before: Vec::new() }, |_| None)
+                .unwrap();
             order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(put(Some(("B", false)), Some("X")), "A X New B Y C");

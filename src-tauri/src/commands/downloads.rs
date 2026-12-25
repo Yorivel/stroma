@@ -955,7 +955,8 @@ fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Opt
     }
     if let Some(place) = place {
         let names: Vec<&str> = changes.installed.iter().map(|m| &*m.name).collect();
-        order.put_at(&names, place)?;
+        let page = |name: &str| game.setup.mod_info(&FolderName::new(name).ok()?).nexus_id;
+        order.put_at(&names, place, page)?;
     }
     game.save_load_order(&order)
 }

@@ -133,8 +133,6 @@ export interface GetOptions {
   name?: string;
   /** Where in the profile's mod list it goes: the end unless given. */
   place?: ListPlace;
-  /** The pages of the mods that need it: it goes before the first of them that is in the list, whatever `place` says. */
-  before?: number[];
   /** A step of other work (a collection): a failure is thrown to it. */
   within?: Within;
   /** What it needs was asked about already. */
@@ -147,9 +145,7 @@ interface Awaited {
   modId: number;
   name: string;
   target: Target;
-  place?: ListPlace;
-  /** The pages of the mods that need it: before them, once they are there. */
-  before?: number[];
+  place: ListPlace;
 }
 
 const NO_UPDATES: Record<string, DownloadUpdate> = {};
@@ -512,7 +508,7 @@ export class Downloads {
    *  unless given. */
   async getFile(modId: number, fileId?: number, options: GetOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    const { into = this.openPlace(), replace, answers, within, name, place, before } = options;
+    const { into = this.openPlace(), replace, answers, within, name, place } = options;
     if (!into) return null;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
@@ -537,9 +533,9 @@ export class Downloads {
         asked: true,
       });
     }
-    if (place || before) {
+    if (place) {
       const called = this.#nameOf(game.id, modId) ?? name ?? 'A mod';
-      const waits = { game: game.id, modId, name: called, target, place, before };
+      const waits = { game: game.id, modId, name: called, target, place };
       this.#awaited = [...this.#awaited.filter((a) => a.game !== game.id || a.modId !== modId), waits];
     }
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
@@ -555,12 +551,12 @@ export class Downloads {
   awaited(game: string, modId: number, take = false): Awaited | undefined {
     const found = this.#awaited.find((a) => a.game === game && a.modId === modId);
     if (take) this.#awaited = this.#awaited.filter((a) => a !== found);
-    return found && { ...found, place: this.#placeOf(found) };
+    return found;
   }
 
-  /** Where in its profile's list one waited for goes, as the list is now. */
-  #placeOf = ({ target, place, before }: Awaited) =>
-    (before && placeBefore(this.#host.current, target, before)) ?? place;
+  /** Where in the open list one waited for shows: before what needs it, once that is there. */
+  #placeOf = ({ target, place }: Awaited) =>
+    (place.before && placeBefore(this.#host.current, target, place.before)) ?? place;
 
   #arriving = (target: Target, modId: number, name = 'A mod', place?: ListPlace) =>
     place && { profile: target.profile, name: this.#nameOf(target.game, modId) ?? name, place };
@@ -577,13 +573,11 @@ export class Downloads {
       if (awaited.some((a) => modIds?.includes(a.modId))) return []; // (its own row says it)
       return [{ ...arriving, ...this.#runningRow(o) }];
     });
-    const waits = awaited.flatMap((a) => {
-      const place = this.#placeOf(a);
-      if (!place) return []; // (at the end, as any download)
+    const waits = awaited.map((a) => {
       const runs = operations.all.find((o) => o.about?.game === a.game && o.about.modIds?.includes(a.modId));
       return {
         name: a.name,
-        place,
+        place: this.#placeOf(a),
         ...(runs && this.#runningRow(runs)),
         key: `${a.modId}`,
         detail: runs ? this.#runningRow(runs).detail : 'Waiting for the download from Nexus Mods',
