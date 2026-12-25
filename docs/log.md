@@ -44,6 +44,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Moving a plugin, release build:** the dot after about 0.1 s, the row after 0.2 s.
 - **Collections, passed:** into a new profile (11 mods), 20 optional mods asked one by one, cancelled, continued, finished without the rest.
   Not tried: the website's button, a newer revision. To think about: 20 questions one after the other could be one list with ticks.
+- **Read against the app:** all names in `setup/settings.md` are right. Corrected: "Duplicate Profile...", and that profiles can be seen side
+  by side (there is one group of tabs); the live Nexus page says so too and changes with the release.
+- **The Command Palette's order** is VS Code's (checked in its code): the ones used last first, the others by name.
 - **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
   in the Nexus Mods tab have the guide's words.
 
