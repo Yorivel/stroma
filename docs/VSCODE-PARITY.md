@@ -1227,8 +1227,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   and Choose Folder..., then a multi-select pick of the profiles, all ticked; the copy is a progress notification.
 - Differs: it copies files, so the second pick's title says how many mods and how much, and the end names what needs
   fixing or couldn't be copied. A game just added is asked about when one of them has mods for it.
-- Left out, as Stroma has nothing they could go into: Vortex's single files that another mod should win, plugin orders
-  (Skyrim's `plugins.txt`), and Mod Organizer 2's saves per profile.
+- Left out, as Stroma has nothing they could go into: Vortex's single files that another mod should win, and
+  Mod Organizer 2's saves per profile.
 
 ## A game whose files were changed
 

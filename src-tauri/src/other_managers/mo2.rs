@@ -6,6 +6,7 @@
 //!   usual `mods`, `profiles`, `overwrite`.
 //! - `profiles\<name>\modlist.txt`: a line per mod, the one that wins first: `+` on, `-` off, `*` the game's own. A name
 //!   that ends in `_separator` is a heading.
+//! - `profiles\<name>\plugins.txt`: the order of a game's plugin files, as the game reads it.
 //! - `mods\<name>\`: the files, with a `meta.ini` ([`crate::library::meta_ini`]).
 //! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
 
@@ -84,7 +85,8 @@ pub fn read(dir: &Path) -> Result<Setup> {
             }
             lines.push(Line::Mod(folder.clone(), on));
         }
-        profiles.push(OtherProfile { name, lines });
+        let plugin_list = Some(profiles_dir.join(&name).join("plugins.txt"));
+        profiles.push(OtherProfile { name, lines, plugin_list });
     }
     if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
         let name = "Overwrite (Mod Organizer 2)".to_owned();

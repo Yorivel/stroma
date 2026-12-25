@@ -17,8 +17,9 @@ When you add a game that one of them has mods for, Stroma offers this by itself.
 | Comes along                                                    | Doesn't                                      |
 | -------------------------------------------------------------- | -------------------------------------------- |
 | The mods, with their versions, Nexus Mods pages and your notes | Vortex's choices for single files            |
-| Your profiles: their order, separators, and what is on         | The order of plugins                         |
-| Mod Organizer 2's Overwrite folder, as a mod                   | Mod Organizer 2's own saves for each profile |
+| Your profiles: their order, separators, and what is on         | Mod Organizer 2's own saves for each profile |
+| The order of plugins, and which are on                         |                                              |
+| Mod Organizer 2's Overwrite folder, as a mod                   |                                              |
 
 {% hint style="info" %}
 **The mods are copied**, so you need room for a second set. Stroma says how much before it starts, and stops you if it won't fit. Did you cancel halfway? Import again: only what is missing gets copied.

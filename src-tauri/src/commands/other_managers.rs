@@ -158,7 +158,9 @@ pub async fn import_setup(
         let setup = others::read(&at)?;
         log::info!("import: {} mods of {} ({})", setup.mods.len(), setup.at.manager.name(), setup.at.dir.display());
         let id = managed.id.to_string();
-        let target = Target { game: &managed.setup, judge, stop: &task.1, turn: &|| alone(&id) };
+        let own = judge.plugin.and_then(|p| p.plugin_files());
+        let plugin_list = own.map_or_default(|files| crate::profile_folders::real(files.list));
+        let target = Target { game: &managed.setup, judge, plugin_list, stop: &task.1, turn: &|| alone(&id) };
         let imported = others::bring_in(&setup, &target, &profiles, &mut progress_to(progress))?;
         log::info!(
             "import: {} mods copied, {} there already, {} failed, {} profiles",

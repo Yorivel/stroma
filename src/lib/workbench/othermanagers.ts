@@ -41,6 +41,8 @@ export interface ImportDone {
   toFix: string[];
   failed: [string, string][];
   profiles: string[];
+  /** Those of the profiles whose order of plugins couldn't be found. */
+  unsorted: string[];
   main: string | null;
   stopped: boolean;
   deployed: boolean;
@@ -206,6 +208,13 @@ export class OtherManagers {
         { label: 'Import Again', run: again },
       );
     }
+    if (done.unsorted.length)
+      host.notify(
+        'warning',
+        `${setup.manager}'s order of plugins for ${done.unsorted.map((p) => `'${p}'`).join(', ')} wasn't found.`,
+        'Your plugins are there, in the order of their mods. Check it in the Plugins view, or let a tool such as LOOT sort them.',
+        open[0],
+      );
     if (done.deployed)
       host.notify(
         'warning',

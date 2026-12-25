@@ -35,6 +35,7 @@ const done = {
   already: 0,
   toFix: [],
   failed: [],
+  unsorted: [],
   profiles: ['Default'],
   main: 'Default',
   stopped: false,
@@ -101,14 +102,14 @@ describe('Import from Another Mod Manager', () => {
 
   it('names what failed, and that Vortex still has its mods in the game', async () => {
     const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: plan });
-    core.done = { ...done, failed: [['B', 'in use'], ['C', 'gone']], toFix: ['A'], deployed: true }; // prettier-ignore
+    core.done = { ...done, failed: [['B', 'in use'], ['C', 'gone']], toFix: ['A'], unsorted: ['Default'], deployed: true }; // prettier-ignore
     await others.start();
     quick[0].onpick?.(quick[0].items![0]);
     await settle();
     quick[1].onaccept?.(quick[1].items!);
     await settle();
-    expect(told.map((t) => t[0])).toEqual(['warning', 'error', 'warning']);
+    expect(told.map((t) => t[0])).toEqual(['warning', 'error', 'warning', 'warning']);
     expect(told[1][1]).toContain("'B', and 1 other mod");
-    expect(told[2][1]).toContain('twice');
+    expect(told[3][1]).toContain('twice');
   });
 });

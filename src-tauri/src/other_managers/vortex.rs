@@ -8,6 +8,9 @@
 //! - `settings.mods.installPath.<game>`: the staging folder, when it isn't `<Vortex>\<game>\mods`.
 //! - `settings.gameMode.discovered.<game>.path`: the game's folder.
 //! - `settings.profiles.lastActiveProfile.<game>`: the profile in use.
+//!
+//! `<Vortex>\<game>\profiles\<id>\plugins.txt` is a profile's order of the game's plugin files, put there when another
+//! profile is switched to; the one in use has its order in the game's own list.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -154,7 +157,10 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
         if active.as_ref() == Some(id) {
             main = Some(name.clone());
         }
-        profiles.push(OtherProfile { name, lines });
+        // (a folder's name, never a way out of it)
+        let own = crate::files::FolderName::new(id).ok();
+        let plugin_list = own.map(|id| base.join(game).join("profiles").join(id).join("plugins.txt"));
+        profiles.push(OtherProfile { name, lines, plugin_list });
     }
     (!mods.is_empty() && !profiles.is_empty()).then(|| Setup {
         at: SetupRef { manager: Manager::Vortex, dir: base.to_owned(), game: game.to_owned() },
