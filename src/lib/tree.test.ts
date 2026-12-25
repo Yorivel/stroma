@@ -440,6 +440,11 @@ describe('changedBetween', () => {
     expect(names([a, b, c, d], [d, a, b, c])).toEqual(['D']);
     expect(names([a, b, c, d], [a, c, d, b])).toEqual(['B']);
     expect(names([a, b, c, d], [c, d, a, b])).toEqual(['C', 'D']);
+    // (picked apart, dragged together above others, and back)
+    const [x, y, z] = ['X', 'Y', 'Z'].map(mod);
+    expect(names([b, d, x, y, z, a, c], [x, y, z, a, b, c, d])).toEqual(['B', 'D']);
+    expect(names([x, y, z, a, b, c, d], [b, d, x, y, z, a, c])).toEqual(['B', 'D']);
+    expect(names([a, b], [a, b])).toEqual([]);
     expect(names([a, b], [a, { ...b, enabled: false }])).toEqual(['B']);
     expect(names([a, b], [a, sep('X'), b])).toEqual(['X']);
     expect(names([a, sep('X'), b], [a, b])).toEqual([]);

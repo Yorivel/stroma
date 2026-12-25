@@ -492,7 +492,13 @@ pub fn mod_name(archive: &Path, page: Option<&str>) -> Result<FolderName> {
     let stem = archive.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
     let found = crate::nexus::lookup::offline(archive);
     let (own, version) = found.map_or((None, None), |f| (f.file_name, f.file_version));
-    let name = without_version(own.as_deref().unwrap_or(&stem), version.as_deref());
+    // Some authors name the file on its page with the ending too ("mod_settings_v0.2.21.zip").
+    let own = own.as_deref().unwrap_or(&stem);
+    let own = own
+        .rsplit_once('.')
+        .filter(|(_, e)| ARCHIVES.iter().any(|a| a.eq_ignore_ascii_case(e)))
+        .map_or(own, |(n, _)| n);
+    let name = without_version(own, version.as_deref());
     let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     page.filter(|page| letters(page) == letters(&name))
         .and_then(|page| FolderName::new(page).ok())
@@ -1210,6 +1216,7 @@ mod tests {
             ("Auto Mount for 6.00.01 4553 1.0.5 2026-12-01T11-24Z yz2XUgZbq.zip", "Auto Mount for 6.00.01"),
             ("Clean Death-495-1-4-1779441223.zip", "Clean Death"),
             ("Cool_Mod_v1.2b.zip", "Cool_Mod"),
+            ("mod_settings_v0.2.21.zip-4885-0-2-21-1752938049.zip", "mod_settings"),
             ("Witcher 3.zip", "Witcher 3"),
             ("1.0.zip", "1.0"),
         ] {

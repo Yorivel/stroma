@@ -482,20 +482,30 @@ export function indexAt(entries: Entry[], { above, group }: ListPlace): number {
   return entries.some((e) => e.isSeparator && e.name === group) ? groupEnd(entries, group) : entries.length;
 }
 
-/** The entries that are new in `after`, moved there or switched on or off: what an undo changed. Of a block that moved past
- *  others, the shorter of the two. */
+/** The entries that are new in `after`, moved there or switched on or off: what an undo changed. Moved are the fewest
+ *  that explain the new order: all but the longest run of entries still in their old order (mods picked apart and
+ *  dragged together go back to places apart). Of two blocks as long, the one now above. */
 export function changedBetween(before: Entry[], after: Entry[]): Entry[] {
-  const was = new Map(before.map((e) => [keyOf(e), e]));
-  const is = new Set(after.map(keyOf));
+  const was = new Map(before.map((e, at) => [keyOf(e), { at, enabled: e.enabled }]));
   const other = after.filter((e) => was.get(keyOf(e))?.enabled !== e.enabled || !was.has(keyOf(e)));
   if (other.length) return other;
-  const old = before.map(keyOf).filter((key) => is.has(key));
-  const now = after.map(keyOf);
-  const from = now.findIndex((key, i) => key !== old[i]);
-  if (from < 0) return [];
-  const to = now.findLastIndex((key, i) => key !== old[i]) + 1;
-  const at = now.indexOf(old[from], from);
-  return at - from <= to - at ? after.slice(from, at) : after.slice(at, to);
+  const old = after.map((e) => was.get(keyOf(e))!.at);
+  // (patience sorting: `ends[n]` is where the best run of n + 1 ends, `previous` the entry before each in its run)
+  const ends: number[] = [];
+  const previous: (number | undefined)[] = [];
+  for (const [i, at] of old.entries()) {
+    let [low, high] = [0, ends.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (old[ends[middle]] < at) low = middle + 1;
+      else high = middle;
+    }
+    previous[i] = ends[low - 1];
+    ends[low] = i;
+  }
+  const kept = new Set<number>();
+  for (let i = ends.at(-1); i !== undefined; i = previous[i]) kept.add(i);
+  return after.filter((_, i) => !kept.has(i));
 }
 
 /** The place at `to` in the load order, by its neighbours. */
