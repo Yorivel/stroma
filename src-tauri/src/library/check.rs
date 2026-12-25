@@ -269,14 +269,18 @@ mod tests {
         assert_eq!((on, left), (vec!["Beside".to_owned()], Vec::<String>::new()));
     }
 
-    /// What a real library's mods come to: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the game's. Only
-    /// reads. And `STROMA_ARCHIVES`, a folder of archives: what installing each would come to.
+    /// What a real library's mods come to: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the game's,
+    /// `STROMA_PLUGIN` its Steam number (Crimson Desert's else). Only reads. And `STROMA_ARCHIVES`, a folder of archives:
+    /// what installing each would come to, a line of JSON each, with the files the game would have no use for where they
+    /// end up.
     #[test]
     #[ignore = "reads a real library"]
     fn real_mods() {
         let var = |name: &str| std::env::var(name).ok().map(PathBuf::from);
         let game = var("STROMA_GAME");
-        let judge = Judge { game: game.as_deref(), ..JUDGE };
+        let plugin =
+            std::env::var("STROMA_PLUGIN").ok().map(|id| crate::plugins::for_steam(id.parse().unwrap()).unwrap());
+        let judge = Judge { game: game.as_deref(), plugin: plugin.or(JUDGE.plugin) };
         if let Some(dir) = var("STROMA_LIBRARY") {
             let setup = GameSetup::at(dir);
             let start = std::time::Instant::now();
@@ -295,24 +299,25 @@ mod tests {
                 continue;
             }
             let start = std::time::Instant::now();
-            let name = file.file_name().unwrap().to_string_lossy().into_owned();
-            match setup.stage(&file, judge, crate::library::install::Unpacker::default(), None) {
-                Ok(mut staged) => {
-                    let (took, again) = (start.elapsed(), std::time::Instant::now());
-                    let layout = staged.layout().clone();
-                    staged.lay_out(&layout, judge).unwrap();
-                    println!("{took:?}, laid out again in {:?}", again.elapsed());
-                    let look = staged.look();
-                    let trouble = look.trouble.as_ref().map(|t| &t.why);
-                    println!(
-                        "{name}: [{}] {} used, {trouble:?}, {:?}",
-                        staged.layout().root,
-                        look.used,
-                        start.elapsed()
-                    );
+            let archive = file.file_name().unwrap().to_string_lossy().into_owned();
+            let line = match setup.stage(&file, judge, crate::library::install::Unpacker::default(), None) {
+                Ok(staged) => {
+                    let (look, root) = (staged.look(), staged.root());
+                    let mut dead = Vec::new();
+                    let _ = walk(&root, "", &[], &mut |path, file| {
+                        if matches!(judge.plugin.unwrap().uses(path, file, judge.game), Use::Elsewhere | Use::Broken(_))
+                        {
+                            dead.push(path.to_owned());
+                        }
+                        ControlFlow::Continue(())
+                    });
+                    serde_json::json!({ "archive": archive, "root": staged.layout().root, "used": look.used,
+                        "some": look.some, "trouble": look.trouble, "dead": dead, "installer": staged.question().is_some(),
+                        "ms": u64::try_from(start.elapsed().as_millis()).unwrap() })
                 }
-                Err(e) => println!("{name}: {e}"),
-            }
+                Err(e) => serde_json::json!({ "archive": archive, "error": e.to_string() }),
+            };
+            println!("{line}");
         }
     }
 }

@@ -20,7 +20,16 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   another (missing, off, in the wrong order), compatibility patches (last, and with one of their mods missing; chosen in an installer),
   and a whole list with mods turned off, updated, removed and undone. Repair the general rule behind each failure, with a test; report per game what
   worked, what was repaired and what is open. Then steps 4 and 5, then a review of the branch. No merge or release without the user.
-- **Not tried for Skyrim:** its main menu and playing, an SKSE that doesn't fit the game's version, ENB.
+- **The mod round, so far:** the sample is chosen from Nexus's most endorsed mods and, for Skyrim, from large collections (real mod
+  lists), as the user asked. Nexus tells what is in each archive without a download (`modFileContents`), so the rules are first tried on
+  the lists (test `real_mods` in `library/check.rs`, `STROMA_PLUGIN`, `STROMA_ARCHIVES`), then on downloads. One request at a time: two
+  at once were refused (429). No result yet, nothing installed yet.
+- **Next:** those lists for all four games, what they show repaired, then downloads, clashes, requirements and patches.
+- **Waits for the user:** what an install does about required mods that are missing (issue, `needs-user`); until then the recommended way is built.
+- **The Plugins view, checked after building (ux-pass):** 304 plugins, keyboard only, Escape in a drag, menus on every kind of row, a
+  damaged plugin, undo, the empty list, the checker: no fault of its own.
+- **Not tried for Skyrim:** its main menu and playing, an SKSE that doesn't fit the game's version, ENB, the Plugins view when
+  the plugins can't be read.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
 - **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
