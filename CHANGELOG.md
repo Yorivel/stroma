@@ -216,6 +216,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Import Backup... works for a game that was removed with its downloads kept: the backup goes in beside them. It said that the game's folder already exists
 - Two open files of the same name (two mods' settings.ini) both show: the second one's tab stayed empty
 - A file from Windows that isn't an archive, held over the mod list, says that Stroma installs .zip, .7z and .rar archives. It said "From another game"
+- A long path in a notification goes on in the next line instead of running out of it
 
 ## [0.50.0] - 2026-12-22
 

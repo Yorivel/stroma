@@ -544,6 +544,7 @@
     flex: 1;
     min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere; /* (a path has nowhere to break; VS Code cuts its one line off, this shows all of it) */
     user-select: text;
   }
   /* The toolbar shows while the toast is hovered or focused, always with buttons (notificationsList.css:78-88). */
