@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('#lib/tauri.ts', () => ({ choose: async () => core.choice, confirm: async () => false }));
 
 import { FileTabs } from './filetabs.svelte';
+import { leaveTexts } from './texts';
 import type { Game, Tab, TextView } from '#lib/types.ts';
 
 /** `answers`: the core's, by command. */
@@ -73,7 +74,7 @@ describe('the file tabs', () => {
     files.inMod('l/G', 'Old', 'a.ini', 'a.ini');
     files.inMod('l/G', 'Other', 'b.ini', 'b.ini');
     const id = 'file:mod:l/G:Old:a.ini';
-    const editor = { save: async () => true };
+    const editor = { save: async () => true, revert: async () => {} };
     files.dirty[id] = true;
     files.editors[id] = editor;
     const { key } = files.tabs[id];
@@ -133,15 +134,15 @@ describe('the file tabs', () => {
       ['save_editor_file', { file: { kind: 'game', game: 'l/G' }, text: 'x = 1', encoding: 'utf-8', stamp: 'stamp-1' }],
     ]);
     expect(refreshed).toEqual(['games']);
-    expect(await files.canClose(Object.keys(files.tabs))).toBe(true); // (nothing changed)
+    expect(await leaveTexts(files.unsavedTexts(Object.keys(files.tabs)))).toBe(true); // (nothing changed)
     files.dirty['file:game:l/G'] = true;
     const saves: string[] = [];
-    files.editors['file:game:l/G'] = { save: async () => (saves.push('saved'), true) };
-    expect(await files.canClose(Object.keys(files.tabs))).toBe(true);
+    files.editors['file:game:l/G'] = { save: async () => (saves.push('saved'), true), revert: async () => {} };
+    expect(await leaveTexts(files.unsavedTexts(Object.keys(files.tabs)))).toBe(true);
     expect(saves).toEqual(['saved']);
     core.choice = null; // (the question closed)
-    expect(await files.canClose(['file:game:l/G'])).toBe(false);
-    expect(await files.canClose(['home'])).toBe(true);
+    expect(await leaveTexts(files.unsavedTexts(['file:game:l/G']))).toBe(false);
+    expect(await leaveTexts(files.unsavedTexts(['home']))).toBe(true);
   });
   it('opens a mod’s text file editable, read and saved as its mod window does', async () => {
     const { files, opened } = host();

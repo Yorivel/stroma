@@ -40,6 +40,8 @@ pub struct Settings {
     pub update_title_bar: bool,
     /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
     pub notifications_position: NotificationsPosition,
+    /// A mod list's changes are saved as they are made (VS Code's `files.autoSave`, for mod lists).
+    pub auto_save_mod_lists: bool,
     /// A mod just installed is on in the profile it was installed in.
     pub enable_new_mods: bool,
     /// The window is locked while a game runs (`GameRunning.svelte`).
@@ -67,6 +69,7 @@ impl Default for Settings {
             update_show_outdated_build_reminder: true,
             update_title_bar: true,
             notifications_position: NotificationsPosition::default(),
+            auto_save_mod_lists: false,
             enable_new_mods: true,
             lock_while_running: true,
             game_notice: true,
@@ -402,6 +405,16 @@ pub const LIST: &[SettingInfo] = &[
         description: "Show the update indicator in the title bar.",
         kind: Kind::Bool,
         set_by: "",
+    },
+    SettingInfo {
+        key: "auto-save-mod-lists",
+        category: "Mods",
+        title: "Auto Save",
+        description:
+            "Saves every change to a mod list at once. When off, a dot on its tab shows changes that aren't saved \
+                      yet: Ctrl+S saves them, and so does launching the game.",
+        kind: Kind::Bool,
+        set_by: "File > Auto Save Mod Lists turns it on and off.",
     },
     SettingInfo {
         key: "enable-new-mods",

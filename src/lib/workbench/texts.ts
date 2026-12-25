@@ -33,11 +33,26 @@ export async function saveText(
 export interface UnsavedTexts {
   names: string[];
   save: () => Promise<boolean>;
+  /** Gives the changes up, for those kept beyond the window (mod lists); whether they are. */
+  discard?: () => Promise<boolean>;
+}
+
+/** Several of them, for one question. */
+export function joined(all: UnsavedTexts[]): UnsavedTexts {
+  const each = async (work: (of: UnsavedTexts) => Promise<boolean> | undefined) => {
+    for (const of of all) if ((await work(of)) === false) return false;
+    return true;
+  };
+  return {
+    names: all.flatMap((of) => of.names),
+    save: () => each((of) => of.save()),
+    discard: () => each((of) => of.discard?.()),
+  };
 }
 
 /** Files with changes about to go (`names`): saved (`saveAll`, whether they all were) or given up, as the user says.
  *  Whether they can go. */
-export async function leaveTexts({ names, save }: UnsavedTexts): Promise<boolean> {
+export async function leaveTexts({ names, save, discard }: UnsavedTexts): Promise<boolean> {
   if (!names.length) return true;
   const one = names.length === 1;
   const choice = await choose(
@@ -48,5 +63,6 @@ export async function leaveTexts({ names, save }: UnsavedTexts): Promise<boolean
     [one ? '&Save' : '&Save All', "Do&n't Save"],
     'warning',
   );
-  return choice !== null && (choice !== 0 || (await save()));
+  if (choice === null) return false;
+  return choice === 0 ? save() : ((await discard?.()) ?? true);
 }

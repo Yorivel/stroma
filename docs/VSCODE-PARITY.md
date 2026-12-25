@@ -1281,6 +1281,16 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
+- Mod lists as documents (the user's wish, 2026-12-25; `library/saved_order.rs`, `workbench/modlists.ts`): VS Code's text files. What
+  Undo covers is a change (order, on and off, separators, parts, winners, ignored conflicts): the tab's dot, Save (Ctrl+S), Save All
+  (Ctrl+K S), Revert File, the question before the tab closes; undone back to the saved list it is clean again. Launching saves first
+  (`debug.saveBeforeStart`). Stroma's differences:
+  - Closing Stroma asks too, where VS Code's hot exit brings the changes back without a word (`files.hotExit`): a game started from Steam
+    meanwhile would play another list than the one last seen. After a crash they do come back, with the dot.
+  - What does something to the disk is done at once and is in the saved list too, as VS Code's Explorer: installing (a collection's order
+    included), renaming, deleting.
+  - A list changed from another view while no tab has it open is saved at once: there is no tab for a dot.
+  - Auto Save is for mod lists alone (`auto-save-mod-lists`), off as `files.autoSave` is.
 - Get Started (`GetStarted.svelte`, `workbench/getstarted.svelte.ts`; the user's choice of two mockups, `docs/mockups/get-started.html`,
   2026-12-25): VS Code's walkthrough page (`contrib/welcomeGettingStarted`): steps at the left, one open at a time, a circle that
   becomes a tick, the open step's picture at the right. Opened after the onboarding on a first start without games, and by Help > Get

@@ -118,7 +118,7 @@
   }
 
   /** Reads the file again, what was typed given up (Revert File). */
-  async function revert() {
+  export async function revert() {
     const fresh = await readAgain();
     if (!fresh || !model) return;
     view = fresh;
@@ -150,9 +150,6 @@
       e.preventDefault();
       return diff.goToDiff(e.shiftKey ? 'previous' : 'next'); // (diffEditor.commands.ts)
     }
-    if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
-    e.preventDefault();
-    void save();
   }
 </script>
 

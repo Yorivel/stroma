@@ -423,7 +423,11 @@ impl ManagedGame {
             }
             let Ok(profile) = setup.existing_profile(&profile) else { return };
             match setup.load_order(&profile) {
-                Ok((order, _)) => crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin),
+                Ok((now, _)) => {
+                    // (a start outside Stroma plays the list as it was saved)
+                    let order = setup.saved_beside(&profile, &now).unwrap_or(now);
+                    crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin);
+                }
                 Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
             }
         });
@@ -522,6 +526,11 @@ impl ManagedGame {
     /// Saves the active profile's load order.
     pub fn save_load_order(&self, order: &LoadOrder) -> Result<()> {
         self.setup.save_load_order(&self.profile, order)
+    }
+
+    /// Saves the changes to the active profile's mod list.
+    pub fn save_mod_list(&self) -> Result<()> {
+        self.setup.save_changes(&self.profile)
     }
 
     /// Works on `profile` (it must exist) without making it the one in use: a tab showing another profile than

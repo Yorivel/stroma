@@ -98,7 +98,8 @@
   import OutputView from '#lib/components/OutputView.svelte';
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
-  import { leaveTexts } from '#lib/workbench/texts.ts';
+  import { ModLists } from '#lib/workbench/modlists.ts';
+  import { joined, leaveTexts } from '#lib/workbench/texts.ts';
   import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
@@ -354,6 +355,7 @@
     'update-title-bar': true,
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
+    'auto-save-mod-lists': false,
     'enable-new-mods': true,
     'lock-while-running': true,
     'game-notice': true,
@@ -717,10 +719,12 @@
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
         // (one question for all of them: a Cancel leaves everything as it is)
-        const texts = [await modWindow.unsavedTexts(), fileTabs.unsavedTexts()];
-        const names = texts.flatMap((t) => t.names);
-        const save = async () => (await texts[0].save()) && (await texts[1].save());
-        if (!(await leaveTexts({ names, save }))) return e.preventDefault();
+        const texts = [
+          await modWindow.unsavedTexts(),
+          fileTabs.unsavedTexts(),
+          modLists.unsavedTexts(Object.keys(views)),
+        ];
+        if (!(await leaveTexts(joined(texts)))) return e.preventDefault();
         if (!(await leaveRunning(operations.all))) return e.preventDefault();
         if (!(await editsEnded())) return e.preventDefault();
         await saveUi();
@@ -1577,6 +1581,8 @@
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
+    // (no tab has it open, none can show the dot: saved at once)
+    if (view?.unsaved && !isOpen(tab)) void modLists.save([tab]);
     if (view && tab !== profileTab) await takeView(view);
     if (view) followMods(command, args, target.game);
     // (some may be gone, or have moved, before the one that couldn't)
@@ -1587,6 +1593,27 @@
     }
     return view;
   }
+
+  // --- The mod lists as documents (lib/workbench/modlists.ts): a dot while there are changes, Save, the question at closing
+  const modLists = new ModLists({
+    get views() {
+      return views;
+    },
+    change: (command, target) => edit(command, {}, target),
+  });
+  $effect(() => {
+    void Object.values(views).map((v) => v.unsaved);
+    void tabs;
+    untrack(() => {
+      const next = modLists.dotted(tabs);
+      if (next !== tabs) tabs = next;
+    });
+  });
+  // (switched on, it saves what isn't yet: VS Code's Auto Save)
+  const autoSaves = $derived(settings['auto-save-mod-lists']);
+  $effect(() => {
+    if (autoSaves) untrack(() => void modLists.save(Object.keys(views)));
+  });
 
   /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
   function followMods(command: string, args: Record<string, unknown>, game: string) {
@@ -1937,6 +1964,10 @@
     // (Get Started's last step: its mods are in the game)
     if (!explained.includes('launch') && now.some((r) => r.modded && !r.tool && r.arrived))
       explained = [...explained, 'launch'];
+    // (launching saved its mod list: read again, since a start outside Stroma didn't)
+    for (const { game, profile } of now)
+      if (profile && modLists.isUnsaved(profileTabId(game, profile)))
+        void call<GameView>('game_view', { game, profile }).then((view) => view && takeView(view));
     runs = now;
     unlocked = unlocked.filter((id) => now.some((r) => r.game === id));
   }
@@ -3745,6 +3776,11 @@
   });
 
   const clickOnce = oneButton();
+  /** Before what has the focus sees the key. */
+  function chordKey(e: KeyboardEvent) {
+    if (!dispatcher.waiting) return;
+    if (dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)) e.stopPropagation();
+  }
   function windowKey(e: KeyboardEvent) {
     if (dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)) return;
     if (!e.defaultPrevented && pressOf(e) === 'ctrl+a' && selectAllHere()) e.preventDefault();
@@ -4455,6 +4491,40 @@
       enabled: () => modal === 'keybindings' && !!keybindingsEditor?.canAdd(),
       run: () => keybindingsEditor?.addToSelected(),
     },
+    // (fileCommands.ts, fileActions.contribution.ts: a file's tab or a mod list's)
+    {
+      id: 'save',
+      label: 'File: Save',
+      menuLabel: 'Save',
+      keys: ['Ctrl+S'],
+      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([activeTab])),
+    },
+    {
+      id: 'save-all',
+      label: 'File: Save All',
+      menuLabel: 'Save All',
+      keys: ['Ctrl+K S'],
+      enabled: () => tabs.some((t) => t.dirty),
+      run: async () => {
+        const ids = tabs.map((t) => t.id);
+        await joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]).save();
+      },
+    },
+    {
+      id: 'revert',
+      label: 'File: Revert File',
+      menuLabel: 'Revert File',
+      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([activeTab])),
+    },
+    {
+      id: 'auto-save-mod-lists',
+      label: 'File: Toggle Auto Save of Mod Lists', // (workbench.action.toggleAutoSave)
+      menuLabel: 'Auto Save Mod Lists',
+      checked: () => settings['auto-save-mod-lists'],
+      run: () => void changeSetting('auto-save-mod-lists', !settings['auto-save-mod-lists']),
+    },
     {
       id: 'settings-file',
       label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)", in its own editor)
@@ -4626,7 +4696,13 @@
       '-',
       'import-setup',
       '-',
+      'save',
+      'save-all',
+      '-',
+      'auto-save-mod-lists',
       submenu('Preferences', preferences),
+      '-',
+      'revert',
       '-',
       'exit',
     ]),
@@ -4725,7 +4801,12 @@
   );
 </script>
 
-<svelte:window onclickcapture={clickOnce} onkeydown={windowKey} bind:innerWidth={windowWidth} />
+<svelte:window
+  onclickcapture={clickOnce}
+  onkeydowncapture={chordKey}
+  onkeydown={windowKey}
+  bind:innerWidth={windowWidth}
+/>
 
 <Notifications
   bind:this={notificationsView}
@@ -5222,7 +5303,7 @@
             dropPart="editor"
             {tabActions}
             onnew={newTab}
-            canClose={(ids) => fileTabs.canClose(ids)}
+            canClose={(ids) => leaveTexts(joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]))}
             onclosed={(gone) =>
               (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
           >

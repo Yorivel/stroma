@@ -62,7 +62,7 @@ impl History {
 }
 
 /// `now` with the change from `from` to `to` made: what else was changed since stays.
-fn turned(now: &LoadOrder, from: &LoadOrder, to: &LoadOrder) -> LoadOrder {
+pub(super) fn turned(now: &LoadOrder, from: &LoadOrder, to: &LoadOrder) -> LoadOrder {
     let find = |order: &LoadOrder, entry: &Entry| order.entries.iter().find(|e| e.key() == entry.key()).cloned();
     let mut order = to.clone();
     let mut gone = Vec::new();

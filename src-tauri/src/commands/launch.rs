@@ -161,6 +161,7 @@ pub async fn launch_game(
             };
             // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
             let _alone = alone(&managed.id.to_string());
+            managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
             let (order, _) = managed.load_order()?;
             let dll = plugin.folder_dll();
             let by_exe = matches!(plugin.start(), Start::Exe { .. });

@@ -623,6 +623,8 @@ export interface GameView {
   /** Whether the profile's last change can be undone, and one that was made again. */
   canUndo: boolean;
   canRedo: boolean;
+  /** Whether the profile's mod list has changes that aren't saved. */
+  unsaved: boolean;
 }
 
 /** A game on the Home page (core: commands::HomeGame). */
@@ -996,6 +998,7 @@ export interface SettingValues {
   'update-title-bar': boolean;
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
+  'auto-save-mod-lists': boolean;
   'enable-new-mods': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;

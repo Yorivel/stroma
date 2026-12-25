@@ -15,6 +15,8 @@ Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it la
 | **On**  | plays the mods of its main profile |
 | **Off** | plays without mods                 |
 
+It plays the mod list as you last saved it. A dot on the list's tab means there are changes to save with `Ctrl+S`.
+
 {% hint style="info" %}
 **The main profile, not the one you looked at last.** Its name is on the game's card on Home. Right-click another profile and choose **Set as Main Profile** to change it.
 {% endhint %}

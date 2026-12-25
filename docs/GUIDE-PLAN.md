@@ -67,6 +67,15 @@ followed once **as the page says it**, in the build that is going to be released
       pictures.
 - [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
 
+**Saving a mod list**
+
+- [ ] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
+      Stroma.
+- [ ] With unsaved changes: start the game from Steam (Mods Outside Stroma on) and see the saved list; Launch Profile saves and plays the
+      new one, and the dot goes.
+- [ ] With unsaved changes: install, rename and delete a mod, then Don't Save. The list is as before, those three stay done.
+- [ ] End Stroma in the Task Manager with unsaved changes: they are back at the next start, with the dot.
+
 **Your games**
 
 - [ ] `games/crimson-desert.md`: an ASI plugin without a loader, two JSON mods on one file, modules and variants.
