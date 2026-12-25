@@ -53,7 +53,10 @@
     (
       box.querySelector<HTMLElement>('input') ??
       buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)') ??
-      buttonRow.querySelector<HTMLElement>('button')
+      // (nothing to confirm yet: the first choice; a button that is off can't have the focus, nor hear Escape)
+      box.querySelector<HTMLElement>('[role="radio"][tabindex="0"], [role="checkbox"]') ??
+      buttonRow.querySelector<HTMLElement>('button:not(:disabled)') ??
+      box
     )?.focus();
     return () => {
       delete document.documentElement.dataset.modal;

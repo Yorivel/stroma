@@ -228,8 +228,8 @@
       </div>
     </div>
     <div class="count" role="status">
-      Step {Math.min(at, now.steps.length - 1) + 1} of {now.steps.length}{#if nothing}. Nothing is chosen that has
-        files: there is nothing to install{/if}
+      Step {Math.min(at, now.steps.length - 1) + 1} of {now.steps.length}{#if nothing}. Nothing to install yet: choose
+        what you want above{/if}
     </div>
   {/if}
 </Dialog>

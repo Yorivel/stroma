@@ -96,6 +96,27 @@ pub struct Requirement {
     /// A program whose work Stroma does itself (another mod manager, an ASI loader).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub by_stroma: bool,
+    /// One of many its page lists, which nobody needs all of ([`one_of_many`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub of_many: bool,
+}
+
+/// Marks what a page called `page` lists for those who have it, not as needed by everyone: the mods a patch collection has
+/// patches for, or a list so long that nobody needs all of it. What is noted as required stays so, as does the mod the
+/// page is an addition to ("Cities of the North - Patch Collection").
+pub fn one_of_many(page: &str, listed: &mut [Requirement]) {
+    const PATCHES: [&str; 5] = ["patches", "patch collection", "patch hub", "patch compendium", "patch emporium"];
+    const NEEDS: [&str; 5] = ["requir", "mandatory", "must", "necess", "needed"];
+    let page = page.to_lowercase();
+    let mods = listed.iter().filter(|r| !r.dlc).count();
+    if mods < 4 || (mods < 15 && !PATCHES.iter().any(|p| page.contains(p))) {
+        return;
+    }
+    for one in listed.iter_mut().filter(|r| !r.dlc) {
+        let note = one.notes.as_deref().unwrap_or_default().to_lowercase();
+        let name = one.name.trim().to_lowercase();
+        one.of_many = !NEEDS.iter().any(|n| note.contains(n)) && (name.is_empty() || !page.starts_with(&name));
+    }
 }
 
 impl Requirement {
@@ -104,7 +125,7 @@ impl Requirement {
     /// mods with the required ones. (The words are those of the 900 notes on the most endorsed mods' pages of Stroma's
     /// games, 2026-12-25. "Required for the MCM to work" counts as required: when in doubt it is.)
     pub fn optional(&self) -> bool {
-        const SAYS: [&str; 34] = [
+        const SAYS: [&str; 42] = [
             // (it can be left out)
             "optional",
             "recommend",
@@ -127,6 +148,10 @@ impl Requirement {
             "if u ",
             "if using",
             "if this",
+            "if the",
+            "needed if",
+            "required if",
+            "this if",
             "only for",
             "only if",
             "only when",
@@ -136,18 +161,55 @@ impl Requirement {
             "for users",
             "for mod makers",
             "compatibility",
+            "inbuil",
             // (one of several does)
             "alternative",
             "pick one",
             "choose one",
             "only one",
             "one of ",
+            "one or the other",
+            "this or ",
+            "or nemesis",
         ];
-        self.notes.as_deref().is_some_and(|n| {
-            let n = n.to_lowercase();
-            let vr = || n.contains("for") && n.split(|c: char| !c.is_alphanumeric()).any(|word| word == "vr");
-            n.trim_start().starts_with("or ") || SAYS.iter().any(|s| n.contains(s)) || vr()
-        })
+        // (one edition of the mod: "for the UV version", not "for the latest version")
+        const EVERY: [&str; 16] = [
+            "latest",
+            "current",
+            "new",
+            "game",
+            "your",
+            "all",
+            "any",
+            "supported",
+            "ae",
+            "se",
+            "sse",
+            "special",
+            "anniversary",
+            "flat",
+            "pancake",
+            "normal",
+        ];
+        self.of_many
+            || self.notes.as_deref().is_some_and(|n| {
+                let n = n.to_lowercase();
+                let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+                let is_for = |what: &str| words.contains(&"for") && words.contains(&what);
+                let edition = match words[..] {
+                    [.., which, "version" | "versions" | "edition" | "addon"] => {
+                        is_for(which) && !EVERY.contains(&which)
+                    }
+                    _ => false,
+                };
+                // (a patch for another mod, not "for all patches", nor the game's "patch 2.3")
+                let patch = words.iter().enumerate().any(|(i, word)| {
+                    let number = words.get(i + 1).is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
+                    matches!(*word, "patch" | "patches") && !number && (i == 0 || words[i - 1] != "all")
+                });
+                let says = SAYS.iter().any(|s| n.contains(s));
+                n.trim_start().starts_with("or ") || says || is_for("vr") || edition || patch
+            })
     }
 
     /// Recognises it, as pages also name mods by an address: one of `domain`'s pages on Nexus Mods, a mod the game's
@@ -355,6 +417,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nobody_needs_all_of_a_long_list_or_what_patches_are_for() {
+        let list = |count: usize| -> Vec<Requirement> {
+            let one = |i| Requirement { name: format!("Mod {i}"), nexus_id: Some(i), ..Requirement::default() };
+            (1..=count as u64).map(one).collect()
+        };
+        let optional = |page: &str, mut listed: Vec<Requirement>| {
+            one_of_many(page, &mut listed);
+            listed.iter().filter(|r| r.optional()).count()
+        };
+        assert_eq!(optional("A Mod", list(14)), 0);
+        assert_eq!(optional("A Shop", list(15)), 15);
+        assert_eq!(optional("Mod 1 - Patch Collection", list(5)), 4, "but for the mod it is a collection for");
+        assert_eq!(optional("Mod 1 - Mod 2 Patches", list(2)), 0);
+        let mut noted = list(20);
+        noted[0].notes = Some("Hard requirement".into());
+        assert_eq!(optional("Patches", noted), 19);
+    }
+
+    #[test]
     fn a_requirement_is_optional_when_its_note_says_so() {
         let noted = |note: &str| Requirement { notes: Some(note.into()), ..Requirement::default() };
         for note in [
@@ -368,6 +449,11 @@ mod tests {
             "MANDATORY (For VR)",
             "SOFT REQ - only for JUDY body rig (Dont need this it if u use BODY MOD 2.0)",
             "This or one of the other body mods.",
+            "Required for the UV version.",
+            "Required for one of the patches",
+            "Patch for Ryn's Azura's Shrine",
+            "Patch available.",
+            "Needed if the patch is choosen during installation",
         ] {
             assert!(noted(note).optional(), "{note}");
         }
@@ -376,6 +462,11 @@ mod tests {
             "Required for UV4",
             "Required for the MCM to work",
             "You don't need the scripts. Only skeletons are required.",
+            "Required for all patches",
+            "Use a version compatible with patch 2.5.",
+            "Get the one for the latest version",
+            "for your game version",
+            "For Skyrim Special Edition",
             "",
         ] {
             assert!(!noted(note).optional(), "{note}");
