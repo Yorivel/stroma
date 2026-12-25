@@ -147,10 +147,41 @@ pub trait GamePlugin: Sync {
         ProfileFolders::default()
     }
 
+    /// What is official in the game's folder though Steam's record of the game doesn't have it, or not as it is. None by
+    /// default: a game's folder holds what Steam installed.
+    fn official(&self) -> Option<&Official> {
+        None
+    }
+
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
     }
+}
+
+/// Official files that Steam's record of a game doesn't have ([`GamePlugin::official`]), so the vanilla check neither calls
+/// them foreign nor moves them out. Paths are in the game's folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Official {
+    /// What the game downloads itself (Skyrim's Creations).
+    pub listed: Option<Listed>,
+    /// Steam apps that put their files into this folder (the Creation Kit), by their id.
+    pub tools: Vec<u32>,
+    /// Zip archives of those, each with the folder they are unpacked to.
+    pub unpacked: Vec<(String, String)>,
+    /// What the game or its tools write: files, and folders with all in them (ending in `\*`).
+    pub written: Vec<String>,
+}
+
+/// Files a game downloads itself, by a list of its own that Steam installs with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The list: a file's name in each line (`Skyrim.ccc`).
+    pub list: String,
+    /// The folder they are in.
+    pub folder: String,
+    /// The endings of the files that belong to a listed one, its own included (`.bsa` beside `.esl`).
+    pub endings: Vec<String>,
 }
 
 /// How Stroma starts a game with its mods ([`GamePlugin::start`]).

@@ -37,6 +37,14 @@
 //! settings = ['%LOCALAPPDATA%\Game\settings.json']
 //! ```
 //!
+//! ```toml
+//! [official]                              # official files Steam's record of the game doesn't have ([`Official`])
+//! listed = { list = 'Game.ccc', folder = 'Data', files = ["*.esl", "*.bsa"] } # what the game downloads itself
+//! tools = [1946180]                       # Steam apps that put their files into the game's folder
+//! unpacked = { 'Data\Scripts.zip' = 'Data' } # their archives, and where they are unpacked to
+//! written = ['Debug.log', 'Logs\*']       # what the game or its tools write
+//! ```
+//!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
 use std::collections::BTreeMap;
@@ -46,8 +54,8 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Making, ModFile, Prepared, ProfileFolders,
-    Progress, Result, Start, Use, FOLDER_DLLS,
+    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Official, Prepared,
+    ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -63,6 +71,27 @@ struct File {
     rebuilt: RebuiltTable,
     #[serde(default)]
     profile_folders: ProfileFoldersTable,
+    official: Option<OfficialTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct OfficialTable {
+    listed: Option<ListedTable>,
+    #[serde(default)]
+    tools: Vec<u32>,
+    #[serde(default)]
+    unpacked: BTreeMap<String, String>,
+    #[serde(default)]
+    written: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ListedTable {
+    list: String,
+    folder: String,
+    files: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -136,6 +165,7 @@ pub struct Described {
     packed: Option<Archives>,
     rebuilt: Vec<&'static str>,
     profile_folders: ProfileFolders,
+    official: Option<Official>,
 }
 
 /// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
@@ -182,6 +212,17 @@ impl Described {
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
         paths.chain(&file.rebuilt.folders).chain(packed).try_for_each(inside)?;
+        if let Some(official) = &file.official {
+            let listed = official.listed.iter().flat_map(|l| [&l.list, &l.folder]);
+            listed.chain(official.unpacked.iter().flat_map(|(zip, to)| [zip, to])).try_for_each(inside)?;
+            let folder = |path: &String| path.strip_suffix(r"\*").unwrap_or(path).to_owned();
+            official.written.iter().map(folder).try_for_each(|path| {
+                if path.contains('*') {
+                    return Err(format!("\"{path}\" has a * that isn't its last folder's, like Logs\\*"));
+                }
+                inside(&path)
+            })?;
+        }
         if let Some(dll) = &file.start.folder_dll {
             let (folder, name) = dll.rsplit_once('\\').unwrap_or(("", dll));
             let exe_folder = file.game.exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
@@ -218,6 +259,18 @@ impl Described {
                 names: p.names,
             })
         };
+        let official = |table: OfficialTable| {
+            let listed = |l: ListedTable| {
+                let endings = l.files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
+                Ok::<_, String>(Listed { list: l.list, folder: l.folder, endings })
+            };
+            Ok::<_, String>(Official {
+                listed: table.listed.map(listed).transpose()?,
+                tools: table.tools,
+                unpacked: table.unpacked.into_iter().collect(),
+                written: table.written,
+            })
+        };
         Ok(Self {
             name: file.game.name,
             game: Game {
@@ -238,6 +291,7 @@ impl Described {
                 saves: Vec::leak(file.profile_folders.saves.into_iter().map(keep).collect()),
                 settings: Vec::leak(file.profile_folders.settings.into_iter().map(keep).collect()),
             },
+            official: file.official.map(official).transpose()?,
         })
     }
 }
@@ -321,6 +375,10 @@ impl GamePlugin for Described {
         self.profile_folders
     }
 
+    fn official(&self) -> Option<&Official> {
+        self.official.as_ref()
+    }
+
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
     /// virtual file system there, as in a launch from Stroma.
     fn folder_dll(&self) -> Option<FolderDll> {
@@ -388,6 +446,31 @@ mod tests {
         for wrong in [r"C:\Saves", r"%TEMP%\G", r"%APPDATA%", r"%APPDATA%\..\G", r"%APPDATA%\G\a*", r"%APPDATA%\G/x"] {
             let e = with(wrong).unwrap_err();
             assert!(e.contains("isn't a path in one of the user's folders"), "{wrong}: {e}");
+        }
+    }
+
+    #[test]
+    fn official_files_are_named_by_paths_in_the_game() {
+        assert_eq!(Described::read(TEXT).unwrap().official(), None);
+        let with = |table: &str| Described::read(&format!("{TEXT}\n[official]\n{table}"));
+        let read = with(
+            "listed = { list = 'G.ccc', folder = 'Data', files = ['*.ESL'] }\ntools = [7]\nunpacked = { 'Data\\S.zip' = 'Data' }\nwritten = ['Logs\\*']",
+        );
+        let official = Official {
+            listed: Some(Listed { list: "G.ccc".into(), folder: "Data".into(), endings: vec![".esl".into()] }),
+            tools: vec![7],
+            unpacked: vec![(r"Data\S.zip".into(), "Data".into())],
+            written: vec![r"Logs\*".into()],
+        };
+        assert_eq!(read.unwrap().official(), Some(&official));
+        for (table, says) in [
+            (r"written = ['..\a.log']", "isn't a path in the game's folder"),
+            ("written = ['*.log']", "has a * that"),
+            (r"unpacked = { 'a.zip' = 'C:\' }", "isn't a path in the game's folder"),
+            ("listed = { list = 'G.ccc', folder = 'Data', files = ['esl'] }", "isn't a kind of file"),
+        ] {
+            let e = with(table).unwrap_err();
+            assert!(e.contains(says), "{table}: {e}");
         }
     }
 

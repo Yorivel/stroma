@@ -1,0 +1,39 @@
+# Skyrim Special Edition for Stroma: what is in it is explained in src-tauri\game-api\src\described.rs.
+
+[game]
+name = "The Elder Scrolls V: Skyrim Special Edition"
+steam-app-id = 489830
+exe = 'SkyrimSE.exe'
+nexus-mods = "skyrimspecialedition"
+nexus-mods-id = 1704
+
+[mods]
+folders = ["Data"]
+
+# Files that lie loose in a mod's archive, and the folder they belong in.
+[mods.loose-files]
+"*.esp" = 'Data'
+"*.esm" = 'Data'
+"*.esl" = 'Data'
+"*.bsa" = 'Data'
+
+# A mod's archive mostly starts inside Data.
+[mods.top-folders]
+textures = 'Data\textures'
+meshes = 'Data\meshes'
+scripts = 'Data\scripts'
+interface = 'Data\interface'
+SKSE = 'Data\SKSE'
+
+# What belongs to the game though Steam's record of it says nothing: the Creations it downloads from Bethesda, each with
+# its archive, by the game's own list; and the Creation Kit, a Steam app of its own that older versions put here, with its
+# script sources once unpacked and what it writes.
+[official]
+listed = { list = 'Skyrim.ccc', folder = 'Data', files = ["*.esm", "*.esl", "*.esp", "*.bsa"] }
+tools = [1946180]
+unpacked = { 'Data\Scripts.zip' = 'Data' }
+written = ['CreationKitPrefs.ini', 'CreationKitCustom.ini', 'Debug.log', 'Logs\*']
+
+[profile-folders]
+saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']
+settings = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Skyrim.ini', '%DOCUMENTS%\My Games\Skyrim Special Edition\SkyrimPrefs.ini', '%LOCALAPPDATA%\Skyrim Special Edition']

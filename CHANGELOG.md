@@ -61,6 +61,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Windows 11 offers its window layouts when the pointer rests on Maximize, as in other programs
 - Files and folders from Windows go into a mod: dropped on its files in the mod window, onto the folder under the pointer, or copied in Windows and pasted there. The originals stay, files of the same name are asked about, and an update asks before it goes over them
 - Fix Files... and Choose Files...: several files at once (Ctrl or Shift and a click), dragged into a folder together or left out with Space or the menu
+- The start of support for Skyrim Special Edition. The check of its files knows what is official though Steam's record of the game doesn't have it: the Creations it downloads, and the Creation Kit with its script sources and logs
 
 ### Changed
 

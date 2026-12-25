@@ -10,9 +10,11 @@
 //! changes a game's profiles goes through it, so `Game.toml` always names a profile that exists.
 //!
 //! - [`steam`]: Steam's libraries and installed games.
+//! - [`vanilla`]: the check of a game's files against Steam's record; [`official`]: what is official beside it.
 //! - [`vdf`]: Valve's text format, which Steam's files use.
 
 pub mod lock;
+pub mod official;
 pub mod steam;
 pub mod update;
 pub mod vanilla;
