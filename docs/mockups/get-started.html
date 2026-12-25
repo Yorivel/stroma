@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stroma: Get Started mockup</title>
+    <meta
+      name="claude:search"
+      content="Clickable mockup of a first-run walkthrough for Stroma, a mod manager that looks like VS Code. Two versions: a Get Started page with three steps and a small bar on Home. The buttons play the steps through."
+    />
+    <style>
+      @font-face {
+        font-family: codicon;
+        src: url(../../node_modules/@vscode/codicons/dist/codicon.ttf);
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: #141414;
+        color: #ccc;
+        font:
+          13px/1.45 'Segoe UI',
+          system-ui,
+          sans-serif;
+        padding: 20px 16px 48px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 1px solid #007fd4;
+        outline-offset: 2px;
+      }
+      .i:before {
+        font: 16px/1 codicon;
+        display: inline-block;
+        vertical-align: -3px;
+      }
+      .top,
+      .note {
+        max-width: 1120px;
+        margin: 0 auto;
+      }
+      .top h1 {
+        font-size: 24px;
+        font-weight: 600;
+        margin: 0 0 4px;
+        color: #fff;
+      }
+      .top p {
+        margin: 0 0 14px;
+        font-size: 15px;
+        max-width: 72ch;
+      }
+      .set {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        margin-bottom: 14px;
+        align-items: center;
+        font-size: 14px;
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid #454545;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .seg button {
+        padding: 9px 14px;
+      }
+      .seg [aria-pressed='true'] {
+        background: #0e639c;
+        color: #fff;
+      }
+      .set label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        cursor: pointer;
+        min-height: 40px;
+      }
+      .set input {
+        width: 18px;
+        height: 18px;
+        accent-color: #0e639c;
+      }
+      .win {
+        max-width: 1120px;
+        margin: 0 auto;
+        background: #3c3c3c;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 18px 50px #000a;
+        display: grid;
+        grid-template: 34px minmax(600px, auto) 26px/44px minmax(0, 1fr);
+      }
+      .bar {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 0 12px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .box {
+        margin: 0 auto;
+        border: 1px solid #5a5a5a;
+        border-radius: 6px;
+        width: min(420px, 40%);
+        text-align: center;
+        padding: 2px;
+        color: #aaa;
+      }
+      .act {
+        background: #333;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 22px;
+        padding: 14px 0;
+        color: #999;
+      }
+      .act .i:before {
+        font-size: 22px;
+      }
+      .act .sp {
+        flex: 1;
+      }
+      .ed {
+        background: #1e1e1e;
+        border-radius: 6px 6px 0 0;
+        display: flex;
+        flex-direction: column;
+        margin-right: 4px;
+      }
+      .tabs {
+        background: #2d2d2d;
+        display: flex;
+        border-radius: 6px 6px 0 0;
+        height: 34px;
+      }
+      .tabs button {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        padding: 0 14px;
+        color: #a6a6a6;
+      }
+      .tabs .on {
+        background: #1e1e1e;
+        color: #fff;
+        border-radius: 6px 6px 0 0;
+      }
+      .st {
+        grid-column: 1/-1;
+        background: #007acc;
+        color: #fff;
+        padding: 3px 12px;
+        font-size: 12px;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+      }
+      .pg {
+        flex: 1;
+        padding: clamp(20px, 4vw, 44px) clamp(16px, 5vw, 64px);
+        display: flex;
+        flex-direction: column;
+      }
+      .pg h2 {
+        font-size: 26px;
+        font-weight: 400;
+        margin: 0;
+        color: #eee;
+      }
+      .sub {
+        margin: 4px 0 26px;
+        color: #ccccccb3;
+        font-size: 14px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+        gap: 40px;
+        flex: 1;
+        align-items: start;
+      }
+      .step {
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 11px 14px 11px 42px;
+        position: relative;
+        margin-bottom: 6px;
+      }
+      .step.open {
+        background: #252526;
+        border-color: #0e639c;
+      }
+      .step > .i {
+        position: absolute;
+        left: 14px;
+        top: 13px;
+        color: #8b8b8b;
+      }
+      .step.done > .i {
+        color: #3794ff;
+      }
+      .step h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        color: #e4e4e4;
+      }
+      .step h3 button {
+        width: 100%;
+        text-align: left;
+        font-weight: 600;
+      }
+      .step:not(.open) h3 {
+        font-weight: 400;
+        color: #aaa;
+      }
+      .step:not(.open) h3 button {
+        font-weight: 400;
+      }
+      .step p {
+        margin: 6px 0 14px;
+        font-size: 14px;
+      }
+      .go {
+        background: #0e639c;
+        color: #fff;
+        border-radius: 4px;
+        padding: 7px 14px;
+        min-height: 32px;
+      }
+      .go:hover {
+        background: #1177bb;
+      }
+      .go.two {
+        background: #3a3d41;
+      }
+      .go.two:hover {
+        background: #45494e;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+      }
+      .lk {
+        color: #3794ff;
+      }
+      .lk:hover {
+        text-decoration: underline;
+      }
+      .pic {
+        background: #181818;
+        border: 1px solid #303031;
+        border-radius: 8px;
+        padding: 22px;
+        min-height: 290px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 9px;
+      }
+      .gm {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      .gm div {
+        aspect-ratio: 3/4;
+        border-radius: 6px;
+        display: flex;
+        align-items: end;
+        padding: 9px;
+        font-size: 12px;
+        color: #fff;
+      }
+      .gm div:first-child {
+        outline: 2px solid #007fd4;
+        outline-offset: 3px;
+      }
+      .md {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 6px 10px;
+        border-radius: 4px;
+        font-size: 14px;
+      }
+      .md.new {
+        background: #04395e;
+      }
+      .md .v {
+        margin-left: auto;
+        color: #999;
+      }
+      .ck {
+        width: 16px;
+        height: 16px;
+        border: 1px solid #6b6b6b;
+        border-radius: 3px;
+        font-size: 0;
+      }
+      .ck.on:before {
+        font: 14px/14px codicon;
+        content: '\eab2';
+      }
+      .ft {
+        margin-top: 24px;
+        color: #ccccccb3;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .nb {
+        border: 1px solid #303031;
+        background: #252526;
+        border-radius: 8px;
+        padding: 14px 16px;
+        display: flex;
+        gap: 12px 18px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 28px;
+      }
+      .nb .t {
+        flex: 1 1 260px;
+      }
+      .nb b {
+        color: #eee;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .dots {
+        display: flex;
+        gap: 5px;
+      }
+      .dots i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #555;
+      }
+      .dots i.on {
+        background: #3794ff;
+      }
+      .cv {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 16px;
+      }
+      .cv .c {
+        aspect-ratio: 3/4;
+        border-radius: 8px;
+        background: linear-gradient(160deg, #c9a227, #7b1e3a);
+        display: flex;
+        align-items: end;
+        padding: 12px;
+        color: #fff;
+        font-weight: 600;
+      }
+      .note {
+        margin-top: 14px;
+        font-size: 14px;
+        color: #aaa;
+      }
+      @media (max-width: 760px) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 18px;
+        }
+        .pic {
+          min-height: 0;
+          padding: 16px;
+        }
+        .bar span:nth-child(n + 4) {
+          display: none;
+        }
+        .win {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .act {
+          display: none;
+        }
+        .ed {
+          margin: 0;
+        }
+        .seg button {
+          padding: 11px 10px;
+        }
+      }
+      .i-files:before {
+        content: '\eaf0';
+      }
+      .i-layers:before {
+        content: '\ebd2';
+      }
+      .i-cloud-download:before {
+        content: '\eac2';
+      }
+      .i-git-compare:before {
+        content: '\eafd';
+      }
+      .i-save:before {
+        content: '\eb4b';
+      }
+      .i-debug-alt:before {
+        content: '\eb91';
+      }
+      .i-extensions:before {
+        content: '\eae6';
+      }
+      .i-account:before {
+        content: '\eb99';
+      }
+      .i-settings-gear:before {
+        content: '\eb51';
+      }
+      .i-close:before {
+        content: '\ea76';
+      }
+      .i-check:before {
+        content: '\eab2';
+      }
+      .i-add:before {
+        content: '\ea60';
+      }
+      .i-play:before {
+        content: '\eb2c';
+      }
+      .i-globe:before {
+        content: '\eb01';
+      }
+      .i-package:before {
+        content: '\eb29';
+      }
+      .i-link-external:before {
+        content: '\eb14';
+      }
+      .i-arrow-left:before {
+        content: '\ea9b';
+      }
+      .i-arrow-right:before {
+        content: '\ea9c';
+      }
+      .i-circle-large-outline:before {
+        content: '\ebb5';
+      }
+      .i-pass-filled:before {
+        content: '\ebb3';
+      }
+      .i-circle-outline:before {
+        content: '\eabc';
+      }
+      .i-chevron-right:before {
+        content: '\eab6';
+      }
+      .i-home:before {
+        content: '\eb06';
+      }
+      .i-plug:before {
+        content: '\eb2d';
+      }
+      .i-bell:before {
+        content: '\eaa2';
+      }
+      .i-library:before {
+        content: '\eb9c';
+      }
+      .i-search:before {
+        content: '\ea6d';
+      }
+      .i-book:before {
+        content: '\eaa4';
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <h1>Get Started, after the welcome card</h1>
+      <p>Press the blue buttons to play it through, as a new user would.</p>
+      <div class="set">
+        <span class="seg" role="group" aria-label="Version"
+          ><button id="va" aria-pressed="true">A: a page</button
+          ><button id="vb" aria-pressed="false">B: a bar on Home</button></span
+        >
+        <label><input type="checkbox" id="mo" />Has Mod Organizer 2 mods</label
+        ><button id="re" class="lk" style="min-height: 40px">Start over</button>
+      </div>
+    </div>
+    <div class="win">
+      <div class="bar">
+        <span class="i i-layers" style="color: #3794ff"></span><span>File</span><span>Edit</span><span>Mods</span
+        ><span>View</span><span>Run</span><span>Help</span><span class="box">Search</span>
+      </div>
+      <div class="act">
+        <span class="i i-files"></span><span class="i i-layers"></span><span class="i i-cloud-download"></span
+        ><span class="i i-git-compare"></span><span class="i i-debug-alt"></span><span class="sp"></span
+        ><span class="i i-account"></span><span class="i i-settings-gear"></span>
+      </div>
+      <div class="ed">
+        <div class="tabs" id="tabs"></div>
+        <div class="pg" id="pg" aria-live="polite"></div>
+      </div>
+      <div class="st"><span class="i i-bell"></span><span id="st"></span></div>
+    </div>
+    <p class="note" id="note"></p>
+    <script>
+      {
+        const $ = (i) => document.getElementById(i);
+        let v = 'a',
+          mo = false,
+          done = 0,
+          open = 0,
+          shut = false;
+        const ic = (n) => `<span class="i i-${n}" aria-hidden="true"></span>`;
+        const steps = () => [
+          {
+            t: 'Add your game',
+            p: 'Stroma finds the ones you have on Steam.',
+            b: 'Add a Game...',
+            l: 'Quick Setup',
+            pic: '<div class="gm"><div style="background:linear-gradient(160deg,#c9a227,#7b1e3a)">Cyberpunk 2077</div><div style="background:linear-gradient(160deg,#6b7f8f,#2a323b)">Skyrim</div><div style="background:linear-gradient(160deg,#8c2f1f,#2b1512)">Crimson Desert</div></div>',
+          },
+          mo
+            ? {
+                t: 'Bring your mods',
+                p: 'Mod Organizer 2 has mods for this game. Stroma copies them; the originals stay.',
+                b: 'Import...',
+                b2: 'Start Fresh',
+                l: 'Coming from MO2 or Vortex',
+                pic: list(['Better Rain', 'HD Roads', 'Night Lights'], 3),
+              }
+            : {
+                t: 'Get your first mod',
+                p: 'Pick one you like. It goes straight into your list.',
+                b: 'Browse Nexus Mods',
+                l: 'Install Mods',
+                pic: list(['Better Rain'], 1),
+              },
+          {
+            t: 'Play',
+            p: 'Press the play button. Your mods load with the game.',
+            b: 'Launch Profile',
+            l: 'Start the Game',
+            pic: `<div class="row" style="justify-content:center;font-size:17px;color:#eee">${ic('play')} Cyberpunk 2077 is running</div><div style="text-align:center">${ic('check')} Loaded: ${mo ? '3 mods' : 'Better Rain'}</div>`,
+          },
+        ];
+        function list(n, k) {
+          return n
+            .map(
+              (x, i) =>
+                `<div class="md ${i < k ? 'new' : ''}"><span class="ck on"></span>${x}<span class="v">1.${i}</span></div>`,
+            )
+            .join('');
+        }
+        const lk = (t) =>
+          `<button class="lk" data-n="Opens “${t}” in the guide, in your browser.">Learn More ${ic('link-external')}</button>`;
+        const more = () =>
+          `<h2>You're all set</h2><p class="sub">That's all you need. The rest can wait until you're curious:</p><div style="display:grid;gap:12px;font-size:15px">${[
+            ['Change the order of your mods', 'The Mod List'],
+            ['Two mods, one file: who wins?', 'Conflicts'],
+            ['Keep a second setup', 'Profiles, Saves & Settings'],
+          ]
+            .map(
+              ([a, b]) =>
+                `<div><button class="lk" data-n="Opens “${b}” in the guide, in your browser.">${a} ${ic('link-external')}</button></div>`,
+            )
+            .join('')}</div><div style="margin-top:26px"><button class="go" data-close>Done</button></div>`;
+        const home = () =>
+          done
+            ? `<h2 style="margin-bottom:18px">Games</h2><div class="cv"><div class="c">Cyberpunk 2077</div></div>`
+            : `<h2>Games</h2><p class="sub">Your games show here.</p>${v == 'a' && !shut ? '' : '<button class="go two" data-go>Add a Game...</button>'}`;
+        function draw() {
+          const s = steps(),
+            fin = done >= 3,
+            page = v == 'a' && !shut;
+          $('tabs').innerHTML = page
+            ? `<button data-close>${ic('home')}Home</button><button class="on">${ic('book')}Get Started <span data-close>${ic('close')}</span></button>`
+            : `<button class="on">${ic('home')}Home</button>`;
+          $('st').textContent = done ? 'Cyberpunk 2077 · Default' : 'No game yet';
+          if (page)
+            $('pg').innerHTML = fin
+              ? more()
+              : `<h2>Get Started</h2><p class="sub">Three steps to your first modded game.</p><div class="cols"><div>${s.map((x, i) => `<div class="step ${i == open ? 'open' : ''} ${i < done ? 'done' : ''}">${ic(i < done ? 'pass-filled' : 'circle-large-outline')}<h3><button data-o="${i}" aria-expanded="${i == open}">${x.t}</button></h3>${i == open ? `<p>${x.p}</p><div class="row">${i < done ? '<span>Done</span>' : `<button class="go" data-go ${i > done ? 'disabled style="opacity:.5"' : ''}>${x.b}</button>${x.b2 ? `<button class="go two" data-go>${x.b2}</button>` : ''}`}${lk(x.l)}</div>` : ''}</div>`).join('')}</div><div class="pic" aria-hidden="true">${s[open].pic}</div></div><div class="ft"><button class="lk" data-close>Skip for Now</button><span>Help &gt; Get Started brings it back</span></div>`;
+          else {
+            const x = s[done];
+            $('pg').innerHTML =
+              (v == 'b' && !shut
+                ? `<div class="nb">${fin ? `<div class="t"><b>You're all set</b><br>The guide has the rest, whenever you want it.</div><button class="lk" data-n="Opens the guide in your browser.">Open Guide ${ic('link-external')}</button>` : `<div class="dots">${s.map((_, i) => `<i class="${i <= done ? 'on' : ''}"></i>`).join('')}</div><div class="t"><b>${x.t}</b><br>${x.p}</div><button class="go" data-go>${x.b}</button>${x.b2 ? `<button class="go two" data-go>${x.b2}</button>` : ''}${lk(x.l)}`}<button data-close aria-label="Close">${ic('close')}</button></div>`
+                : '') + home();
+          }
+        }
+        const say = (t) => ($('note').textContent = t);
+        document.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-close],[data-go],[data-o],[data-n]');
+          if (!b) return;
+          if ('close' in b.dataset) {
+            shut = true;
+            say('Closed. Help > Get Started opens it again.');
+          } else if ('go' in b.dataset) {
+            done = Math.min(3, done + 1);
+            open = Math.min(2, done);
+            say('In Stroma, the tick comes when this has really happened, not from the click.');
+          } else if ('o' in b.dataset) open = +b.dataset.o;
+          else return say(b.dataset.n);
+          draw();
+        });
+        const reset = () => {
+          done = open = 0;
+          shut = false;
+          say('');
+          draw();
+        };
+        for (const k of ['a', 'b'])
+          $('v' + k).onclick = () => {
+            v = k;
+            $('va').setAttribute('aria-pressed', k == 'a');
+            $('vb').setAttribute('aria-pressed', k == 'b');
+            reset();
+          };
+        $('mo').onchange = (e) => {
+          mo = e.target.checked;
+          reset();
+        };
+        $('re').onclick = reset;
+        draw();
+      }
+    </script>
+  </body>
+</html>
