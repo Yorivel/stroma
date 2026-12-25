@@ -257,6 +257,20 @@ pub fn is_document(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, end)| KINDS.iter().any(|kind| end.eq_ignore_ascii_case(kind)))
 }
 
+/// Whether the file is a preset for `ReShade`, whatever its name: an `.ini` that lists the effects it turns on.
+/// `ReShade` looks for its presets beside the game's exe.
+#[must_use]
+pub fn is_reshade_preset(file: &Path) -> bool {
+    use std::io::Read;
+    let ini = file.extension().is_some_and(|end| end.eq_ignore_ascii_case("ini"));
+    // (the list is in the first lines, before the effects' settings)
+    let mut start = Vec::new();
+    ini && std::fs::File::open(file).is_ok_and(|f| f.take(256 * 1024).read_to_end(&mut start).is_ok())
+        && String::from_utf8_lossy(&start)
+            .lines()
+            .any(|line| line.trim_start_matches('\u{feff}').to_ascii_lowercase().starts_with("techniques="))
+}
+
 /// Whether folders of an archive replace each other, one of them to be used: each has a file another one has too. `each`
 /// is a folder's name and its files' paths in it, lower case (without readmes). A file named after its folder counts as
 /// the same one as the others' (`Red\coat_red.dds` and `Blue\coat_blue.dds`).

@@ -6,20 +6,24 @@
 //! - **Wrapper folders:** `files\` (a "browser" mod's files folder), `raw\`, and 4-digit pack groups (`0012\`, the
 //!   game's group a file belongs to): `files\0012\ui\hud.css` is `ui\hud.css` in the game. The group isn't needed:
 //!   the game's index finds a path in whichever group holds it. A folder holding packed archives (`.pamt` / `.paz`) is
-//!   a prebuilt pack and stays as it is.
+//!   a prebuilt pack and stays as it is. A DLC's files (`dlc_01\gamedata\..\storeinfo.dlc_01.staticinfobody`) have the
+//!   path without its folder, as its packs list them; `mods\` is where another loader reads game paths.
 //! - **Metadata:** `manifest.json`, `mod.json` or `modinfo.json` at the mod's top: title, version, author,
 //!   description. Read into `Mod.toml`, then dropped (every DMM mod has one: kept, they would all collide).
 //! - **Packs:** `dmm_pack.json` (the same facts) at the top, each folder beside it a module: a mod of its own, with its
 //!   own metadata and wrappers, switched on and off by itself; "(required)" in a module's name keeps it on.
 //! - **Variants:** without a pack file, folders at the top that hold the same game paths replace each other (a body
 //!   in six looks): one of them is used.
+//! - **Mods side by side:** without a pack file, folders at the top that are each a mod (metadata, wrappers, game folders
+//!   or a plugin in them) are modules. A single one of them, beside folders of pictures, is the mod.
 //!
 //! Modules and variants stay in their folders inside the one mod ([`Parts`]); which are used is each profile's choice.
 //!
 //! - **Native files:** an `.asi`, `.addon64` / `.addon` (`ReShade`) or `.dll` at a mod's top goes where DMM puts it, in
 //!   `bin64\` next to the game's exe, with what belongs to it: the `.ini` files beside it, files named as it (`Ship's
-//!   wheel fix.json`), and the folders beside it that aren't game paths (`fonts\`, `Outfit Manager\`: the ASI reads
+//!   wheel fix.json`, `Transmog_names.tsv`), and the folders beside it that aren't game paths (`fonts\`, `Outfit Manager\`: the ASI reads
 //!   them next to itself). Game folders (`ui\`, `character\`), DMM's JSON patches and readmes stay.
+//!   `ReShade`'s presets, whatever their names, and its `reshade-shaders\` go there too, also without a native file.
 //!   A folder beside it with metadata of its own is a mod too (a plugin and its game files in one archive): its game
 //!   files go to their paths, the rest is the plugin's.
 //!
@@ -28,7 +32,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use stroma_game_api::{are_variants, io, subfolders, Error, Part, Parts, PartsKind, Prepared, Result};
+use stroma_game_api::{
+    are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Result,
+};
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
 const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
@@ -41,6 +47,9 @@ const REQUIRED: &str = "(required)";
 
 /// Folders that only wrap game paths.
 const WRAPPERS: &[&str] = &["files", "raw"];
+
+/// Another loader's folder for game paths, beside `bin64\`.
+const MODS: &str = "mods";
 
 /// The game's own folder for native files (its exe's).
 const BIN64: &str = "bin64";
@@ -80,15 +89,33 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     let is_pack = root.join(PACK).is_file();
     let mut metadata = take_metadata(root)?;
     // (wrapper folders are never parts: a pack's are joined into it as anywhere)
-    let folders: Vec<String> =
-        subfolders(root)?.into_iter().filter(|f| !is_wrapper_name(&f.to_ascii_lowercase())).collect();
+    let mut folders: Vec<String> = subfolders(root)?.into_iter().filter(|f| !wraps(&root.join(f))).collect();
+    if !is_pack {
+        // (pictures and readmes in a folder of their own are no part of the mod)
+        folders.retain(|f| has_content(&root.join(f)));
+    }
     let kind = if is_pack && !folders.is_empty() {
         PartsKind::Modules
     } else if variants(root, &folders)? {
         PartsKind::Variants
+    } else if folders.len() > 1 && are_mods(root, &folders)? {
+        PartsKind::Modules
     } else {
+        // (a single folder with nothing beside it is unwrapped where the archive's own place is kept: `install.rs`)
+        let beside_others = subfolders(root)?.len() > 1;
+        if let ([only], true) = (&folders[..], beside_others && are_mods(root, &folders)?) {
+            // (out of the way first: what is in it may have its name)
+            let (from, aside) = (root.join(only), root.join("Stroma unwraps"));
+            std::fs::rename(&from, &aside).map_err(io("move", &from))?;
+            let inner = take_metadata(&aside)?;
+            if metadata == Prepared::default() {
+                metadata = inner;
+            }
+            merge_into(&aside, root, root)?;
+            std::fs::remove_dir(&aside).map_err(io("remove", &aside))?;
+        }
         flatten(root)?;
-        let beside = native_to_bin64(root)?;
+        let beside = native_to_bin64(root, &[])?;
         return Ok(if metadata == Prepared::default() { beside } else { metadata });
     };
     let mut list = Vec::new();
@@ -98,6 +125,8 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         list.push(Part { folder, description: part.description, required });
     }
     flatten(root)?;
+    // (a plugin beside them is the mod's, whichever of them is used)
+    native_to_bin64(root, &list)?;
     metadata.parts = Some(Parts { kind, list });
     Ok(metadata)
 }
@@ -106,15 +135,53 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
 fn prepare_part(dir: &Path) -> Result<Prepared> {
     let metadata = take_metadata(dir)?;
     flatten(dir)?;
-    native_to_bin64(dir)?;
+    native_to_bin64(dir, &[])?;
     Ok(metadata)
+}
+
+/// Whether `dir` holds more than pictures and readmes.
+fn has_content(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            if e.path().is_dir() {
+                has_content(&e.path())
+            } else {
+                !is_document(&e.path().to_string_lossy())
+            }
+        })
+    })
+}
+
+/// Whether `folders`, all there is of the mod at `root`, are each a mod of their own: not a game folder, but with one in
+/// it, or a wrapper, metadata, or a plugin.
+fn are_mods(root: &Path, folders: &[String]) -> Result<bool> {
+    let known = |name: &str| GAME_ROOTS.contains(&name) || is_wrapper_name(name) || name == BIN64;
+    let entries = |dir: &Path| -> Result<Vec<(String, bool)>> {
+        let all = std::fs::read_dir(dir).map_err(io("read", dir))?.flatten();
+        Ok(all.map(|e| (e.file_name().to_string_lossy().to_lowercase(), e.path().is_dir())).collect())
+    };
+    let is_native = |name: &str| name.rsplit_once('.').is_some_and(|(_, end)| NATIVE.contains(&end));
+    let mut each = true;
+    for folder in folders {
+        each &= !known(&folder.to_lowercase())
+            && entries(&root.join(folder))?.iter().any(|(name, dir)| {
+                if *dir {
+                    known(name)
+                } else {
+                    METADATA.contains(&name.as_str()) || is_native(name)
+                }
+            });
+    }
+    // (a file for the game beside them, or a wrapper: the mod starts here)
+    let here = entries(root)?;
+    Ok(each && !here.iter().any(|(name, dir)| if *dir { known(name) } else { !is_document(name) }))
 }
 
 /// Whether `folders` (at least two, at `root`) are variants: each holds a game path another one holds too. (Game
 /// folders side by side, `character\` and `ui\`, hold different paths.) Readmes and metadata don't count;
 /// with a wrapper folder among them (`0009\` and `0012\`) the mod is laid out in groups, not variants.
 fn variants(root: &Path, folders: &[String]) -> Result<bool> {
-    if folders.len() < 2 || subfolders(root)?.len() != folders.len() {
+    if folders.len() < 2 || subfolders(root)?.iter().any(|f| wraps(&root.join(f))) {
         return Ok(false);
     }
     // (the names of the game's folders are in its files' names: `tree\tree_01.xml`)
@@ -138,8 +205,7 @@ fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            let doc = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt") || x.eq_ignore_ascii_case("md"));
-            if doc || METADATA.contains(&name.as_str()) {
+            if is_document(&name) || METADATA.contains(&name.as_str()) {
                 continue;
             }
             let parts: Vec<String> = path
@@ -147,7 +213,7 @@ fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
                 .unwrap_or(&path)
                 .iter()
                 .map(|c| c.to_string_lossy().to_lowercase())
-                .skip_while(|c| is_wrapper_name(c))
+                .skip_while(|c| is_wrapper_name(c) || c == MODS)
                 .collect();
             out.insert(parts.join("/"));
         }
@@ -156,8 +222,8 @@ fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
 }
 
 /// Moves the native files at `root` and what belongs to them into `root\bin64\` (see the module notes). Nothing
-/// moves when there is none. The metadata of a mod folder beside them, if any.
-fn native_to_bin64(root: &Path) -> Result<Prepared> {
+/// moves when there is none; the mod's `parts` stay. The metadata of a mod folder beside them, if any.
+fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
     let mut beside = Prepared::default();
     let entries: Vec<std::fs::DirEntry> =
         std::fs::read_dir(root).map_err(io("read", root))?.collect::<std::io::Result<_>>().map_err(io("read", root))?;
@@ -168,16 +234,32 @@ fn native_to_bin64(root: &Path) -> Result<Prepared> {
         .map(std::fs::DirEntry::path)
         .filter(|p| p.is_file() && NATIVE.contains(&ext(p).as_str()))
         .collect();
-    if native.is_empty() {
+    let is_reshade = |p: &Path| {
+        if p.is_dir() {
+            p.file_name().is_some_and(|name| name.eq_ignore_ascii_case("reshade-shaders"))
+        } else {
+            p.file_name().is_some_and(|name| name.eq_ignore_ascii_case("reshade.ini")) || is_reshade_preset(p)
+        }
+    };
+    if native.is_empty() && !entries.iter().any(|e| is_reshade(&e.path())) {
         return Ok(beside);
     }
     let stems: BTreeSet<String> = native.iter().map(|p| stem(p)).collect();
+    let is_named_after = |name: &str| {
+        let after =
+            |stem: &String| name.strip_prefix(stem.as_str()).is_some_and(|rest| rest.starts_with(['_', '-', '.']));
+        !is_document(name) && stems.iter().any(after)
+    };
     let goes = |p: &Path| {
         let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());
-        if p.is_dir() {
+        if native.is_empty() {
+            is_reshade(p)
+        } else if p.is_dir() && !parts.is_empty() {
+            false
+        } else if p.is_dir() {
             !GAME_ROOTS.contains(&name.as_str()) && !is_wrapper_name(&name) && name != BIN64
         } else {
-            NATIVE.contains(&ext(p).as_str()) || ext(p) == "ini" || stems.contains(&stem(p))
+            NATIVE.contains(&ext(p).as_str()) || ext(p) == "ini" || is_named_after(&name) || stems.contains(&stem(p))
         }
     };
     let bin64 = root.join(BIN64);
@@ -267,14 +349,27 @@ fn flatten(root: &Path) -> Result<()> {
     }
 }
 
-/// Whether `dir` is a wrapper: `files`, `raw` or a 4-digit group, unless it holds packed archives.
+/// Whether `dir` is a wrapper that is taken away: not one that holds packed archives.
 fn is_wrapper(dir: &Path) -> bool {
-    is_wrapper_name(&dir.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase())) && !holds_packs(dir)
+    wraps(dir) && !holds_packs(dir)
+}
+
+/// Whether `dir` is a wrapper: `files`, `raw`, a 4-digit group or a DLC's folder; `mods` when nothing but game folders and
+/// wrappers are in it.
+fn wraps(dir: &Path) -> bool {
+    let name = dir.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase());
+    let known = |f: &String| {
+        let f = f.to_ascii_lowercase();
+        GAME_ROOTS.contains(&f.as_str()) || is_wrapper_name(&f)
+    };
+    is_wrapper_name(&name)
+        || name == MODS && subfolders(dir).is_ok_and(|inside| !inside.is_empty() && inside.iter().all(known))
 }
 
 /// Whether a folder's name (lower case) is a wrapper's.
 fn is_wrapper_name(name: &str) -> bool {
-    WRAPPERS.contains(&name) || (name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit()))
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    WRAPPERS.contains(&name) || name.len() == 4 && number(name) || name.strip_prefix("dlc_").is_some_and(number)
 }
 
 fn holds_packs(dir: &Path) -> bool {
@@ -484,6 +579,72 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), &[("character/body.pac", "a"), ("ui/hud.css", "b")]);
         assert_eq!(prepare(dir.path()).unwrap().parts, None);
+    }
+
+    #[test]
+    fn mods_side_by_side_are_modules_and_folders_of_pictures_nothing() {
+        let parts = |files: &[(&str, &str)]| {
+            let tmp = tempfile::tempdir().unwrap();
+            write(tmp.path(), files);
+            let prepared = prepare(tmp.path()).unwrap();
+            (prepared.title, prepared.parts.map(|p| (p.kind, p.list.len())), tree(tmp.path()))
+        };
+        let dyes = (r"Armor Dyes\mod.json", r#"{"title": "Dyes"}"#);
+        let (_, found, files) = parts(&[
+            dyes,
+            (r"Armor Dyes\0008\gamedata\a.x", ""),
+            (r"Armor\0009\character\b.pac", ""),
+            (r"Pictures\1.png", ""),
+        ]);
+        assert_eq!(found, Some((PartsKind::Modules, 2)));
+        assert_eq!(files, ["Armor Dyes/gamedata/a.x", "Armor/character/b.pac", "Pictures/1.png"]);
+        // (one of them, beside pictures: it is the mod)
+        let (title, found, files) =
+            parts(&[dyes, (r"Armor Dyes\files\ui\a.css", ""), (r"Pictures\1.png", ""), ("r.txt", "")]);
+        assert_eq!((title.as_deref(), found), (Some("Dyes"), None));
+        assert_eq!(files, ["Pictures/1.png", "r.txt", "ui/a.css"]);
+        // (variants, with pictures beside them; and nothing that says these are mods)
+        let (_, found, _) = parts(&[(r"A\files\ui\a.css", ""), (r"B\files\ui\a.css", ""), (r"Pictures\1.png", "")]);
+        assert_eq!(found, Some((PartsKind::Variants, 2)));
+        assert_eq!(parts(&[(r"A\a.dds", ""), (r"B\b.dds", "")]).1, None);
+        assert_eq!(parts(&[(r"A\ui\a.css", ""), (r"B\ui\b.css", ""), ("a.json", "{}")]).1, None);
+    }
+
+    #[test]
+    fn a_dlcs_files_have_the_games_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let loader =
+            [(r"bin64\modloader.asi", ""), (r"mods\dlc_01\gamedata\s.dlc_01.x", ""), (r"mods\gamedata\s.x", "")];
+        write(tmp.path(), &loader);
+        prepare(tmp.path()).unwrap();
+        assert_eq!(tree(tmp.path()), ["bin64/modloader.asi", "gamedata/s.dlc_01.x", "gamedata/s.x"]);
+        // (a tool's own `mods` is something else)
+        let tool = tempfile::tempdir().unwrap();
+        write(tool.path(), &[(r"mods\Example\ui\a.css", ""), ("Manager.exe", "")]);
+        prepare(tool.path()).unwrap();
+        assert_eq!(tree(tool.path()), ["Manager.exe", "mods/Example/ui/a.css"]);
+    }
+
+    #[test]
+    fn a_plugins_own_files_go_with_it_also_beside_variants() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), &[("Look.asi", ""), ("Look_names.tsv", ""), ("Look_Readme.txt", ""), ("Looking.dat", "")]);
+        write(tmp.path(), &[(r"A\0009\ui\a.css", ""), (r"B\0009\ui\a.css", "")]);
+        assert_eq!(prepare(tmp.path()).unwrap().parts.unwrap().kind, PartsKind::Variants);
+        let there =
+            ["A/ui/a.css", "B/ui/a.css", "Look_Readme.txt", "Looking.dat", "bin64/Look.asi", "bin64/Look_names.tsv"];
+        assert_eq!(tree(tmp.path()), there);
+    }
+
+    #[test]
+    fn reshade_presets_go_into_bin64_whatever_their_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let preset = "PreprocessorDefinitions=\nTechniques=Clarity@Clarity.fx\n";
+        write(tmp.path(), &[("My Look 1.4.ini", preset), ("other.ini", "[A]"), (r"reshade-shaders\Shaders\a.fx", "")]);
+        write(tmp.path(), &[(r"ui\a.css", "")]);
+        prepare(tmp.path()).unwrap();
+        let there = ["bin64/My Look 1.4.ini", "bin64/reshade-shaders/Shaders/a.fx", "other.ini", "ui/a.css"];
+        assert_eq!(tree(tmp.path()), there);
     }
 
     #[test]

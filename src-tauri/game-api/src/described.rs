@@ -78,9 +78,9 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    are_variants, check_profile_path, io, is_document, is_leftover, subfolders, FolderDll, Game, GamePlugin, Listed,
-    Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result,
-    Start, Use, FOLDER_DLLS,
+    are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
+    GamePlugin, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
+    ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -458,6 +458,11 @@ impl Described {
             || self.through.iter().any(|t| t.eq_ignore_ascii_case(name))
     }
 
+    /// The exe's folder in the game's; empty: the game's folder itself.
+    fn exe_folder(&self) -> &str {
+        self.game.exe.rsplit_once('\\').map_or_default(|(folder, _)| folder)
+    }
+
     /// Whether these names, a folder's, are a tool's: it has a program that isn't the script extender's loader.
     fn is_tool(&self, names: &[(String, bool)]) -> bool {
         names.iter().any(|(name, dir)| !dir && name.to_ascii_lowercase().ends_with(".exe") && !self.is_top_file(name))
@@ -487,7 +492,11 @@ impl Described {
                     || self.top_folders.iter().any(|(top, _)| top.eq_ignore_ascii_case(&name))
                     || !has_content(&root.join(&name))
             } else {
-                is_leftover(&name) || is_document(&name) || self.is_top_file(&name) || self.loose_place(&name).is_some()
+                is_leftover(&name)
+                    || is_document(&name)
+                    || self.is_top_file(&name)
+                    || self.loose_place(&name).is_some()
+                    || is_reshade_preset(&root.join(&name))
             };
             if !stays {
                 let to = root.join(inside).join(&name);
@@ -597,12 +606,16 @@ impl Described {
             }
         }
         let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_lowercase();
-        let place = |name: &str| self.loose_place(name);
-        let known: BTreeMap<String, &String> = loose.iter().filter_map(|n| Some((stem(n), place(n)?))).collect();
+        let place = |name: &str| self.loose_place(name).map(String::as_str);
+        let known: BTreeMap<String, &str> = loose.iter().filter_map(|n| Some((stem(n), place(n)?))).collect();
         for name in &loose {
             // (`a.ini` goes with `a.esp`: it is that plugin's)
             let beside = || known.get(&stem(name)).copied().filter(|_| !is_document(name));
-            let Some(folder) = place(name).or_else(beside) else { continue };
+            let preset = || {
+                let beside_exe = Some(self.exe_folder()).filter(|folder| !folder.is_empty());
+                beside_exe.filter(|_| !self.is_top_file(name) && is_reshade_preset(&root.join(name)))
+            };
+            let Some(folder) = place(name).or_else(beside).or_else(preset) else { continue };
             let (from, folder) = (root.join(name), root.join(folder));
             std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
             std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
@@ -689,6 +702,9 @@ impl GamePlugin for Described {
         // (a program with its DLLs is a tool: the DLLs aren't the game's)
         let of_a_tool = || self.is_tool(&file.parent().and_then(|dir| names(dir).ok()).unwrap_or_default());
         if !path.contains('\\') && self.is_top_file(path) && !of_a_tool() {
+            return Use::Used;
+        }
+        if !path.contains('\\') && self.exe_folder().is_empty() && is_reshade_preset(file) {
             return Use::Used;
         }
         // (the game looks for its plugins in their folder, not in one there: an author's other version of it)
@@ -920,6 +936,31 @@ top-folders = { Meshes = 'Data\meshes' }",
         assert!(laid(&["a.ini", r"enb\b.fx", r"meshes\c.nif"])("a.ini"));
         assert!(laid(&["a.ini", r"Option\b.nif"])(r"Option\b.nif"));
         assert!(laid(&["Tool.exe", "Tool.ini", r"meshes\b.nif"])("Tool.ini"));
+    }
+
+    #[test]
+    fn a_reshade_preset_goes_beside_the_exe_whatever_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lay = |text: &str| {
+            let game = Described::read(text).unwrap();
+            let root = tempfile::tempdir_in(tmp.path()).unwrap().keep();
+            std::fs::write(
+                root.join("My Look 1.4.ini"),
+                "\u{feff}PreprocessorDefinitions=\nTechniques=A@a.fx\n[a.fx]\n",
+            )
+            .unwrap();
+            std::fs::write(root.join("other.ini"), "[Main]\nTechnique=1\n").unwrap();
+            game.prepare(&root).unwrap();
+            (game, root)
+        };
+        let (_, root) = lay(TEXT);
+        assert!(root.join(r"bin\My Look 1.4.ini").is_file() && root.join("other.ini").is_file());
+        // (the exe is at the game's top, and mods start in a folder there)
+        let top = TEXT.replace(r"bin\game.exe", "game.exe").replace("[mods]", "[mods]\ninside = 'archive'");
+        let (game, root) = lay(&top);
+        let preset = root.join("My Look 1.4.ini");
+        assert_eq!(game.uses("My Look 1.4.ini", &preset, None), Use::Used);
+        assert_ne!(game.uses("other.ini", &root.join("other.ini"), None), Use::Used);
     }
 
     /// The files of a mod, laid out for `game`, with what it says of its parts.
