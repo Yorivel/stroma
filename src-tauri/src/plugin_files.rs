@@ -351,7 +351,7 @@ pub fn cannot_follow(plugins: &[Plugin], name: &str, other: &str) -> Option<Stri
     let place = |plugin: &Plugin| plugins.iter().position(|p| std::ptr::eq(p, plugin));
     let between = plugins.get(place(one)? + 1..place(two)?).unwrap_or_default();
     let needs = |p: &&Plugin| p.enabled && p.header.masters.iter().any(|m| same_name(m, name));
-    between.iter().find(needs).map(|p| format!("{}, which loads before {other}, needs {name}", p.found.name))
+    between.iter().find(needs).map(|p| format!("{} needs {name} and loads before {other}", p.found.name))
 }
 
 /// The list as the game reads it (`Plugins.txt`): a line for each plugin but its own, `*` before one that is on. Those
@@ -431,22 +431,27 @@ fn listed(text: &[u8]) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// What `after` says otherwise than `before` of the plugins both name.
+/// What `after` says otherwise than `before` of the plugins both name. Skyrim itself writes the list anew at every start,
+/// with those that are off gathered at its top: that is no place given to them, so they keep theirs.
 fn changes(before: &[(String, bool)], after: &[(String, bool)]) -> Option<Rewritten> {
     let was: HashMap<String, (usize, bool)> =
         before.iter().enumerate().map(|(at, (name, on))| (name_key(name), (at, *on))).collect();
     let mut changed = Rewritten::default();
+    let gathered = !after.iter().skip_while(|(_, on)| !on).any(|(_, on)| !on);
+    let counts = |on: bool| on || !gathered;
     let mut places = Vec::new();
     for (name, on) in after {
         let Some((at, was_on)) = was.get(&name_key(name)) else { continue };
-        places.push(*at);
+        if counts(*on) {
+            places.push(*at);
+        }
         if on != was_on {
             if *on { &mut changed.on } else { &mut changed.off }.push(name.clone());
         }
     }
     changed.moved = places.len() - longest_rising(&places);
     if changed.moved > 0 {
-        changed.order = after.iter().map(|(name, _)| name.clone()).collect();
+        changed.order = after.iter().filter(|(_, on)| counts(*on)).map(|(name, _)| name.clone()).collect();
     }
     (changed != Rewritten::default()).then_some(changed)
 }
@@ -666,7 +671,7 @@ pub(crate) mod tests {
         assert!(move_below(&mut plugins, "a.esp", "b.esp").is_err());
         assert!(cannot_follow(&plugins, "Game.esm", "d.esp").unwrap().contains("always loads"));
         let why = cannot_follow(&plugins, "b.esp", "d.esp").unwrap();
-        assert_eq!(why, "c.esp, which loads before d.esp, needs b.esp");
+        assert_eq!(why, "c.esp needs b.esp and loads before d.esp");
         set_enabled(&mut plugins, &["c.esp".into()], false).unwrap();
         move_below(&mut plugins, "b.esp", "d.esp").unwrap();
         assert_eq!(names(&plugins), "a.esp c.esp d.esp b.esp", "one that is off needs nothing");
@@ -810,6 +815,13 @@ pub(crate) mod tests {
         for gone in ["", "# nothing\r\n"] {
             assert!(run(gone).is_err(), "(cut short: no order)");
         }
+        // (Skyrim's own writing: those that are off come first, which is no place given to them)
+        let changed = run("c.esp\n*m.esm\n*a.esp\n*b.esp\n*d.esp\n").unwrap().unwrap();
+        assert_eq!((changed.moved, changed.order.len(), changed.off.join(" ").as_str()), (0, 0, "c.esp"));
+        let changed = run("c.esp\n*m.esm\n*b.esp\n*a.esp\n*d.esp\n").unwrap().unwrap();
+        let mut others = plugins.clone();
+        take_over(&mut others, &changed);
+        assert_eq!(shown(&others), "*Game.esm *ccB.esl *ccA.esl *m.esm *b.esp *a.esp c.esp *d.esp");
         // (b isn't named, Game.esm is the game's own, new.esp isn't there)
         let changed = run("*Game.esm\n*D.esp\n*m.esm\n*new.esp\n*a.esp\nc.esp\n*D.esp\n").unwrap().unwrap();
         assert_eq!((changed.moved, changed.on.len(), changed.off.join(" ").as_str()), (1, 0, "c.esp"));

@@ -129,6 +129,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - A question in the quick pick at the top (which file, which game, which mods to install with it) that another one takes the place of counts as cancelled. What waited for its answer could stay waiting until Stroma was restarted
+- Games start faster with many mods, and open files faster while they run: Stroma's file system went through its whole list of modded files at every file the game opened. Skyrim with 51 mods (11,600 files) now takes 4 seconds to its window, before 14
 - A mod list with thousands of files in one folder opens its Conflicts and Plugins views, and launches, many times faster
 - A mod's installer in Skyrim finds the mods it asks about: patches for mods you have are chosen beforehand, as its author meant. It looked for their files in the wrong folder and never found them. A plugin that is off counts as off
 - An installer's files land where other mod managers put them: a file with no destination, or only a folder, keeps its own name there, and `.` is the folder itself

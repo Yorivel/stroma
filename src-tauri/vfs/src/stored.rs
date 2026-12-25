@@ -112,7 +112,8 @@ pub struct Hit {
 }
 
 impl<'a> Stored<'a> {
-    /// Reads the header and checks that every table and string fits.
+    /// Reads the header and checks that every table and string fits: it goes through the whole index, so it is done
+    /// once, and what it gives kept (a lookup is a binary search).
     ///
     /// # Errors
     ///
@@ -160,6 +161,11 @@ impl<'a> Stored<'a> {
             let path = String::from_utf16_lossy(&stored.string(at).collect::<Vec<_>>());
             (path, Hit { source: stored.string(at + 8).collect(), layer: read(stored.bytes, at + 16) })
         })
+    }
+
+    /// Whether a mod adds to folder `path` ([`Self::list`] has a listing of it).
+    pub fn has_folder(&self, path: &str) -> bool {
+        self.folder(path).is_some()
     }
 
     /// The merged listing of folder `path`, if a mod adds to it.
@@ -267,9 +273,11 @@ mod tests {
         assert_eq!(stored.file("bin64\\loader.ini").map(|h| h.layer), Some(2));
         for dir in ["", "textures", "BIN64"] {
             assert_eq!(stored.list(dir).as_deref(), index.list(dir), "{dir}");
+            assert!(stored.has_folder(dir), "{dir}");
             assert_eq!(stored.folder_source(dir), None, "{dir}");
         }
         assert_eq!(stored.list("nowhere"), None);
+        assert!(!stored.has_folder("nowhere"));
     }
 
     #[test]
