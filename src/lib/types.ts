@@ -28,6 +28,8 @@ export interface Game {
   nexusDomain: string | null;
   /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
   outside: 'unsupported' | 'unasked' | 'on' | 'off';
+  /** That goes through a line in its Launch Options in Steam (core: steam_start.rs). */
+  throughSteam: boolean;
   /** The Found Files' folders, one per clean-up (what Check Game Files took out), the newest first. */
   found: string[];
 }

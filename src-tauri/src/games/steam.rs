@@ -53,6 +53,20 @@ pub fn steam_folder() -> Option<PathBuf> {
     default.is_dir().then_some(default)
 }
 
+/// What the accounts on this PC have as Launch Options of the game `app_id`. Steam writes them there now and then: one just
+/// changed may be missing.
+pub fn launch_options(steam: &Path, app_id: u32) -> Vec<String> {
+    let accounts = std::fs::read_dir(steam.join("userdata")).into_iter().flatten().flatten();
+    let of = |account: std::fs::DirEntry| {
+        let text = std::fs::read_to_string(account.path().join(r"config\localconfig.vdf")).ok()?;
+        let apps = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"];
+        let file = vdf::parse(&text)?;
+        let apps = apps.iter().try_fold(&file, |at, key| at.get(key))?;
+        apps.get(&app_id.to_string())?.str("LaunchOptions").map(str::to_owned)
+    };
+    accounts.filter_map(of).collect()
+}
+
 /// Steam's overlay, the DLL Steam puts into a 64-bit game it starts.
 pub fn overlay() -> Option<PathBuf> {
     steam_folder().map(|steam| steam.join("GameOverlayRenderer64.dll")).filter(|dll| dll.is_file())
@@ -208,6 +222,18 @@ mod tests {
         );
         fs::write(dir.join("steamapps").join(format!("appmanifest_{id}.acf")), text).unwrap();
         fs::create_dir_all(dir.join("steamapps").join("common").join(folder)).unwrap();
+    }
+
+    #[test]
+    fn a_games_launch_options() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("userdata").join("42").join("config");
+        fs::create_dir_all(&config).unwrap();
+        let text = r#""UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "Apps" {
+            "7" { "LaunchOptions" "\"C:\\Stroma\\Stroma.exe\" --launch %command%" } "8" { "LastPlayed" "1" } } } } } }"#;
+        fs::write(config.join("localconfig.vdf"), text).unwrap();
+        assert_eq!(launch_options(tmp.path(), 7), [r#""C:\Stroma\Stroma.exe" --launch %command%"#]);
+        assert!(launch_options(tmp.path(), 8).is_empty() && launch_options(&tmp.path().join("no"), 7).is_empty());
     }
 
     #[test]

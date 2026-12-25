@@ -123,11 +123,13 @@ pub(super) fn in_the_way(
 }
 
 /// What Stroma was started with (or a second start handed over) for the interface to do: "Mod Manager Download"
-/// links to download, archives to install ("Install with Stroma").
+/// links to download, archives to install ("Install with Stroma"), games Steam starts through it.
 #[derive(Debug, Default, Serialize)]
 pub struct Given {
     pub(super) links: Vec<String>,
     pub(super) archives: Vec<String>,
+    /// The ids of games to launch.
+    pub(super) games: Vec<String>,
 }
 
 /// What Stroma was given and the interface hasn't taken yet (the `given` event says there is some).

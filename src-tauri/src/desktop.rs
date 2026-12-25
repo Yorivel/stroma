@@ -484,6 +484,25 @@ pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
     }
 }
 
+/// Gives `args` to the Stroma running with `key`, waiting up to `wait` for one that is starting; whether it took them.
+/// Unlike [`hand_to_running`], the caller doesn't become the running one.
+pub fn send_to_running(key: &str, args: &[String], wait: std::time::Duration) -> bool {
+    #[cfg(windows)]
+    {
+        win32::send_to_running(key, args, wait)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (key, args, wait);
+        false
+    }
+}
+
+/// The key of the Stroma that works with `data` ([`hand_to_running`]).
+pub fn instance_key(data: Option<&crate::user_data::UserData>) -> String {
+    short_key(&data.map_or_default(|d| d.dir.to_string_lossy().into_owned()))
+}
+
 /// Receives the arguments of later starts ([`hand_to_running`]) for this run, handing each set to `on_start` (on a
 /// thread of its own).
 pub fn listen_for_instances(key: &str, on_start: impl Fn(Vec<String>) + Send + Sync + 'static) {
@@ -1480,12 +1499,8 @@ mod win32 {
     /// window yet, so this waits for it a few seconds.
     pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
         use windows::core::PCWSTR;
-        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
+        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
         use windows::Win32::System::Threading::CreateMutexW;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, SendMessageTimeoutW, HWND_MESSAGE,
-            SMTO_ABORTIFHUNG,
-        };
         let name: Vec<u16> = format!("Local\\Stroma.Instance.{key}").encode_utf16().chain([0]).collect();
         // SAFETY: `name` is NUL-terminated and outlives the call. The handle is kept for the process's life on
         // purpose (it marks this Stroma), so it is never closed.
@@ -1494,7 +1509,18 @@ mod win32 {
         if mutex.is_err() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
             return false;
         }
-        let Some(args) = args else { return false };
+        // (one that never gets its window up: this one runs)
+        args.is_some_and(|args| send_to_running(key, args, std::time::Duration::from_secs(5)))
+    }
+
+    /// See [`super::send_to_running`].
+    pub fn send_to_running(key: &str, args: &[String], wait: std::time::Duration) -> bool {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, SendMessageTimeoutW, HWND_MESSAGE,
+            SMTO_ABORTIFHUNG,
+        };
         let class = instance_class(key);
         let started = std::time::Instant::now();
         let target = loop {
@@ -1503,8 +1529,8 @@ mod win32 {
             {
                 break hwnd;
             }
-            if started.elapsed() > std::time::Duration::from_secs(5) {
-                return false; // (the other one never got its window up: this one runs)
+            if started.elapsed() >= wait {
+                return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         };

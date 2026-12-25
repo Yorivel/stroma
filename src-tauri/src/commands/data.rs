@@ -13,12 +13,16 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     // (the archive menu's `--install "<archive>"`, shell.rs)
     let archives: Vec<String> =
         args.windows(2).filter(|w| w[0] == crate::shell::INSTALL_ARG).map(|w| w[1].clone()).collect();
-    if !links.is_empty() || !archives.is_empty() {
+    // (Steam started a game through Stroma, steam_start.rs)
+    let games: Vec<String> =
+        args.windows(2).filter(|w| w[0] == crate::steam_start::PLAY_ARG).map(|w| w[1].clone()).collect();
+    if !links.is_empty() || !archives.is_empty() || !games.is_empty() {
         let state = app.state::<AppState>();
         {
             let mut given = lock(&state.given);
             given.links.extend(links);
             given.archives.extend(archives);
+            given.games.extend(games);
         }
         let _ = app.emit("given", ());
     }

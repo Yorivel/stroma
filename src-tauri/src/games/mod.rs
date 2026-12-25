@@ -236,6 +236,8 @@ pub struct Game {
     pub nexus_domain: Option<String>,
     /// Whether a start outside Stroma plays its mods (#75).
     pub outside: Outside,
+    /// Whether that goes through its Launch Options in Steam ([`ManagedGame::is_through_steam`]).
+    pub through_steam: bool,
     /// The clean-ups' folders in `Found in Game Folder`, the newest first.
     pub found: Vec<String>,
 }
@@ -244,7 +246,7 @@ pub struct Game {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Outside {
-    /// Its plugin has no folder DLL for it.
+    /// Its plugin has no folder DLL for it, and Stroma doesn't start its exe either.
     Unsupported,
     /// It could; the player hasn't been asked yet.
     Unasked,
@@ -465,14 +467,22 @@ impl ManagedGame {
             supported: plugin_for(self.file.app_id).is_some(),
             nexus_domain: self.nexus_domain().map(str::to_owned),
             outside: self.outside(),
+            through_steam: self.is_through_steam(),
             found: self.setup.found_folders(),
         }
+    }
+
+    /// Whether its mods play from Steam only when Steam starts it through Stroma (`steam_start.rs`): a game Stroma starts
+    /// itself, without a folder DLL for the other starts (Skyrim, which SKSE's loader starts).
+    pub fn is_through_steam(&self) -> bool {
+        self.plugin()
+            .is_some_and(|p| p.folder_dll().is_none() && matches!(p.start(), stroma_game_api::Start::Exe { .. }))
     }
 
     /// Whether a start outside Stroma plays the mods (#75). A game with Stroma's DLL in place from before it was asked
     /// (a launch of an earlier version put it there) does.
     pub fn outside(&self) -> Outside {
-        if self.plugin().and_then(GamePlugin::folder_dll).is_none() {
+        if self.plugin().and_then(GamePlugin::folder_dll).is_none() && !self.is_through_steam() {
             return Outside::Unsupported;
         }
         match self.file.mods_outside_stroma {

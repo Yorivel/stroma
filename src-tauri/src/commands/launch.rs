@@ -295,8 +295,12 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
         log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
     answer(crate::folder_dll::take_out(&managed.setup))?;
+    if managed.is_through_steam() {
+        answer(crate::steam_start::vanilla_next(&managed.setup))?; // (Steam may start it through Stroma)
+    }
     let started = launching.start(&app, None);
     if started.is_err() {
+        crate::steam_start::take_vanilla(&managed.setup);
         crate::running::play_default(&data, &managed);
     }
     answer(started)

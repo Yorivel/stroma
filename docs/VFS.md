@@ -39,7 +39,7 @@ start.
    file that wins it (decided by mod priority), plus every folder's merged listing, sorted as NTFS sorts, with 8.3
    short names resolved. Compiled again at every launch (see milestone 1: a saved one saves nothing).
 2. **Launch:** Stroma starts the game paused, injects its hook DLL, maps the index into it, and resumes it. Steam can
-   launch through Stroma with its launch options (`"...\Stroma.exe" --launch %command%`); games that restart
+   launch through Stroma with its launch options (`"...\Stroma.exe" --launch %command%`; built as `steam_start.rs`, for games without a folder DLL); games that restart
    themselves through Steam get the `SteamAppId` environment variable, never a file in the game folder.
 3. **In the game:** the DLL intercepts file calls at the lowest level (ntdll). Every path lookup goes, in order:
    1. **the session's deleted list:** on it → "not found";

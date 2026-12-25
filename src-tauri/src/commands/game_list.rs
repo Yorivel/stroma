@@ -100,6 +100,22 @@ pub async fn set_mods_outside(state: State<'_>, game: String, on: bool) -> Answe
     set_outside(&state, &game, on).await
 }
 
+/// The line for a game's Launch Options in Steam that starts it through Stroma (`steam_start.rs`).
+#[tauri::command]
+pub fn steam_launch_line() -> Answer<String> {
+    answer(std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe")))
+        .map(|exe| crate::steam_start::line(&exe))
+}
+
+/// Opens the game's properties in Steam, where its Launch Options are.
+#[tauri::command]
+pub fn open_steam_launch_options(state: State, game: String) -> Answer<()> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let app_id = answer(managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", game.as_str())))?;
+    crate::desktop::open_url(&format!("steam://gameproperties/{app_id}"));
+    Ok(())
+}
+
 async fn set_outside(state: &AppState, game: &str, on: bool) -> Answer<Game> {
     if crate::running::is_running(game) {
         return Err(Error::refused("Game", game, "it is running: switch this once it has closed").to_string());

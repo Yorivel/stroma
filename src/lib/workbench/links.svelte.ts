@@ -18,6 +18,8 @@ export interface LinksHost extends Workbench {
   readonly downloads: Downloads;
   readonly installing: Installing;
   readonly collections: Collections;
+  /** Launches a game as Home's Launch does. */
+  launch(game: Game): Promise<void>;
   /** Switches Settings' Windows: Nexus Mods Links on (the user said yes already). */
   takeLinks(): void;
 }
@@ -29,16 +31,20 @@ export class Links {
     this.#host = host;
   }
 
-  /** Downloads each link and installs each archive Stroma was given (the core keeps them until taken: what was given
+  /** Downloads each link, installs each archive and launches each game (Steam starts it through Stroma) it was given (the core keeps them until taken: what was given
    *  at start waits for the window). Archives go into the game shown; with none shown, Stroma says to open one. */
   async takeGiven() {
     const host = this.#host;
-    const given = await invoke<{ links: string[]; archives: string[] }>('take_given');
+    const given = await invoke<{ links: string[]; archives: string[]; games: string[] }>('take_given');
     if (given.archives.length) {
       if (host.current) await host.installing.install(given.archives);
       else host.notify('info', 'Open a game to install the archive into, then choose Install with Stroma again.');
     }
     for (const link of given.links) await this.download(link);
+    for (const id of given.games) {
+      const game = host.games.find((g) => g.id === id);
+      if (game) await host.launch(game);
+    }
   }
 
   // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Windows: Nexus Mods Links) and after

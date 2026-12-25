@@ -47,6 +47,7 @@ mod running;
 mod session;
 mod setup;
 mod shell;
+mod steam_start;
 mod storage;
 #[cfg(test)]
 mod testing;
@@ -76,6 +77,9 @@ pub fn run() {
             std::process::exit(uninstall::CANCELLED);
         }
         return;
+    }
+    if args.first().is_some_and(|a| a == steam_start::ARG) {
+        return steam_start::run(UserData::locate().ok().as_ref(), &args[1..]); // (by Steam: no window)
     }
     if args.iter().any(|a| a == notice::ARG) {
         return notice::run(&args); // (a game started outside Stroma: its notice, no window of Stroma's)
@@ -109,7 +113,7 @@ pub fn run() {
     let log_folder = user_data.as_ref().ok().map(UserData::logs);
     // One Stroma per user data folder, as VS Code: a second start brings the running one to the front and quits (one
     // taking over in Restart to Update starts beside it on purpose).
-    let instance = desktop::short_key(&user_data.as_ref().map_or_default(|d| d.dir.to_string_lossy().into_owned()));
+    let instance = desktop::instance_key(user_data.as_ref().ok());
     let taking_over = args.iter().any(|a| a.starts_with(handoff::ARG));
     if desktop::hand_to_running(&instance, (!taking_over).then_some(&args)) {
         return;
@@ -132,8 +136,9 @@ pub fn run() {
         .invoke_handler(handlers())
         .setup(move |app| {
             let handle = app.handle().clone();
-            desktop::listen_for_instances(&instance, move |args| on_second_start(&handle, &args));
             start(app, user_data);
+            // (last: what a second start is given needs the state and the window)
+            desktop::listen_for_instances(&instance, move |args| on_second_start(&handle, &args));
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -169,6 +174,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::game_candidates,
         commands::add_game,
         commands::set_mods_outside,
+        commands::steam_launch_line,
+        commands::open_steam_launch_options,
         commands::game_place,
         commands::pick_own_folder,
         commands::game_view,

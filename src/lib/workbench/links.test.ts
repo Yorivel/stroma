@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const core = vi.hoisted(() => ({ given: { links: [] as string[], archives: [] as string[] }, sure: true }));
+const core = vi.hoisted(() => ({
+  given: { links: [] as string[], archives: [] as string[], games: [] as string[] },
+  sure: true,
+}));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => core.given }));
 vi.mock('#lib/tauri.ts', () => ({ confirm: async () => core.sure }));
 
@@ -40,12 +43,21 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
       arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),
       openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),
     } as unknown as Collections,
+    launch: async (g) => void log.push(`launch ${g.id}`),
     takeLinks: () => void log.push('take links'),
   };
   return h;
 }
 
 describe('Links', () => {
+  it('launches a game Steam starts through Stroma, one it knows', async () => {
+    const log: string[] = [];
+    core.given = { links: [], archives: [], games: ['Cyra', 'gone'] };
+    await new Links(host(log, { open: false })).takeGiven();
+    expect(log).toEqual(['launch Cyra']);
+    core.given = { links: [], archives: [], games: [] };
+  });
+
   it("downloads a link's file into the game it is for, asking which when several are, and offers to install it", async () => {
     const log: string[] = [];
     await new Links(host(log)).download('nxm://cyra/mods/1/files/2?key=x');
@@ -94,7 +106,7 @@ describe('Links', () => {
 
   it('installs the archives given into the open game, else says to open one, then takes the links', async () => {
     const log: string[] = [];
-    core.given = { links: ['nxm://cyra/mods/1/files/2'], archives: ['D:\\a.zip'] };
+    core.given = { links: ['nxm://cyra/mods/1/files/2'], archives: ['D:\\a.zip'], games: [] };
     await new Links(host(log)).takeGiven();
     await new Links(host(log, { open: false })).takeGiven();
     expect(log.filter((l) => !l.startsWith('download') && !l.startsWith('info: Downloaded'))).toEqual([

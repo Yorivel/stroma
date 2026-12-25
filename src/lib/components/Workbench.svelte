@@ -1485,6 +1485,7 @@
     get collections(): Collections {
       return collections;
     },
+    launch: (game) => launchFromHome(game),
     takeLinks: () => void changeSetting('windows-nexus-links', true, true),
   });
 
@@ -1753,7 +1754,7 @@
    *  other, once a start (one put off is asked at the next); the games are read again when one was answered. */
   async function askOutside() {
     let answered = false;
-    for (const game of games.filter((g) => g.outside === 'unasked' && g.install)) {
+    for (const game of games.filter((g) => asksOutside(g) && g.install)) {
       const on = await confirmOutside(game, true);
       if (on !== null) answered = !!(await call<Game>('set_mods_outside', { game: game.id, on })) || answered;
     }
@@ -2232,11 +2233,22 @@
   const OUTSIDE_NOTICE = 'mods-outside-stroma';
   let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | null) => void } | null>(null);
   let outsideNoAsk = $state(false);
+  /** Whether the question comes by itself. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
+  const asksOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
   /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
   function confirmOutside(game: Game, adding = false): Promise<boolean | null> {
-    if (!adding && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return Promise.resolve(true);
+    if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE))
+      return Promise.resolve(true);
     outsideNoAsk = false;
     return new Promise((answer) => (outsideAsk = { game, adding, answer }));
+  }
+  /** A game that needs a line in Steam's Launch Options: the line is copied, and Steam opens where it goes. */
+  async function toSteam(game: Game) {
+    const line = await call<string>('steam_launch_line');
+    if (!line) return;
+    await copyText(line);
+    answerOutside(true);
+    await call('open_steam_launch_options', { game: game.id });
   }
   function answerOutside(on: boolean | null) {
     const ask = outsideAsk;
@@ -2481,7 +2493,7 @@
         // (its folder checked at once: a game modded by other means is told before its first launch)
         // (Get Started has the import as its next step)
         else void checkGameFiles(game).then(() => (guided ? undefined : offerImport(game)));
-        askNext = game.outside === 'unasked';
+        askNext = asksOutside(game);
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -4991,7 +5003,25 @@
     <AccountTiers account={nexus.account.account} onlink={openLink} />
   </Dialog>
 {/if}
-{#if outsideAsk}
+{#if outsideAsk?.game.throughSteam}
+  {const asked = $derived(outsideAsk.game)}
+  <Dialog
+    title={`Play ${asked.name}'s mods when it's started from Steam?`}
+    width={520}
+    buttons={[{ label: 'Copy Line and Open Steam', run: () => void toSteam(asked) }]}
+    oncancel={() => answerOutside(null)}
+  >
+    {#snippet icon()}<span class="codicon codicon-plug"></span>{/snippet}
+    <div class="dialog-message-detail">
+      Steam then starts it through Stroma, with its main profile. This needs one line in Steam, once:<br /><br />
+      1. Press Copy Line and Open Steam.<br />
+      2. Under General, paste the line into Launch Options. Is something in there already? Put it after the line.<br
+      /><br />
+      You can turn this off here at any time and leave the line in. Take it out before you uninstall Stroma, or Steam can't
+      start the game.
+    </div>
+  </Dialog>
+{:else if outsideAsk}
   {const name = $derived(outsideAsk?.game.name ?? '')}
   <Dialog
     title={outsideAsk.adding

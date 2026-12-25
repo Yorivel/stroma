@@ -15,7 +15,7 @@ Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it la
 | **On**  | plays the mods of its main profile |
 | **Off** | plays without mods                 |
 
-No plug on the picture? Then this game can't do it yet, and its [guide](../games/README.md) says so.
+Some games need one more step in Steam. Stroma tells you when you turn it on, and the [game's guide](../games/README.md) shows how. No plug on the picture? Then this game can't do it yet.
 
 It plays the mod list as you last saved it. A dot on the list's tab means there are changes to save with `Ctrl+S`.
 
