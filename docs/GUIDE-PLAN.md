@@ -61,6 +61,11 @@ followed once **as the page says it**, in the build that is going to be released
 - [ ] `play/game-update.md`: the "Was Updated" card. If no update comes, say that it wasn't seen.
 - [ ] `play/tools.md`: Add Tool, Mark as Tool, a tool with Sees the Mods off while the game runs, an output mod.
 
+**The guide in Stroma**
+
+- [ ] Once the guide is public: Help > Guide, Help > Search Guide..., and a guide row of the Command Palette open the right page and, for a
+      section, the right place on it.
+
 **Your games**
 
 - [ ] `games/crimson-desert.md`: an ASI plugin without a loader, two JSON mods on one file, modules and variants.
@@ -85,6 +90,8 @@ followed once **as the page says it**, in the build that is going to be released
 
 - A GitBook space connected to this repository (Git Sync, branch `main`), once the guide is merged.
 - Until Nexus Mods gives Stroma its own sign-in (#32), Quick Setup explains the API key; it changes with that.
+- The Command Palette's guide rows and Help > Guide open `https://strahlimeier.gitbook.io/stroma/` (`GUIDE` in `src/lib/guide.ts`): the
+  guide has to be public there **before** a release with them. If GitBook gives it another address, change `GUIDE`.
 - Known Issues (`guide/help/known-issues.md`): a fixed one goes out in the commit that fixes it. The warning about 0.50.0 stays while people may still have it.
 
 ## The Nexus Mods page

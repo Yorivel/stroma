@@ -21,7 +21,7 @@ Drag views to where you want them, or use **Customize Layout**.
 
 ## Everything Is a Command
 
-Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like "theme" or "backup". The list shows the shortcut beside each command.
+Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like "theme" or "backup". The list shows the shortcut beside each command, and pages of this guide when they fit what you typed.
 
 ## Shortcuts Worth Knowing
 

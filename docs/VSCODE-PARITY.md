@@ -1281,6 +1281,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
+- The guide (`src/lib/guide.ts`): Help > Guide is VS Code's Help > Documentation (the browser). Stroma's own: Search Guide..., and
+  guide rows in the Command Palette, in a group under the matching commands as VS Code's "similar commands" are. VS Code's palette
+  doesn't search its documentation; a mod manager's user doesn't know the words yet. At most three rows, from three letters on, never
+  above a command, and only pages called so (else the one that says most of it), so that the palette stays a list of commands. The
+  pages of `guide/` are built in: no network until one is opened, and nothing typed leaves the PC.
 - The game-file check's card (`GameCheck.svelte`, the user's request 2026-12-15; Stroma's own, VS Code has no such
   check): the onboarding's card (`OnboardingCard.svelte`, shared with the onboarding) and its sign-in step's layout,
   a large codicon where the logo is. It locks the window while a check or a clean-up runs (no close button, Escape

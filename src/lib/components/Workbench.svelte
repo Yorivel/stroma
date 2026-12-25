@@ -69,7 +69,8 @@
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
-  import { matchesFuzzy } from '#lib/filters.ts';
+  import { bestFirst } from '#lib/filters.ts';
+  import { findInGuide, GUIDE } from '#lib/guide.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
@@ -843,15 +844,7 @@
       noMatches: 'No matching mods or files',
       find: (typed) => {
         if (!typed) return [...first, ...(modes ? headed(mods, 'mods') : mods)];
-        const found = mods
-          .flatMap(
-            (item) =>
-              matchesFuzzy(typed, item.label)
-                ?.map(({ start }) => ({ item, start }))
-                .slice(0, 1) ?? [],
-          )
-          .sort((a, b) => a.start - b.start)
-          .map((m) => m.item);
+        const found = bestFirst(typed, mods);
         const files = gameFolder.found(typed).map(({ path, mod }): PickItem => ({
           id: `file:${path}`,
           label: baseName(path),
@@ -2647,13 +2640,23 @@
   }
   const openPalette = () => quickAccess(COMMANDS);
 
+  /** The guide's rows show under the commands that match once this many letters are typed. */
+  const GUIDE_FROM = 3;
+
   function commandPicks(): QuickRequest {
+    const items = paletteItems(commands, bindings, recentCommands);
     return {
       placeholder: 'Type the name of a command to run.',
       prefix: COMMANDS,
       noMatches: 'No matching commands',
-      items: paletteItems(commands, bindings, recentCommands),
+      find: (typed) => {
+        if (!typed) return items;
+        const found = bestFirst(typed, items).map((item) => ({ ...item, separator: undefined }));
+        const guide = typed.length < GUIDE_FROM ? [] : findInGuide(typed, true);
+        return [...found, ...guide.map((row, i) => (i ? row : { ...row, separator: 'guide' }))];
+      },
       onpick: ({ id }) => {
+        if (id.startsWith(GUIDE)) return openLink(id);
         recentCommands = [id, ...recentCommands.filter((c) => c !== id)].slice(0, COMMANDS_KEPT);
         command(id).run();
       },
@@ -2661,6 +2664,16 @@
         quick = null;
         openKeyboardShortcuts(id);
       },
+    };
+  }
+
+  /** Search Guide...: the guide's pages, and what is in them as it is typed; the one picked opens in the browser. */
+  function searchGuide() {
+    quick = {
+      placeholder: 'Search the guide',
+      noMatches: 'Nothing in the guide',
+      find: (typed) => findInGuide(typed),
+      onpick: ({ id }) => openLink(id),
     };
   }
 
@@ -4409,6 +4422,8 @@
       run: () => appUpdate.check(),
     },
     { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) }, // (workbench.action.openWalkthrough)
+    { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openLink(GUIDE) }, // (openDocumentationUrl)
+    { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -4623,7 +4638,16 @@
       'check-game-files',
       ...(current ? storage.outsideEntry(current.game) : []),
     ]),
-    menu('Help', ['welcome', '-', 'release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
+    menu('Help', [
+      'welcome',
+      'guide',
+      'search-guide',
+      '-',
+      'release-notes',
+      '-',
+      ...(appUpdate.entry ? [appUpdate.entry, '-'] : []),
+      'about',
+    ]),
   ]);
 
   // --- The status bar
