@@ -309,6 +309,44 @@ pub fn move_to(plugins: &mut Vec<Plugin>, names: &[String], above: Option<&str>)
     Ok(())
 }
 
+/// Moves the plugin `name` right behind the plugin `below`, where [`cannot_follow`] says nothing against it.
+///
+/// # Errors
+/// As [`move_to`]'s, or it can't load after it.
+pub fn move_below(plugins: &mut Vec<Plugin>, name: &str, below: &str) -> Result<()> {
+    if let Some(why) = cannot_follow(plugins, name, below) {
+        return Err(Error::refused("Plugin", name, why));
+    }
+    let at = plugins.iter().position(|p| same_name(&p.found.name, below));
+    let at = at.ok_or_else(|| Error::not_found("plugin", below))?;
+    let next = plugins[at + 1..].iter().find(|p| !same_name(&p.found.name, name)).map(|p| p.found.name.clone());
+    move_to(plugins, &[name.to_owned()], next.as_deref())
+}
+
+/// Why the plugin `name` can't load after the plugin `other`, whatever the profile's order; None: it can.
+pub fn cannot_follow(plugins: &[Plugin], name: &str, other: &str) -> Option<String> {
+    let of = |name: &str| plugins.iter().find(|p| same_name(&p.found.name, name));
+    let (one, two) = (of(name)?, of(other)?);
+    if one.fixed {
+        return Some(format!("the game always loads {name} first"));
+    }
+    if one.header.master && !two.header.master && !two.fixed {
+        return Some(format!("{name} is a master file, and those load before the others"));
+    }
+    let (mut waiting, mut seen) = (vec![two], HashSet::new());
+    while let Some(plugin) = waiting.pop() {
+        for master in &plugin.header.masters {
+            if same_name(master, name) {
+                return Some(format!("{other} needs {name}"));
+            }
+            if seen.insert(name_key(master)) {
+                waiting.extend(of(master));
+            }
+        }
+    }
+    None
+}
+
 /// The list as the game reads it (`Plugins.txt`): a line for each plugin but its own, `*` before one that is on. Those
 /// whose names it can't hold are left out, and named.
 pub fn list(plugins: &[Plugin]) -> (Vec<u8>, Vec<String>) {
@@ -490,6 +528,25 @@ pub(crate) mod tests {
             always_listed: Some("Game.ccc".into()),
             list: r"%LOCALAPPDATA%\A Game\Plugins.txt",
         }
+    }
+
+    #[test]
+    fn a_plugin_moves_below_another_unless_that_needs_it() {
+        let (dir, found) =
+            game(&[("a.esp", 0, &[]), ("b.esp", 0, &["a.esp"]), ("c.esp", 0, &["b.esp"]), ("d.esp", 0, &[])]);
+        let mut plugins = arrange(&files(), dir.path(), &[], found);
+        let names = |plugins: &[Plugin]| {
+            let of_mods = plugins.iter().filter(|p| !p.fixed).map(|p| p.found.name.clone());
+            of_mods.collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(names(&plugins), "a.esp b.esp c.esp d.esp");
+        assert_eq!(cannot_follow(&plugins, "A.esp", "c.esp").unwrap(), "c.esp needs A.esp", "through b.esp");
+        assert!(move_below(&mut plugins, "a.esp", "b.esp").is_err());
+        assert!(cannot_follow(&plugins, "Game.esm", "d.esp").unwrap().contains("always loads"));
+        move_below(&mut plugins, "b.esp", "d.esp").unwrap();
+        assert_eq!(names(&plugins), "a.esp c.esp d.esp b.esp");
+        move_below(&mut plugins, "b.esp", "a.esp").unwrap();
+        assert_eq!(names(&plugins), "a.esp b.esp c.esp d.esp", "up as well");
     }
 
     /// A game with its own two plugins, and a mod for each of `mods` (its plugin's name, flags, masters).

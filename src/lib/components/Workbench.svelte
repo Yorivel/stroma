@@ -902,7 +902,7 @@
   }
 
   /** The way from a shared file to the mods it is shared with, and out of losing it: "Move Below 'Gamma'". */
-  function otherEntries({ mod, others = [], losesTo }: ConflictRow): MenuEntry[] {
+  function otherEntries({ mod, others = [], losesTo, loadAfter }: ConflictRow): MenuEntry[] {
     const goTo = others
       .filter((name) => name !== OUTPUT)
       .map((name) => ({ label: `Go to '${name}'`, run: () => void showInModList(name) }));
@@ -916,6 +916,16 @@
               disabled: isRunning,
               run: () => void modActions.moveBelow(mod, losesTo),
             },
+          ]
+        : []),
+      ...(loadAfter
+        ? [
+            {
+              label: `Load ${loadAfter.own} After ${loadAfter.winner}`,
+              disabled: isRunning || !!loadAfter.cannot,
+              run: () => void edit('move_plugin_below', { name: loadAfter.own, below: loadAfter.winner }),
+            },
+            { label: `Show ${loadAfter.own} in Plugins`, run: () => void showPlugin(loadAfter.own) },
           ]
         : []),
     ];
@@ -975,8 +985,12 @@
 
   /** Keys on a Conflicts row, the Explorer's: Shift+Alt+R reveals it. */
   function conflictKey(e: KeyboardEvent, row: ConflictRow): boolean {
-    if (pressOf(e) !== 'shift+alt+r') return false;
-    revealConflict(row);
+    const press = pressOf(e);
+    if (press === 'ctrl+z' || press === 'ctrl+y' || press === 'ctrl+shift+z') {
+      const redo = press !== 'ctrl+z';
+      if (modActions.canUndo(redo)) void modActions.undo(redo);
+    } else if (press === 'shift+alt+r') revealConflict(row);
+    else return false;
     return true;
   }
 
@@ -1022,6 +1036,8 @@
     pressOf,
     undo: (redo) => modActions.canUndo(redo) && void modActions.undo(redo),
   });
+  /** Plugin `name` in the Plugins view. */
+  const showPlugin = (name: string) => showSide('plugins', () => plugins.view?.reveal(name));
   /** The mod list's "Show Plugins": the first of the mod's in the Plugins view. */
   async function showPlugins(name: string) {
     const first = plugins.ofMod(name)[0];

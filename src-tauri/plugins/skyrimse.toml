@@ -19,6 +19,12 @@ folders = ["Data", "enbseries", "reshade-shaders"]
 inside = 'Data'
 top-files = ["*.dll", "*enblocal.ini", "*enbseries.ini", "*enbgrasscollisions.ini", "*enbraindrops.dds", "*reshade.ini", "*reshadepreset.ini"]
 
+# The files packed in the mods' archives: one loads with the plugin it is named after.
+[packed]
+folder = 'Data'
+files = "*.bsa"
+format = "bsa"
+
 # Files that lie loose in a mod's archive, and the folder they belong in. A plugin's .ini goes with it by its name; an ENB's
 # stays beside the exe.
 [mods.loose-files]

@@ -149,6 +149,19 @@ pub fn set_plugins_enabled(
     edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| core::set_enabled(plugins, &names, enabled))
 }
 
+/// Moves a plugin right behind the plugin `below`, so that what its archives have wins over that one's.
+#[tauri::command(async)]
+pub fn move_plugin_below(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    below: String,
+) -> Answer<GameView> {
+    let what = format!("plugin {name} moved below {below}");
+    edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| core::move_below(plugins, &name, &below))
+}
+
 /// Moves plugins right before the plugin `above` (none: to the end). Master files stay before the others.
 #[tauri::command(async)]
 pub fn move_plugins(

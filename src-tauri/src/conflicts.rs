@@ -5,17 +5,19 @@
 //! not a conflict. `Game Output` (what the game wrote) is a layer above every mod and is named as such.
 //!
 //! The files inside packed files (a game's archives) are the plugin's to read
-//! ([`packed`](stroma_game_api::GamePlugin::packed)), in the game's own order for them.
+//! ([`packed`](stroma_game_api::GamePlugin::packed)), in the game's own order for them, or by its plugins.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use stroma_game_api::packed::By;
 use stroma_game_api::GamePlugin;
 
 use crate::error::Result;
 use crate::library::load_order::LoadOrder;
 use crate::library::GameSetup;
+use crate::plugin_files::{self, Plugin};
 use crate::session::{self, owner};
 
 /// One file two or more mods provide, from one mod's side.
@@ -29,6 +31,9 @@ pub struct Contest {
     pub inside: Option<Inside>,
     /// Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it.
     pub mods: Vec<String>,
+    /// Losing inside an archive, where neither the archives' order nor the mod list's says who wins: what does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decided: Option<Decided>,
     /// Those of `mods` with which this conflict is ignored (#84): hidden, and won or lost as before.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ignored: Vec<String>,
@@ -36,12 +41,42 @@ pub struct Contest {
 
 impl Contest {
     fn new(path: &str, inside: Option<Inside>, mods: Vec<String>) -> Self {
-        Self { path: path.to_owned(), inside, mods, ignored: Vec::new() }
+        Self { path: path.to_owned(), inside, mods, decided: None, ignored: Vec::new() }
     }
 
     /// The path that names the file: its own, or the one inside its archive. None: the archive has none for it.
     fn file(&self) -> Option<&str> {
         self.inside.as_ref().map_or(Some(&self.path), |inside| inside.name.as_deref())
+    }
+}
+
+/// What makes the other mod's copy win over the one in an archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "by", rename_all = "camelCase")]
+pub enum Decided {
+    /// The other's archive loads with a later plugin: `own` would have to load after `winner`.
+    #[serde(rename_all = "camelCase")]
+    Plugins {
+        own: String,
+        winner: String,
+        /// Why it can't.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cannot: Option<String>,
+    },
+    /// The other's lies loose in the folder.
+    Loose,
+}
+
+impl Decided {
+    fn of(own: &By, winner: &By, plugins: &[Plugin]) -> Option<Self> {
+        match (own, winner) {
+            (_, By::Loose) => Some(Self::Loose),
+            (By::Plugin(own), By::Plugin(winner)) => {
+                let cannot = plugin_files::cannot_follow(plugins, own, winner);
+                Some(Self::Plugins { own: own.clone(), winner: winner.clone(), cannot })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -90,6 +125,13 @@ pub fn find(
     // (an archive's files without names are counted together, when they are between the same mods)
     let add = |side: &mut Vec<Contest>, contest: Contest| {
         let unnamed = |c: &Contest| c.inside.as_ref().is_some_and(|i| i.name.is_none());
+        // (a loose file that wins over other loose ones and over archives is one file)
+        let loose = side.iter_mut().find(|c| c.inside.is_none() && contest.inside.is_none() && c.path == contest.path);
+        if let Some(known) = loose {
+            let before = known.mods.clone();
+            known.mods.extend(contest.mods.into_iter().filter(|m| !before.contains(m)));
+            return;
+        }
         match side
             .iter_mut()
             .find(|c| unnamed(c) && unnamed(&contest) && c.path == contest.path && c.mods == contest.mods)
@@ -122,7 +164,15 @@ pub fn find(
     }
     let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
-    let mut packed = plugin.map_or_default(|p| p.packed(folder, &files));
+    let plugins = match plugin.and_then(GamePlugin::plugin_files) {
+        Some(its) => {
+            let found = plugin_files::found(its, folder, &index, &layers)?;
+            plugin_files::arrange(its, folder, &order.plugins, found)
+        }
+        None => Vec::new(),
+    };
+    let on: Vec<String> = plugins.iter().filter(|p| p.enabled).map(|p| p.found.name.clone()).collect();
+    let mut packed = plugin.map_or_default(|p| p.packed(folder, &files, &on));
     let unnamed: Vec<u64> = packed.iter().filter(|c| c.name.is_none()).map(|c| c.hash).collect();
     if let Some((file, list)) = names.filter(|_| !unnamed.is_empty()) {
         let found = crate::tools::names(file, list, &unnamed);
@@ -139,12 +189,14 @@ pub fn find(
         for holder in others {
             let name = owner(holder.order);
             if name != winner && !losers.contains(&name) {
-                let contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
+                let mut contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
+                contest.decided = Decided::of(&holder.by, &first.by, &plugins);
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
         }
         if !losers.is_empty() {
+            let inside = inside.filter(|_| first.by != By::Loose);
             entry(&winner, |m| &mut m.wins, Contest::new(&first.path, inside, losers));
         }
     }
@@ -261,6 +313,74 @@ mod tests {
     }
 
     #[test]
+    fn archives_that_load_with_plugins_say_which_has_to_load_later() {
+        /// `<plugin>.bsa` of each plugin that is on, all with one file, the last one's first, after the loose one.
+        struct Packs(stroma_game_api::PluginFiles);
+        impl GamePlugin for Packs {
+            fn game(&self) -> &stroma_game_api::Game {
+                unreachable!()
+            }
+            fn plugin_files(&self) -> Option<&stroma_game_api::PluginFiles> {
+                Some(&self.0)
+            }
+            fn packed(&self, _: &Path, files: &[stroma_game_api::ModFile], plugins: &[String]) -> Vec<Packed> {
+                let holder = |path: &str, by: By| {
+                    let file = files.iter().find(|f| f.path.eq_ignore_ascii_case(path))?;
+                    Some(Holder { path: file.path.into(), order: file.copies.last()?.order, files: 1, by })
+                };
+                let loose = holder("Data\\cat.nif", By::Loose);
+                let archives = plugins
+                    .iter()
+                    .rev()
+                    .filter_map(|p| holder(&format!("Data\\{}", p.replace(".esp", ".bsa")), By::Plugin(p.clone())));
+                vec![Packed {
+                    hash: 1,
+                    name: Some("Data\\cat.nif".into()),
+                    archives: loose.into_iter().chain(archives).collect(),
+                }]
+            }
+        }
+        use crate::plugin_files::tests as of_plugins;
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let game = tmp.path().join("Game");
+        std::fs::create_dir_all(game.join("Data")).unwrap();
+        for (name, masters) in [("A", &[][..]), ("B", &[]), ("C", &["A.esp"])] {
+            let data = setup.mods_dir().join(name).join("Data");
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(data.join(format!("{name}.esp")), of_plugins::plugin(0, masters)).unwrap();
+            std::fs::write(data.join(format!("{name}.bsa")), "").unwrap();
+        }
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["A", "B", "C"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let packs = Packs(of_plugins::files());
+        let read = |order: &LoadOrder| find(&setup, order, &game, Some(&packs), None).unwrap();
+        let found = read(&order);
+        let decided = |own: &str, cannot: Option<&str>| {
+            Some(Decided::Plugins { own: own.into(), winner: "C.esp".into(), cannot: cannot.map(Into::into) })
+        };
+        assert_eq!(found[0].loses[0].decided, decided("A.esp", Some("C.esp needs A.esp")));
+        assert_eq!(found[1].loses[0].decided, decided("B.esp", None));
+        assert_eq!((&found[2].wins[0].mods, &found[2].wins[0].decided), (&vec!["B".to_owned(), "A".into()], &None));
+
+        // (a loose copy in A wins over them all; ignored, it is on both sides)
+        crate::testing::touch(&setup.mods_dir(), &["A\\Data\\Cat.nif", "B\\Data\\cat.nif"]);
+        let found = read(&order);
+        assert_eq!(found[1].wins[0].mods, ["A", "C"], "loose ones and archives together: {found:?}");
+        assert_eq!((found[1].wins.len(), &found[1].wins[0].inside), (1, &None));
+        assert_eq!(found[2].loses[0].decided, Some(Decided::Loose));
+        order.ignore_conflict("Data\\cat.nif", "B", &["C".into()], true);
+        let found = read(&order);
+        assert_eq!(
+            (&found[1].wins[0].ignored[..], &found[2].loses[0].ignored[..]),
+            (&["C".into()][..], &["B".into()][..])
+        );
+    }
+
+    #[test]
     fn files_inside_archives_are_the_plugins_to_tell() {
         /// Each archive with three packed files, all of them in both; or with one more of its own.
         struct Packs(usize);
@@ -268,11 +388,12 @@ mod tests {
             fn game(&self) -> &stroma_game_api::Game {
                 unreachable!()
             }
-            fn packed(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> Vec<Packed> {
+            fn packed(&self, _: &Path, files: &[stroma_game_api::ModFile], _: &[String]) -> Vec<Packed> {
                 let holder = |f: &stroma_game_api::ModFile| Holder {
                     path: f.path.into(),
                     order: f.copies[0].order,
                     files: self.0,
+                    by: By::Order,
                 };
                 let mut archives: Vec<Holder> = files.iter().map(holder).collect();
                 // (the second wins when it is let win)

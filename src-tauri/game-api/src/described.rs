@@ -33,7 +33,8 @@
 //! folder = 'archive\pc\mod'               # where they are, and their names
 //! files = "*.archive"
 //! format = "redengine"                    # how they are read ([`Format`](crate::packed::Format))
-//! order = "modlist.txt"                   # the file there that says in which order they load: the first wins
+//! order = "modlist.txt"                   # the file there that says in which order they load: the first wins; without
+//!                                         # it the plugins do, a later one's archive wins, a loose file over all
 //! names = { url = "https://...", sha256 = "...", file = "paths.csv", source = "..." }
 //!                                         # the game's own paths, for files no list names ([`NameList`](crate::packed::NameList))
 //!
@@ -76,7 +77,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::packed::{Archives, Contest, Format};
+use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
     GamePlugin, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
@@ -193,7 +194,7 @@ struct PackedTable {
     folder: String,
     files: String,
     format: Format,
-    order: String,
+    order: Option<String>,
     names: Option<crate::packed::NameList>,
 }
 
@@ -311,7 +312,7 @@ impl Described {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
-        let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
+        let packed = file.packed.iter().flat_map(|p| std::iter::once(&p.folder).chain(&p.order));
         let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
         paths
             .chain(known)
@@ -347,18 +348,18 @@ impl Described {
         let profile = &file.profile_folders;
         profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
+        let has_plugins = file.plugin_files.is_some();
         let archives = |p: PackedTable| {
             let ending = ending(&p.files)?;
+            let order = match p.order {
+                Some(name) => Order::File(name),
+                None if has_plugins => Order::Plugins,
+                None => return Err("[packed] has no order, and there are no [plugin-files] that give one".into()),
+            };
             if let Some(names) = &p.names {
                 names.check()?;
             }
-            Ok::<_, String>(Archives {
-                folder: keep(p.folder),
-                ending,
-                order_file: p.order,
-                format: p.format,
-                names: p.names,
-            })
+            Ok::<_, String>(Archives { folder: keep(p.folder), ending, order, format: p.format, names: p.names })
         };
         let official = |table: OfficialTable| {
             let listed = |l: ListedTable| {
@@ -676,12 +677,12 @@ impl GamePlugin for Described {
         is_leftover(path) || !path.contains('\\') && is_document(path)
     }
 
-    fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
-        self.packed.as_ref().map_or_default(|a| a.contests(game, files))
+    fn packed(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<Contest> {
+        self.packed.as_ref().map_or_default(|a| a.contests(game, files, plugins))
     }
 
     fn packed_order(&self) -> Option<String> {
-        self.packed.as_ref().map(Archives::order_path)
+        self.packed.as_ref()?.order_path()
     }
 
     fn packed_names(&self) -> Option<&crate::packed::NameList> {

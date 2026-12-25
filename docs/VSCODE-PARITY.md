@@ -580,7 +580,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - A file's row leads to the other mods: "Go to 'Gamma'" for each (more than three in a submenu, "Go to Mod"); on a loose
   file that loses, "Move Below 'Gamma'" makes the row's mod win it (Stroma's own; files in archives have Let This Mod
-  Win). In the mod window's Conflicts tab too.
+  Win). In the mod window's Conflicts tab too. Ctrl+Z and Ctrl+Y undo and redo the profile's changes here as in the mod list.
+- Skyrim's archives (`.bsa`): the later plugin's wins, and a loose file over all of them. A file that loses to another
+  archive has "Load A.esp After B.esp", grey where that can't be (its tooltip says why: B needs A, or A is a master file), and "Show
+  A.esp in Plugins"; one that loses to a loose file says so in its tooltip.
 - Ignore Conflict (#84, Stroma's own), after the winners' entries: hides that file between the row's mod and the mods at
   its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
   profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`), there once something is ignored, off by default and remembered (`State.toml`): they show

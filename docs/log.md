@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **`main`** has the UX audit, phases 1 to 6, since 2026-12-25 (from `claude/kind-hopper-9t1a1w`, fast-forward), on top of 0.50.0. Not
   released: that waits for the user's word. The changelog's Unreleased says what is new.
 - **Last done:** the live tests on Windows, the seven small faults they found repaired and tried again, the merge.
-- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Built, 3 of 5 steps: the game check
+- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Built, 4 of 5 steps: the game check
   knows official content (`games/official.rs`); the game file, and Launch through SKSE's loader when a mod brings it (`[start] through`),
   followed on by the game it starts; the plugin list per profile (`plugin_files.rs`, the Plugins view, `[[plugin]]` in `Load order.toml`).
   Tried with the real game: SKSE in it, its end noticed, the profile's plugins read in their order, its own files unchanged.
@@ -21,12 +21,33 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   and a whole list with mods turned off, updated, removed and undone. Repair the general rule behind each failure, with a test; report per game what
   worked, what was repaired and what is open. Then steps 4 and 5, then a review of the branch. No merge or release without the user.
 - **The mod round, so far:** the sample is chosen from Nexus's most endorsed mods and, for Skyrim, from large collections (real mod
-  lists), as the user asked. Nexus tells what is in each archive without a download (`modFileContents`), so the rules are first tried on
-  the lists (test `real_mods` in `library/check.rs`, `STROMA_PLUGIN`, `STROMA_ARCHIVES`), then on downloads. One request at a time: two
-  at once were refused (429). Skyrim: of 1,003 archives without an installer 968 are right, 6 partly, 29 not, nearly all of those tools
-  and source code. Repaired for it: an archive that starts in Data goes there whole (`inside`), files beside the exe (`top-files`),
-  mod managers' leftovers. The lists of the other three games are collected, not yet looked at.
-- **Next:** those lists for all four games, what they show repaired, then downloads, clashes, requirements and patches.
+  lists). Nexus tells what is in each archive without a download (`modFileContents`), so the rules are tried on the lists (test
+  `real_mods` in `library/check.rs`), then on real downloads. One request at a time: two at once were refused (429).
+
+  |                | Lists, without an installer: every file placed | Real archives installed through the window |
+  | -------------- | ---------------------------------------------- | ------------------------------------------ |
+  | Skyrim         | 967 of 1,003                                   | 145, with 138 installers: none failed      |
+  | Cyberpunk 2077 | 898 of 937                                     | 41 of 41                                   |
+  | Crimson Desert | 514 of 601 (503 before the last repair)        | 35 of 40 before it                         |
+  | The Witcher    | 314 of 370                                     | 30 of 34                                   |
+
+  What is left is nearly all tools, saves, prebuilt packs, pictures and several archives in one.
+
+- **Repaired in the round:** archives that start in Data, files beside the exe, managers' leftovers; installers (mods they ask about, files
+  without a destination name, bzip2/LZMA/PPMd archives, all choices empty); requirement notes (3,797 real ones read: patches and "one of
+  these" aren't ticked); compiling a mod with 8,000 files (31 s, now 0.6 s in a debug build); ReShade presets by their content;
+  Crimson Desert's bundles, DLC paths and plugins' own files.
+- **Tried with a list of 51 Skyrim mods (125 plugins):** order, a missing master named, USSEP off marks 6 plugins, undo, update, delete.
+- **The test program's rare access violations** (once 3 in 30 runs, then nearly every run) point to one processor core of the PC they ran
+  on, not to Stroma: under a debugger safe code returned to an address that was never written, and pinned to one core at a time only runs
+  on that core fail. A list that ends early there has to be run again without it.
+- **Step 4, conflicts inside Skyrim's archives:** done (`game-api/src/packed/bsa.rs`, `[packed]` without an `order`: by the plugins). Tried on
+  the 51-mod list: 192 files in archives lose, read in 0.7 s; MCM Helper over SkyUI and loose files over USSEP as expected; turned
+  round with Load A.esp After B.esp, undone with Ctrl+Z. Not tried: the winner seen in the running game; archives of the older
+  version 104 are only compared as stored.
+- **Clashes, off and undo** in the lists of Cyberpunk 2077, Crimson Desert and The Witcher: right. Left as issues: #91 (a save as a mod), #92
+  (several archives in one).
+- **Next:** step 5 (known tools set up by themselves, LOOT's order taken over), then the review of the branch.
 - **Waits for the user:** what an install does about required mods that are missing (#90, `needs-user`); until then the recommended way
   is built: asked once before the install, in one list.
 - **That question, checked after building (ux-pass):** one and three missing mods, one off, keyboard only, unticking, Escape, an

@@ -90,9 +90,10 @@ pub trait GamePlugin: Sync {
 
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
     /// what it knows of their format and order, with the user's choices ([`ModCopy::over`]) in. `game` is the game's
-    /// folder, `files` as [`make`](Self::make) gets them. None by default.
-    fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<packed::Contest> {
-        let _ = (game, files);
+    /// folder, `files` as [`make`](Self::make) gets them, `plugins` the game's plugins that are on, in their order
+    /// ([`plugin_files`](Self::plugin_files)). None by default.
+    fn packed(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<packed::Contest> {
+        let _ = (game, files, plugins);
         Vec::new()
     }
 

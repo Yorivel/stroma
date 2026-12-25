@@ -95,7 +95,7 @@ pub fn proposal(
     let owner = |layer: usize| owner(&layers[layer]);
     let contests = |order: &LoadOrder| {
         let over = session::wins_over(order, &layers);
-        by_hash(plugin.packed(folder, &session::mod_files(&index, &layers, &over)))
+        by_hash(plugin.packed(folder, &session::mod_files(&index, &layers, &over), &[]))
     };
     let now = contests(order);
 
@@ -107,7 +107,7 @@ pub fn proposal(
     with_list.retain(|f| !files::same_name(f.path, &path));
     with_list
         .push(ModFile { path: &path, copies: vec![ModCopy { order: 0, from: "", source: taken.clone(), over: &[] }] });
-    let wanted = by_hash(plugin.packed(folder, &with_list));
+    let wanted = by_hash(plugin.packed(folder, &with_list, &[]));
     let _ = std::fs::remove_file(&taken);
 
     // (winners are picked between mods, not files: a pair of mods goes the way most of their files do)
@@ -202,7 +202,7 @@ mod tests {
         fn packed_order(&self) -> Option<String> {
             Some("paks\\order.txt".into())
         }
-        fn packed(&self, _: &Path, files: &[ModFile]) -> Vec<Contest> {
+        fn packed(&self, _: &Path, files: &[ModFile], _: &[String]) -> Vec<Contest> {
             let read = |f: &ModFile| std::fs::read_to_string(&f.copies.last().unwrap().source).unwrap();
             let list = files.iter().find(|f| f.path == "paks\\order.txt").map_or_default(read);
             let mut paks: Vec<&ModFile> = files.iter().filter(|f| f.path != "paks\\order.txt").collect();
@@ -213,7 +213,12 @@ mod tests {
                     paks[to..=at].rotate_right(1);
                 }
             }
-            let holder = |f: &&ModFile| Holder { path: f.path.into(), order: f.copies[0].order, files: 1 };
+            let holder = |f: &&ModFile| Holder {
+                path: f.path.into(),
+                order: f.copies[0].order,
+                files: 1,
+                by: stroma_game_api::packed::By::Order,
+            };
             (1..=3)
                 .map(|hash| {
                     let has = |f: &&&ModFile| read(f).split(' ').any(|n| n == hash.to_string());

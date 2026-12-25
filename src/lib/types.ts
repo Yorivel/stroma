@@ -604,6 +604,9 @@ export interface Contest {
   inside?: { name: string | null; files: number };
   /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
   mods: string[];
+  /** Losing inside an archive where neither the archives' order nor the mod list's says who wins: what does. By plugins:
+   *  `own` would have to load after `winner`, and why it can't. */
+  decided?: { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
 }

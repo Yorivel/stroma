@@ -281,6 +281,23 @@ describe('conflict rows', () => {
     const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {}).slice(2);
     expect(rows.map((r) => r.conflict?.file)).toEqual(['base\\cat.mesh', undefined]);
   });
+  it('says which plugin has to load later for an archive to win', () => {
+    const file = { path: 'Data\\a.bsa', inside: { name: 'Data\\cat.nif', files: 1 }, mods: ['B'] };
+    const plugins = { by: 'plugins' as const, own: 'a.esp', winner: 'b.esp' };
+    const loses = [
+      { ...file, decided: plugins },
+      { ...file, decided: { ...plugins, cannot: 'b.esp needs a.esp' } },
+      { ...file, decided: { by: 'loose' as const } },
+    ];
+    const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
+    expect(rows[0].winners).toEqual([]);
+    expect(rows.slice(2).map((r) => r.loadAfter?.winner)).toEqual(['b.esp', 'b.esp', undefined]);
+    expect(rows.slice(2).map((r) => r.title?.split('\n')[2])).toEqual([
+      'b.esp loads after a.esp',
+      "b.esp loads after a.esp, which can't be changed: b.esp needs a.esp",
+      "B has it outside an archive, and the game takes that before any archive's",
+    ]);
+  });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);
   });
