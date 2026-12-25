@@ -57,6 +57,15 @@ describe('the guide', () => {
     expect(few('stromasetup')).toEqual(['1. Install it']);
   });
 
+  it('puts what is called just that before what only has it in its name', () => {
+    const tools = readGuide({
+      'SUMMARY.md': "- [Skyrim's Tools](skyrim/tools.md)\n- [Tools](play/tools.md)\n",
+      'skyrim/tools.md': "# Skyrim's Tools\n\nTools, tools and tools.\n",
+      'play/tools.md': '# Tools\n\nPrograms.\n',
+    });
+    expect(searchGuide(tools, 'tools').map((p) => p.page)).toEqual(['Tools', "Skyrim's Tools"]);
+  });
+
   it('wants every word, at a start of one', () => {
     expect(found('conflicts nowhere')).toEqual([]);
     expect(found('onflicts')).toEqual([]);

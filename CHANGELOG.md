@@ -141,6 +141,8 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Undoing the move of mods that stood apart selects those mods again, not everything between them
+- The game's version in a file's name stays in the mod's ("... - Game version 2.51")
+- Searching the guide puts the page called just what you typed first
 - A file whose name on Nexus Mods ends with .zip, .7z or .rar gives its mod a name without that ending
 - Crimson Desert: a mod whose archive starts with one of the game's own folders (`character`, `ui`) and nothing beside it lost that folder at the install, and the game got little or nothing of it. Installing it again puts it right
 - Crimson Desert: a mod with a prebuilt pack often brings the game's list of packs as an older version of the game had it (`meta\0.papgt`). Stroma laid it over the game's own list, which could keep the game from finding its files, and counted the mod as working. Neither it nor the packs reach the game now, and the mod says what is wrong with it

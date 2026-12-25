@@ -506,7 +506,7 @@ pub fn mod_name(archive: &Path, page: Option<&str>) -> Result<FolderName> {
 }
 
 /// `name` without its file's `version`, wherever it stands, or a version at its end ("Cool Mod-1.0", "Cool Mod v1.2";
-/// "for 6.00.01" is the game's, and stays).
+/// "for 6.00.01" and "Game version 2.51" are the game's, and stay).
 fn without_version(name: &str, version: Option<&str>) -> String {
     fn number(word: &str) -> Option<&str> {
         let n = word.trim_start_matches(['v', 'V']);
@@ -517,7 +517,7 @@ fn without_version(name: &str, version: Option<&str>) -> String {
     let mut words: Vec<&str> =
         name.split_whitespace().filter(|w| number(w).is_none_or(|n| Some(n) != version)).collect();
     if let [.., before, last] = words[..] {
-        if number(last).is_some() && !before.eq_ignore_ascii_case("for") {
+        if number(last).is_some() && !["for", "version"].iter().any(|w| before.eq_ignore_ascii_case(w)) {
             words.pop();
         }
     }
@@ -1214,6 +1214,7 @@ mod tests {
             ),
             ("True Double Jump 1.0 4162 1 2026-11-08T22-00Z QnWuyN2Sq.zip", "True Double Jump"),
             ("Auto Mount for 6.00.01 4553 1.0.5 2026-12-01T11-24Z yz2XUgZbq.zip", "Auto Mount for 6.00.01"),
+            ("CET 1.39.2 - Game version 2.51 107 1.39.2 2026-12-17T01-49Z ebPkbzBXl.zip", "CET - Game version 2.51"),
             ("Clean Death-495-1-4-1779441223.zip", "Clean Death"),
             ("Cool_Mod_v1.2b.zip", "Cool_Mod"),
             ("mod_settings_v0.2.21.zip-4885-0-2-21-1752938049.zip", "mod_settings"),

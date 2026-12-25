@@ -46,9 +46,10 @@ followed once **as the page says it**, in the build that is going to be released
 
 - [ ] `nexus/downloads.md`: the account menu, pause and resume on the notification, Resume Paused Downloads and the folder commands in the
       view's menu. Free and Premium, as far as the account allows.
-- [ ] `nexus/browse.md`: Show, Filter and Sort, Hide from Browser and back, Track and Endorse from all three places.
-- [ ] `nexus/collections.md`: the website's button for mod managers opens the collection in Stroma (not confirmed), New Profile, an
-      optional mod, Continue, Finish Without the Rest, a newer revision.
+- [ ] `nexus/browse.md`: Show Hidden Mods, Track and Endorse from all three places (those change the user's account: ask first). Seen
+      working: Show, Filter and Sort, Hide from Browser.
+- [ ] `nexus/collections.md`: the website's button for mod managers opens the collection in Stroma (not confirmed), a newer revision (none
+      came along). Seen working: New Profile, optional mods, Cancel, Continue, Finish Without the Rest.
 
 **Play**
 
@@ -63,8 +64,8 @@ followed once **as the page says it**, in the build that is going to be released
 
 **The guide in Stroma**
 
-- [ ] Help > Guide, Help > Search Guide..., a guide row of the Command Palette, and Learn More in Get Started open the right page, with its
-      pictures.
+- [x] Help > Guide, Help > Search Guide..., a guide row of the Command Palette open the right page, with its pictures. (Learn More: seen,
+      not pressed.)
 - [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
 
 **One release with everything** (the user's decision, 2026-12-25: UX, Skyrim and this branch together; #93)

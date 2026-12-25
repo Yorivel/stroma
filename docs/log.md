@@ -36,7 +36,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Pictures:** 17 taken with the release build and a throwaway library (GUIDE-MEDIA.md).
 - **Fixed, found on the way:** undoing the move of mods that stood apart selected everything between them; a Nexus Mods file named
   "....zip" made a mod with ".zip" in its name.
-- **Seen working:** a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
+- **Also fixed:** "Game version 2.51" in a file's name lost its number; the guide's search put "Skyrim's Tools" before "Tools".
+- **Collections, passed:** into a new profile (11 mods), 20 optional mods asked one by one, cancelled, continued, finished without the rest.
+  Not tried: the website's button, a newer revision. To think about: 20 questions one after the other could be one list with ticks.
+- **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
   in the Nexus Mods tab have the guide's words.
 
 ## The user's decisions on the UX audit (2026-12-23), all built

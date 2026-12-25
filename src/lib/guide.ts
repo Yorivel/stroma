@@ -64,6 +64,9 @@ export function readGuide(files: Record<string, string>): GuidePart[] {
   });
 }
 
+/** The words of a text. */
+const WORDS = /[\p{L}\p{N}]+/gu;
+
 /** How well `part` fits `words` (0: not at all): each has to start a word of it, best in what it is called. */
 function fit(part: GuidePart, words: RegExp[]): { sum: number; named: boolean } | null {
   const places: [string, number][] = part.section
@@ -91,13 +94,16 @@ function fit(part: GuidePart, words: RegExp[]): { sum: number; named: boolean } 
   const said = words.reduce((n, w) => n + part.text.split(w).length - 1, 0);
   // (a chapter's own page before those in it: a game's guide before its problems)
   const chapter = named && !part.section && part.place.endsWith(`/${GUIDE_HOME}`) ? 1 : 0;
-  return { sum: sum + chapter + Math.min(said, 9) / 10, named };
+  // (what is called just that before what only has it in its name: Tools before Skyrim's Tools)
+  const name = part.section ?? part.page;
+  const exact = words.every((w) => w.test(name)) && words.length === (name.match(WORDS) ?? []).length;
+  return { sum: sum + chapter + (exact ? 2 : 0) + Math.min(said, 9) / 10, named };
 }
 
 /** The parts that fit what is typed, best first; a page once, by its best part. Nothing typed: every page. `few`: what is
  *  called so, or with none the one that says most of it: for beside other rows. */
 export function searchGuide(parts: GuidePart[], typed: string, few = false): GuidePart[] {
-  const words = typed.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = typed.toLowerCase().match(WORDS) ?? [];
   if (!words.length) return typed.trim() ? [] : parts.filter((p) => !p.section);
   const tests = words.map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w}`, 'iu'));
   const seen = new Set<string>();
