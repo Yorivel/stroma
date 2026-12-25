@@ -3,13 +3,16 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-25)
+## Where things stand (2026-12-25, late evening)
 
-- **Branch `feat/skyrim`, pushed:** support for Skyrim Special Edition, all 5 steps built, reviewed (11 faults, all repaired) and tried in the
-  real game. `main` has the UX audit, not released. Both come out as **one release**; merging and releasing wait for the user's OK.
-- **Last done:** the real Skyrim with 51 mods, and what it showed (the day's entry below).
-- **Waiting for the user:** #93 (merge and release both, recommended) and #89 (the plan for the conflict rules; nothing built).
-- **Next:** what they decide; meanwhile #50, or small accessibility findings.
+- **Branch `claude/kind-hopper-9t1a1w`, pushed:** release 0.51.0 = `main` + `feat/skyrim` (6cb8361) + saved mod lists, Skyrim from Steam, the
+  guide, plugin order in imports. It is being tested; **main, the release, the guide and the Nexus page wait for the user's final OK** (#93).
+- **Passed so far:** saved mod lists; moving plugins and LOOT's changes; the import from Mod Organizer 2 and from Vortex (entries below).
+- **Next:** the import through the window, updating a 0.50.0 copy, each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`, then the
+  guide's pictures (`docs/GUIDE-MEDIA.md`).
+- **Waiting for the user:** their yes for the test of Skyrim from Steam (it puts a line into the game's Launch Options, emptied again after).
+- **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
+- **Gap to decide on:** Cyberpunk's REDmods aren't loaded; the guide says so.
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
 - **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
@@ -20,7 +23,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
 - **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
   slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
-- **Left as it was found:** "Mods Outside Stroma" is on again for The Witcher 1 after the tests. No test copy is running.
+- **Left as it was found:** "Mods Outside Stroma" is on for The Witcher 1, Cyberpunk 2077 and Crimson Desert. No test copy is running.
 
 ## The user's decisions on the UX audit (2026-12-23), all built
 
@@ -36,6 +39,19 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   an `.exe` dropped on Tools; logs of mods and tools in Game Output.
 
 ## 2026-12-25
+
+### Release 0.51.0, tests in the real app
+
+- **Saved mod lists, TESTED** (hidden desktop): the dot, Ctrl+S, Undo back to clean, Save, Don't Save and Cancel for a tab and for closing
+  Stroma, Revert File, Save All; ended by force, the changes are back with the dot; a mod installed, renamed or deleted meanwhile stays so.
+- **Plugins, TESTED:** a moved plugin gives the dot, Don't Save brings the order back; LOOT's 41 moves are taken over with the dot (saved at
+  once without a tab), Undo works.
+- **Import from Mod Organizer 2 2.5.2, TESTED** with a setup made for it: two profiles, a separator, the overwrite folder; the same order and
+  the same ones on, of mods and plugins.
+- **Import from Vortex 2.12.0, TESTED** with a setup made for it (6 mods, 3 profiles, a game folder of its own): the profile in use, one not in
+  use, one never opened there (named as unsorted), and after Purge Mods, also with the game's own list emptied. All as in Vortex.
+- **Not tested:** the user has no Skyrim setup in either manager, so no long-used one was imported. Order rules between Vortex's mods only
+  have their unit tests.
 
 ### After the release issue: three faults found by the work on #50 and #92
 

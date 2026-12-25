@@ -76,10 +76,10 @@ and does the push to `main`; the user gives the final OK.
 - [ ] The conflicts were in `commands/launch.rs` (Play Anyway beside the mods' own loader), `commands/mod_list.rs`, `library/install.rs`
       and `lib.rs`: read that merge once.
 - [ ] Skyrim through SKSE once more, its folder not as Steam installed it: Play Anyway, then the loader starts it.
-- [ ] Move a plugin in the Plugins view: the profile's tab gets the dot; Ctrl+S; Don't Save brings the order back.
-- [ ] LOOT changes the plugin list: taken over, with the dot (saved at once when the profile has no tab open), and Undo works.
+- [x] Move a plugin in the Plugins view: the profile's tab gets the dot; Ctrl+S; Don't Save brings the order back.
+- [x] LOOT changes the plugin list: taken over, with the dot (saved at once when the profile has no tab open), and Undo works.
 - [ ] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
-- [ ] Importing a Skyrim setup from Mod Organizer 2 and one from Vortex: the Plugins view has the same order, and the same ones on, for
+- [x] Importing a Skyrim setup from Mod Organizer 2 and one from Vortex: the Plugins view has the same order, and the same ones on, for
       each profile. For Vortex, also for a profile that isn't in use, and after its Purge Mods.
 - [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so).
 
@@ -109,8 +109,8 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
       Stroma.
 - [ ] With unsaved changes: start the game from Steam (Mods Outside Stroma on) and see the saved list; Launch Profile saves and plays the
       new one, and the dot goes.
-- [ ] With unsaved changes: install, rename and delete a mod, then Don't Save. The list is as before, those three stay done.
-- [ ] End Stroma in the Task Manager with unsaved changes: they are back at the next start, with the dot.
+- [x] With unsaved changes: install, rename and delete a mod, then Don't Save. The list is as before, those three stay done.
+- [x] End Stroma in the Task Manager with unsaved changes: they are back at the next start, with the dot.
 
 **Your games**
 
