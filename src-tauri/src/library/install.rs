@@ -1330,6 +1330,10 @@ mod tests {
         let (dir, lib) = library();
         let deep = [("Cool/README.txt", ""), ("Cool/Root/bin64/x.asi", "x")];
         assert_eq!(laid(&stage(&lib, dir.path(), "deep.zip", &deep)), ["bin64\\x.asi"]);
+        // (the game's own folder is no wrapper, unless the game gets nothing from it so)
+        assert_eq!(laid(&stage(&lib, dir.path(), "own.zip", &[("ui/x.css", "x")])), ["ui\\x.css"]);
+        let named = [("UI/bin64/x.asi", "x"), ("UI/readme.txt", "")];
+        assert_eq!(laid(&stage(&lib, dir.path(), "named.zip", &named)), ["bin64\\x.asi", "readme.txt"]);
 
         let inner = dir.path().join("Inner.zip");
         zip_with(&inner, &[("Inner/ui/x.css", "x")]);

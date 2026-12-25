@@ -131,6 +131,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Crimson Desert: launching with a mod that changes thousands of values in the game's tables is several times faster (a refinement mod with 31,000 changes: 84 seconds before, 19 now)
+- Crimson Desert: a mod whose archive starts with one of the game's own folders (`character`, `ui`) and nothing beside it lost that folder at the install, and the game got little or nothing of it. Installing it again puts it right
 - Crimson Desert: a mod with a prebuilt pack often brings the game's list of packs as an older version of the game had it (`meta\0.papgt`). Stroma laid it over the game's own list, which could keep the game from finding its files, and counted the mod as working. Neither it nor the packs reach the game now, and the mod says what is wrong with it
 - A file Nexus Mods lists with a size of 0 bytes, though it has more, can be downloaded; Stroma refused it as damaged
 - A question in the quick pick at the top (which file, which game, which mods to install with it) that another one takes the place of counts as cancelled. What waited for its answer could stay waiting until Stroma was restarted
