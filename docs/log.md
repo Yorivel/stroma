@@ -53,7 +53,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   archive with only a program is offered as a tool. Tried with the real archives of SSEEdit, DynDOLOD, BodySlide, SSE NIF Optimizer, LOOT
   and Pandora: all start from Stroma. DynDOLOD refuses a library inside the user's profile, as the test's is. Not tried: a whole run of
   DynDOLOD, Pandora or BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen, ESLifier; LOOT installed by its own installer.
-- **Next:** the review of the whole branch, then its result goes to the user.
+- **The review of the whole branch** (2026-12-25): eleven faults, all real, all repaired with tests: two questions about needed mods
+  at once, or another quick pick over one, left an install hanging; DMM's JSON patches named after a plugin went into bin64; Crimson
+  Desert's `ui\*.html` counted as readmes; "the game will crash if you don't have this" read as optional; a plugin moved behind one that
+  needs it; "Save as Tool" didn't stick on a tool kept in the game; a readme on two levels stopped a mod; tools an install brought were
+  overwritten when another profile was open; an installer's files outside Data; a tool's installer choices dropped; a free
+  account's needed mods came after the mod. The 2,911 file lists come out as before; of 3,797 requirement notes two read differently, both right.
+  The questions were tried in the window. Only tested in code: the way of a free account, and the others above.
+- **Known:** a free account's needed mod goes to the end when its profile isn't the open one as its download arrives.
+- **Next:** the result goes to the user; the plan for #89 (conflict rules) is written before any building.
 - **Release plan (the user, 2026-12-25):** one release with both, the UX update on `main` and Skyrim; `main` isn't released on its own.
   Merging and releasing wait for the user's final OK, after the review.
 - **Decided:** what an install does about required mods that are missing (#90): asked once before the install, in one list, as built.

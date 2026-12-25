@@ -56,7 +56,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     needed: {} as NeededMods,
     tools: {
       addModTool: async (mod: string) => void log.push(`add tool ${mod}`),
-      tellAdded: (names: string[]) => void log.push(`tools ${names.join(', ')}`),
+      added: (_game: string, names: string[]) => void log.push(`tools ${names.join(', ')}`),
     } as unknown as Tools,
     showTools: () => {},
     running,

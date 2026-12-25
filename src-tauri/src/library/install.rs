@@ -31,6 +31,8 @@ use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
+use stroma_game_api::{is_document, GamePlugin};
+
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
 pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
 
@@ -126,11 +128,15 @@ impl Staged {
     }
 
     /// Makes it a tool that runs from its own folder: its files as the archive has them, from the folder `top` (None: as they
-    /// are laid out), none put where the game would look for it.
+    /// are laid out), or as its installer was answered; none put where the game would look for it.
     pub fn keep_as_tool(&mut self, top: Option<String>) -> Result<()> {
-        let layout = top.map_or_else(|| self.layout.clone(), Layout::of);
-        self.put_in_place(&layout)?;
-        self.layout = layout;
+        if let Some(plan) = self.planned()? {
+            self.link(plan)?;
+        } else {
+            let layout = top.map_or_else(|| self.layout.clone(), Layout::of);
+            self.put_in_place(&layout)?;
+            self.layout = layout;
+        }
         self.info.set_parts(None);
         self.info.tool = Some(mod_info::ToolFiles::Own);
         Ok(())
@@ -364,6 +370,13 @@ impl Staged {
         std::fs::read(&file).map_err(io("read", &file))
     }
 
+    /// Where its files go as its installer was answered; None: it has none, or wasn't.
+    fn planned(&self) -> Result<Option<Vec<(String, String)>>> {
+        let Some(installer) = self.fomod.as_ref().filter(|_| self.answered) else { return Ok(None) };
+        let paths: Vec<String> = self.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        Ok(Some(installer.plan(&self.info.fomod, &paths)))
+    }
+
     /// Lays it out by its installer's `answers` (as they hold: [`Installer::state`]), which `Mod.toml` keeps.
     pub fn answer_fomod(&mut self, answers: &[fomod::Answer], judge: Judge) -> Result<()> {
         let installer = self.fomod.clone().ok_or_else(|| Error::refused("Mod", self.title(), "it has no installer"))?;
@@ -372,6 +385,20 @@ impl Staged {
         let plan = installer.plan(&answers, &paths);
         self.link(plan.clone())?;
         self.prepare(judge, |me| me.link(plan.clone()))?;
+        // (its paths are in the folder the game's mods start in, also when none of them says so: `ParticleLights\a.ini`)
+        if let Some(start) = judge.plugin.and_then(GamePlugin::mods_start_in).filter(|_| self.look.used == 0) {
+            let inside = plan.iter().map(|(from, to)| {
+                let to = if is_document(to) { to.clone() } else { format!("{start}\\{to}") };
+                (from.clone(), to)
+            });
+            let inside: Vec<(String, String)> = inside.collect();
+            self.link(inside.clone())?;
+            self.prepare(judge, |me| me.link(inside.clone()))?;
+            if self.look.used == 0 {
+                self.link(plan.clone())?;
+                self.prepare(judge, |me| me.link(plan.clone()))?;
+            }
+        }
         let about = installer.about;
         self.info.author = self.info.author.take().or(about.author);
         self.info.version = self.info.version.take().or(about.version);
@@ -779,7 +806,7 @@ impl GameSetup {
         let kept = ModInfo {
             updates: old.updates,
             notes: old.notes,
-            tool: old.tool.or(staged.info.tool),
+            tool: staged.info.tool.or(old.tool),
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
             edited,
@@ -1231,6 +1258,47 @@ mod tests {
         let name = FolderName::new("Tool").unwrap();
         lib.finish(staged, &name, false).unwrap();
         assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+    }
+
+    const FOMOD: &str = r#"<config><moduleName>M</moduleName><requiredInstallFiles>
+        <folder source="00" destination="" /></requiredInstallFiles></config>"#;
+
+    #[test]
+    fn a_tool_mod_can_leave_the_game_and_keeps_its_installers_choice() {
+        let (tmp, lib) = library();
+        let name = FolderName::new("Tool").unwrap();
+        let of_the_game = |lib: &GameSetup| {
+            let mut staged = stage(lib, tmp.path(), "tool.zip", &[("Tool.exe", ""), ("ui/x.css", "")]);
+            staged.info.tool = Some(mod_info::ToolFiles::Game);
+            lib.finish(staged, &name, false).unwrap();
+        };
+        of_the_game(&lib);
+        let mut staged =
+            stage(&lib, tmp.path(), "f.zip", &[("fomod/ModuleConfig.xml", FOMOD), ("00/T.exe", ""), ("01/T.exe", "")]);
+        staged.fomod_ready(|_| FileState::Missing, CRIMSON).unwrap();
+        staged.keep_as_tool(Some("01".into())).unwrap();
+        assert_eq!(laid(&staged), ["T.exe"], "what the installer chose, not the archive");
+        lib.finish(staged, &name, false).unwrap();
+        assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+    }
+
+    #[test]
+    fn an_installers_files_go_where_the_games_mods_start() {
+        let (tmp, lib) = library();
+        let skyrim = Judge { plugin: crate::plugins::for_steam(489_830), game: None };
+        let laid_out = |files: &[(&str, &str)]| {
+            let archive = tmp.path().join("f.zip");
+            zip_with(&archive, &[&[("fomod/ModuleConfig.xml", FOMOD)], files].concat());
+            let mut staged = lib.stage(&archive, skyrim, Unpacker::default(), None).unwrap();
+            staged.fomod_ready(|_| FileState::Missing, skyrim).unwrap();
+            laid(&staged)
+        };
+        assert_eq!(
+            laid_out(&[("00/ParticleLights/lamp.ini", ""), ("00/r.txt", "")]),
+            [r"Data\ParticleLights\lamp.ini", "r.txt"]
+        );
+        assert_eq!(laid_out(&[("00/Data/Lamps/a.ini", "")]), [r"Data\Lamps\a.ini"]);
+        assert_eq!(laid_out(&[("00/meshes/a.nif", ""), ("00/Lamps/a.ini", "")]).len(), 2);
     }
 
     #[test]

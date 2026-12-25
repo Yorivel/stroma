@@ -20,7 +20,7 @@
 //! Modules and variants stay in their folders inside the one mod ([`Parts`]); which are used is each profile's choice.
 //!
 //! - **Native files:** an `.asi`, `.addon64` / `.addon` (`ReShade`) or `.dll` at a mod's top goes where DMM puts it, in
-//!   `bin64\` next to the game's exe, with what belongs to it: the `.ini` files beside it, files named as it (`Ship's
+//!   `bin64\` next to the game's exe, with what belongs to it: the `.ini` files beside it, files named as it but DMM's patches (`Ship's
 //!   wheel fix.json`, `Transmog_names.tsv`), and the folders beside it that aren't game paths (`fonts\`, `Outfit Manager\`: the ASI reads
 //!   them next to itself). Game folders (`ui\`, `character\`), DMM's JSON patches and readmes stay.
 //!   `ReShade`'s presets, whatever their names, and its `reshade-shaders\` go there too, also without a native file.
@@ -35,6 +35,8 @@ use std::path::{Path, PathBuf};
 use stroma_game_api::{
     are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Result,
 };
+
+use crate::partial::{self, Json};
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
 const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
@@ -92,7 +94,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     let mut folders: Vec<String> = subfolders(root)?.into_iter().filter(|f| !wraps(&root.join(f))).collect();
     if !is_pack {
         // (pictures and readmes in a folder of their own are no part of the mod)
-        folders.retain(|f| has_content(&root.join(f)));
+        folders.retain(|f| has_content(&root.join(f), is_game_root(f)));
     }
     let kind = if is_pack && !folders.is_empty() {
         PartsKind::Modules
@@ -111,6 +113,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
             if metadata == Prepared::default() {
                 metadata = inner;
             }
+            keep_both_documents(&aside, root, only)?;
             merge_into(&aside, root, root)?;
             std::fs::remove_dir(&aside).map_err(io("remove", &aside))?;
         }
@@ -139,17 +142,54 @@ fn prepare_part(dir: &Path) -> Result<Prepared> {
     Ok(metadata)
 }
 
-/// Whether `dir` holds more than pictures and readmes.
-fn has_content(dir: &Path) -> bool {
+fn is_game_root(folder: &str) -> bool {
+    GAME_ROOTS.iter().any(|root| root.eq_ignore_ascii_case(folder))
+}
+
+/// Whether a file of this name is for people, not the game's: as [`is_document`], but for the pages the game's interface
+/// is made of (`ui\hud.html`), where it is in one of the game's folders.
+fn for_people(name: &str, in_game: bool) -> bool {
+    let is_page = || name.rsplit_once('.').is_some_and(|(_, end)| ["html", "htm"].contains(&&*end.to_lowercase()));
+    is_document(name) && !(in_game && is_page())
+}
+
+/// Whether `dir` (`in_game`: one of the game's folders, or in one) holds more than pictures and readmes.
+fn has_content(dir: &Path, in_game: bool) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
             if e.path().is_dir() {
-                has_content(&e.path())
+                has_content(&e.path(), in_game || is_game_root(&name))
             } else {
-                !is_document(&e.path().to_string_lossy())
+                !for_people(&name, in_game)
             }
         })
     })
+}
+
+/// Before what is in `from`, the mod's folder `named`, moves into `into`: a readme or picture both have is kept as
+/// "readme (<named>).txt" too, or once when they are the same.
+fn keep_both_documents(from: &Path, into: &Path, named: &str) -> Result<()> {
+    for entry in std::fs::read_dir(from).map_err(io("read", from))?.flatten() {
+        let (source, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        let there = into.join(&name);
+        if source.is_dir() && there.is_dir() {
+            keep_both_documents(&source, &there, named)?;
+        } else if source.is_file() && there.is_file() && is_document(&name) {
+            let bytes = |file: &Path| std::fs::read(file).map_err(io("read", file));
+            if bytes(&source)? == bytes(&there)? {
+                std::fs::remove_file(&source).map_err(io("remove", &source))?;
+                continue;
+            }
+            let (stem, end) = name.rsplit_once('.').unwrap_or((&name, ""));
+            let free = (1..100)
+                .map(|n| if n == 1 { format!("{stem} ({named}).{end}") } else { format!("{stem} ({named} {n}).{end}") })
+                .find(|free| !from.join(free).exists() && !into.join(free).exists());
+            let to = from.join(free.ok_or_else(|| refused(name.clone()))?);
+            std::fs::rename(&source, &to).map_err(io("move", &source))?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether `folders`, all there is of the mod at `root`, are each a mod of their own: not a game folder, but with one in
@@ -185,10 +225,9 @@ fn variants(root: &Path, folders: &[String]) -> Result<bool> {
         return Ok(false);
     }
     // (the names of the game's folders are in its files' names: `tree\tree_01.xml`)
-    let is_game = |f: &str| GAME_ROOTS.iter().any(|root| root.eq_ignore_ascii_case(f));
     let each = folders
         .iter()
-        .map(|f| Ok((if is_game(f) { String::new() } else { f.clone() }, game_paths(&root.join(f))?)))
+        .map(|f| Ok((if is_game_root(f) { String::new() } else { f.clone() }, game_paths(&root.join(f))?)))
         .collect::<Result<Vec<_>>>()?;
     Ok(are_variants(&each))
 }
@@ -205,9 +244,6 @@ fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if is_document(&name) || METADATA.contains(&name.as_str()) {
-                continue;
-            }
             let parts: Vec<String> = path
                 .strip_prefix(dir)
                 .unwrap_or(&path)
@@ -215,7 +251,11 @@ fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
                 .map(|c| c.to_string_lossy().to_lowercase())
                 .skip_while(|c| is_wrapper_name(c) || c == MODS)
                 .collect();
-            out.insert(parts.join("/"));
+            let in_game = dir.file_name().is_some_and(|f| is_game_root(&f.to_string_lossy()))
+                || parts.first().is_some_and(|first| is_game_root(first));
+            if !for_people(&name, in_game) && !METADATA.contains(&name.as_str()) {
+                out.insert(parts.join("/"));
+            }
         }
     }
     Ok(out)
@@ -250,6 +290,12 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
             |stem: &String| name.strip_prefix(stem.as_str()).is_some_and(|rest| rest.starts_with(['_', '-', '.']));
         !is_document(name) && stems.iter().any(after)
     };
+    // (DMM's patches are the game's, whatever their names)
+    let is_patch = |p: &Path| {
+        ext(p) == "json"
+            && std::fs::read(p)
+                .is_ok_and(|b| partial::read_json(&b).is_some_and(|json| partial::kind_of(&json) != Json::Other))
+    };
     let goes = |p: &Path| {
         let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());
         if native.is_empty() {
@@ -259,7 +305,9 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
         } else if p.is_dir() {
             !GAME_ROOTS.contains(&name.as_str()) && !is_wrapper_name(&name) && name != BIN64
         } else {
-            NATIVE.contains(&ext(p).as_str()) || ext(p) == "ini" || is_named_after(&name) || stems.contains(&stem(p))
+            NATIVE.contains(&ext(p).as_str())
+                || ext(p) == "ini"
+                || (is_named_after(&name) || stems.contains(&stem(p))) && !is_patch(p)
         }
     };
     let bin64 = root.join(BIN64);
@@ -603,8 +651,21 @@ mod tests {
             parts(&[dyes, (r"Armor Dyes\files\ui\a.css", ""), (r"Pictures\1.png", ""), ("r.txt", "")]);
         assert_eq!((title.as_deref(), found), (Some("Dyes"), None));
         assert_eq!(files, ["Pictures/1.png", "r.txt", "ui/a.css"]);
+        // (a readme and a picture of one name on both levels)
+        let ui = (r"Dyes\ui\a.css", "");
+        let (_, _, files) = parts(&[
+            ui,
+            (r"Dyes\r.txt", "the mod's"),
+            ("r.txt", "all"),
+            (r"Dyes\Pictures\1.png", "same"),
+            (r"Pictures\1.png", "same"),
+        ]);
+        assert_eq!(files, ["Pictures/1.png", "r (Dyes).txt", "r.txt", "ui/a.css"]);
         // (variants, with pictures beside them; and nothing that says these are mods)
         let (_, found, _) = parts(&[(r"A\files\ui\a.css", ""), (r"B\files\ui\a.css", ""), (r"Pictures\1.png", "")]);
+        assert_eq!(found, Some((PartsKind::Variants, 2)));
+        // (the interface's pages are the game's, not readmes)
+        let (_, found, _) = parts(&[(r"A\ui\hud.html", "1"), (r"B\ui\hud.html", "2"), (r"Docs\ui.html", "")]);
         assert_eq!(found, Some((PartsKind::Variants, 2)));
         assert_eq!(parts(&[(r"A\a.dds", ""), (r"B\b.dds", "")]).1, None);
         assert_eq!(parts(&[(r"A\ui\a.css", ""), (r"B\ui\b.css", ""), ("a.json", "{}")]).1, None);
@@ -629,11 +690,23 @@ mod tests {
     fn a_plugins_own_files_go_with_it_also_beside_variants() {
         let tmp = tempfile::tempdir().unwrap();
         write(tmp.path(), &[("Look.asi", ""), ("Look_names.tsv", ""), ("Look_Readme.txt", ""), ("Looking.dat", "")]);
+        write(
+            tmp.path(),
+            &[("Look_items.json", r#"{"patches":[{"game_file":"a"}]}"#), ("Look.json", r#"{"patches":[]}"#)],
+        );
         write(tmp.path(), &[(r"A\0009\ui\a.css", ""), (r"B\0009\ui\a.css", "")]);
         assert_eq!(prepare(tmp.path()).unwrap().parts.unwrap().kind, PartsKind::Variants);
-        let there =
-            ["A/ui/a.css", "B/ui/a.css", "Look_Readme.txt", "Looking.dat", "bin64/Look.asi", "bin64/Look_names.tsv"];
-        assert_eq!(tree(tmp.path()), there);
+        let there = [
+            "A/ui/a.css",
+            "B/ui/a.css",
+            "Look.json",
+            "Look_Readme.txt",
+            "Look_items.json",
+            "Looking.dat",
+            "bin64/Look.asi",
+            "bin64/Look_names.tsv",
+        ];
+        assert_eq!(tree(tmp.path()), there, "DMM's patches stay where they are used");
     }
 
     #[test]

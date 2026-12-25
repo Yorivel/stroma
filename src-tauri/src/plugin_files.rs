@@ -326,7 +326,8 @@ pub fn move_below(plugins: &mut Vec<Plugin>, name: &str, below: &str) -> Result<
     move_to(plugins, &[name.to_owned()], next.as_deref())
 }
 
-/// Why the plugin `name` can't load after the plugin `other`, whatever the profile's order; None: it can.
+/// Why the plugin `name` can't load after the plugin `other`: what `other` needs, or what loads before it now, needs `name`
+/// before it. None: it can.
 pub fn cannot_follow(plugins: &[Plugin], name: &str, other: &str) -> Option<String> {
     let of = |name: &str| plugins.iter().find(|p| same_name(&p.found.name, name));
     let (one, two) = (of(name)?, of(other)?);
@@ -347,7 +348,10 @@ pub fn cannot_follow(plugins: &[Plugin], name: &str, other: &str) -> Option<Stri
             }
         }
     }
-    None
+    let place = |plugin: &Plugin| plugins.iter().position(|p| std::ptr::eq(p, plugin));
+    let between = plugins.get(place(one)? + 1..place(two)?).unwrap_or_default();
+    let needs = |p: &&Plugin| p.enabled && p.header.masters.iter().any(|m| same_name(m, name));
+    between.iter().find(needs).map(|p| format!("{}, which loads before {other}, needs {name}", p.found.name))
 }
 
 /// The list as the game reads it (`Plugins.txt`): a line for each plugin but its own, `*` before one that is on. Those
@@ -661,8 +665,11 @@ pub(crate) mod tests {
         assert_eq!(cannot_follow(&plugins, "A.esp", "c.esp").unwrap(), "c.esp needs A.esp", "through b.esp");
         assert!(move_below(&mut plugins, "a.esp", "b.esp").is_err());
         assert!(cannot_follow(&plugins, "Game.esm", "d.esp").unwrap().contains("always loads"));
+        let why = cannot_follow(&plugins, "b.esp", "d.esp").unwrap();
+        assert_eq!(why, "c.esp, which loads before d.esp, needs b.esp");
+        set_enabled(&mut plugins, &["c.esp".into()], false).unwrap();
         move_below(&mut plugins, "b.esp", "d.esp").unwrap();
-        assert_eq!(names(&plugins), "a.esp c.esp d.esp b.esp");
+        assert_eq!(names(&plugins), "a.esp c.esp d.esp b.esp", "one that is off needs nothing");
         move_below(&mut plugins, "b.esp", "a.esp").unwrap();
         assert_eq!(names(&plugins), "a.esp b.esp c.esp d.esp", "up as well");
     }

@@ -771,6 +771,8 @@ pub async fn finish_install(
                 let was = replaces.as_ref().and_then(|name| g.setup.mod_info(name).tool);
                 if as_tool == Some(true) || (was == own && answers.is_none()) {
                     staged.keep_as_tool(None)?;
+                } else if answers.is_some() {
+                    takes_as_tool(g, &mut staged, replaces.as_ref())?;
                 }
                 if let Some(found) = found {
                     staged.info.nexus_id = Some(found.mod_id);

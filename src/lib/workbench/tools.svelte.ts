@@ -195,8 +195,10 @@ export class Tools {
     else this.view?.rename(index);
   }
 
-  /** Says which known tools an install brought. */
-  tellAdded(names: string[]) {
+  /** An install brought known tools into `game`'s list: says which, and reads them, whichever of its profiles is open
+   *  (what is saved starts from the list shown). */
+  added(game: string, names: string[]) {
+    if (game === this.#game) void this.load(game, () => this.#host.current?.game.id === game);
     const which = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
     this.#host.notify('info', `${which} ${names.length > 1 ? 'are' : 'is'} set up in Tools.`, '', {
       label: 'Show Tools',

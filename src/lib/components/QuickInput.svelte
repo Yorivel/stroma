@@ -81,6 +81,15 @@
     giveBack = null;
   }
 
+  /** The request that shows. One that another takes the place of, or that is closed from outside, is cancelled too: what
+   *  waits for its answer goes on (VS Code's quick pick hides and answers with nothing). */
+  let shown: QuickRequest | null = null;
+  $effect(() => {
+    const before = shown;
+    shown = request;
+    if (before && before !== request) untrack(() => before.oncancel?.());
+  });
+
   // A new request: its starting text (selected), its starting row active (default the first).
   $effect(() => {
     if (!request) return leave(); // (closed from outside)
@@ -149,6 +158,7 @@
   /** Closes it; `cancelled` (Escape, a click outside) tells the request, a pick or a value doesn't. */
   function close(cancelled = true) {
     const { oncancel } = request ?? {};
+    shown = null;
     request = null;
     leave(); // (before what was chosen runs: a window it opens gives the focus back to the same place)
     if (cancelled) oncancel?.();

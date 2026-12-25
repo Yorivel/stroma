@@ -64,8 +64,9 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
     operations: new Operations({ notifications: new NotificationsModel(), notify: () => {}, showOutput: () => {} }),
     premium,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
-    getFile: async (modId, fileId, { place }) => {
-      log.push(`get ${modId} ${fileId}${place?.above ? ` before ${place.above.name}` : ''}`);
+    getFile: async (modId, fileId, { place, before }) => {
+      const where = place?.above ? ` before ${place.above.name}` : before ? ` before page ${before}` : '';
+      log.push(`get ${modId} ${fileId}${where}`);
       if (fails) throw fails;
       return { installed: [], failed: [] };
     },
@@ -131,7 +132,24 @@ describe('What a new mod needs', () => {
   it('opens the pages for a free account', async () => {
     const { mods, log } = setup([need(3, 'Three'), need(2, 'Two')], ticked, { premium: false });
     expect(await mods.before(into, wanting)).toBe(true);
-    expect(log).toEqual(['get 3 undefined', 'get 2 undefined']);
+    expect(log).toEqual(['get 3 undefined before page 1', 'get 2 undefined before page 1']);
+  });
+
+  it('asks one question at a time', async () => {
+    setup([need(3, 'Three')], () => []);
+    const waiting: QuickRequest[] = [];
+    const asks = new NeededMods({
+      current: null,
+      premium: true,
+      operations: { runs: () => true },
+      ask: (q: QuickRequest) => waiting.push(q),
+    } as unknown as NeededHost);
+    const both = [asks.before(into, wanting), asks.before(into, { what: "'Six'", modIds: [6] })];
+    await vi.waitFor(() => expect(waiting.length).toBe(1));
+    waiting[0].oncancel?.();
+    await vi.waitFor(() => expect(waiting.length).toBe(2));
+    waiting[1].onaccept?.([]);
+    expect(await Promise.all(both)).toEqual([false, true]);
   });
 
   it('says why each is there', () => {

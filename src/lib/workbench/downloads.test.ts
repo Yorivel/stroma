@@ -150,6 +150,16 @@ describe('Downloads', () => {
     expect(d.arriving).toEqual([]);
   });
 
+  it('puts a mod a free account fetches before the one that needs it, once that is there', async () => {
+    const at = host();
+    const d = new Downloads(at);
+    await d.getFile(8, undefined, { name: 'Needed', before: [9] });
+    expect([d.arriving.length, d.awaited('lib/Alba', 8)?.place]).toEqual([0, undefined]);
+    at.current!.entries[0].nexusId = 9;
+    expect(d.awaited('lib/Alba', 8, true)?.place).toEqual({ above: { name: 'Alpha', separator: false }, group: null });
+    expect(d.awaited('lib/Alba', 8)).toBeUndefined();
+  });
+
   it("shows a tracked mod as its download's row where it is downloaded, and offers the rest", () => {
     const d = new Downloads(host());
     d.learn('lib/Alba', {

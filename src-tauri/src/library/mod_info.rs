@@ -172,6 +172,19 @@ impl Requirement {
             "this or ",
             "or nemesis",
         ];
+        // (what happens without it is no condition: "the game will crash if you don't have this")
+        const WITHOUT: [&str; 9] = [
+            "if you don't have",
+            "if you dont have",
+            "if you do not have",
+            "if you don't install",
+            "if you dont install",
+            "if you do not install",
+            "if this isn't installed",
+            "if this is not installed",
+            "if this is missing",
+        ];
+        const MUST: [&str; 4] = ["mandatory", "hard req", "must have", "essential"];
         // (one edition of the mod: "for the UV version", not "for the latest version")
         const EVERY: [&str; 16] = [
             "latest",
@@ -193,7 +206,9 @@ impl Requirement {
         ];
         self.of_many
             || self.notes.as_deref().is_some_and(|n| {
-                let n = n.to_lowercase();
+                let n = n.to_lowercase().replace('\u{2019}', "'");
+                let n = WITHOUT.iter().fold(n, |n, without| n.replace(without, "if missing"));
+                let must = MUST.iter().any(|must| n.trim_start().starts_with(must));
                 let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
                 let is_for = |what: &str| words.contains(&"for") && words.contains(&what);
                 let edition = match words[..] {
@@ -203,10 +218,12 @@ impl Requirement {
                     _ => false,
                 };
                 // (a patch for another mod, not "for all patches", nor the game's "patch 2.3")
-                let patch = words.iter().enumerate().any(|(i, word)| {
-                    let number = words.get(i + 1).is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
-                    matches!(*word, "patch" | "patches") && !number && (i == 0 || words[i - 1] != "all")
-                });
+                let patch = !must
+                    && words.iter().enumerate().any(|(i, word)| {
+                        let number =
+                            words.get(i + 1).is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
+                        matches!(*word, "patch" | "patches") && !number && (i == 0 || words[i - 1] != "all")
+                    });
                 let says = SAYS.iter().any(|s| n.contains(s));
                 n.trim_start().starts_with("or ") || says || is_for("vr") || edition || patch
             })
@@ -453,6 +470,7 @@ mod tests {
             "Required for one of the patches",
             "Patch for Ryn's Azura's Shrine",
             "Patch available.",
+            "Needed if you don't have CBBE",
             "Needed if the patch is choosen during installation",
         ] {
             assert!(noted(note).optional(), "{note}");
@@ -466,6 +484,9 @@ mod tests {
             "Use a version compatible with patch 2.5.",
             "Get the one for the latest version",
             "for your game version",
+            "MANDATORY, the game will crash if you don't have this",
+            "Numerals Get Commas won\u{2019}t have an effect if you don\u{2019}t have Redscript installed.",
+            "Mandatory. Load it before the patches",
             "For Skyrim Special Edition",
             "",
         ] {

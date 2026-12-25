@@ -26,6 +26,7 @@ import type { Downloads } from './downloads.svelte';
 import type { Tools } from './tools.svelte';
 import type { NeededMods } from './needed';
 import { stepsTold, type Operations, type Within } from './operations.svelte';
+import { Turns } from './turns';
 
 /** What installing needs of the workbench besides the shared context. */
 export interface InstallingHost extends Workbench {
@@ -76,24 +77,6 @@ function asked<Q extends object, A>(show: (q: (Q & { answer: (a: A) => void }) |
       },
     }),
   );
-}
-
-/** Lets one piece of work go at a time, the others waiting in the order they came. */
-class Turns {
-  #busy = false;
-  #waiting: (() => void)[] = [];
-
-  async take<T>(work: () => Promise<T>): Promise<T> {
-    if (this.#busy) await new Promise<void>((resolve) => this.#waiting.push(resolve));
-    this.#busy = true;
-    try {
-      return await work();
-    } finally {
-      const next = this.#waiting.shift();
-      if (next) next();
-      else this.#busy = false;
-    }
-  }
 }
 
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -406,7 +389,7 @@ export class Installing {
   /** What the installs changed besides: the hidden files updates don't have any more, the new names their files offer,
    *  and the tools that joined the game's. */
   #tell(target: Target, { unhidden, renames, tools }: Pick<InstallReport, 'unhidden' | 'renames' | 'tools'>) {
-    if (tools.length) this.#host.tools.tellAdded(tools);
+    if (tools.length) this.#host.tools.added(target.game, tools);
     for (const [name, files] of Object.entries(unhidden))
       this.#host.notify(
         'info',

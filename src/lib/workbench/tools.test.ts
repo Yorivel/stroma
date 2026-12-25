@@ -208,4 +208,17 @@ describe('Tools', () => {
     await reading;
     expect(tools.list.tools.map((t) => t.name)).toEqual(['Editor']);
   });
+
+  it('reads the tools again when an install brought some, for the open game only', async () => {
+    const read: unknown[] = [];
+    core.call = async (_command, args) => {
+      read.push(args?.game);
+      return { gameExe: 'Alba.exe', tools: [tool('LOOT')], missing: [] };
+    };
+    const tools = new Tools(host());
+    await tools.load('lib/Alba', () => true);
+    tools.added('lib/Brin', ['LOOT']);
+    tools.added('lib/Alba', ['LOOT']);
+    expect(read).toEqual(['lib/Alba', 'lib/Alba']);
+  });
 });
