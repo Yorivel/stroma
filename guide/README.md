@@ -32,10 +32,6 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 [Play](play/README.md)
 {% endcontent-ref %}
 
-{% content-ref url="games/README.md" %}
-[Your Games](games/README.md)
-{% endcontent-ref %}
-
 {% content-ref url="setup/README.md" %}
 [Your Setup](setup/README.md)
 {% endcontent-ref %}
@@ -44,15 +40,23 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 [When It's Wrong](help/README.md)
 {% endcontent-ref %}
 
+## Game Guides
+
+Each game has a guide of its own: how to start, what its mods need, and what to do when something isn't right.
+
+{% content-ref url="games/README.md" %}
+[Choose Your Game](games/README.md)
+{% endcontent-ref %}
+
 ## Supported Games
 
-| Game                          | Starts with mods | Keeps and sorts mods |
-| ----------------------------- | ---------------- | -------------------- |
-| Crimson Desert                | Yes              | Yes                  |
-| Cyberpunk 2077                | Yes              | Yes                  |
-| The Witcher: Enhanced Edition | Yes              | Yes                  |
-| Skyrim Special Edition        | Yes              | Yes                  |
-| Any other Steam game          | Not yet          | Yes                  |
+| Game                                                         | Starts with mods | Keeps and sorts mods |
+| ------------------------------------------------------------ | ---------------- | -------------------- |
+| [Crimson Desert](games/crimson-desert/README.md)             | Yes              | Yes                  |
+| [Cyberpunk 2077](games/cyberpunk-2077/README.md)             | Yes              | Yes                  |
+| [The Witcher: Enhanced Edition](games/the-witcher/README.md) | Yes              | Yes                  |
+| [Skyrim Special Edition](games/skyrim/README.md)             | Yes              | Yes                  |
+| Any other Steam game                                         | Not yet          | Yes                  |
 
 ## Requirements
 

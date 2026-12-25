@@ -76,6 +76,10 @@ That's it! Stroma locks itself while the game runs, so nothing changes under it,
 
 </details>
 
+{% content-ref url="../games/README.md" %}
+[Choose Your Game](../games/README.md)
+{% endcontent-ref %}
+
 {% content-ref url="../mods/README.md" %}
 [Mods](../mods/README.md)
 {% endcontent-ref %}

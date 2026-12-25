@@ -15,6 +15,8 @@ Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it la
 | **On**  | plays the mods of its main profile |
 | **Off** | plays without mods                 |
 
+No plug on the picture? Then this game can't do it yet, and its [guide](../games/README.md) says so.
+
 It plays the mod list as you last saved it. A dot on the list's tab means there are changes to save with `Ctrl+S`.
 
 {% hint style="info" %}
@@ -57,5 +59,5 @@ One small DLL of its own, and a note beside it that says what it is. The game lo
 {% endcontent-ref %}
 
 {% content-ref url="../games/README.md" %}
-[Your Games](../games/README.md)
+[Choose Your Game](../games/README.md)
 {% endcontent-ref %}

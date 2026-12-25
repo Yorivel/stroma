@@ -30,6 +30,8 @@ description: By what you see
 | It's on, but nothing happens              | Look at its requirements, then right-click it and choose **Show in Game Log** |
 | You moved or deleted something by mistake | `Ctrl+Z` for the list. Deleted mods are in Windows' Recycle Bin               |
 
+Something that only happens in your game? Its [own guide](../games/README.md) has a page for that.
+
 ## Stroma
 
 | What you see                          | What to do                                                                                                   |
