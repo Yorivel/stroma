@@ -37,6 +37,7 @@ mod maximize_button;
 mod net;
 mod nexus;
 mod notice;
+mod other_managers;
 mod plugins;
 mod profile_folders;
 mod progress;
@@ -284,6 +285,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_drive_default,
         commands::pick_backup,
         commands::import_backup,
+        commands::other_setups,
+        commands::pick_other_setup,
+        commands::plan_import,
+        commands::import_setup,
         commands::move_game,
         commands::cancel_task,
         commands::check_game_files,

@@ -649,6 +649,31 @@ impl GameSetup {
         Ok(staged)
     }
 
+    /// Copies the files of a mod another mod manager has in `dir`, and lays the mod out: as they are, as they are where
+    /// that game gets them from, or else as an archive's. `known`: what is known of it; `copied` is told the bytes.
+    pub fn stage_folder(
+        &self,
+        dir: &Path,
+        known: ModInfo,
+        judge: Judge,
+        stop: &AtomicBool,
+        copied: &mut dyn FnMut(u64),
+    ) -> Result<Staged> {
+        let mut staged = self.staging_for(dir, known)?;
+        if !files::copy_dir_with(dir, &staged.all(), stop, copied)? {
+            return Err(Error::Stopped);
+        }
+        for own in super::meta_ini::OF_MANAGERS {
+            let own = staged.all().join(own);
+            files::missing_ok(std::fs::remove_file(&own)).map_err(io("remove", &own))?;
+        }
+        staged.lay_out(&Layout::default(), judge)?;
+        if staged.look.trouble.is_some() {
+            staged.lay_out_itself(judge, Unpacker { stop: Some(stop), ..Unpacker::default() })?;
+        }
+        Ok(staged)
+    }
+
     /// The installed mod `name`, ready to have its files sorted again: those of its archive, or its own where that is
     /// gone.
     pub fn stage_again(&self, name: &FolderName, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
@@ -736,7 +761,8 @@ impl GameSetup {
         // (its requirements too, until its page is read again: the same page lists the same, mostly)
         let kept = ModInfo {
             updates: old.updates,
-            notes: old.notes,
+            notes: old.notes.or_else(|| staged.info.notes.clone()),
+            imported_from: old.imported_from.or_else(|| staged.info.imported_from.clone()),
             tool: old.tool,
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,

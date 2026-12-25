@@ -288,6 +288,8 @@ mod launch;
 #[allow(clippy::wildcard_imports)]
 mod mod_list;
 #[allow(clippy::wildcard_imports)]
+mod other_managers;
+#[allow(clippy::wildcard_imports)]
 mod output;
 #[allow(clippy::wildcard_imports)]
 mod shortcuts;
@@ -308,6 +310,7 @@ pub use game_check::*;
 pub use game_list::*;
 pub use launch::*;
 pub use mod_list::*;
+pub use other_managers::*;
 pub use output::*;
 pub use shortcuts::*;
 pub use storage_page::*;

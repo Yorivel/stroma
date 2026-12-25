@@ -68,6 +68,8 @@ futures-util = { version = "0.3", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # (and from 7z archives: the methods 7-Zip uses, no encryption)
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
+# (Vortex keeps its state in a LevelDB: other_managers/vortex.rs)
+rusty-leveldb = "4"
 # (FOMOD installers: fomod\ModuleConfig.xml, library/fomod.rs)
 roxmltree = "0.21"
 

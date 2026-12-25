@@ -84,6 +84,7 @@
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
+  import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
   import { FileTabs } from '#lib/workbench/filetabs.svelte.ts';
@@ -2263,7 +2264,7 @@
 
   /** Add Game's second question: where the game's mods live, its drive's library (the default) or a folder of the
    *  user's own (core: libraries::own_folder), which another PC has to add by hand (its notice says so once). */
-  async function askPlace(appId: number, name: string) {
+  async function askPlace(appId: number, name: string, then?: (game: Game) => void) {
     const place = await call<GamePlace>('game_place', { appId });
     if (!place) return;
     const free = place.free === null ? '' : ` · ${bytes(place.free)} free`;
@@ -2294,8 +2295,9 @@
           views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
           openProfile(game.id, view.game.profile);
         }
+        if (then) then(game);
         // (its folder checked at once: a game modded by other means is told before its first launch)
-        void checkGameFiles(game);
+        else void checkGameFiles(game).then(() => offerImport(game));
         askNext = game.outside === 'unasked';
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
@@ -2304,6 +2306,35 @@
         }
       },
     };
+  }
+
+  // --- Setups of Mod Organizer 2 and Vortex: lib/workbench/othermanagers.ts
+  const otherManagers = new OtherManagers({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get games() {
+      return games;
+    },
+    get operations() {
+      return operations;
+    },
+    addGame: askPlace,
+    refresh: refreshAll,
+    openProfile,
+  });
+  /** Says that another manager has mods for a game that was just added. */
+  async function offerImport(game: Game) {
+    const found = (await call<OtherSetup[]>('other_setups'))?.filter((s) => s.appId === game.appId);
+    if (!found?.length) return;
+    const from = [...new Set(found.map((s) => s.manager))].join(' and ');
+    notify('info', `${from} ${from.includes(' and ') ? 'have' : 'has'} mods for ${game.name}.`, '', {
+      label: 'Import...',
+      run: () => void otherManagers.start(game),
+    });
   }
 
   /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
@@ -3667,6 +3698,12 @@
     { id: 'back-up-all', label: 'Back Up All Games...', icon: 'archive', run: () => void storage.backUpAll() },
     { id: 'import-backup', label: 'Import Backup...', icon: 'archive', run: () => void storage.importBackup() },
     {
+      id: 'import-setup',
+      label: 'Import from Another Mod Manager...',
+      icon: 'cloud-download',
+      run: () => void otherManagers.start(),
+    },
+    {
       // (VS Code's Run Without Debugging, Ctrl+F5)
       id: 'launch-game',
       label: 'Launch Profile',
@@ -4435,6 +4472,8 @@
       '-',
       'back-up-all',
       'import-backup',
+      '-',
+      'import-setup',
       '-',
       submenu('Preferences', preferences),
       '-',

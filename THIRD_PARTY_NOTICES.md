@@ -14,6 +14,7 @@ the following open-source work:
 - **minisign-verify** (MIT) and **futures-util** (MIT / Apache-2.0): checking an update's signature, streaming its
   download.
 - **oozextract** (MIT): unpacking the lists of file names in Cyberpunk 2077's archives.
+- **rusty-leveldb** (MIT): reading the database Vortex keeps its mods and profiles in, to import them.
 - **roxmltree** (MIT / Apache-2.0): reading FOMOD installers.
 - **Monaco Editor** (`monaco-editor`, MIT, © Microsoft Corporation): the mod window's Text Files tab.
 - **red4lib**'s list of Cyberpunk 2077's file paths (`metadata-resources.zip`, MIT, © rfuzzo): not shipped with Stroma.

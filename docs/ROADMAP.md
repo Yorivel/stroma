@@ -87,6 +87,9 @@ check they still hold with what we know now; change them here when they don't.
   folder DLL (the user, #44):** a game whose plugin allows it gets Stroma's one small DLL and its note in its folder,
   so its mods reach it however it is started; Crimson Desert's launch uses it in place of the session method (built
   2026-12-15, docs/VFS.md "The folder DLL"), Play Vanilla runs it without mods.
+- **Setups of Mod Organizer 2 and Vortex (2026-12-25, the user's request):** Import from Another Mod Manager... copies
+  the mods and makes the profiles; it reads their files with Stroma's own code and never writes to them. Not brought:
+  Vortex's per-file choices, plugin orders, Mod Organizer 2's saves per profile.
 - **Vanilla check, asking once (changed 2026-12-25, the user: more lenient on modded setups):** a folder that isn't as
   Steam installed it no longer refuses the launch. The first one asks (Play Anyway, Clean Up); from then on a launch
   isn't stopped, and only what is new there is told, until the folder is clean again. The mods are prepared from the

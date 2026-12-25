@@ -36,6 +36,9 @@ pub struct ModInfo {
     /// The archive it was installed from: its full path when it was installed (archives aren't copied or moved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The folder it was copied from, when it came with another mod manager's setup (`crate::other_managers`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported_from: Option<String>,
     /// When it was installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed: Option<toml::value::Datetime>,
@@ -245,6 +248,7 @@ each part's files in its own folder, and the profiles say which parts are used."
         ("nexus-file-id", "The file it was installed from, on that page (its id there)."),
         ("picture", "Its picture, from its Nexus Mods page: a file next to this one."),
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
+        ("imported-from", "The other mod manager's folder it was copied from: another import doesn't copy it again."),
         ("installed", "When it was installed."),
         (
             "updates",
@@ -328,6 +332,7 @@ mod tests {
             nexus_file_id: Some(21000),
             picture: None,
             source: Some("OutfitManager-0.7.1.zip".into()),
+            imported_from: None,
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),

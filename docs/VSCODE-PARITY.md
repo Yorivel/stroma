@@ -1190,6 +1190,16 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
   0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
 
+## Import from Another Mod Manager
+
+- VS Code brings a profile in from File > Preferences > Profiles (Import Profile...: a source picked, then what of it, with
+  its parts ticked). Stroma's is in File beside Import Backup..., as a pick of the setups found (Mod Organizer 2, Vortex)
+  and Choose Folder..., then a multi-select pick of the profiles, all ticked; the copy is a progress notification.
+- Differs: it copies files, so the second pick's title says how many mods and how much, and the end names what needs
+  fixing or couldn't be copied. A game just added is asked about when one of them has mods for it.
+- Left out, as Stroma has nothing they could go into: Vortex's single files that another mod should win, plugin orders
+  (Skyrim's `plugins.txt`), and Mod Organizer 2's saves per profile.
+
 ## A game whose files were changed
 
 - VS Code checks its own files at start and, when they were changed, says so and goes on ("Your Code installation
