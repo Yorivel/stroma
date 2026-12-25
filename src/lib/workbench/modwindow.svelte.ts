@@ -5,7 +5,7 @@
  * Moved out of Workbench.svelte in #66.
  */
 import { log } from '#lib/log.ts';
-import { load, READING, there, type Loaded } from '#lib/loaded.ts';
+import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
@@ -116,6 +116,8 @@ export class ModWindowArea {
   #takenAt = $state(0);
   /** The last file that went by another name (null: it is gone), for the text open in the window. */
   lastMove = $state.raw<(path: string) => string | null>((path) => path);
+  /** A file made here that opens as text once the window's files have it. */
+  #made: string | null = null;
   #host: ModWindowHost;
 
   constructor(host: ModWindowHost) {
@@ -145,6 +147,7 @@ export class ModWindowArea {
     this.files = READING;
     this.unsaved = [];
     this.naming = null;
+    this.#made = null;
     this.#host.opened(mod);
     this.#host.show();
     void this.lookAtClipboard();
@@ -181,9 +184,20 @@ export class ModWindowArea {
       this.#again += 1;
     };
     void load(`files of ${name}`, () => invoke<FileView[]>('mod_files', { game, name }), again).then((files) => {
-      if (!gone) this.files = files.state === 'there' ? there(files.value.sort(byPath)) : files;
+      if (gone) return;
+      this.files = files.state === 'there' ? there(files.value.sort(byPath)) : files;
+      this.#openMade();
     });
     return () => (gone = true);
+  }
+  /** The file just made opens (fileActions.ts openExplorerAndCreate): not before the list has it, or the Text Files tab
+   *  would show the list's first instead. */
+  #openMade() {
+    const made = this.#made?.toLowerCase();
+    const file = made && valueOf(this.files)?.find((f) => !f.dir && shownPath(f.path).toLowerCase() === made)?.path;
+    if (!file) return;
+    this.#made = null;
+    if (this.open.tab === 'files') this.open = { ...this.open, tab: 'text', file };
   }
 
   /** Reads the files again: something was done to them that the core doesn't tell. */
@@ -290,9 +304,9 @@ export class ModWindowArea {
     const { name } = this.open;
     if (naming.path === null) {
       const path = pathIn(naming.parent, to);
+      this.#made = naming.kind === 'file' && isTextFile(path) ? shownPath(path) : null;
       const made = await this.#host.edit('new_mod_file', { name, path, folder: naming.kind === 'folder' });
-      // (a new file opens, fileActions.ts openExplorerAndCreate)
-      if (made && naming.kind === 'file' && isTextFile(path)) this.open = { ...this.open, tab: 'text', file: path };
+      if (!made) this.#made = null;
       return made ? shownPath(path) : null;
     }
     if (to === fileName(naming.path)) return null;

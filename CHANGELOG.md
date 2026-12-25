@@ -219,6 +219,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A long path in a notification goes on in the next line instead of running out of it
 - Go to Mod or File (Ctrl+P) no longer shows the files of the game or profile that was open before, until the search in the new one is done
 - Mods can't be deleted while their game runs, as their files can't: Delete in the mod list and Clean Up Unused Mods wait until it is closed. A mod's window had that already
+- New File... in a mod's window opens the file just made. The Text Files tab showed the mod's first text file instead
 
 ## [0.50.0] - 2026-12-22
 

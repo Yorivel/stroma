@@ -5,6 +5,7 @@ const asked = vi.hoisted(() => ({
   confirmed: true,
   saveAnswers: [] as (string | null)[],
   copied: { paths: [] as string[], at: 0 },
+  files: [] as unknown[],
 }));
 vi.mock('#lib/tauri.ts', () => ({
   choose: async () => asked.choice,
@@ -12,7 +13,13 @@ vi.mock('#lib/tauri.ts', () => ({
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string) =>
-    command === 'save_mod_text' ? asked.saveAnswers.shift() : command === 'copied_files' ? asked.copied : null,
+    command === 'save_mod_text'
+      ? asked.saveAnswers.shift()
+      : command === 'copied_files'
+        ? asked.copied
+        : command === 'mod_files'
+          ? [...asked.files]
+          : null,
 }));
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
@@ -167,6 +174,32 @@ describe('ModWindowArea', () => {
     await area.paste(null);
     expect(edits.pop()?.[0]).toBe('add_to_mod');
     asked.copied = { paths: [], at: 7 };
+  });
+
+  it('opens a file made here once the list has it, never the first in its place', async () => {
+    const { h } = host([mod('A')]);
+    h.edit = async () => ({});
+    const area = new ModWindowArea(h);
+    await area.show(mod('A'));
+    const files = (...paths: string[]) => paths.map((path) => ({ path, dir: false, hidden: false, size: 0 }));
+    asked.files = files('a.txt');
+    area.read();
+    await vi.waitFor(() => expect(area.files.state).toBe('there'));
+    area.startNew('file', '');
+    area.typed = 'new.txt';
+    expect(await area.endNaming(true)).toBe('new.txt');
+    expect(area.open).toMatchObject({ tab: 'files', file: null });
+    area.read(); // (a reading from before it was made)
+    await new Promise((r) => setTimeout(r));
+    expect(area.open.tab).toBe('files');
+    asked.files = files('a.txt', 'new.txt');
+    area.read();
+    await vi.waitFor(() => expect(area.open).toMatchObject({ tab: 'text', file: 'new.txt' }));
+    // (only once: back in the files, a reading leaves the tab alone)
+    area.open.tab = 'files';
+    area.read();
+    await new Promise((r) => setTimeout(r));
+    expect(area.open.tab).toBe('files');
   });
 
   it('names, cuts and pastes files as the Explorer does', async () => {
