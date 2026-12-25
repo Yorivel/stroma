@@ -20,6 +20,7 @@ pub mod texts;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 use stroma_game_api::{step, Progress, Result};
@@ -227,8 +228,16 @@ fn info(
         changes.refuse(notes, "how the game reads the table isn't known");
         return Ok(Vec::new());
     };
-    let mut read = |record: &[u8]| run::read(exe, known, reader, record);
-    let mut editor = Editor::new(parts, &mut read);
+    // (each thread that reads takes what one before it learned of the exe)
+    let learned = Mutex::new(vec![std::mem::take(known)]);
+    let of_exe = || learned.lock().unwrap_or_else(PoisonError::into_inner);
+    let read = |record: &[u8]| {
+        let mut known = of_exe().pop().unwrap_or_default();
+        let read = run::read(exe, &mut known, reader, record);
+        of_exe().push(known);
+        read
+    };
+    let mut editor = Editor::new(parts, &read);
     let name = |change: &Value| change["field"].as_str().map(str::to_owned);
     let are_newer = |by: &Change| by.each().filter_map(name).any(|n| record::are_newer([&*n].into_iter()));
     let newer: Vec<bool> = changes.of.iter().map(|by| table == "characterinfo" && are_newer(by)).collect();
