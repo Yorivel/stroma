@@ -272,12 +272,14 @@ pub struct Candidate {
     pub anti_cheat: Option<String>,
 }
 
-/// The folder name a Steam game gets: the exe's own name for a supported game, else Steam's (`The Witcher 3: Wild
-/// Hunt` becomes `The Witcher 3 - Wild Hunt`).
+/// The folder name a Steam game gets: for a supported game its plugin's or its exe's own name, else Steam's (`The
+/// Witcher 3: Wild Hunt` becomes `The Witcher 3 - Wild Hunt`).
 pub fn name_for(app: &SteamApp) -> FolderName {
-    let from_exe =
-        plugin_for(app.app_id).and_then(|p| crate::desktop::exe_product_name(&app.folder.join(p.game().exe)));
-    let name = from_exe.unwrap_or_else(|| app.name.clone());
+    let own = plugin_for(app.app_id).and_then(|p| {
+        let called = p.called().map(str::to_owned);
+        called.or_else(|| crate::desktop::exe_product_name(&app.folder.join(p.game().exe)))
+    });
+    let name = own.unwrap_or_else(|| app.name.clone());
     files::to_folder_name(&name, &format!("Steam app {}", app.app_id))
 }
 
@@ -889,6 +891,14 @@ pub(crate) mod tests {
             depots: Vec::new(),
             last_played: None,
         }
+    }
+
+    #[test]
+    fn a_games_plugin_can_name_it() {
+        let (tmp, _, _) = setup();
+        let name = |id, steam| name_for(&steam_app(&tmp, id, steam)).to_string();
+        assert_eq!(name(489_830, "The Elder Scrolls V: Skyrim Special Edition"), "Skyrim Special Edition");
+        assert_eq!(name(1, "A Game: The Sequel"), "A Game - The Sequel", "Steam's, for a game without a plugin");
     }
 
     fn game_file(library: &Library, game: &str) -> GameFile {

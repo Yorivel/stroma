@@ -60,8 +60,9 @@ fn shown(setup: Setup, apps: &[SteamApp]) -> OtherSetup {
     let letters = |name: &str| name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let by_folder =
         |a: &&SteamApp| setup.game_folder.as_ref().is_some_and(|f| crate::libraries::same_dir(f, &a.folder));
-    let by_name = |a: &&SteamApp| letters(&a.name) == letters(&setup.at.game);
-    // (its folder says for sure which one; a game moved since still has its name)
+    // (its folder says for sure which one; a game moved since still has its name, Steam's or the short one)
+    let theirs = letters(&setup.at.game);
+    let by_name = |a: &&SteamApp| letters(&a.name) == theirs || letters(&crate::games::name_for(a)) == theirs;
     let app = apps.iter().find(by_folder).or_else(|| apps.iter().find(by_name));
     OtherSetup {
         manager: setup.at.manager.name(),

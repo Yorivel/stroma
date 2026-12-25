@@ -11,8 +11,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   0.50.0 setup (entries below).
 - **Pictures:** 18 of 23 are in the guide. Left, as they need the real screen or a started game: `install-from-nexus.gif`,
   `drop-archive.gif`, `files-from-windows.gif`, `running.png`, `outside-start.png`.
-- **Next:** each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`; Skyrim from Steam once the user says yes.
-- **Waiting for the user:** their yes for the test of Skyrim from Steam (it puts a line into the game's Launch Options, emptied again after).
+- **Next:** each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`, as far as it goes without Steam and the screen.
+- **Not tested:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
 - **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
 - **Gap to decide on:** Cyberpunk's REDmods aren't loaded; the guide says so.
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
@@ -37,6 +37,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Fixed, found on the way:** undoing the move of mods that stood apart selected everything between them; a Nexus Mods file named
   "....zip" made a mod with ".zip" in its name.
 - **Also fixed:** "Game version 2.51" in a file's name lost its number; the guide's search put "Skyrim's Tools" before "Tools".
+- **Skyrim's name:** it was added as "TESV - Skyrim" (its exe's name); its definition names it now (`called`). A game folder already
+  added keeps its name.
+- **The import's offer when a game is added, passed:** a made-up Mod Organizer 2 instance was offered, and Import... opened with it. An
+  instance without the game's path was missed because of that name; the fix is tested by the name only, not yet through the window.
+- **Moving a plugin, release build:** the dot after about 0.1 s, the row after 0.2 s.
 - **Collections, passed:** into a new profile (11 mods), 20 optional mods asked one by one, cancelled, continued, finished without the rest.
   Not tried: the website's button, a newer revision. To think about: 20 questions one after the other could be one list with ticks.
 - **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser

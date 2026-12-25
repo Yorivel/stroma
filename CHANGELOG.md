@@ -140,6 +140,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Skyrim Special Edition is called so when it is added; it was "TESV - Skyrim", the name in its exe. A game that was moved since is recognized in Mod Organizer 2's and Vortex's setups by that name too
 - Undoing the move of mods that stood apart selects those mods again, not everything between them
 - The game's version in a file's name stays in the mod's ("... - Game version 2.51")
 - Searching the guide puts the page called just what you typed first

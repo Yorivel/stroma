@@ -42,6 +42,11 @@ pub trait GamePlugin: Sync {
     /// Which game it is for.
     fn game(&self) -> &Game;
 
+    /// What Stroma calls the game when its exe names it otherwise ("TESV: Skyrim"). None: the exe's own name.
+    fn called(&self) -> Option<&str> {
+        None
+    }
+
     /// Whether a mod's content can start with a folder of this name: alone in an archive it is kept, not taken for a
     /// wrapping folder around the mod (Crimson Desert's `bin64\`). None by default.
     fn is_content(&self, folder: &str) -> bool {

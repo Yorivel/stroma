@@ -4,6 +4,7 @@
 //! ```toml
 //! [game]                                  # which game it is ([`Game`])
 //! name = "Cyberpunk 2077"
+//! called = "Cyberpunk"                    # left out: the name in its exe; what Stroma calls it, when that is no good
 //! steam-app-id = 1091500
 //! exe = 'bin\x64\Cyberpunk2077.exe'
 //! nexus-mods = "cyberpunk2077"            # its name in Nexus Mods' addresses, and its number there
@@ -181,6 +182,7 @@ struct ProfileFoldersTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct GameTable {
     name: String,
+    called: Option<String>,
     steam_app_id: u32,
     exe: String,
     nexus_mods: String,
@@ -233,6 +235,7 @@ struct RebuiltTable {
 pub struct Described {
     /// The game's name, for people.
     pub name: String,
+    called: Option<String>,
     game: Game,
     arguments: Vec<&'static str>,
     through: Vec<&'static str>,
@@ -417,6 +420,7 @@ impl Described {
         };
         Ok(Self {
             name: file.game.name,
+            called: file.game.called,
             game: Game {
                 steam_app_id: file.game.steam_app_id,
                 exe: keep(file.game.exe),
@@ -688,6 +692,10 @@ impl Described {
 impl GamePlugin for Described {
     fn game(&self) -> &Game {
         &self.game
+    }
+
+    fn called(&self) -> Option<&str> {
+        self.called.as_deref()
     }
 
     fn start(&self) -> Start<'_> {
