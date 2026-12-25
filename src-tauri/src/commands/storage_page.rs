@@ -106,8 +106,8 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         match (managed.setup.output_files().map_or(0, |files| files.len()), managed.setup.found_folders().len()) {
             (0, 0) => "",
             (_, 0) => " The files in Game Output go too.",
-            (0, _) => " The files Check Game Files moved out of the game's folder go too.",
-            _ => " The files in Game Output and those Check Game Files moved out of the game's folder go too.",
+            (0, _) => " Its Found Files go too.",
+            _ => " The files in Game Output and its Found Files go too.",
         },
     );
     let buttons: &[&str] =

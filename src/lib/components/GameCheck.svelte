@@ -6,8 +6,8 @@
    * cancelled; its result stays in the card (a clean folder, or the files found with Clean Up...), as the sign-in step
    * turns into the account. The status bar shows the check too.
    *
-   * The files found have ticks (FoundFiles.svelte), and under them is what Clean Up does with the ticked ones: back them
-   * up, that and hand them to Game Output, or delete them. It says why the folder should be clean.
+   * The files found have ticks (FoundFiles.svelte), and under them is what Clean Up does with the ticked ones: move them to
+   * Found Files (FoundTree.svelte), into Game Output with a copy there, or delete them. It says why the folder should be clean.
    *
    * At a launch it asks about a changed folder once: Play Anyway starts the game, and from then on the launch only says
    * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
@@ -27,8 +27,7 @@
     oncleanup,
     onfull,
     oncheckagain,
-    onopenfound,
-    onmakemod,
+    onshowfound,
     onlaunch,
     onanyway,
     onvanilla,
@@ -43,10 +42,8 @@
     onfull: () => void;
     /** Check Again, after a clean-up. */
     oncheckagain: () => void;
-    /** Open Folder, after a clean-up: "Found in Game Folder". */
-    onopenfound: () => void;
-    /** Make a Mod, after a clean-up: what it moved out. */
-    onmakemod: () => void;
+    /** Show Found Files, after a clean-up: the Explorer's pane. */
+    onshowfound: () => void;
     /** Launch, though the game was updated. */
     onlaunch: () => void;
     /** Play Anyway, though the game's folder isn't as Steam installed it. */
@@ -83,22 +80,23 @@
 
   const HOW: { id: CleanUpKind; label: string; about: string }[] = [
     {
-      id: 'backUp',
-      label: 'Back Up',
-      about: 'They move to "Found in Game Folder" in its library folder, to put back or make a mod of.',
+      id: 'keep',
+      label: 'Move to Found Files',
+      about: 'Kept in the Explorer, where you can put them back or make a mod of them.',
     },
     {
       id: 'use',
-      label: 'Back Up and Move to Game Output',
-      about: 'The game gets them through Stroma from now on. Changed game files are only backed up.',
+      label: 'Move to Game Output',
+      about:
+        'The game gets them through Stroma from now on. A copy stays in Found Files; changed game files go only there.',
     },
     {
       id: 'delete',
-      label: 'Delete Without a Backup',
-      about: 'For a fresh start: they are gone for good. Files that look like saves stay.',
+      label: 'Delete for Good',
+      about: 'For a fresh start: no copy is kept. Files that look like saves stay.',
     },
   ];
-  let how = $state<CleanUpKind>('backUp');
+  let how = $state<CleanUpKind>('keep');
   /** The files ticked: at first all but Vortex's (it takes its own out), saves, and what does nothing by itself. */
   let ticked = $state<string[]>([]);
   // (the check's own, so going back to it after a declined question keeps them)
@@ -197,9 +195,7 @@
           </div>
         {:else if check.phase === 'cleaning'}
           <h2 class="onboarding-a-signin-title">Cleaning Up {name}'s Folder</h2>
-          <p class="onboarding-a-signin-subtitle wrap">
-            Moving the files that aren't as Steam installed them into the game's library folder...
-          </p>
+          <p class="onboarding-a-signin-subtitle wrap">Taking out the files you picked...</p>
         {:else if check.phase === 'cleaned' && cleaned}
           <h2 class="onboarding-a-signin-title">
             {#if !cleaned.files && !cleaned.failed.length}
@@ -215,11 +211,10 @@
             <p class="onboarding-a-signin-subtitle wrap">
               {#if cleaned.how === 'use'}
                 {files(cleaned.used)} went into Game Output, where the game gets {cleaned.used === 1 ? 'it' : 'them'} from
-                Stroma; its row in the mod list shows them. A backup of everything is in "Found in Game Folder" in its library
-                folder.
+                Stroma; its row in the mod list shows them. A copy of everything is in Found Files, at the bottom of the Explorer.
               {:else}
-                They're in "Found in Game Folder" in its library folder: Make a Mod turns them into a mod (off at
-                first), and the game's menus offer it later too.
+                {cleaned.files === 1 ? "It's" : "They're"} in Found Files, at the bottom of the Explorer. From there you can
+                put {cleaned.files === 1 ? 'it' : 'them'} back or make a mod.
               {/if}
             </p>
           {/if}
@@ -227,7 +222,7 @@
             <p class="onboarding-a-signin-subtitle wrap">
               Game Output had {files(cleaned.kept.length)} of the same name, which {cleaned.kept.length === 1
                 ? 'stays'
-                : 'stay'}; the one from the folder is in the backup.
+                : 'stay'}; the one from the folder is in Found Files.
             </p>
           {/if}
           {#if cleaned.repairing}
@@ -266,7 +261,7 @@
           </p>
           {#if check.launch && check.inTheWay}
             <p class="onboarding-a-signin-subtitle wrap">
-              Stroma's own file goes where {check.inTheWay} is, so Play Anyway moves that one into the library folder.
+              Stroma's own file goes where {check.inTheWay} is, so Play Anyway moves that one to Found Files.
             </p>
           {/if}
           {#if check.launch && check.report?.missing.length}
@@ -325,14 +320,9 @@
     {:else if check.phase === 'cleaned'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Close</button>
       {#if cleaned?.files && cleaned.how !== 'delete'}
-        <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onopenfound}>
-          Open Folder
+        <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onshowfound}>
+          Show Found Files
         </button>
-        {#if cleaned.how === 'backUp'}
-          <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onmakemod}>
-            Make a Mod
-          </button>
-        {/if}
       {/if}
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncheckagain}>
         Check Again

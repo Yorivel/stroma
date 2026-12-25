@@ -86,9 +86,13 @@
   import { Storage } from '#lib/workbench/storage.svelte.ts';
   import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
+  import { Found } from '#lib/workbench/found.svelte.ts';
   import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
   import { FileTabs } from '#lib/workbench/filetabs.svelte.ts';
+  import FoundTree from '#lib/components/FoundTree.svelte';
   import GameFolderTree from '#lib/components/GameFolderTree.svelte';
+  import { sash } from '#lib/sash.ts';
+  import SideSection from '#lib/components/SideSection.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
@@ -321,7 +325,14 @@
   /** The commands that use what the edits leave: they wait for those at work ({@link edits}). */
   const AFTER_EDITS = new Set(['launch_game', 'play_vanilla', 'run_tool', 'run_program', 'restart_to_update']);
   /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
-  const REPLACING = new Set(['install_mods', 'finish_install', 'copy_saves', 'save_action', 'set_own_folders']);
+  const REPLACING = new Set([
+    'install_mods',
+    'put_back_found',
+    'finish_install',
+    'copy_saves',
+    'save_action',
+    'set_own_folders',
+  ]);
 
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;
@@ -1910,7 +1921,7 @@
     // (none of them is there any more: what is, is read again)
     else if (!done.files && !done.failed.length && !done.repairing) await checkGameFiles(check.game);
     else gameCheck = { ...check, launch: false, phase: 'cleaned', cleaned: { ...done, how } };
-    if (done?.used) await refresh(); // (Game Output's row)
+    if (done) await refresh(); // (Game Output's row, Found Files)
   }
 
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
@@ -2093,6 +2104,7 @@
     get running() {
       return running;
     },
+    showFound: (game) => void showFound(game),
     get shown() {
       return modal === 'storage';
     },
@@ -2167,9 +2179,63 @@
     edit,
   });
   let gameFolderTree = $state<GameFolderTree>();
+  // (its Found Files pane: lib/workbench/found.svelte.ts)
+  const found: Found = new Found({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    refresh,
+    confirm,
+    core,
+    operations,
+    makeMod: (game, folder) => storage.makeModFromFound(game, folder),
+  });
+  const FOUND = 'found-files';
+  let foundTree = $state<FoundTree>();
+  /** Show Found Files: the game opened, the Explorer with the pane unfolded, at the newest clean-up. */
+  async function showFound(game: Game) {
+    if (!(await closeMod())) return;
+    if (modal === 'storage') modal = null;
+    if (current?.game.id !== game.id || activeTab !== profileTab) openFromHome(game);
+    sections = { ...sections, [FOUND]: true };
+    foundAsked = game.id;
+    await showSide('explorer', () => {}); // (the focus goes to the pane, once its files are read)
+  }
+  /** The pane's share of the Explorer's room, the game's folder having 1; until its sash moves it, half (paneview.ts). */
+  let foundShare = $state(1);
+  let explorerPanes = $state<HTMLElement>();
+  const foundSash = () => {
+    let [all, height] = [0, 0];
+    return {
+      onstart: () => {
+        const pane = explorerPanes?.parentElement?.querySelector<HTMLElement>('[data-section="Found Files"]');
+        height = pane?.offsetHeight ?? 0;
+        all = height + (explorerPanes?.offsetHeight ?? 0);
+      },
+      onmove: (_: number, dy: number) => {
+        const next = Math.max(PANE_MIN, Math.min(all - PANE_MIN, height - dy));
+        if (all > 2 * PANE_MIN) foundShare = next / (all - next);
+      },
+      onreset: () => (foundShare = 1),
+      cursor: () => 'ns-resize',
+    };
+  };
+  const PANE_MIN = 148; // (viewPane.ts minimumBodySize 120, and the header)
+  let foundAsked = $state<string | null>(null);
+  $effect(() => {
+    if (!foundAsked || !foundTree || current?.game.id !== foundAsked || !found.has(foundAsked)) return;
+    foundAsked = null;
+    void tick().then(() => foundTree?.focus());
+  });
   // (read when the view opens and, while it shows, again with each change to the game's view: its mods, its profile)
   $effect(() => {
-    if (sidebarVisible && sideShown === 'explorer' && current) untrack(() => void gameFolder.load());
+    if (sidebarVisible && sideShown === 'explorer' && current)
+      untrack(() => {
+        void gameFolder.load();
+        void found.load();
+      });
   });
 
   const showExplorer = () => showSide('explorer');
@@ -4226,6 +4292,13 @@
       run: () => void showSide('saves'),
     },
     {
+      id: 'found-files',
+      label: 'View: Show Found Files', // (Explorer: Focus on Timeline View)
+      icon: 'files',
+      enabled: () => !!current?.game.found.length,
+      run: () => current && void showFound(current.game),
+    },
+    {
       id: 'tools',
       label: 'View: Show Tools', // (workbench.view.debug, Run and Debug; the View menu's "Run")
       menuLabel: 'Tools',
@@ -4605,9 +4678,8 @@
     oncleanup={(paths, how) => void cleanUpGameFiles(paths, how)}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
-    onopenfound={() => gameCheck && void call('reveal_location', { place: { kind: 'found', game: gameCheck.game.id } })}
-    onmakemod={() => {
-      if (gameCheck) void storage.makeModFromFound(gameCheck.game);
+    onshowfound={() => {
+      if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
     onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true })}
@@ -4758,6 +4830,10 @@
       onbackup={(games) => storage.backUp(games)}
       onmove={storage.move}
       refuses={storage.refuses}
+      backups={storage.backups}
+      backupMenu={storage.backupMenu}
+      onrevealbackup={storage.revealBackup}
+      onforgetbackups={(picked) => void storage.forgetBackups(picked)}
       onopen={({ id }) => {
         const game = games.find((g) => g.id === id);
         if (game) openFromStorage(game);
@@ -5390,7 +5466,7 @@
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
-      {#each [['Refresh Explorer', 'refresh', () => void gameFolder.load()], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
+      {#each [['Refresh Explorer', 'refresh', () => void (gameFolder.load(), found.load())], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
         <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
           <span class="codicon codicon-{icon}"></span>
         </button>
@@ -5440,13 +5516,30 @@
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
     <Guard what="This view" of={c}>
-      {#if c === 'explorer'}<GameFolderTree
-          bind:this={gameFolderTree}
-          folder={gameFolder}
-          place={`explorer|${profileTab}`}
-          onopen={gameFolder.open}
-          onpreview={gameFolder.preview}
-        />{/if}
+      {#if c === 'explorer'}<div class="explorer-folder" bind:this={explorerPanes}>
+          <GameFolderTree
+            bind:this={gameFolderTree}
+            folder={gameFolder}
+            place={`explorer|${profileTab}`}
+            onopen={gameFolder.open}
+            onpreview={gameFolder.preview}
+          />
+        </div>
+        {#if current?.game.found.length}
+          {#if sections[FOUND]}<div class="explorer-sash" {@attach sash(foundSash())}></div>{/if}
+          <SideSection
+            title="Found Files"
+            fill
+            min={PANE_MIN}
+            grow={foundShare}
+            open={sections[FOUND] ?? false}
+            ontoggle={(open) => (sections = { ...sections, [FOUND]: open })}
+            badge={found.folders.reduce((n, f) => n + f.files.length, 0) || undefined}
+          >
+            <FoundTree bind:this={foundTree} {found} game={current.game} place={`found|${current.game.id}`} />
+          </SideSection>
+        {/if}
+      {/if}
       {#if c === 'conflicts'}<ConflictsTree
           bind:this={conflictsTree}
           read={conflictsRead}
@@ -5752,5 +5845,24 @@
     border: 1px solid var(--surface-border);
     border-radius: var(--radius-l);
     overflow: hidden;
+  }
+  /* The Explorer: the game's folder, and Found Files under it with their sash (as ViewPanes'). */
+  .explorer-folder {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .explorer-sash {
+    position: relative;
+    z-index: 5;
+    flex: none;
+    height: 4px;
+    margin: -2px 0;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+  .explorer-sash:global(.hover) {
+    background: var(--focus);
   }
 </style>

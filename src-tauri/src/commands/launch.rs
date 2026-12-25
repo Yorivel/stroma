@@ -302,7 +302,7 @@ pub async fn stop_waiting(app: tauri::AppHandle, state: State<'_>, game: String)
 #[serde(rename_all = "camelCase")]
 pub enum CleanUp {
     /// They move into `Found in Game Folder\<date>\` in its library folder, their paths kept.
-    BackUp,
+    Keep,
     /// The same, and those that aren't Steam's also go into Game Output, where the game gets them through Stroma.
     Use,
     /// They are deleted for good.
@@ -385,13 +385,22 @@ fn to_take(report: &crate::games::vanilla::Report, picked: &[String], how: Clean
 
 /// Asks before files are deleted for good, naming the first of them (VS Code's question, fileActions.ts).
 fn may_delete(hwnd: isize, name: &str, paths: &[String]) -> bool {
-    const NAMED: usize = 10; // (dialogs.ts, MAX_CONFIRM_FILES)
     let count = if paths.len() == 1 { "this file".to_owned() } else { format!("these {} files", paths.len()) };
-    let named = paths.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join("\n");
-    let more = if paths.len() > NAMED { format!("\n...{} more not shown", paths.len() - NAMED) } else { String::new() };
-    let detail = format!("{named}{more}\n\nNo backup is kept. This action is irreversible!");
+    let detail = format!("{}\n\nNo copy is kept. This action is irreversible!", first_named(paths));
     let message = format!("Are you sure you want to permanently delete {count} from {name}'s folder?");
     crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &["&Delete"], 0).is_some()
+}
+
+/// The first of `paths`, a line each, and how many more there are (dialogs.ts `getFileNamesMessage`).
+pub(super) fn first_named(paths: &[String]) -> String {
+    const NAMED: usize = 10; // (MAX_CONFIRM_FILES)
+    let named = paths.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join("\n");
+    let more = paths.len().saturating_sub(NAMED);
+    if more > 0 {
+        format!("{named}\n...{more} more not shown")
+    } else {
+        named
+    }
 }
 
 /// Takes `paths` out of the game's `folder` as `how` says ([`clean_up_game_files`]).
@@ -545,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_up_hands_the_files_to_game_output_and_keeps_a_backup() {
+    fn a_clean_up_hands_the_files_to_game_output_and_keeps_a_copy() {
         let tmp = tempfile::tempdir().unwrap();
         let (folder, setup, report) = modded(&tmp);
         crate::testing::files(&setup.output_dir(), &[("bin\\mod.ini", "the game's own")]);
@@ -560,12 +569,15 @@ mod tests {
         assert!(!output.join("bin\\winmm.dll").exists() && !output.join("0.paz").exists());
         assert_eq!(std::fs::read_to_string(output.join("bin\\mod.ini")).unwrap(), "the game's own");
         let backup = setup.found_dir().join(&setup.found_folders()[0]);
-        assert!(picked.iter().all(|p| backup.join(p).is_file() && !folder.join(p).exists()), "every one is backed up");
+        assert!(
+            picked.iter().all(|p| backup.join(p).is_file() && !folder.join(p).exists()),
+            "a copy of every one is kept"
+        );
         assert!(folder.join("saves\\1.sav").is_file(), "what wasn't picked stays");
     }
 
     #[test]
-    fn deleting_keeps_no_backup_and_never_takes_a_save() {
+    fn deleting_keeps_no_copy_and_never_takes_a_save() {
         let tmp = tempfile::tempdir().unwrap();
         let (folder, setup, report) = modded(&tmp);
         let picked = to_take(&report, &report.extra, CleanUp::Delete);

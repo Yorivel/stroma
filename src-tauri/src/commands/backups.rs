@@ -93,6 +93,21 @@ pub(super) fn progress_to(channel: tauri::ipc::Channel<(u64, u64)>) -> impl FnMu
     }
 }
 
+/// Notes where the backups of `games` went, one file each in the same order (fewer when it was cancelled).
+fn note_made(data: &UserData, games: &[&ManagedGame], files: &[std::path::PathBuf]) {
+    use crate::user_data::backups::{Backup, Backups};
+    let made = games.iter().zip(files).map(|(game, file)| Backup {
+        file: file.display().to_string(),
+        game: game.name.to_string(),
+        library: game.id.library.clone(),
+        made: crate::clock::now(),
+    });
+    // (the backup is made all the same)
+    if let Err(e) = Backups::note(&data.backups_file(), made.collect()) {
+        log::warn!("the backup isn't in the Storage page's list: {e}");
+    }
+}
+
 /// "Back Up...": Windows' save dialog (`<game> <date>.zip` in Documents to start), then the backup (task id
 /// `backup:<game>`, its progress on `progress`). The file written; None when not saved or cancelled.
 #[tauri::command]
@@ -120,6 +135,9 @@ pub async fn back_up_game(
         let task = Cancellable::start(format!("backup:{game}"));
         let include = crate::backup::Include { profiles, downloads };
         let done = crate::backup::back_up(&data, &managed, include, &to, &task.1, &mut progress_to(progress))?;
+        if done {
+            note_made(&data, &[&managed], std::slice::from_ref(&to));
+        }
         Ok(done.then(|| to.display().to_string()))
     })
     .await
@@ -155,6 +173,7 @@ pub async fn back_up_games(
         let include = crate::backup::Include { profiles, downloads };
         let mut told = progress_to(progress);
         let (written, _) = crate::backup::back_up_all(&data, &managed, include, &folder, &today, &task.1, &mut told)?;
+        note_made(&data, &managed.iter().collect::<Vec<_>>(), &written);
         Ok(Some(written.iter().map(|f| f.display().to_string()).collect()))
     })
     .await

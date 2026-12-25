@@ -10,7 +10,7 @@ import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
-import type { Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
+import type { BackupView, Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { GameCommands } from './gamecommands';
 import { bytesTold, type Operations } from './operations.svelte';
@@ -29,6 +29,8 @@ export interface StorageHost extends Workbench {
   moved(old: string, id: string): Promise<void>;
   /** Launch, Play Vanilla and Check Game Files, as every menu of a game has them. */
   readonly gameCommands: GameCommands;
+  /** Shows the game's Found Files in the Explorer (Show Found Files), opening the game first. */
+  showFound(game: Game): void;
   /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
   confirmOutside(game: Game): Promise<boolean | null>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
@@ -51,6 +53,8 @@ export class Storage {
   read = $state.raw<Loaded<LibraryView[]>>(READING);
   /** Each game's sizes, by id (undefined: being counted). */
   sizes = $state<Record<string, GameSizes | undefined>>({});
+  /** The backups made on this PC, the newest first. */
+  backups = $state.raw<BackupView[]>([]);
   #host: StorageHost;
 
   constructor(host: StorageHost) {
@@ -65,11 +69,43 @@ export class Storage {
       () => invoke<LibraryView[]>('storage'),
       () => void this.load(known),
     );
+    void this.#loadBackups();
     const libraries = valueOf(this.read);
     if (!libraries) return;
     this.libraries = libraries;
     for (const game of libraries.flatMap((l) => l.games))
       if (!known || !(game.id in this.sizes)) void this.countSizes(game);
+  }
+
+  async #loadBackups() {
+    this.backups = (await this.#host.call<BackupView[]>('backups_made')) ?? this.backups;
+  }
+
+  /** A listed backup's right-click menu, with those selected with it. */
+  backupMenu = (picked: BackupView[]): MenuEntry[] => {
+    const [one, more] = picked;
+    const cannot = !!more || one.size === null;
+    return [
+      { label: 'Import...', disabled: cannot, run: () => void this.importListed(one) },
+      { label: 'Reveal in File Explorer', disabled: cannot, run: () => this.revealBackup(one) },
+      { label: 'Copy Path', run: () => void copyText(picked.map((b) => b.file).join('\n')) },
+      'separator',
+      { label: 'Remove from List', keybinding: 'Delete', run: () => void this.forgetBackups(picked) },
+    ];
+  };
+
+  revealBackup = (backup: BackupView) => void this.#host.call('reveal_backup', { file: backup.file });
+
+  /** Import Backup... for one of the list. */
+  async importListed({ file }: BackupView) {
+    const name = await this.#host.call<string>('game_in_backup', { file });
+    if (name) this.#import(file, name);
+  }
+
+  /** Remove from List: the backup itself stays where it is. */
+  async forgetBackups(picked: BackupView[]) {
+    for (const { file } of picked) await this.#host.call('forget_backup', { file });
+    await this.#loadBackups();
   }
 
   async countSizes(game: StorageGame) {
@@ -129,12 +165,14 @@ export class Storage {
       const file = await host.operations.run(task, (tell) =>
         invoke<string | null>('back_up_game', { game: game.id, ...include, progress: bytesTold(tell) }),
       );
+      void this.#loadBackups();
       if (file) host.notify('info', `Backed up ${game.name} to ${file}.`);
       return;
     }
     const files = await host.operations.run(task, (tell) =>
       invoke<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress: bytesTold(tell) }),
     );
+    void this.#loadBackups();
     if (files?.length) host.notify('info', `Backed up ${plural(files.length, 'game')} to ${folderOf(files[0])}.`);
   }
 
@@ -214,10 +252,12 @@ export class Storage {
 
   /** "Import Backup...": the backup picked, then the library (asked unless `into` is given), then the copy. */
   async importBackup(into?: LibraryView) {
+    const picked = await this.#host.call<[string, string] | null>('pick_backup');
+    if (picked) this.#import(...picked, into);
+  }
+
+  #import(file: string, name: string, into?: LibraryView) {
     const host = this.#host;
-    const picked = await host.call<[string, string] | null>('pick_backup');
-    if (!picked) return;
-    const [file, name] = picked;
     const run = async (library: LibraryView) => {
       const task = `import:${file}`;
       const id = await host.operations.run(
@@ -317,7 +357,7 @@ export class Storage {
       ['Game Output', 'output'],
       // (once a clean-up moved files out)
       ...(this.#host.games.find((g) => g.id === game)?.found.length
-        ? [['Found in Game Folder', 'found'] as [string, Place['kind']]]
+        ? [['Found Files', 'found'] as [string, Place['kind']]]
         : []),
     ];
     return {
@@ -331,10 +371,11 @@ export class Storage {
     };
   };
 
-  /** "Make a Mod from Found Files", in every menu of a game that has some: each clean-up's folder (the newest first). */
+  /** Found Files, in every menu of a game that has some: showing them, and making a mod of a clean-up's (newest first). */
   foundEntry = (game: Game): MenuEntry[] =>
     game.found.length
       ? [
+          { label: 'Show Found Files', run: () => this.#host.showFound(game) },
           {
             label: 'Make a Mod from Found Files',
             run: () => {},

@@ -395,6 +395,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The libraries and Stroma's folders it showed before: the breadcrumb's game picker still lists them; each game's
   menus (its tab, its Home card, the Storage page) have Open Folder (Game Folder, Mods, Downloads, Profiles, Game
   Output, Logs).
+- The Found Files pane (`FoundTree.svelte`, the user's request 2026-12-25) is at its bottom, folded at first, where VS
+  Code has the Timeline with a file's older copies and Restore Contents (`timelinePane.ts`, Local History). It holds
+  what Clean Up took out of the game's folder, by clean-up; Put Back is each row's button (codicon discard, as Git's
+  Discard Changes), with Make a Mod, Reveal in File Explorer and Delete in the menu. Differs: the pane is there only
+  while the game has some, since most never do; Restore Contents doesn't ask, Put Back does when it would replace a
+  file or bring back one of the game's own from an older version.
 
 ## A mod's files (the mod window's Files tab)
 
@@ -990,6 +996,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   menu and the palette) ask the same question once, then Windows' folder picker (`pick_folder`, as VS Code's Open
   Folder), one `<game> <date>.zip` each. A folder of the game's name that holds only the downloads kept when it was removed is
   taken over, as Add a Game does: they stay, the backup's beside them.
+- Backups (Stroma's own, the user's request 2026-12-25): under the games, the `.zip` files Back Up... made on this PC, as
+  a table like theirs. Import..., Reveal in File Explorer, Copy Path and Remove from List (which leaves the file; VS
+  Code's Recently Opened has the same). One moved or deleted since says Not found.
 - Make Default for This Drive (a library's menu) is a checked item, as VS Code's toggles in context menus; the drive's
   own StromaLibrary shows it checked and disabled while no other library holds it (nothing to turn off).
 - Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled
@@ -1278,8 +1287,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
   check) or the files found with Clean Up and Not Now, where the sign-in step turns into the account. The files have
-  ticks by folder with one for all on top (VS Code's quick pick, `canPickMany`), and under them a choice of three: back
-  up, that and into Game Output, or delete. Only deleting asks again, in VS Code's words for a permanent delete.
+  ticks by folder with one for all on top (VS Code's quick pick, `canPickMany`), and under them a choice of three: move
+  to Found Files, to Game Output (a copy stays in Found Files), or delete. Only deleting asks again, in VS Code's words for a permanent delete.
 - The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
   thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:

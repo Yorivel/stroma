@@ -88,10 +88,14 @@ check they still hold with what we know now; change them here when they don't.
   so its mods reach it however it is started; Crimson Desert's launch uses it in place of the session method (built
   2026-12-15, docs/VFS.md "The folder DLL"), Play Vanilla runs it without mods.
 - **Clean Up with a choice (2026-12-25, the user's request):** the check's card says why the folder should be clean and
-  offers, for the files ticked: a backup in `Found in Game Folder`; that, and the files that aren't Steam's into Game
-  Output, so the game gets them through Stroma; or deleting them for good, asked first. A file that can't move is named
+  offers, for the files ticked: Found Files; Game Output, so the game gets them through Stroma, with a copy in Found
+  Files; or deleting them for good, asked first. A file that can't move is named
   and the rest go on. Steam's repair isn't started while a changed file was left on purpose: it would overwrite it. What
   was left is played as it is, without asking again.
+- **Found Files, and the backups made (2026-12-25, the user's request):** what Clean Up took out shows in a pane at the
+  bottom of the Explorer, to put back, make a mod of or delete. The Storage page lists the backups made with Back Up...
+  on this PC, to import again. One word each: a backup is that `.zip` only; a clean-up's files are Found Files (their
+  folder on disk stays `Found in Game Folder`, as earlier versions made it).
 - **Setups of Mod Organizer 2 and Vortex (2026-12-25, the user's request):** Import from Another Mod Manager... copies
   the mods and makes the profiles; it reads their files with Stroma's own code and never writes to them. Not brought:
   Vortex's per-file choices, plugin orders, Mod Organizer 2's saves per profile.

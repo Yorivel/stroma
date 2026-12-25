@@ -438,19 +438,13 @@ pub fn take_out(folder: &Path, paths: &[String], into: Option<&Path>) -> Taken {
             continue;
         }
         taken.files.push(path.clone());
-        let mut dir = from.parent();
-        while let Some(d) = dir.filter(|d| *d != folder && d.starts_with(folder)) {
-            if std::fs::remove_dir(d).is_err() {
-                break;
-            }
-            dir = d.parent();
-        }
+        crate::files::remove_empty_parents(&from, folder);
     }
     taken
 }
 
 /// Moves a file; to another drive it is copied, then removed, and stays where it was when either fails.
-fn move_file(from: &Path, to: &Path) -> Result<()> {
+pub fn move_file(from: &Path, to: &Path) -> Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(io("create", parent))?;
     }

@@ -60,8 +60,8 @@
     onkey?: (e: KeyboardEvent, row: Row, selected: Row[]) => boolean;
     /** Several rows can be selected. */
     multiple?: boolean;
-    /** A row's button was pressed. */
-    onaction?: (row: Row) => void;
+    /** A row's button was pressed (`all`: the rows selected with it, itself too). */
+    onaction?: (row: Row, all: Row[]) => void;
     /** A row's checkbox was pressed, or Space on it: then with those selected with it. */
     oncheck?: (row: Row, all: Row[]) => void;
     /** Rows can be dragged (those that are to move): where `row` lands with the pointer over `over` (null: under the last
@@ -356,7 +356,7 @@
             {@attach hover({ text: row.action.text ? '' : row.action.label })}
             onclick={(e) => {
               e.stopPropagation();
-              onaction?.(row);
+              onaction?.(row, along(row));
             }}
             ondblclick={(e) => e.stopPropagation()}
           >

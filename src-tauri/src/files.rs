@@ -392,6 +392,17 @@ pub fn allow_for_good(message: &str) {
     }
 }
 
+/// Removes the folders `path` was in that are empty now, up to `top`, which stays.
+pub fn remove_empty_parents(path: &Path, top: &Path) {
+    let mut dir = path.parent();
+    while let Some(d) = dir.filter(|d| *d != top && d.starts_with(top)) {
+        if fs::remove_dir(d).is_err() {
+            break;
+        }
+        dir = d.parent();
+    }
+}
+
 /// The old versions the Recycle Bin didn't take.
 pub fn left_over() -> Vec<String> {
     lock(&BIN).left.iter().map(|path| path.display().to_string()).collect()

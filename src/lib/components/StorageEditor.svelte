@@ -12,7 +12,7 @@
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { reveal } from '#lib/dom.ts';
-  import { bytes } from '#lib/format.ts';
+  import { bytes, fullTime, shortTime } from '#lib/format.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import LoadState from './LoadState.svelte';
   import type { Loaded } from '#lib/loaded.ts';
@@ -20,7 +20,7 @@
   import SplitButton from '#lib/components/SplitButton.svelte';
   import { pressOf } from '#lib/keybindings.ts';
   import { untrack } from 'svelte';
-  import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
+  import type { BackupView, GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
     read,
@@ -36,6 +36,10 @@
     onmove,
     refuses,
     onopen,
+    backups,
+    backupMenu,
+    onrevealbackup,
+    onforgetbackups,
   }: {
     /** How the reading of the libraries stands. */
     read: Loaded<unknown>;
@@ -61,6 +65,14 @@
     refuses: (game: StorageGame, from: LibraryView, to: LibraryView) => string | undefined;
     /** Enter or a double click on a game: open it. */
     onopen: (game: StorageGame) => void;
+    /** The backups made on this PC, the newest first. */
+    backups: BackupView[];
+    /** The right-click menu of the backups selected. */
+    backupMenu: (picked: BackupView[]) => MenuEntry[];
+    /** Enter or a double click on a backup: show it in File Explorer. */
+    onrevealbackup: (backup: BackupView) => void;
+    /** Delete on the backups selected: off the list. */
+    onforgetbackups: (picked: BackupView[]) => void;
   } = $props();
 
   let librariesList = $state<HTMLElement>();
@@ -105,6 +117,40 @@
           ? `${pickedGames[0].name} is running`
           : '',
   );
+
+  /** The backups of the selected library's games; those of a library that is gone show in every one. */
+  const shownBackups = $derived(
+    backups.filter((b) => b.library === library?.id || !libraries.some((l) => l.id === b.library)),
+  );
+  let backupTable = $state<HTMLElement>();
+  const kept = new ListState({
+    keys: () => shownBackups.map((b) => b.file),
+    labels: () => shownBackups.map((b) => b.game),
+    multiple: () => true,
+    reveal: (index) => reveal(backupTable, `[data-index="${index}"]`),
+    onopen: (file) => openBackup(file),
+  });
+  const pickedBackups = (file: string) => {
+    const files = kept.picked(file);
+    return shownBackups.filter((b) => files.includes(b.file));
+  };
+  function openBackup(file: string) {
+    const backup = shownBackups.find((b) => b.file === file);
+    if (backup && backup.size !== null) onrevealbackup(backup);
+  }
+  function backupKeydown(e: KeyboardEvent) {
+    if (kept.focused !== null && pressOf(e) === 'delete') {
+      e.preventDefault();
+      onforgetbackups(pickedBackups(kept.focused));
+    } else kept.keydown(e);
+  }
+  function backupTarget(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const file =
+      keyboard && target === backupTable ? kept.focused : target.closest<HTMLElement>('[data-backup]')?.dataset.backup;
+    if (!file) return null;
+    kept.aim(file);
+    return backupMenu(pickedBackups(file));
+  }
 
   const driveName = (l: LibraryView) =>
     l.drive
@@ -391,6 +437,57 @@
             {/if}
           </div>
         {/if}
+        {#if shownBackups.length}
+          <div class="profile-row-container">
+            <div class="profile-label-element">Backups</div>
+            <div class="profile-description-element">
+              The .zip files made with Back Up... on this PC. Import brings a game back from one.
+            </div>
+            <div
+              class={['storage-table backups list-rows', { 'element-focused': kept.focused !== null }]}
+              role="grid"
+              aria-label="Backups"
+              aria-multiselectable="true"
+              aria-activedescendant={kept.focused === null
+                ? undefined
+                : `backup-${shownBackups.findIndex((b) => b.file === kept.focused)}`}
+              tabindex="0"
+              bind:this={backupTable}
+              onkeydown={backupKeydown}
+              {@attach keepsFocus()}
+              {@attach contextmenu(backupTarget)}
+            >
+              <div class="th-row" role="row">
+                <span role="columnheader">Game</span><span role="columnheader">Made</span><span role="columnheader">
+                  Size
+                </span>
+              </div>
+              {#each shownBackups as b, i (b.file)}
+                <!-- svelte-ignore a11y_click_events_have_key_events (the table takes the keys) -->
+                <div
+                  id="backup-{i}"
+                  class={[
+                    'td-row list-row',
+                    { selected: kept.selection.has(b.file), focused: b.file === kept.focused },
+                  ]}
+                  role="row"
+                  tabindex="-1"
+                  aria-selected={kept.selection.has(b.file)}
+                  data-backup={b.file}
+                  data-index={i}
+                  onclick={(e) => kept.click(e, b.file)}
+                  ondblclick={() => openBackup(b.file)}
+                >
+                  <span role="gridcell" {@attach hover({ text: b.file })}>
+                    {b.game}<span class="row-description">{b.file}</span>
+                  </span>
+                  <span role="gridcell" {@attach hover({ text: fullTime(b.made) })}>{shortTime(b.made)}</span>
+                  <span role="gridcell">{b.size === null ? 'Not found' : bytes(b.size)}</span>
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -578,6 +675,10 @@
   .td-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 100px 100px 80px 100px;
+  }
+  .backups .th-row,
+  .backups .td-row {
+    grid-template-columns: minmax(0, 1fr) 140px 100px;
   }
   .th-row {
     height: 30px;

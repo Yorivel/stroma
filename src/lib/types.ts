@@ -28,7 +28,7 @@ export interface Game {
   nexusDomain: string | null;
   /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
   outside: 'unsupported' | 'unasked' | 'on' | 'off';
-  /** The clean-ups' folders in "Found in Game Folder" (what Check Game Files moved out), the newest first. */
+  /** The Found Files' folders, one per clean-up (what Check Game Files took out), the newest first. */
   found: string[];
 }
 
@@ -72,8 +72,41 @@ export interface VanillaReport {
   saves: string[];
 }
 
-/** What Clean Up does with the files: a backup, that and into Game Output, or deleted for good. */
-export type CleanUpKind = 'backUp' | 'use' | 'delete';
+/** What Clean Up does with the files: into Found Files, there and into Game Output, or deleted for good. */
+export type CleanUpKind = 'keep' | 'use' | 'delete';
+
+/** A clean-up's files (core: library::found::FoundFolder). */
+export interface FoundFolder {
+  /** Its folder's name: the day. */
+  folder: string;
+  /** Its files by path, and whether each is one of Steam's that was changed. */
+  files: { path: string; size: number; steam: boolean }[];
+}
+
+/** What Put Back did (core: commands::PutBackDone). */
+export interface PutBackDone {
+  /** The files back in the game's folder. */
+  files: string[];
+  /** Those that couldn't be put back, and why. */
+  failed: [string, string][];
+  /** Those Game Output has a version of its own of. */
+  kept: string[];
+  /** How many stayed when the user was asked. */
+  skipped: number;
+}
+
+/** A backup made on this PC (core: commands::BackupView). */
+export interface BackupView {
+  file: string;
+  /** The game's name. */
+  game: string;
+  /** The id of the library the game was in. */
+  library: string;
+  /** Seconds since 1970. */
+  made: number;
+  /** Null: the file isn't there any more. */
+  size: number | null;
+}
 
 /** What a clean-up did (core: commands::CleanedUp). */
 export interface CleanedUp {

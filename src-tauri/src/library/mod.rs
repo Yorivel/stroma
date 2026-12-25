@@ -19,6 +19,7 @@
 //! - [`undo`] takes back the last changes to a profile's load order.
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
+//! - [`found`] lists what clean-ups took out of the game's folder, and puts it back.
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`meta_ini`] reads what Mod Organizer 2 says about a mod folder that came from there.
 //! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
@@ -31,6 +32,7 @@ pub mod check;
 pub mod collections;
 pub mod downloads;
 pub mod fomod;
+pub mod found;
 pub mod install;
 pub mod layout;
 pub mod load_order;

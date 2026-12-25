@@ -31,6 +31,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     refresh: async () => {},
     moved: async () => {},
     gameCommands: gameCommands({ running, launchGame: () => {}, playVanilla: () => {}, checkGameFiles: () => {} }),
+    showFound: () => {},
     confirmOutside: async () => true,
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
