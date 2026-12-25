@@ -144,6 +144,22 @@ pub(super) fn requirement_views(
         .collect()
 }
 
+/// The Nexus pages the mods of `order` come from (`page_of` a mod): whether one of its mods is on, and the first of them.
+pub(super) fn pages_of(
+    order: &LoadOrder,
+    page_of: impl Fn(&FolderName) -> Option<u64>,
+) -> std::collections::HashMap<u64, (bool, String)> {
+    let mut pages = std::collections::HashMap::new();
+    for entry in &order.entries {
+        let Entry::Mod { name, enabled, .. } = entry else { continue };
+        if let Some(id) = page_of(name) {
+            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
+            page.0 |= *enabled;
+        }
+    }
+    pages
+}
+
 /// A mod's parts for the mod list and the install dialog.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,13 +217,16 @@ pub(super) fn entry_views(
             _ => None,
         })
         .collect();
-    let mut pages: std::collections::HashMap<u64, (bool, String)> = std::collections::HashMap::new();
-    for (e, info) in order.entries.iter().zip(&infos) {
-        if let (Entry::Mod { name, enabled, .. }, Some(id)) = (e, info.as_ref().and_then(|i| i.nexus_id)) {
-            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
-            page.0 |= *enabled;
-        }
-    }
+    let ids: std::collections::HashMap<&FolderName, u64> = order
+        .entries
+        .iter()
+        .zip(&infos)
+        .filter_map(|(e, info)| match e {
+            Entry::Mod { name, .. } => Some((name, info.as_ref()?.nexus_id?)),
+            Entry::Separator { .. } => None,
+        })
+        .collect();
+    let pages = pages_of(order, |name| ids.get(name).copied());
     let mut priority = 0;
     order
         .entries
@@ -297,8 +316,11 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
     let judge = judge(apps, game);
     let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
     let includes = |outer: &str, inner: &str| mod_includes(&game.setup, outer, inner);
-    let entries =
-        entry_views(&order, &report, |name| game.setup.mod_info_to_change(name), trouble_of, includes, &notes);
+    let info_of = |name: &FolderName| {
+        let info = game.setup.mod_info_to_change(name)?;
+        Ok(ModInfo { nexus_id: game.page_of(name, &info), ..info })
+    };
+    let entries = entry_views(&order, &report, info_of, trouble_of, includes, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     let has = |redo| lock(&state.histories).get(&history_of(game)).is_some_and(|h| h.has(redo));
     let (can_undo, can_redo) = (has(false), has(true));

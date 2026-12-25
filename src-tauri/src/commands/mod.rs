@@ -292,6 +292,8 @@ mod output;
 #[allow(clippy::wildcard_imports)]
 mod plugin_list;
 #[allow(clippy::wildcard_imports)]
+mod requirements;
+#[allow(clippy::wildcard_imports)]
 mod shortcuts;
 #[allow(clippy::wildcard_imports)]
 mod storage_page;
@@ -312,6 +314,7 @@ pub use launch::*;
 pub use mod_list::*;
 pub use output::*;
 pub use plugin_list::*;
+pub use requirements::*;
 pub use shortcuts::*;
 pub use storage_page::*;
 pub use tools::*;

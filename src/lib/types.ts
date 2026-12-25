@@ -325,6 +325,20 @@ export interface Requirement {
   installed: string | null;
 }
 
+/** A mod that mods about to be installed need, and the profile doesn't have on (core: commands/requirements.rs). */
+export interface Needed {
+  modId: number;
+  name: string;
+  /** The mods that need it, and what their pages say about it. */
+  by: { name: string; notes: string | null }[];
+  /** Only mods that come with the new ones need it, not those themselves. */
+  indirect: boolean;
+  /** Every page that names it calls it optional. */
+  optional: boolean;
+  /** The installed mod from its page, which is off; null: it isn't installed. */
+  installed: string | null;
+}
+
 /** What can be done about a requirement: Switch On its mod, Get it from Nexus Mods, Ignore it (or Warn Again), or
  *  open its page elsewhere. */
 export type RequirementAction = 'switch-on' | 'get' | 'ignore' | 'warn' | 'open';
@@ -917,6 +931,8 @@ export interface QuickRequest {
   /** Checkboxes on the rows, OK to accept them (VS Code's `canPickMany`): `onaccept` gets the checked items. */
   canPickMany?: boolean;
   onaccept?: (items: PickItem[]) => void;
+  /** What its button says in place of OK (VS Code's `customLabel`). */
+  accept?: string;
 }
 
 /** One entry of a menu: an action, or a separator line. */

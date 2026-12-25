@@ -60,6 +60,7 @@
 //! [requirements]                          # what mods' Nexus pages list as required ([`Needs`])
 //! by-stroma = [633]                       # pages of programs whose work Stroma does: nothing is missing without them
 //! elsewhere = { "skse.silverlock.org" = 30379 } # a mod named by an address of its own: its Nexus page
+//! by-file = { 'skse64_loader.exe' = 30379 } # a mod known by a file, wherever it was downloaded
 //! ```
 //!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
@@ -100,6 +101,8 @@ struct RequirementsTable {
     by_stroma: Vec<u64>,
     #[serde(default)]
     elsewhere: BTreeMap<String, u64>,
+    #[serde(default)]
+    by_file: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,7 +276,13 @@ impl Described {
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
-        paths.chain(&file.rebuilt.folders).chain(&file.start.through).chain(packed).try_for_each(inside)?;
+        let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
+        paths
+            .chain(known)
+            .chain(&file.rebuilt.folders)
+            .chain(&file.start.through)
+            .chain(packed)
+            .try_for_each(inside)?;
         if let Some(official) = &file.official {
             let listed = official.listed.iter().flat_map(|l| [&l.list, &l.folder]);
             listed.chain(official.unpacked.iter().flat_map(|(zip, to)| [zip, to])).try_for_each(inside)?;
@@ -356,9 +365,11 @@ impl Described {
             },
             official: file.official.map(official).transpose()?,
             plugin_files: file.plugin_files.map(plugin_files).transpose()?,
-            needs: file
-                .requirements
-                .map(|r| Needs { by_stroma: r.by_stroma, elsewhere: r.elsewhere.into_iter().collect() }),
+            needs: file.requirements.map(|r| Needs {
+                by_stroma: r.by_stroma,
+                elsewhere: r.elsewhere.into_iter().collect(),
+                by_file: r.by_file.into_iter().collect(),
+            }),
         })
     }
 }

@@ -190,6 +190,9 @@ pub struct Needs {
     pub by_stroma: Vec<u64>,
     /// Mods that pages often name by an address of their own (`skse.silverlock.org`), each with its Nexus page.
     pub elsewhere: Vec<(String, u64)>,
+    /// Mods known by a file at their game path (`skse64_loader.exe`), each with its Nexus page: one that didn't come
+    /// from Nexus Mods is recognised all the same.
+    pub by_file: Vec<(String, u64)>,
 }
 
 /// Plugin files a game loads by a list of its own ([`GamePlugin::plugin_files`]): Bethesda's `Plugins.txt`, a name in each

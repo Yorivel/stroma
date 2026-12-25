@@ -5,6 +5,7 @@ vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 
 import { Installing, type InstallingHost } from './installing.svelte';
 import type { Downloads } from './downloads.svelte';
+import type { NeededMods } from './needed';
 import { Operations } from './operations.svelte';
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
@@ -50,6 +51,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     current: view,
     ask: () => {},
     downloads,
+    needed: {} as NeededMods,
     running,
     takeView: async (v) => void log.push(`view ${v.game.id}`),
     keepProfileTab: (t) => void log.push(`keep ${t.game}|${t.profile}`),

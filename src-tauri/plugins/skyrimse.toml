@@ -86,6 +86,7 @@ list = '%LOCALAPPDATA%\Skyrim Special Edition\Plugins.txt'
 [requirements]
 by-stroma = [6194]
 elsewhere = { "silverlock.org" = 30379 }
+by-file = { 'skse64_loader.exe' = 30379 }
 
 # Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]

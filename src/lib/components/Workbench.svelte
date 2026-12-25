@@ -79,6 +79,7 @@
   import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { NeededMods } from '#lib/workbench/needed.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
@@ -1261,6 +1262,9 @@
     },
     takeView: (view) => takeView(view),
     keepProfileTab: (target) => editorTabs?.keep(profileTabId(target.game, target.profile)),
+    get needed(): NeededMods {
+      return needed;
+    },
     installed: (target) => collections.settle(target),
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
@@ -1294,6 +1298,9 @@
     get installing(): Installing {
       return installing;
     },
+    get needed(): NeededMods {
+      return needed;
+    },
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
@@ -1310,6 +1317,22 @@
         'Nexus Mods lets only Premium accounts download without the page.',
       );
     },
+  });
+
+  /** What a mod needs, asked before it is installed: lib/workbench/needed.ts */
+  const needed: NeededMods = new NeededMods({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    operations,
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    edit: (command, args, target) => edit(command, args, target),
+    getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
   });
 
   // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)

@@ -23,11 +23,13 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
+import type { NeededMods } from './needed';
 import { stepsTold, type Operations, type Within } from './operations.svelte';
 
 /** What installing needs of the workbench besides the shared context. */
 export interface InstallingHost extends Workbench {
   readonly downloads: Downloads;
+  readonly needed: NeededMods;
   readonly operations: Operations;
   /** Calls the core as `call`, but a failure is the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -90,6 +92,8 @@ class Turns {
   }
 }
 
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
 /** What an install came to. */
 export type Installed = Pick<InstallReport, 'installed' | 'failed'>;
 
@@ -113,6 +117,8 @@ export interface InstallOptions {
   subject?: InstallSubject;
   /** A step of other work (a collection), which tells what came of it all. */
   within?: Within;
+  /** What they need was asked about already. */
+  asked?: boolean;
 }
 
 /** Numbers the installs: each is running work of its own. */
@@ -155,13 +161,23 @@ export class Installing {
     if (!target) return null;
     const { game, profile } = target;
     // (a second click on Install while it goes in)
-    files = files?.filter((f) => !this.#going(game, baseName(f)));
+    files = files?.filter((f) => !this.#going(game, baseName(f)) && !this.#asking.includes(baseName(f)));
     if (files && !files.length) return null;
     const names = files?.map((f) => baseName(f));
     const id = `install:${++count}`;
     const known = names?.flatMap((name) => host.downloads.subjectOf(game, name) ?? []) ?? [];
     const subjects = options.subject ? [options.subject] : known;
     const what = names?.length === 1 ? `'${subjects[0]?.name ?? names[0]}'` : names ? `${names.length} mods` : 'mods';
+    const modIds = subjects.flatMap((s) => s.modId ?? []);
+    const into = within || replace || options.asked || !modIds.length ? null : host.downloads.placeOf(target);
+    if (into && names) {
+      this.#asking = [...this.#asking, ...names];
+      try {
+        if (!(await host.needed.before(into, { what: capital(what), modIds, place }))) return null;
+      } finally {
+        this.#asking = this.#asking.filter((name) => !names.includes(name));
+      }
+    }
     host.keepProfileTab(target);
     const done = await host.operations.run(
       {
@@ -171,12 +187,12 @@ export class Installing {
           game,
           doing: 'Installing',
           files: names,
-          modIds: subjects.flatMap((s) => s.modId ?? []),
+          modIds,
           fileIds: subjects.flatMap((s) => s.fileId ?? []),
           arriving: place && { profile, name: names?.length === 1 ? (subjects[0]?.name ?? names[0]) : what, place },
         },
         failed: `Couldn't install ${what}`,
-        again: () => void this.install(files, { ...options, target }),
+        again: () => void this.install(files, { ...options, target, asked: true }),
         cancel: () => void host.call('cancel_task', { id }),
         asksFirst: !files,
         within,
@@ -227,6 +243,9 @@ export class Installing {
     await host.downloads.changed(game);
     return { installed, failed };
   }
+
+  /** The archives whose mods' needs are being asked about. */
+  #asking: string[] = [];
 
   /** The archive is being installed into the game. */
   #going = (game: string, file: string) =>

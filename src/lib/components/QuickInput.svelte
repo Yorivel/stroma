@@ -371,7 +371,7 @@
             </div>{/if}
         </div>{/if}
       {#if request.canPickMany}<div class="quick-input-action">
-          <button class="monaco-button primary" onclick={accept}>OK</button>
+          <button class="monaco-button primary" onclick={accept}>{request.accept ?? 'OK'}</button>
         </div>{/if}
       {#if !listed}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>

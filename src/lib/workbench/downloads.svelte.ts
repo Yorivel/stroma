@@ -32,6 +32,7 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Installed, Installing, InstallSubject } from './installing.svelte';
+import type { NeededMods } from './needed';
 import {
   bytesTold,
   type About,
@@ -55,6 +56,7 @@ export interface DownloadsHost extends Workbench {
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
   readonly installing: Installing;
+  readonly needed: NeededMods;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   readonly operations: Operations;
   /** A mod's Auto Update and Ignore Updates (#46). */
@@ -133,6 +135,8 @@ export interface GetOptions {
   place?: ListPlace;
   /** A step of other work (a collection): a failure is thrown to it. */
   within?: Within;
+  /** What it needs was asked about already. */
+  asked?: boolean;
 }
 
 /** A mod dropped into a mod list whose file only comes with a link from Nexus Mods (a free account). */
@@ -493,6 +497,12 @@ export class Downloads {
     return current && target && domain ? { game: current.game, target, domain } : null;
   }
 
+  /** `target` with what downloading into it needs, while its game is open. */
+  placeOf(target: Target): Place | null {
+    const open = this.openPlace();
+    return open?.target.game === target.game ? { ...open, target } : null;
+  }
+
   /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
    *  Manager Download brings it back. Without `fileId`, all the mod's files. `into`: the profile it is for, the open one
    *  unless given. */
@@ -502,10 +512,13 @@ export class Downloads {
     if (!into) return null;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
+      const what = `'${this.#nameOf(game.id, modId) ?? name ?? 'The mod'}'`;
+      if (!within && !replace && !options.asked && !(await host.needed.before(into, { what, modIds: [modId], place })))
+        return null;
       const path = await this.downloadFile(
         game,
         `nxm://${domain}/mods/${modId}/files/${fileId}`,
-        () => void this.getFile(modId, fileId, { ...options, into }),
+        () => void this.getFile(modId, fileId, { ...options, into, asked: true }),
         { within, name, arriving: this.#arriving(target, modId, name, place) },
       );
       if (!path) return null;
@@ -517,6 +530,7 @@ export class Downloads {
         within,
         subject,
         place,
+        asked: true,
       });
     }
     if (place) {
