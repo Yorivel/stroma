@@ -991,6 +991,16 @@
     const target = targetOf(current);
     if (target) ruleAsk = { target, start, instead };
   }
+  const ruleFiles = (rule: Rule) =>
+    invoke<RuleFile[]>('rule_files', { ...ruleAsk?.target, rule, instead: ruleAsk?.instead });
+  /** The window closes, and what was answered in it is done to the profile it was opened for (null: nothing). */
+  async function answerRule(does: (instead: Rule | null) => [string, Record<string, unknown>] | null) {
+    if (!ruleAsk) return;
+    const { target, instead } = ruleAsk;
+    const done = does(instead);
+    ruleAsk = null;
+    if (done) await edit(done[0], done[1], target);
+  }
   /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
    *  files it opens), and the rules there are with the mod. */
   function ruleEntries(name: string, over: string[], more: Partial<Rule> = {}): MenuEntry[] {
@@ -5119,21 +5129,14 @@
   </Dialog>
 {/if}
 {#if ruleAsk}
-  {const { target, start, instead } = $derived(ruleAsk)}
   <RuleDialog
-    {start}
-    {instead}
+    start={ruleAsk.start}
+    instead={ruleAsk.instead}
     rules={current?.rules ?? []}
     rivals={(mod) => rivalsOf(mod, allConflicts, OUTPUT)}
-    read={(rule) => invoke<RuleFile[]>('rule_files', { ...target, rule, instead })}
-    onremove={() => {
-      ruleAsk = null;
-      void edit('remove_rules', { rules: [instead] }, target);
-    }}
-    onanswer={(rule) => {
-      ruleAsk = null;
-      if (rule) void edit('set_rule', { rule, instead }, target);
-    }}
+    read={ruleFiles}
+    onremove={() => void answerRule((instead) => ['remove_rules', { rules: [instead] }])}
+    onanswer={(rule) => void answerRule((instead) => rule && ['set_rule', { rule, instead }])}
   />
 {/if}
 {#if installing.sorting}

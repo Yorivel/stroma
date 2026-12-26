@@ -11,6 +11,7 @@
   import { hover } from '#lib/hover.ts';
   import {
     aboutTheSame,
+    firstFolder,
     changesInWords,
     opposite,
     ruleFolders,
@@ -108,7 +109,7 @@
 
   function pickScope(next: string) {
     scope = next as RuleScope;
-    if (scope === 'folder' && !folder) folder = folders[0]?.path ?? '';
+    if (scope === 'folder' && !folder) folder = firstFolder(folders, file);
     if (scope === 'file' && !file) file = loose[0]?.path ?? '';
   }
 

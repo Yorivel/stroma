@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { aboutTheSame, changesInWords, opposite, rivalsOf, ruleFolders, ruleWhere, scopeOf } from './rules';
+import {
+  aboutTheSame,
+  changesInWords,
+  firstFolder,
+  opposite,
+  rivalsOf,
+  ruleFolders,
+  ruleWhere,
+  scopeOf,
+} from './rules';
 import type { Contest, Rule, RuleFile } from './types';
 
 const rule = (more: Partial<Rule> = {}): Rule => ({ winner: 'Alpha', loser: 'Gamma', ...more });
@@ -27,8 +36,13 @@ describe('conflict rules', () => {
     expect(aboutTheSame(known[0], rule({ file: 'textures' }))).toBe(false);
   });
 
-  it('offers the folders with the most shared files first', () => {
+  it('offers the folders of the shared files, and starts with the nearest', () => {
     const files = [file('Data\\sky\\a.dds'), file('data\\sky\\b.dds'), file('data\\c.dds'), file('top.ini')];
+    const found = ruleFolders(files);
+    expect(firstFolder(found, 'data\\sky\\a.dds')).toBe('Data\\sky');
+    expect(firstFolder(found)).toBe('Data');
+    expect(firstFolder(ruleFolders(files.slice(0, 2)))).toBe('Data\\sky');
+    expect(firstFolder([])).toBe('');
     expect(ruleFolders([...files, file('x\\in.archive', { decided: 'archives' })])).toEqual([
       { path: 'Data', files: 3 },
       { path: 'Data\\sky', files: 2 },

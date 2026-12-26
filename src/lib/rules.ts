@@ -30,8 +30,7 @@ export function aboutTheSame(a: Rule, b: Rule): boolean {
 export const opposite = (rules: Rule[], rule: Rule): Rule | undefined =>
   rules.find((r) => aboutTheSame(r, rule) && same(r.winner, rule.loser));
 
-/** The folders of the game's the loose ones of `files` lie in, with how many of them: those with the most first, then by
- *  name. */
+/** The folders of the game's the loose ones of `files` lie in, by name, with how many of them. */
 export function ruleFolders(files: RuleFile[]): { path: string; files: number }[] {
   const found = new Map<string, { path: string; files: number }>();
   for (const { path, decided } of files) {
@@ -44,7 +43,15 @@ export function ruleFolders(files: RuleFile[]): { path: string; files: number }[
       else found.set(folder.toLowerCase(), { path: folder, files: 1 });
     }
   }
-  return [...found.values()].sort((a, b) => b.files - a.files || a.path.localeCompare(b.path));
+  return [...found.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** The folder of `folders` a rule starts with: that of the file `of`, else the deepest one with the most files. */
+export function firstFolder(folders: { path: string; files: number }[], of = ''): string {
+  const own = of.slice(0, Math.max(of.lastIndexOf('\\'), 0));
+  const depth = (path: string) => path.split('\\').length;
+  const best = [...folders].sort((a, b) => b.files - a.files || depth(b.path) - depth(a.path))[0];
+  return folders.find((f) => same(f.path, own))?.path ?? best?.path ?? '';
 }
 
 /** The mods `name` shares files with: those that win over it first. */
