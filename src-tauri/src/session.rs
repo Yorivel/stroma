@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{step, Content, GamePlugin, Making, ModCopy, ModFile, Progress};
+use stroma_game_api::{step, Content, GamePlugin, Making, ModCopy, ModFile, Progress, Start};
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
@@ -77,6 +77,24 @@ pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
         layers.push(Layer { name: OUTPUT.into(), dir: output, target: String::new(), skip: Vec::new() });
     }
     layers
+}
+
+/// Leaves the game's exe out of the `layers` that have one of their own, and names their mods with it. The exe that runs is
+/// the game's (Stroma or Steam starts it), and it reads its own file: given a mod's in its place, a copy protection ends it
+/// (Steam's: "Application load error"). Not where a mod's loader starts the exe, which gets the one the mods bring.
+fn leave_out_the_exe(layers: &mut [Layer], plugin: Option<&dyn GamePlugin>) -> Vec<(String, &'static str)> {
+    let Some(plugin) = plugin.filter(|p| !matches!(p.start(), Start::Exe { through: [_, ..], .. })) else {
+        return Vec::new();
+    };
+    let exe = plugin.game().exe;
+    let mut mods: Vec<(String, &str)> = Vec::new();
+    for layer in layers.iter_mut().filter(|l| l.dir.join(exe).is_file()) {
+        layer.skip.push(exe.to_owned());
+        if !mods.iter().any(|(name, _)| name == owner(layer)) {
+            mods.push((owner(layer).to_owned(), exe));
+        }
+    }
+    mods
 }
 
 /// What a launch builds.
@@ -143,6 +161,9 @@ pub fn prepare(
     progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
     let mut layers = layers(setup, &order);
+    left.extend(leave_out_the_exe(&mut layers, plugin).into_iter().map(|(name, exe)| {
+        format!("{name}: its {exe} isn't used, as Stroma starts the game's own. Delete it from the mod to not be told again.")
+    }));
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
@@ -237,7 +258,8 @@ pub fn compile(
     plugin: Option<&dyn stroma_game_api::GamePlugin>,
 ) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
     let (order, _) = setup.without_broken(order, crate::library::check::Judge { plugin, game: Some(folder) });
-    let layers = layers(setup, &order);
+    let mut layers = layers(setup, &order);
+    leave_out_the_exe(&mut layers, plugin);
     let index = index_of(&layers, &order.rules, folder, plugin)?;
     Ok((index, layers))
 }
@@ -623,6 +645,31 @@ mod tests {
         let ready = prepare(&setup, &order, &folder, &game, plugin, INDEX, &|_, _| Ok(())).unwrap();
         assert_eq!(ready.index.files().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["bin64\\x.asi"]);
         assert!(ready.notes.iter().any(|n| n.contains("2 files")), "{:?}", ready.notes);
+    }
+
+    #[test]
+    fn the_game_never_gets_a_mods_exe_in_place_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        crate::testing::files(&game, &[("System\\witcher.exe", "the game's"), ("SkyrimSE.exe", "the game's")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let brings = &[("system\\Witcher.exe", "a mod's"), ("System\\a.dll", ""), ("SkyrimSE.exe", "a mod's")];
+        crate::testing::files(&setup.mods_dir().join("Total Conversion"), brings);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("Total Conversion", true).unwrap();
+        let profile = setup.profiles_dir().join(crate::library::FIRST_PROFILE);
+
+        let witcher = crate::plugins::for_steam(20_900);
+        let ready = prepare(&setup, &order, &profile, &game, witcher, INDEX, &|_, _| Ok(())).unwrap();
+        assert!(ready.index.file("System\\witcher.exe").is_none());
+        assert!(ready.index.file("System\\a.dll").is_some(), "the rest of the mod stays");
+        assert!(ready.notes.iter().any(|n| n.starts_with("Total Conversion: its System\\witcher.exe")));
+        assert!(compile(&setup, &order, &game, witcher).unwrap().0.file("System\\witcher.exe").is_none());
+
+        // (SKSE's loader starts Skyrim's: the one the mods bring counts)
+        let skyrim = crate::plugins::for_steam(489_830);
+        assert!(compile(&setup, &order, &game, skyrim).unwrap().0.file("SkyrimSE.exe").is_some());
     }
 
     /// Makes one file from the game's `data\\a.pak` while a mod has `data\\x.txt`.

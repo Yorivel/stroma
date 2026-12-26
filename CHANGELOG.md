@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Witcher didn't start ("Application load error 3:0000065432") with a mod that brings its own `witcher.exe`, as Rise of the White Wolf does: Steam's copy protection found the mod's file where it looks for its own. The game's own exe is used now, for every game that is started by its exe, and the launch names the mod. Of that mod only the new mouse cursors stay out
+
 ## [0.53.0] - 2026-12-26
 
 ### Added
