@@ -3,14 +3,15 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, night)
+## Where things stand (2026-12-26, morning)
 
-- **0.52.0** comes from `feat/more-mod-forms` (the user, 12-26: may go into `main` once tested): #50, prebuilt packs and the table changes
-  real mods use; #92, several archives in one.
-- **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
-  not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Next:** #91 on `feat/save-installs` (a downloaded save goes only into a profile's own saves, the user, 12-26), then #89 (approved),
-  #95, #96, #94. Those branches wait for the user's word before `main`.
+- **On `feat/conflict-rules`** (#89, from `main` = 0.52.0), pushed: conflict rules whole, that is the core, the rule window, the Conflicts
+  tab, import, clear, the flag in the mod list, and notices when a rule stops working or holds against a move. Waits for the user's word before `main`.
+- **On `feat/save-installs`** (#91), pushed and finished: a downloaded save goes into a profile's own saves. Waits for the same word.
+- **Not tried of #89:** rules in the running real games (tried with a stand-in for The Witcher that writes down what it reads; the three
+  real libraries give the same conflicts as before without rules, read only). Rules for whole mods inside Skyrim's `.bsa` do nothing, by
+  design: the plugins' order decides there, and the window says so.
+- **Next:** #95, #96, #94, each on its own branch.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -33,6 +34,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **#89, conflict rules, TESTED in the window** (hidden desktop, stand-in game): adding from both menus, for all files, a folder and a file;
+  what changes shown first; changing, removing, Ctrl+Z; the game got the files the rules say, and the old ones after undoing. In the tab: rows,
+  menus, Delete, Enter, search, Show, closing and opening it again. A file taken away outside Stroma and a mod moved against a rule are said.
+- **How a rule counts** (`library/rules.rs`, `game-api/src/order.rs`): the winner comes right behind the mod it wins over, for those files
+  only; the most exact rule counts; two that say the opposite, or go in a circle, don't. The old `wins-over` is read as such rules.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being

@@ -81,6 +81,7 @@
   import {
     againstInWords,
     lostInWords,
+    ruleKey,
     rulesAgainst,
     rulesLost,
     ruleStates,
@@ -1002,6 +1003,8 @@
 
   // --- The Conflicts tab (#89, lib/conflicttab.ts)
   const conflictTabs = new ConflictTabs();
+  /** The tab whose document Save, Revert and Undo are for: a Conflicts tab changes the mod list it shows. */
+  const documentTab = () => (conflictTabs.tabs[activeTab] ? profileTab : activeTab);
   /** Opens the shown game's Conflicts tab, with `search` typed in it. */
   function openConflicts(show: ConflictShow = 'all', search = '') {
     if (!current) return;
@@ -1261,6 +1264,8 @@
   let justMoved: { of: string; names: string[] } | null = null;
   /** The notification about rules that shows (each has an id of its own: its time to hide starts anew). */
   let ruleNotice = '';
+  /** The rules it says stopped working; none: it is about a move, and goes with the next change. */
+  let noticeAbout: RuleState[] = [];
   /** Says what became of the rules with a change (#89): those that stopped working because a mod or its files are gone, and
    *  those that hold against a move in the list, which would look as if it did nothing. */
   function checkRules(of: string) {
@@ -1272,10 +1277,14 @@
     const moved = justMoved?.of === of ? justMoved.names : [];
     justMoved = null;
     if (!before) return;
+    // (what it says has to be true still)
+    const stillLost = (one: RuleState) => states.some((s) => s.lost && ruleKey(s.rule) === ruleKey(one.rule));
+    if (!noticeAbout.every(stillLost) || !noticeAbout.length) notifications.clear(ruleNotice);
     const lost = rulesLost(before.states, states);
     const against = lost.length ? [] : rulesAgainst(states, moved);
     if (!lost.length && !against.length) return;
     notifications.clear(ruleNotice);
+    noticeAbout = lost;
     ruleNotice = `ui-${++noticeCount}`;
     notifications.add({
       id: ruleNotice,
@@ -4476,13 +4485,13 @@
     {
       id: 'undo-mod-list',
       label: 'Mods: Undo Change to Mod List', // (Ctrl+Z and Ctrl+Y in the list itself: elsewhere they are a text's)
-      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(false),
+      enabled: () => (documentTab() === profileTab || viewShowing('plugins')) && modActions.canUndo(false),
       run: () => void modActions.undo(),
     },
     {
       id: 'redo-mod-list',
       label: 'Mods: Redo Change to Mod List',
-      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(true),
+      enabled: () => (documentTab() === profileTab || viewShowing('plugins')) && modActions.canUndo(true),
       run: () => void modActions.undo(true),
     },
     {
@@ -4914,8 +4923,8 @@
       label: 'File: Save',
       menuLabel: 'Save',
       keys: ['Ctrl+S'],
-      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
-      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([activeTab])),
+      enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([documentTab()])),
     },
     {
       id: 'save-all',
@@ -4932,8 +4941,9 @@
       id: 'revert',
       label: 'File: Revert File',
       menuLabel: 'Revert File',
-      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
-      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([activeTab])),
+      enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
+      run: () =>
+        void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([documentTab()])),
     },
     {
       id: 'auto-save-mod-lists',
