@@ -11,8 +11,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   (the small faults the live tests had left open).
 - **Not tried of them:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
   lines and a real power cut; Resume of a download with a real account; a real LOOT run with Stroma closed in between.
-- **Before the next release:** `/code-review` of the whole, the update from the genuine 0.52.0 on test data, and one update from a build
-  that has the new swap.
+- **Reviewed as a whole** (12-26): ten findings, all fixed, each with a test (below under the day).
+- **Before the next release:** the update from the genuine 0.52.0 on test data, and one update from a build that has the new swap. Both
+  need the release build.
 - **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). #98: field names only DMM knows keep
   about a dozen item mods from adding their items.
 - **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one. Not
@@ -39,6 +40,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **The review of the five branches together**, fixed: a renamed mod could leave a rule that made its profile's list unreadable; Mark as
+  Tool threw away what an installer chose and what the tool had written; the rule window stopped at packed files without names; an item
+  added in a second way counted as missing; two choices of one mod could share a name; an archive with a save and a mod gave only the
+  save; an update that has variants for the first time didn't ask; own saves stayed on when adding a downloaded one failed; plugin list
+  changes were forgotten before they were in the profile.
+  **TESTED** in the window, all five branches in one build: conflict rules with a stand-in game (window, both menus, undo, what the game
+  gets), downloaded saves, alternatives in `.json` files, Mark as Tool with changed files, a plugin list changed while Stroma was closed,
+  a download cut off. 16 real item mods for Crimson Desert come out byte for byte as before the fixes. **By unit test only:** the renamed
+  mod, packed files without names, saves that can't be added, a mod that adds its item in a second way.
 - **#94, TESTED** with two builds of this branch signed with a test key, from a local server: Restart to Update, updating on quit, a
   leftover `Stroma.new.exe` cut short, a program that holds `Stroma.exe` (nothing changes, the update stays ready), and Stroma killed
   at ten moments around the swap: there is always a whole `Stroma.exe`. **Not tried:** the uninstaller's two new lines, a real power cut.
