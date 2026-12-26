@@ -565,6 +565,9 @@ pub struct Part {
     /// A module that is always on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub required: bool,
+    /// Of a module: the set it is in, of which only one can be on (`spirit_cost`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_of: Option<String>,
 }
 
 /// A mod's parts and what they are, as an archive brings them.

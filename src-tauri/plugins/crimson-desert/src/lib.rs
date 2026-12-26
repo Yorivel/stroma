@@ -10,6 +10,7 @@ use stroma_game_api::{
     Result, SaveForm, Use,
 };
 
+mod alternatives;
 pub mod dmm;
 pub mod exe;
 pub mod make;

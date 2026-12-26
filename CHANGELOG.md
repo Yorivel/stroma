@@ -16,6 +16,15 @@ All notable changes to Stroma are recorded here. The format follows
 - Conflict rules: let one mod always win over another, whatever their places in the list are, for all files, a folder or a single file (#89). *Always Win Over...* in the Conflicts view and the mod list opens a window that shows which files change before you add the rule. Rules belong to the profile and can be undone. Who wins inside archives (*Let This Mod Win*) is such a rule now; the winners picked so far are kept. Going back to an earlier version of Stroma loses the rules once it saves the mod list
 - A Conflicts tab (the button at the top of the Conflicts view): every two mods that share files, who wins and why, by folder, with a search. Above them all conflict rules, each with what it does now. Import Rules from Another Profile and Clear Rules are in its menu (#89)
 - Stroma says when a rule stops working because a mod or its files are gone, and when a rule still decides after you moved a mod. Mods with rules have a flag in the mod list (#89)
+### Added
+
+- Crimson Desert: a mod with several `.json` files that change the same things (`cost_25pct`, `cost_50pct`) asks which one to use, instead of using all of them (#96). With more than one such choice in a mod, one of each kind can be on. The gear beside its name changes it later. Mods that are already installed stay as they are until you install them again
+
+### Fixed
+
+- Crimson Desert: a mod whose `.json` file has changes to the game's tables beside changes to other files' bytes, or an empty list of those, only got the second kind, and nothing said so. Both are made now (dye and weapon packs had this)
+- Crimson Desert: when a mod's new item can't be added, its other changes no longer put that item into shops, recipes or enemies' hands, where the game would look for something that isn't there. The launch says which item it is about
+- Crimson Desert: more mods can add their items: names given in parts (`item_name.index`) are understood
 
 ## [0.52.0] - 2026-12-26
 

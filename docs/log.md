@@ -27,6 +27,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   real libraries give the same conflicts as before without rules, read only). Rules for whole mods inside Skyrim's `.bsa` do nothing, by
   design: the plugins' order decides there, and the window says so.
 - **Next:** #95, #96, #94, each on its own branch.
+  `feat/json-variants` (this one). All three change this file and the changelog: small merge conflicts there.
+- **Next:** #94, then #95 (first a plan for the user, as it changes how the game is started).
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -34,7 +36,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
 - **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 - **Released without a test:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
-- **Gaps, both in the guide, neither blocks:** Cyberpunk's REDmods aren't loaded (#95); Crimson Desert's loose JSON alternatives all count (#96).
+- **Gap, in the guide, doesn't block:** Cyberpunk's REDmods aren't loaded (#95).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
 - **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
@@ -62,6 +64,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   menus, Delete, Enter, search, Show, closing and opening it again. A file taken away outside Stroma and a mod moved against a rule are said.
 - **How a rule counts** (`library/rules.rs`, `game-api/src/order.rs`): the winner comes right behind the mod it wins over, for those files
   only; the most exact rule counts; two that say the opposite, or go in a circle, don't. The old `wins-over` is read as such rules.
+- **#96, TESTED** on copies of 141 real mods: the 22 whose loose `.json` files replace each other ask, no other does. How they are told
+  apart is at the top of `alternatives.rs`. In the window: installing with the mouse and the keyboard, one of each set in the dialog and
+  the mod list, undo, Cancel.
+- **Found with it and fixed:** a file with both `patches` and `targets` only got its patches (5 of 214 mods). And changes that name a
+  record the mod couldn't add were still made: shops, recipes and enemies with items that don't exist. Compared over the 26 real mods
+  that add records: only such changes are gone, and two mods can add their items now. **Not tried:** any of it in the running game.
+- **Left:** fields that only DMM has names for keep about a dozen item mods from adding their items (an issue lists them).
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being

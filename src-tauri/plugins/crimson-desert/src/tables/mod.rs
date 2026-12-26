@@ -10,13 +10,15 @@
 //! - a path ending in `.pappt`: the part prefabs ([`prefabs`]).
 //!
 //! The mods' changes are made in the order of the mod list, each in what the ones before it left. One that can't be
-//! made is said and left out; the others are made.
+//! made is said and left out; the others are made, but for those that name a record the same mod couldn't add: a shop
+//! would sell, or an enemy carry, an item the game doesn't have ([`Missing`]).
 
 pub mod info;
 pub mod prefabs;
 pub mod record;
 pub mod texts;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
@@ -55,11 +57,67 @@ impl Change<'_> {
 /// Whether a change was made, or why not.
 type Made = std::result::Result<(), String>;
 
+/// The records each mod couldn't add.
+#[derive(Default)]
+struct Missing(RefCell<HashMap<String, ByKey>>);
+
+/// By the record's key: the table it was for, and why it couldn't be added.
+type ByKey = HashMap<u64, (String, String)>;
+
+/// Lower keys aren't looked for in what a change says: they could as well be an amount.
+const TELLING: u64 = 1000;
+
+impl Missing {
+    /// `change` of the mod `from` can't be made in `table`: if it adds a record, there is none.
+    fn note(&self, from: &str, table: &str, change: &Value, why: &str) {
+        if let Some(key) = added(change).filter(|key| *key >= TELLING) {
+            let mut all = self.0.borrow_mut();
+            all.entry(from.to_owned()).or_default().entry(key).or_insert_with(|| (table.to_owned(), why.to_owned()));
+        }
+    }
+
+    /// Why the record `change` of the mod `from` adds to `table` can't be, when that is known already.
+    fn refused(&self, from: &str, table: &str, change: &Value) -> Option<String> {
+        let all = self.0.borrow();
+        let (of, why) = all.get(from)?.get(&added(change)?)?;
+        (of == table).then(|| why.clone())
+    }
+
+    /// The missing record that `change` of the mod `from` names in what it puts into the game.
+    fn needed(&self, from: &str, change: &Value) -> Option<u64> {
+        fn named(value: &Value, keys: &ByKey) -> Option<u64> {
+            match value {
+                Value::Array(all) => all.iter().find_map(|value| named(value, keys)),
+                Value::Object(all) => all.values().find_map(|value| named(value, keys)),
+                value => value.as_u64().filter(|number| keys.contains_key(number)),
+            }
+        }
+        let missing = self.0.borrow();
+        let keys = missing.get(from)?;
+        ["new", "value", "patches", "template"].iter().find_map(|name| named(&change[*name], keys))
+    }
+}
+
+/// The key of the record `change` adds, if it adds one.
+fn added(change: &Value) -> Option<u64> {
+    let adds = matches!(change["op"].as_str(), Some("clone_record" | "new_record"));
+    change["new_key"].as_u64().filter(|_| adds)
+}
+
+/// Why a change isn't tried.
+enum Stopped {
+    /// The record it adds couldn't be added before.
+    Refused(String),
+    /// It names this missing record.
+    Needs(u64),
+}
+
 /// The changes one after the other, and why some can't be made: for each mod's file the first reason stands for all.
 struct Changes<'c> {
     of: Vec<&'c Change<'c>>,
     /// The game's file, as the user knows it.
     name: String,
+    missing: &'c Missing,
 }
 
 impl Changes<'_> {
@@ -76,16 +134,32 @@ impl Changes<'_> {
     ) {
         for change in &self.of {
             let all: Vec<&Value> = change.each().collect();
-            let (mut failed, mut first) = (0, None);
+            // (what stands for all is a change's own reason, before that it needs another)
+            let (mut failed, mut own, mut need) = (0, None, None);
             for run in all.chunk_by(|one, other| go(one, other)) {
-                for (each, made) in run.iter().zip(make(change, run)) {
+                let stopped: Vec<_> = run.iter().map(|each| self.stopped(change, each)).collect();
+                let left: Vec<&Value> =
+                    run.iter().zip(&stopped).filter(|(_, by)| by.is_none()).map(|(each, _)| *each).collect();
+                let mut tried = if left.is_empty() { Vec::new() } else { make(change, &left) }.into_iter();
+                for (each, stopped) in run.iter().zip(stopped) {
+                    let needs = matches!(stopped, Some(Stopped::Needs(_)));
+                    let why = match stopped {
+                        Some(Stopped::Needs(key)) => Some(format!("it needs {key}, which can't be added")),
+                        Some(Stopped::Refused(why)) => Some(why),
+                        None => tried.next().and_then(Made::err),
+                    };
+                    let Some(why) = why else { continue };
+                    if needs {
+                        self.missing.note(change.from, &self.name, each, &why);
+                    }
                     // (the mod expects an optional one not to fit every version of the game)
-                    if let Err(why) = made.or_else(|why| if each["optional"] == true { Ok(()) } else { Err(why) }) {
+                    if each["optional"] != true {
                         failed += 1;
-                        first.get_or_insert(why);
+                        if needs { &mut need } else { &mut own }.get_or_insert(why);
                     }
                 }
             }
+            let first = own.or(need);
             let all = all.len();
             if let Some(first) = first {
                 let many = if all == 1 { "its change".into() } else { format!("{failed} of its {all} changes") };
@@ -98,7 +172,23 @@ impl Changes<'_> {
 
     /// None of them can be made.
     fn refuse(&self, notes: &mut Vec<String>, why: &str) {
-        self.make(notes, |_, _| Err(why.to_owned()));
+        self.make(notes, |change, each| {
+            self.missing.note(change.from, &self.name, each, why);
+            Err(why.to_owned())
+        });
+    }
+
+    /// Why `each` of `change` isn't even tried.
+    fn stopped(&self, change: &Change, each: &Value) -> Option<Stopped> {
+        let refused = self.missing.refused(change.from, &self.name, each).map(Stopped::Refused);
+        refused.or_else(|| self.missing.needed(change.from, each).map(Stopped::Needs))
+    }
+
+    /// How many of them name a record that is missing by now.
+    fn in_need(&self) -> usize {
+        let needs = |change: &Change, each: &Value| matches!(self.stopped(change, each), Some(Stopped::Needs(_)));
+        let of = |change: &&Change| change.each().filter(|each| needs(change, each)).count();
+        self.of.iter().map(of).sum()
     }
 }
 
@@ -147,46 +237,84 @@ pub fn make(
     for change in changes {
         targets.entry(change.target.to_ascii_lowercase()).or_default().push(change);
     }
-    let mut made = Vec::new();
-    let mut exe = None;
-    let mut kinds = HashMap::new();
-    let all = targets.len();
-    for (done, (target, of)) in targets.into_iter().enumerate() {
-        let short = target.rsplit(['/', '\\']).next().unwrap_or(&target);
-        let (name, end) = short.rsplit_once('.').unwrap_or((short, ""));
-        let changes = Changes { of, name: name.to_owned() };
-        step(progress, [0.0, 1.0], done, all, &format!("Editing {name}"))?;
-        match end {
-            "pabgb" | "staticinfobody" => made.extend(info(name, &changes, game, &mut exe, notes)?),
-            "paloc" => {
-                let language = name.rsplit('_').next().unwrap_or_default();
-                made.extend(texts(language, &changes, game, &mut kinds, notes)?);
-            }
-            "pappt" => {
-                let Some(file) = (game.named)(short).first() else {
-                    changes.refuse(notes, "the game has no such table");
-                    continue;
-                };
-                let table = prefabs(&(game.now)(file)?, &changes, notes);
-                made.extend(table.map(|table| (file.path.clone(), table)));
-            }
-            _ => changes.refuse(notes, "it isn't a table this version of Stroma knows"),
+    let missing = Missing::default();
+    let targets: Vec<(String, Changes)> = targets
+        .into_iter()
+        .map(|(target, of)| {
+            let short = target.rsplit(['/', '\\']).next().unwrap_or(&target).to_owned();
+            let name = short.rsplit_once('.').map_or(&*short, |(name, _)| name).to_owned();
+            (short, Changes { of, name, missing: &missing })
+        })
+        .collect();
+    // (those that add records first, as the others may name them; and once more, each that had a change made which names
+    // one that turned out to be missing)
+    let adds = |changes: &Changes| changes.of.iter().any(|change| change.each().any(|each| added(each).is_some()));
+    let (mut next, others): (Vec<usize>, Vec<usize>) = (0..targets.len()).partition(|&at| adds(&targets[at].1));
+    next.extend(others);
+    let mut done: BTreeMap<usize, (usize, Files, Vec<String>)> = BTreeMap::new();
+    let (mut exe, mut kinds) = (None, HashMap::new());
+    while !next.is_empty() {
+        for at in std::mem::take(&mut next) {
+            let (short, changes) = &targets[at];
+            step(
+                progress,
+                [0.0, 1.0],
+                done.len().min(targets.len() - 1),
+                targets.len(),
+                &format!("Editing {}", changes.name),
+            )?;
+            let (in_need, mut said) = (changes.in_need(), Vec::new());
+            let files = table(short, changes, game, (&mut exe, &mut kinds), &mut said)?;
+            done.insert(at, (in_need, files, said));
         }
+        next.extend(done.iter().filter(|(at, (in_need, ..))| targets[**at].1.in_need() > *in_need).map(|(at, _)| *at));
+    }
+    let mut made = Vec::new();
+    for (_, files, said) in done.into_values() {
+        made.extend(files);
+        notes.extend(said);
     }
     Ok(made)
+}
+
+/// Changed files of the game: path and content.
+type Files = Vec<(String, Vec<u8>)>;
+
+/// Which files have which kind of text: see [`texts`].
+type Kinds = HashMap<u64, Vec<String>>;
+
+/// The game's file called `short` with the changes. `exe` and `kinds` are kept for the next.
+fn table(
+    short: &str,
+    changes: &Changes,
+    game: &Game,
+    (exe, kinds): (&mut Code, &mut Kinds),
+    notes: &mut Vec<String>,
+) -> Result<Files> {
+    let (name, end) = short.rsplit_once('.').unwrap_or((short, ""));
+    match end {
+        "pabgb" | "staticinfobody" => info(name, changes, game, exe, notes),
+        "paloc" => texts(name.rsplit('_').next().unwrap_or_default(), changes, game, kinds, notes),
+        "pappt" => {
+            let Some(file) = (game.named)(short).first() else {
+                changes.refuse(notes, "the game has no such table");
+                return Ok(Vec::new());
+            };
+            let table = prefabs(&(game.now)(file)?, changes, notes);
+            Ok(table.map(|table| (file.path.clone(), table)).into_iter().collect())
+        }
+        _ => {
+            changes.refuse(notes, "it isn't a table this version of Stroma knows");
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// The game's exe and what is known of its code, read when the first table needs it; None when it can't be.
 type Code = Option<Option<(Exe, run::Known, Vec<(String, u64)>)>>;
 
 /// A data table's two files with the changes.
-fn info(
-    table: &str,
-    changes: &Changes,
-    game: &Game,
-    code: &mut Code,
-    notes: &mut Vec<String>,
-) -> Result<Vec<(String, Vec<u8>)>> {
+fn info(table: &str, changes: &Changes, game: &Game, code: &mut Code, notes: &mut Vec<String>) -> Result<Files> {
     // (the game's own part, then the DLCs'; a DLC that has nothing for it has no body)
     let files = |part| {
         let start = format!("{table}.");
@@ -241,7 +369,7 @@ fn info(
     let name = |change: &Value| change["field"].as_str().map(str::to_owned);
     let are_newer = |by: &Change| by.each().filter_map(name).any(|n| record::are_newer([&*n].into_iter()));
     let newer: Vec<bool> = changes.of.iter().map(|by| table == "characterinfo" && are_newer(by)).collect();
-    changes.make_runs(notes, Editor::go_together, |by, run| {
+    let edit = |editor: &mut Editor, by: &Change, run: &[&Value]| -> Vec<Made> {
         if !changes.of.iter().zip(&newer).any(|(of, newer)| *newer && std::ptr::eq(*of, by)) {
             return editor.edit_all(by.from, run);
         }
@@ -264,6 +392,16 @@ fn info(
             return editor.edit_all(by.from, &named.iter().flatten().collect::<Vec<_>>());
         }
         named.into_iter().map(|change| editor.edit(by.from, &change?)).collect()
+    };
+    changes.make_runs(notes, Editor::go_together, |by, run| {
+        let made = edit(&mut editor, by, run);
+        for (each, why) in run.iter().zip(&made).filter_map(|(each, made)| Some((each, made.as_ref().err()?))) {
+            // (the game may have one of that key: then that is what the others name)
+            if !added(each).is_some_and(|key| editor.has(key)) {
+                changes.missing.note(by.from, table, each, why);
+            }
+        }
+        made
     });
     let parts = match editor.done() {
         Ok(parts) => parts,
@@ -305,7 +443,7 @@ fn texts(
     language: &str,
     changes: &Changes,
     game: &Game,
-    kinds: &mut HashMap<u64, Vec<String>>,
+    kinds: &mut Kinds,
     notes: &mut Vec<String>,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let own = |p: &&Packed| p.path.rsplit('\\').nth(1) == Some(language);
@@ -388,6 +526,35 @@ fn prefabs(table: &[u8], changes: &Changes, notes: &mut Vec<String>) -> Option<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_names_a_record_that_is_missing_isnt_made() {
+        let json = serde_json::json!({"targets": [{"file": "shops", "intents": [
+            {"op": "clone_record", "source_key": 1, "new_key": 5001, "patches": [{"path": "list", "new": [{"item": 5000}]}]},
+            {"op": "list_append", "key": 3, "field": "rows", "new": {"drops": 5001}},
+            {"op": "set", "key": 5000, "field": "count", "new": 7},
+            {"op": "set", "key": 3, "field": "count", "new": 7, "label": "beside 5000"}]}]});
+        let change = |from| Change { from, file: "a.json", target: "shops".into(), json: Rc::new(json.clone()) };
+        let (one, two, missing) = (change("One"), change("Two"), Missing::default());
+        let changes = Changes { of: vec![&one, &two], name: "shops".into(), missing: &missing };
+        let clone = |key: u64| serde_json::json!({"op": "clone_record", "new_key": key});
+        missing.note("One", "items", &clone(7), "why");
+        assert_eq!(changes.in_need(), 0, "an amount");
+        missing.note("One", "items", &clone(5000), "why");
+        assert_eq!(changes.in_need(), 1);
+        let (mut notes, mut made) = (Vec::new(), Vec::new());
+        changes.make(&mut notes, |by, each| {
+            made.push((by.from.to_owned(), each["op"].as_str().unwrap_or_default().to_owned()));
+            Ok(())
+        });
+        let pair = |from: &str, op: &str| (from.to_owned(), op.to_owned());
+        assert_eq!(made[..2], [pair("One", "set"), pair("One", "set")], "nor what names the one that names it");
+        assert_eq!(made.len(), 6, "the other mod's are its own");
+        assert_eq!(
+            notes,
+            ["One: a.json: 2 of its 4 changes to shops can't be made (the first: it needs 5000, which can't be added)"]
+        );
+    }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).
     #[test]

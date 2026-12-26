@@ -791,7 +791,10 @@ impl GamePlugin for Described {
             }
             self.lay_out(&part)?;
         }
-        let list = folders.into_iter().map(|folder| Part { folder, description: None, required: false }).collect();
+        let list = folders
+            .into_iter()
+            .map(|folder| Part { folder, description: None, required: false, one_of: None })
+            .collect();
         Ok(Prepared { parts: Some(Parts { kind, list }), ..Prepared::default() })
     }
 

@@ -9,7 +9,7 @@ use stroma_game_api::{is_document, is_leftover, Use};
 use crate::dmm::GAME_ROOTS;
 use crate::make::{extension, has_place, is_xml, read};
 use crate::packs;
-use crate::partial::{self, Json};
+use crate::partial::{self, Changed};
 use crate::place::{self, Place};
 use crate::xml::Doc;
 
@@ -108,11 +108,13 @@ fn content(path: &str, end: &str, file: &Path, game: Option<&Path>) -> Use {
 /// A JSON file at a mod's top: changes to the game's files, or a file of the mod's own.
 fn json(file: &Path, game: Option<&Path>) -> Use {
     let Ok(bytes) = read(file) else { return Use::Used };
-    match partial::read_json(&bytes).map(|json| partial::kind_of(&json)) {
+    match partial::read_json(&bytes).map(|json| partial::changed(&json)) {
         None => Use::Broken("isn't written as JSON".into()),
-        Some(Json::Other) => Use::Nothing,
+        Some(None) => Use::Nothing,
         // (by their bytes; changes that name a table's fields find them in the new ones)
-        Some(Json::Bytes(files)) if !files.is_empty() && files.iter().all(|f| is_old_table(&extension(f), game)) => {
+        Some(Some(Changed { bytes: files, tables }))
+            if tables.is_empty() && !files.is_empty() && files.iter().all(|f| is_old_table(&extension(f), game)) =>
+        {
             Use::Broken(format!(
                 "changes the bytes of {}, a table of an older version of the game, which the game no longer reads",
                 files[0].rsplit(['/', '\\']).next().unwrap_or(&files[0])

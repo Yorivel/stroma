@@ -109,6 +109,7 @@
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, nameLines, nameProblem, plural } from '#lib/format.ts';
+  import { partNote, ticked } from '#lib/modules.ts';
   import RenameBox from './RenameBox.svelte';
   import { readDoubleClickTime, slowClick } from '#lib/slowclick.ts';
 
@@ -661,7 +662,7 @@
     return !!c && ('modules' in c ? c.modules.includes(part.folder) : c.variant === part.folder);
   }
 
-  /** Ticks a module on or off, or uses a variant (a required module stays on). */
+  /** Ticks a module on or off, or uses a variant (a required module stays on: lib/modules.ts). */
   function choosePart(entry: Entry, part: Part) {
     const parts = entry.parts;
     if (!parts || part.required) return;
@@ -670,9 +671,7 @@
       return;
     }
     const on = 'modules' in parts.choice ? parts.choice.modules : [];
-    onparts(entry.name, {
-      modules: on.includes(part.folder) ? on.filter((f) => f !== part.folder) : [...on, part.folder],
-    });
+    onparts(entry.name, { modules: ticked(parts.list, on, part) });
   }
 
   /** What a mod with parts shows after its name: "3/6" modules on, or the variant used. */
@@ -1070,7 +1069,7 @@
       role={radio ? 'radio' : 'checkbox'}
       aria-checked={chosen}
       aria-disabled={part.required}
-      aria-label="{part.folder}{part.required ? ' (always on)' : ''}"
+      aria-label="{part.folder}{partNote(part) && ` (${partNote(part)})`}"
       onclick={(e) => {
         e.stopPropagation();
         choosePart(entry, part);
@@ -1079,7 +1078,7 @@
       {#if chosen && !radio}<span class="codicon codicon-check"></span>{/if}
     </button>
     <span class="name" {@attach hover({ text: part.folder, whenCut: true })}>{part.folder}</span>
-    {#if part.required}<span class="label-description">always on</span>{/if}
+    {#if partNote(part)}<span class="label-description">{partNote(part)}</span>{/if}
   </div>
 {/snippet}
 

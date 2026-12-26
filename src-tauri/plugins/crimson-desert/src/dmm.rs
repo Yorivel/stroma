@@ -14,6 +14,8 @@
 //!   own metadata and wrappers, switched on and off by itself; "(required)" in a module's name keeps it on.
 //! - **Variants:** without a pack file, folders at the top that hold the same game paths replace each other (a body
 //!   in six looks): one of them is used.
+//! - **Alternatives as loose files:** `.json` files side by side that change the same places are variants too, or modules of
+//!   which one of each kind can be on (`alternatives.rs`).
 //! - **Mods side by side:** without a pack file, folders at the top that are each a mod (metadata, wrappers, game folders
 //!   or a plugin in them) are modules. A single one of them, beside folders of pictures, is the mod.
 //!
@@ -36,7 +38,8 @@ use stroma_game_api::{
     are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Result,
 };
 
-use crate::partial::{self, Json};
+use crate::alternatives;
+use crate::partial;
 use crate::prebuilt;
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
@@ -125,13 +128,15 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         }
         flatten(root)?;
         let beside = native_to_bin64(root, &[])?;
-        return Ok(if metadata == Prepared::default() { beside } else { metadata });
+        let mut own = if metadata == Prepared::default() { beside } else { metadata };
+        own.parts = alternatives::split(root)?;
+        return Ok(own);
     };
     let mut list = Vec::new();
     for folder in folders {
         let part = prepare_part(&root.join(&folder))?;
         let required = kind == PartsKind::Modules && folder.to_lowercase().contains(REQUIRED);
-        list.push(Part { folder, description: part.description, required });
+        list.push(Part { folder, description: part.description, required, one_of: None });
     }
     flatten(root)?;
     // (a plugin beside them is the mod's, whichever of them is used)
@@ -166,6 +171,11 @@ fn prepare_part(dir: &Path) -> Result<Prepared> {
     flatten(dir)?;
     native_to_bin64(dir, &[])?;
     Ok(metadata)
+}
+
+/// Whether a folder of this name (lower case) is something else than a part: the game's, a wrapper, `bin64`.
+pub(crate) fn is_known_folder(name: &str) -> bool {
+    is_game_root(name) || is_wrapper_name(name) || name == BIN64 || name == MODS
 }
 
 /// Whether a folder's name is that of one of the game's own at the top (`ui`, `character`).
@@ -321,7 +331,7 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
     let is_patch = |p: &Path| {
         ext(p) == "json"
             && std::fs::read(p)
-                .is_ok_and(|b| partial::read_json(&b).is_some_and(|json| partial::kind_of(&json) != Json::Other))
+                .is_ok_and(|b| partial::read_json(&b).is_some_and(|json| partial::changed(&json).is_some()))
     };
     let goes = |p: &Path| {
         let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());
@@ -668,8 +678,13 @@ mod tests {
         assert_eq!(
             parts.list,
             [
-                Part { folder: "Main (required)".into(), description: Some("Shared files".into()), required: true },
-                Part { folder: "Toggle - Kliff".into(), description: None, required: false },
+                Part {
+                    folder: "Main (required)".into(),
+                    description: Some("Shared files".into()),
+                    required: true,
+                    one_of: None
+                },
+                Part { folder: "Toggle - Kliff".into(), description: None, required: false, one_of: None },
             ]
         );
         assert_eq!(tree(dir.path()), ["Main (required)/actionchart/a.xml", "README.txt", "Toggle - Kliff/Kliff.json"]);

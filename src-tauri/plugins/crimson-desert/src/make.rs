@@ -26,7 +26,7 @@ use stroma_game_api::order::arrange;
 use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::packs::{self, hash, Packed, SEED};
-use crate::partial::{self, Json};
+use crate::partial::{self, Changed};
 use crate::place::{self, Place};
 use crate::tables::{self, Change};
 use crate::xml::{Doc, TOP};
@@ -211,16 +211,14 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given
                             continue;
                         };
                         let json = std::rc::Rc::new(json);
-                        match partial::kind_of(&json) {
-                            Json::Bytes(targets) => given.extend(targets.into_iter().map(|target| {
-                                let does = Does::Bytes(json.clone(), target.clone());
-                                (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
-                            })),
-                            Json::Tables(targets) => changes.extend(targets.into_iter().map(|target| {
-                                (copy.order, Change { from: copy.from, file: file.path, target, json: json.clone() })
-                            })),
-                            Json::Other => {}
-                        }
+                        let Changed { bytes, tables } = partial::changed(&json).unwrap_or_default();
+                        given.extend(bytes.into_iter().map(|target| {
+                            let does = Does::Bytes(json.clone(), target.clone());
+                            (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
+                        }));
+                        changes.extend(tables.into_iter().map(|target| {
+                            (copy.order, Change { from: copy.from, file: file.path, target, json: json.clone() })
+                        }));
                     }
                 } else if top && end != "merge" && end != "patch" {
                     each(Does::Replace, file.path);
@@ -849,7 +847,8 @@ mod tests {
             ("gamedata/bin/iteminfo.staticinfobody", &body, 2),
         ];
         crate::packs::tests::group(&mods.game().join("0000"), group);
-        let targets = |targets: &str| format!(r#"{{"format":3,"targets":[{targets}]}}"#);
+        // (some have an empty list of byte patches too)
+        let targets = |targets: &str| format!(r#"{{"format":3,"patches":[],"targets":[{targets}]}}"#);
         mods.file(
             1,
             "One.json",

@@ -596,7 +596,11 @@ fn named<'a>(mut shape: &'a [Part], name: &str) -> Result<Place<'a>, Why> {
         shape = &only.parts;
     }
     let Some(class) = shape.iter().find_map(|p| p.field.as_ref()).map(|f| &f.class) else {
-        return Err(format!("the game has no field {name} there"));
+        // (`item_name.index`)
+        let order = NAMELESS.iter().find(|names| names.len() == shape.len() && names.contains(&name));
+        let at = order.and_then(|names| names.iter().position(|one| *one == name));
+        let part = at.ok_or_else(|| format!("the game has no field {name} there"))?;
+        return Ok(Place { shape: shape[part].inside(), field: None });
     };
     let mut place = Place { shape, field: None };
     for step in meant(class, name).split('.') {
@@ -718,6 +722,9 @@ pub(crate) mod tests {
             put("name", json!({"category": 3, "default": "a", "index": 258})).unwrap(),
             [3, 2, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, b'a']
         );
+        assert_eq!(put("name.index", json!(258)).unwrap(), [2, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(put("name.default", json!("a")).unwrap(), [1, 0, 0, 0, b'a']);
+        assert_eq!(put("name.text", json!("a")).unwrap_err(), "the game has no field text there");
         assert_eq!(put("nope", json!(1)).unwrap_err(), "T has no field nope");
     }
 

@@ -307,15 +307,13 @@ pub fn change_css(target: &str, changes: &str, patch: bool) -> String {
     }
 }
 
-/// What a JSON file at a mod's top is.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Json {
-    /// Byte patches (format 2): the game files they are for.
-    Bytes(Vec<String>),
-    /// Edits to the game's tables (format 3): the tables.
-    Tables(Vec<String>),
-    /// None of a mod's changes.
-    Other,
+/// What a mod's JSON file changes. One file can have both.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// The game files it has byte patches for (`patches`, format 2).
+    pub bytes: Vec<String>,
+    /// The game's tables it edits (`targets`, format 3).
+    pub tables: Vec<String>,
 }
 
 /// Reads a mod's JSON file. As in DMM, it may have comments, and a comma after the last of a list.
@@ -362,8 +360,8 @@ fn strict_json(json: &[u8]) -> Vec<u8> {
     out
 }
 
-/// What `json` is.
-pub fn kind_of(json: &Value) -> Json {
+/// What `json` changes; None: it is none of a mod's changes.
+pub fn changed(json: &Value) -> Option<Changed> {
     let each = |list: &Value, name: &str| -> Vec<String> {
         let mut all: Vec<String> =
             list.as_array().into_iter().flatten().filter_map(|p| Some(p.get(name)?.as_str()?.to_owned())).collect();
@@ -371,11 +369,10 @@ pub fn kind_of(json: &Value) -> Json {
         all.dedup();
         all
     };
-    match (&json["patches"], &json["targets"]) {
-        (patches @ Value::Array(_), _) => Json::Bytes(each(patches, "game_file")),
-        (_, targets @ Value::Array(_)) if json["format"] == 3 => Json::Tables(each(targets, "file")),
-        _ => Json::Other,
-    }
+    let (patches, targets) = (&json["patches"], &json["targets"]);
+    let edits = targets.is_array() && json["format"] == 3;
+    let tables = if edits { each(targets, "file") } else { Vec::new() };
+    (edits || patches.is_array()).then(|| Changed { bytes: each(patches, "game_file"), tables })
 }
 
 /// Makes the byte changes `json` has for `game_file` in `target`. A change whose original bytes aren't at its offset
@@ -545,17 +542,21 @@ mod tests {
             patch_bytes(&mut bytes, json, "a", &mut notes);
             (bytes, notes.join("; "))
         };
-        assert_eq!(kind_of(&json("")), Json::Bytes(vec!["a".into(), "b".into()]));
+        let bytes = vec!["a".into(), "b".into()];
+        assert_eq!(changed(&json("")), Some(Changed { bytes, ..Changed::default() }));
         let (bytes, notes) = patched(&json(""));
         assert_eq!(bytes, [0, 0xAA, 0xAA, 2, 3, 0xFF, 6, 7, 0xBB, 0xBB]);
         assert_eq!(notes, "1 of its 4 changes to a don't fit the game's file");
         let (bytes, notes) = patched(&json(r#","autorelocate_disable":true"#));
         assert_eq!((&bytes[7..], notes.starts_with("2 of")), (&[7, 8, 9][..], true), "not where it says");
         assert_eq!(
-            kind_of(&read_json(br#"{"format":3,"targets":[{"file":"iteminfo.pabgb"}]}"#).unwrap()),
-            Json::Tables(vec!["iteminfo.pabgb".into()])
+            changed(&read_json(br#"{"format":3,"targets":[{"file":"iteminfo.pabgb"}]}"#).unwrap()),
+            Some(Changed { tables: vec!["iteminfo.pabgb".into()], ..Changed::default() })
         );
-        assert_eq!(kind_of(&read_json(b"[1]").unwrap()), Json::Other);
+        let both = br#"{"format":3,"patches":[{"game_file":"a"}],"targets":[{"file":"b"}]}"#;
+        let want = Changed { bytes: vec!["a".into()], tables: vec!["b".into()] };
+        assert_eq!(changed(&read_json(both).unwrap()), Some(want));
+        assert_eq!(changed(&read_json(b"[1]").unwrap()), None);
         let loose = br#"{ // a
             "a//": ["\" /* no */", 1, /* yes */ ], "b": {"c": 2,}, }"#;
         assert_eq!(read_json(loose).unwrap(), serde_json::json!({"a//": ["\" /* no */", 1], "b": {"c": 2}}));

@@ -5,16 +5,17 @@
    * mod's picture, 128 x 72.
    *
    * The content is Stroma's own (the approved preview): author and version, a Nexus Mods line, the description, then
-   * the parts as rows - checkboxes for modules (a required one locked on), radios for variants - and a count line.
+   * the parts as rows - checkboxes for modules (a required one locked on, one of a set at a time), radios for variants - and a count line.
    * Installing, the dialog opens at once and asks Nexus meanwhile (`nexus`: 'busy', then what was found or null): the
    * page's picture fades in (0.3 s) over the placeholder, and the line names the page, the file, its endorsements and
    * a newer version when there is one.
    */
   import { choiceKeys } from '#lib/keys.ts';
+  import { partNote, ticked } from '#lib/modules.ts';
   import Dialog from '#lib/components/Dialog.svelte';
   import PackageMeta from '#lib/components/PackageMeta.svelte';
   import PackagePicture from '#lib/components/PackagePicture.svelte';
-  import type { Choice, NexusFound, PartsView } from '#lib/types.ts';
+  import type { Choice, NexusFound, Part, PartsView } from '#lib/types.ts';
 
   let {
     title,
@@ -53,9 +54,9 @@
   });
 
   const isOn = (folder: string) => (variants ? picked === folder : on.includes(folder));
-  function toggle(folder: string, required = false) {
-    if (variants) picked = folder;
-    else if (!required) on = on.includes(folder) ? on.filter((f) => f !== folder) : [...on, folder];
+  function toggle(part: Part) {
+    if (variants) picked = part.folder;
+    else on = ticked(parts.list, on, part);
   }
   const count = $derived(
     variants
@@ -65,7 +66,9 @@
   const hint = $derived(
     variants
       ? `Only one can be used at a time. All ${parts.list.length} stay in the mod, so you can switch later without installing again.`
-      : 'All modules stay together in one mod. Tick what is on now; you can change it later from the mod list, per profile.',
+      : `All modules stay together in one mod. Tick what is on now; you can change it later from the mod list, per profile.${
+          parts.list.some((part) => part['one-of']) ? ' Of those marked "one of", ticking one takes the other off.' : ''
+        }`,
   );
 
   const found = $derived(nexus && nexus !== 'busy' ? nexus : null);
@@ -132,13 +135,13 @@
           tabindex={!variants || checked || (i === 0 && !parts.list.some((p) => isOn(p.folder))) ? 0 : -1}
           aria-checked={checked}
           aria-disabled={part.required}
-          onclick={() => toggle(part.folder, part.required)}
+          onclick={() => toggle(part)}
         >
           <span class={['monaco-checkbox', { radio: variants, checked, locked: part.required }]}>
             {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
           </span>
           <span class="choice-title">
-            {part.folder}{#if part.required}<span class="required">always on</span>{/if}
+            {part.folder}{#if partNote(part)}<span class="required">{partNote(part)}</span>{/if}
           </span>
           {#if part.description}<span class="choice-description">{part.description}</span>{/if}
         </button>
