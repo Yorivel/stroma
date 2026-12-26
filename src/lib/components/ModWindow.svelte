@@ -245,9 +245,9 @@
   const FILES: [ModWindowTab, string] = ['files', 'Files'];
   const CONFLICTS: [ModWindowTab, string] = ['conflicts', 'Conflicts'];
   const tabs: [ModWindowTab, string][] = $derived([
-    ...(card ? [CONFLICTS, FILES] : [FILES]),
+    FILES,
     ...(mod && !card ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
-    ...(card ? [] : [CONFLICTS]),
+    CONFLICTS,
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
