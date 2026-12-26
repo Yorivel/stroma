@@ -65,6 +65,11 @@ Name: "runcode"; Description: "{cm:RunAfter,{#NameLong}}"; GroupDescription: "{c
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#ExeBasename}.exe"; Flags: ignoreversion
 
+[UninstallDelete]
+; What an update in progress leaves beside the exe (update.rs), if Stroma never started again to remove it.
+Type: files; Name: "{app}\{#ExeBasename}.old.exe"
+Type: files; Name: "{app}\{#ExeBasename}.new.exe"
+
 [Icons]
 Name: "{group}\{#NameLong}"; Filename: "{app}\{#ExeBasename}.exe"
 Name: "{autodesktop}\{#NameLong}"; Filename: "{app}\{#ExeBasename}.exe"; Tasks: desktopicon

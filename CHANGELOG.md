@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Updates: the new version is written to the disk in full before the old one makes room, so a power cut in the middle no longer risks half a `Stroma.exe` (#94). What an interrupted update leaves behind is removed at the next start, or when Stroma is uninstalled
+
 ## [0.52.0] - 2026-12-26
 
 ### Added

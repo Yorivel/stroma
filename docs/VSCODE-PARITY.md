@@ -1345,8 +1345,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
   check with nothing found: "There are currently no updates available." The update is a signed Stroma.exe
-  (`latest.json` + minisign signature, Tauri's signer key); the running exe is renamed to `Stroma.old.exe`, the new
-  one moved in, and the old one deleted at the next start. A check or download that fails (a signature that doesn't
+  (`latest.json` + minisign signature, Tauri's signer key), written in full beside the running one (`Stroma.new.exe`); then the
+  running exe is renamed to `Stroma.old.exe` and the new one to `Stroma.exe`, and the next start removes what is left. A check or download that fails (a signature that doesn't
   match included) goes back to Idle, as VS Code's (`updateService.win32.ts`: `State.Idle(type, message)`), so the next
   check tries again; the message shows only for Check for Updates... (VS Code's `explicit`). Tested 2026-12-12 on a
   hidden desktop: a tampered exe from a local `STROMA_UPDATE_URL`, and WebView2 missing

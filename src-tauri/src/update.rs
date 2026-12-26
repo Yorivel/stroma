@@ -9,11 +9,13 @@
 //!   address and the exe's signature. A newer version is downloaded in the background into `%APPDATA%\Stroma\Updates\`
 //!   (as VS Code's Windows background updates), and its signature checked against [`PUBLIC_KEY`] (the minisign key
 //!   Tauri's signer made; its private half never leaves the release PC): an exe that doesn't match is deleted.
-//! - **Restart to Update:** the running exe is renamed to `<name>.old.exe` (Windows lets a running exe be renamed),
-//!   the new one put in its place, and the new exe started; it takes over this window (`handoff.rs`). Its start-up
-//!   removes the old copy ([`clean_up`]). VS Code updates by running its setup silently, which can't replace a running
-//!   exe (it installs beside it and swaps on quit); Stroma swaps itself, so Restart to Update keeps its window until
-//!   the new one has drawn, and then writes the new version into the installer's entry in Windows' Apps list.
+//! - **Restart to Update:** the new exe is written beside the running one first (`<name>.new.exe`, whole and on the disk),
+//!   so that only two renames are left, each done at once whatever drive the download is on: the running exe to
+//!   `<name>.old.exe` (Windows lets a running exe be renamed), the new one to its name. The new exe is started; it takes
+//!   over this window (`handoff.rs`). Its start-up removes what is left of both ([`clean_up`]). VS Code
+//!   updates by running its setup silently, which can't replace a running exe (it installs beside it and swaps on
+//!   quit); Stroma swaps itself, so Restart to Update keeps its window until the new one has drawn, and then writes the
+//!   new version into the installer's entry in Windows' Apps list.
 //! - **Quitting** with an update ready puts it in place the same way, for the next start (VS Code's Windows
 //!   background updates install when it quits): unless the exe was replaced meanwhile, which is newer already.
 //! - **A newer one** while an update is ready: the checks go on, and a newer version replaces the one waiting (VS
@@ -23,6 +25,7 @@
 //!
 //! Development builds look for no updates unless [`ENDPOINT_VAR`] names a `latest.json` (the release test does).
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -240,14 +243,14 @@ impl Updater {
 
 impl Updater {
     /// The downloaded exe of `version`, its signature checked again just before it takes this one's place (it waited
-    /// in the user's folder since it was downloaded, maybe for hours).
-    fn checked(&self, version: &str) -> Result<PathBuf> {
+    /// in the user's folder since it was downloaded, maybe for hours). Its content: what was checked is what is used.
+    fn checked(&self, version: &str) -> Result<Vec<u8>> {
         let new = self.folder.join(format!("Stroma-{version}.exe"));
         let signature = lock(&self.found).as_ref().map(|m| m.signature.clone());
         let signature = signature.ok_or_else(|| Error::update("restarting", "no update is ready"))?;
         let bytes = std::fs::read(&new).map_err(crate::error::io("read", &new))?;
         verify(&bytes, &signature)?;
-        Ok(new)
+        Ok(bytes)
     }
 
     /// Stroma is quitting: an update that is ready takes this exe's place for the next start (VS Code on Windows
@@ -317,10 +320,18 @@ fn schedule(app: AppHandle, mode: impl Fn() -> UpdateMode + Send + 'static) {
     });
 }
 
-/// Removes what an update left behind: the old exe Restart to Update renamed aside (it may still be quitting: tried
-/// for a few seconds), and downloads of versions no newer than this one.
+/// Removes what an update left behind: a new exe that never took its place, the old exe Restart to Update renamed aside
+/// (it may still be quitting: tried for a few seconds), and downloads of versions no newer than this one.
 fn clean_up(folder: &Path) {
     if let Ok(exe) = std::env::current_exe() {
+        let new = new_exe(&exe);
+        if new.exists() {
+            // (Stroma stopped, or the PC, while an update was put in place: the download is still there and tried again)
+            match std::fs::remove_file(&new) {
+                Ok(()) => log::info!("removed what an interrupted update left: {}", crate::error::shown(&new)),
+                Err(e) => log::warn!("couldn't remove {}: {e}", crate::error::shown(&new)),
+            }
+        }
         let old = old_exe(&exe);
         if old.exists() {
             std::thread::spawn(move || {
@@ -347,20 +358,44 @@ fn clean_up(folder: &Path) {
 
 /// Where the running exe goes while the new one takes its place: `Stroma.exe` -> `Stroma.old.exe`.
 pub fn old_exe(exe: &Path) -> PathBuf {
-    let stem = exe.file_stem().map_or_else(|| "Stroma".into(), |s| s.to_string_lossy().into_owned());
-    exe.with_file_name(format!("{stem}.old.exe"))
+    beside(exe, "old")
 }
 
-/// Puts `new` where `exe` is (moved, else copied), `exe` renamed aside first (`Stroma.old.exe`, removed by that
-/// install's next start); on failure the old one is put back.
-fn swap(exe: &Path, new: &Path) -> Result<()> {
-    let old = old_exe(exe);
+/// Where the new exe waits for it: `Stroma.exe` -> `Stroma.new.exe`.
+fn new_exe(exe: &Path) -> PathBuf {
+    beside(exe, "new")
+}
+
+fn beside(exe: &Path, what: &str) -> PathBuf {
+    let stem = exe.file_stem().map_or_else(|| "Stroma".into(), |s| s.to_string_lossy().into_owned());
+    exe.with_file_name(format!("{stem}.{what}.exe"))
+}
+
+/// Puts the exe with this content where `exe` is: written beside it first, then `exe` renamed aside (`Stroma.old.exe`,
+/// removed by that install's next start) and the new one to its name. On failure the old one is there as before.
+fn swap(exe: &Path, content: &[u8]) -> Result<()> {
+    let (new, old) = (new_exe(exe), old_exe(exe));
+    let failed = |what, e| {
+        let _ = std::fs::remove_file(&new);
+        Err(crate::error::io(what, exe)(e))
+    };
+    // (on the disk before anything is renamed: a power cut must not leave a name without what belongs to it)
+    let written = std::fs::File::create(&new).and_then(|mut file| {
+        file.write_all(content)?;
+        file.sync_all()
+    });
+    if let Err(e) = written {
+        return failed("write the update beside", e);
+    }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(exe, &old).map_err(crate::error::io("move aside", exe))?;
-    let put = std::fs::rename(new, exe).or_else(|_| std::fs::copy(new, exe).map(|_| ()));
-    if let Err(e) = put {
-        let _ = std::fs::rename(&old, exe);
-        return Err(crate::error::io("put the update in place of", exe)(e));
+    if let Err(e) = std::fs::rename(exe, &old) {
+        return failed("move aside", e);
+    }
+    if let Err(e) = std::fs::rename(&new, exe) {
+        if let Err(back) = std::fs::rename(&old, exe) {
+            log::error!("couldn't put {} back: {back}", crate::error::shown(exe));
+        }
+        return failed("put the update in place of", e);
     }
     Ok(())
 }
@@ -427,24 +462,47 @@ mod tests {
     #[test]
     fn a_swap_keeps_the_old_exe_aside() {
         let dir = tempfile::tempdir().unwrap();
-        let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma-0.2.0.exe"));
+        let (exe, old) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma.old.exe"));
         std::fs::write(&exe, "old").unwrap();
-        std::fs::write(&new, "new").unwrap();
-        swap(&exe, &new).unwrap();
+        // (left by updates that were interrupted)
+        std::fs::write(&old, "older").unwrap();
+        std::fs::write(dir.path().join("Stroma.new.exe"), "half of a much longer one").unwrap();
+        swap(&exe, b"new").unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
-        assert_eq!(std::fs::read_to_string(dir.path().join("Stroma.old.exe")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(old).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_swap_that_fails_leaves_the_old_exe_in_place() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma.new.exe"));
+        std::fs::write(&exe, "old").unwrap();
+        let there = || (std::fs::read_to_string(&exe).unwrap(), std::fs::read_dir(dir.path()).unwrap().count());
+        // (it can't be written)
+        std::fs::create_dir(&new).unwrap();
+        assert!(swap(&exe, b"new").is_err());
+        assert_eq!(there(), ("old".into(), 2));
+        std::fs::remove_dir(&new).unwrap();
+        // (the old one can't be renamed: a program has it open without sharing that)
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&exe).unwrap();
+        assert!(swap(&exe, b"new").is_err());
+        assert_eq!(there(), ("old".into(), 1));
+        drop(held);
+        swap(&exe, b"new").unwrap();
+        assert_eq!(there(), ("new".into(), 2));
     }
 
     #[test]
     fn an_exe_put_in_place_is_told_apart_from_the_one_that_ran() {
         let dir = tempfile::tempdir().unwrap();
-        let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma-0.2.0.exe"));
+        let exe = dir.path().join("Stroma.exe");
         std::fs::write(&exe, "old").unwrap();
-        std::fs::write(&new, "new").unwrap();
         let ran = crate::desktop::file_id(&exe);
         assert!(ran.is_some());
         assert_eq!(crate::desktop::file_id(&exe), ran);
-        swap(&exe, &new).unwrap();
+        swap(&exe, b"new").unwrap();
         assert_ne!(crate::desktop::file_id(&exe), ran);
     }
 
