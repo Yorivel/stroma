@@ -32,6 +32,8 @@ export interface GameFolderHost extends Workbench {
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
 }
 
+/** With more folders open than this, all are read at once instead of one by one. */
+const MANY = 20;
 /** A search waits this long after a key. */
 const TYPING_MS = 100;
 const wordsOf = (typed: string) => typed.replaceAll('/', '\\').toLowerCase().split(/\s+/).filter(Boolean);
@@ -51,11 +53,11 @@ const NOTHING_FOUND = { words: [], files: [], of: '' };
 
 export class GameFolder {
   /** The folders read, by path. */
-  listed = $state<Record<string, FolderEntry[]>>({});
+  listed = $state.raw<Record<string, FolderEntry[]>>({});
   /** How the reading of the game's folder itself stands (null: no game is open). */
   read = $state.raw<Loaded<unknown> | null>(null);
   /** The folders unfolded, by path (all start folded, as VS Code's Explorer's). */
-  unfolded = $state<Record<string, boolean>>({});
+  unfolded = $state.raw<Record<string, boolean>>({});
   /** The game and profile shown (another one starts folded again). */
   #of = '';
   #host: GameFolderHost;
@@ -86,10 +88,13 @@ export class GameFolder {
     const root = valueOf(found);
     if (!root) return void (this.listed = {});
     const listed: Record<string, FolderEntry[]> = { '': root.sort(inOrder) };
-    for (const path of Object.keys(this.unfolded).filter((p) => this.unfolded[p])) {
-      const found = await this.#list(path, false);
-      if (found) listed[path] = found;
-    }
+    const open = Object.keys(this.unfolded).filter((p) => this.unfolded[p]);
+    if (open.length > MANY) Object.assign(listed, await this.#listAll());
+    else
+      for (const path of open) {
+        const found = await this.#list(path, false);
+        if (found) listed[path] = found;
+      }
     if (of === this.#of) this.listed = listed;
   }
 
@@ -100,8 +105,19 @@ export class GameFolder {
     return (await this.#host.call<FolderEntry[]>('game_folder', args))?.sort(inOrder);
   }
 
+  /** Every folder's entries, by path. */
+  async #listAll(): Promise<Record<string, FolderEntry[]> | null> {
+    const game = this.#host.current?.game;
+    if (!game) return null;
+    const all = await this.#host.call<[string, FolderEntry[]][]>('game_folders', {
+      game: game.id,
+      profile: game.profile,
+    });
+    return all && Object.fromEntries(all.map(([path, entries]) => [path, entries.sort(inOrder)]));
+  }
+
   /** The rows showing: the unfolded folders' entries under them. */
-  get rows(): FolderRow[] {
+  rows = $derived.by((): FolderRow[] => {
     const out: FolderRow[] = [];
     const add = (path: string, depth: number) => {
       for (const entry of this.listed[path] ?? []) {
@@ -111,12 +127,12 @@ export class GameFolder {
     };
     add('', 0);
     return out;
-  }
+  });
 
   /** What the tree shows folded: every folder not unfolded. */
-  get folded(): Record<string, boolean> {
-    return Object.fromEntries(this.rows.filter((r) => r.foldable).map((r) => [r.key, !this.unfolded[r.key]]));
-  }
+  folded = $derived.by((): Record<string, boolean> =>
+    Object.fromEntries(this.rows.filter((r) => r.foldable).map((r) => [r.key, !this.unfolded[r.key]])),
+  );
 
   /** The tree folded or unfolded folders: an unfolded one not read yet is read. */
   fold = (next: Record<string, boolean>) => {
@@ -205,9 +221,35 @@ export class GameFolder {
   }
   #asked = '';
 
+  hasFolders = $derived.by(() => !!this.listed['']?.some((e) => e.dir));
+  /** No folder is open. */
+  allFolded = $derived.by(() => !this.listed['']?.some((e) => e.dir && this.unfolded[e.path]));
+
   /** Folds every folder (Collapse Folders in Explorer). */
   collapseAll() {
     this.unfolded = {};
+  }
+
+  #expanding = false;
+  /** Opens every folder (Expand Folders in Explorer). */
+  async expandAll() {
+    if (this.#expanding) return;
+    this.#expanding = true;
+    try {
+      const of = this.#of;
+      for (;;) {
+        const { read, unfolded } = this;
+        const all = await this.#listAll();
+        // (another game, or a folder folded or opened meanwhile: that was the last thing asked for)
+        if (!all || of !== this.#of || unfolded !== this.unfolded) return;
+        if (read !== this.read) continue; // (the mods changed meanwhile: read again)
+        this.listed = all;
+        this.unfolded = Object.fromEntries(Object.keys(all).flatMap((path) => (path ? [[path, true]] : [])));
+        return;
+      }
+    } finally {
+      this.#expanding = false;
+    }
   }
 
   #reveal = (entry: FolderEntry) => {

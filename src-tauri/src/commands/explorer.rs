@@ -41,6 +41,17 @@ pub async fn game_folder(
     compiled(&state, folders.inner(), game, profile, fresh, move |c| c.list(&path)).await
 }
 
+/// Every folder [`game_folder`] lists, by path, with its entries (the Explorer's Expand Folders).
+#[tauri::command]
+pub async fn game_folders(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<Vec<(String, Vec<crate::virtual_folder::Entry>)>> {
+    compiled(&state, folders.inner(), game, profile, false, crate::virtual_folder::Compiled::list_all).await
+}
+
 /// How many files [`find_game_files`] gives.
 const FOUND: usize = 50;
 

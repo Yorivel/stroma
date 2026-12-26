@@ -39,9 +39,13 @@
     tree?.focus();
   }
 
-  /** Folds every group (the view's Collapse All). */
-  export function collapseAll() {
-    folds.now = Object.fromEntries((view?.kinds ?? []).map((k) => [`k:${k.kind}`, true]));
+  const groups = $derived((view?.kinds ?? []).map((k) => `k:${k.kind}`));
+  export const hasGroups = () => groups.length > 0;
+  /** Every group is folded. */
+  export const allFolded = () => groups.every((key) => folds.now[key]);
+  /** Folds every group, or opens them (the view's Collapse All and Expand All). */
+  export function foldAll(fold: boolean) {
+    folds.now = fold ? Object.fromEntries(groups.map((key) => [key, true])) : {};
   }
 </script>
 

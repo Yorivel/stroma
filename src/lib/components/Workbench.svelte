@@ -145,6 +145,7 @@
   import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
+  import FoldButton from '#lib/components/FoldButton.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '#lib/components/Menu.svelte';
@@ -4507,7 +4508,7 @@
         run: () => game.install && void copyText(game.install),
       },
       'separator',
-      ...entries(['refresh-explorer', 'collapse-explorer']),
+      ...entries(['refresh-explorer', 'collapse-explorer', 'expand-explorer']),
     ];
   }
 
@@ -5165,6 +5166,13 @@
       menuLabel: 'Collapse Folders in Explorer',
       enabled: () => hasGame,
       run: () => gameFolder.collapseAll(),
+    },
+    {
+      id: 'expand-explorer',
+      label: 'File: Expand Folders in Explorer', // (Stroma's own)
+      menuLabel: 'Expand Folders in Explorer',
+      enabled: () => hasGame,
+      run: () => void gameFolder.expandAll(),
     },
     { id: 'log-level', label: 'Developer: Set Log Level...', run: pickLogLevel }, // (workbench.action.setLogLevel)
     {
@@ -6119,19 +6127,7 @@
                     <span class="codicon codicon-chevron-down"></span>
                   </button>
                 </div>
-                <!-- (one place for both, as VS Code's Search view: Collapse All while a separator is open, Expand All once
-                   all are collapsed; nothing to collapse: Collapse All, disabled. searchActionsTopBar.ts) -->
-                {const expand = $derived(allFolded && !noneFolded)}
-                {const label = $derived(expand ? 'Expand All' : 'Collapse All')}
-                <button
-                  class="icon-button"
-                  aria-label={label}
-                  disabled={!expand && allFolded}
-                  {@attach hover({ text: label })}
-                  onclick={() => foldAll(!expand)}
-                >
-                  <span class="codicon codicon-{expand ? 'expand-all' : 'collapse-all'}"></span>
-                </button>
+                <FoldButton groups={!!listSeparators.length} folded={allFolded} onfold={foldAll} />
               {/if}
             {/snippet}
           </EditorTabs>
@@ -6471,18 +6467,35 @@
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
-      {#each [['Refresh Explorer', 'refresh', () => void (gameFolder.load(), found.load())], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
-        <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
-          <span class="codicon codicon-{icon}"></span>
-        </button>
-      {/each}
+      <button
+        class="icon-button"
+        aria-label="Refresh Explorer"
+        {@attach hover({ text: 'Refresh Explorer' })}
+        onclick={() => void (gameFolder.load(), found.load())}
+      >
+        <span class="codicon codicon-refresh"></span>
+      </button>
+      <FoldButton
+        groups={gameFolder.hasFolders}
+        folded={gameFolder.allFolded}
+        what="Folders in Explorer"
+        onfold={(fold) => (fold ? gameFolder.collapseAll() : void gameFolder.expandAll())}
+      />
     {/if}
     {#if c === 'saves' && current}
-      {#each [['Refresh', 'refresh', () => void loadSaves()], ['Collapse All', 'collapse-all', () => savesTree?.collapseAll()]] as const as [label, icon, run] (label)}
-        <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
-          <span class="codicon codicon-{icon}"></span>
-        </button>
-      {/each}
+      <button
+        class="icon-button"
+        aria-label="Refresh"
+        {@attach hover({ text: 'Refresh' })}
+        onclick={() => void loadSaves()}
+      >
+        <span class="codicon codicon-refresh"></span>
+      </button>
+      <FoldButton
+        groups={!!savesTree?.hasGroups()}
+        folded={!!savesTree?.allFolded()}
+        onfold={(fold) => savesTree?.foldAll(fold)}
+      />
     {/if}
     {#if c === 'conflicts' && current}
       <button
@@ -6506,14 +6519,11 @@
       </button>
     {/if}
     {#if c === 'conflicts' && conflicts.length}
-      <button
-        class="icon-button"
-        aria-label="Collapse All"
-        {@attach hover({ text: 'Collapse All' })}
-        onclick={() => conflictsTree?.collapseAll()}
-      >
-        <span class="codicon codicon-collapse-all"></span>
-      </button>
+      <FoldButton
+        groups={!!conflictsTree}
+        folded={!!conflictsTree?.allFolded()}
+        onfold={(fold) => conflictsTree?.foldAll(fold)}
+      />
     {/if}
     {#if c === 'tools' && current}
       <ToolStart

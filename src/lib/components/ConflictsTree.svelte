@@ -55,9 +55,11 @@
     tree?.focus();
   }
 
-  /** Folds every mod (the view's Collapse All, as the Search view's). */
-  export function collapseAll() {
-    folds.now = Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true]));
+  /** Every mod is folded. */
+  export const allFolded = () => conflicts.every((m) => folds.now[`m:${m.name}`]);
+  /** Folds every mod, or opens each with all in it (the view's Collapse All and Expand All, as the Search view's). */
+  export function foldAll(fold: boolean) {
+    folds.now = fold ? Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true])) : {};
   }
 </script>
 

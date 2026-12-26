@@ -10,6 +10,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Showing a mod no longer takes you to the mod list (#101): **Show Mod**, a double click or Enter in the conflicts, and the same in Downloads, Explorer, Plugins, Tools, Nexus Mods and collections open it on the right, and your tab stays as it is. There it can be switched on and off and moved, with its place in the mod list, its conflicts by the other mod, its files, its Nexus page and your notes. **Go to Mod List** is beside it wherever you want the full list
 - **Open to the Side** (`Ctrl+Enter`) in the mod list shows a mod on the right (#85). A click never opens it, but while it is open it follows the mod you select
 - `Alt+Left` and `Alt+Right` also go through the mods shown on the right
+- **Collapse All** turns into **Expand All** once everything is collapsed in the Conflicts, Saves & Settings and Explorer views too, as it does in the mod list
 
 ## [0.54.0] - 2026-12-26
 

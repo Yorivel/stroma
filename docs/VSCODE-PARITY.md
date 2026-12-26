@@ -379,7 +379,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - VS Code's Explorer over one folder: the open profile's game folder as the game sees it, the mods merged in. First on
   the activity bar, `files`, "Explorer (Ctrl+Shift+E)", "View: Show Explorer", and in the View menu
   (`explorerViewlet.ts:265-275`). The title's actions are Refresh Explorer and Collapse Folders in Explorer
-  (`explorerView.ts:1123-1208`). Folders first, then files, by name (`explorer.sortOrder` default); all start folded.
+  (`explorerView.ts:1123-1208`); Stroma's own, as the user asked: with every folder closed that button is Expand Folders in
+  Explorer (VS Code's stays Collapse), which reads the whole folder at once (`game_folders`). Folders first, then files, by name (`explorer.sortOrder` default); all start folded.
 - Stroma's own, in the place of VS Code's file decorations: the winning mod at a file's end ("Mod B (over 1)" when it
   wins over others), the game's own files dimmed; the tooltip names the real file and the mods it wins over.
 - Keys: Shift+Alt+R reveals the real file, Shift+Alt+C and Ctrl+C copy its path, Ctrl+Shift+Alt+C the path in the game's folder
@@ -460,7 +461,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (`library/undo.rs`): order, on and off, separators, parts, winners in archives, ignored conflicts. Mods installed,
   renamed or deleted since stay so. What came back is selected. Stroma's own: a notification with Undo after a change
   to ten mods or more, gone with the next change. Not in the Edit menu, as the user decided.
-- Collapse All / Expand All: one button in the profile tab's title actions (after Launch), as Search's view title
+- Collapse All / Expand All: one button (`FoldButton.svelte`, also the Conflicts, Saves & Settings and Explorer views') in the
+  profile tab's title actions (after Launch), as Search's view title
   (searchActionsTopBar.ts): Collapse All while a separator is open, Expand All once all are collapsed, Collapse All
   disabled with none. Both are in the list's and a separator's right-click menus. Ctrl+Left still collapses all.
 - The On column stays as wide as a checkbox needs (62px).
@@ -607,7 +609,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Show Mod show the mod ("The Mod view"). The menu (#42) is the Explorer's for a file, in its groups: Show
   Mod, Go to Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
   the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
-  Output's rows have no Show Mod. Collapse All in the title, as Search's.
+  Output's rows have no Show Mod. Collapse All / Expand All in the title, as Search's.
 - A file's row leads to the other mods: "Show 'Gamma'" for each (more than three in a submenu, "Show Other Mod"); on a loose
   file that loses, "Move Below 'Gamma'" makes the row's mod win it (Stroma's own; files in archives have Let This Mod
   Win). In the mod window's Conflicts tab too. Ctrl+Z and Ctrl+Y undo and redo the profile's changes here as in the mod list.

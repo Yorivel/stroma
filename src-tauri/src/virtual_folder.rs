@@ -133,6 +133,21 @@ impl Compiled {
         Ok(entries)
     }
 
+    /// Every folder of the merged folder with its entries ([`Self::list`]), the game's folder itself first. One that can't
+    /// be read is left out, and a link isn't followed: it could lead round in a circle.
+    pub fn list_all(&self) -> Result<Vec<(String, Vec<Entry>)>> {
+        let mut all = vec![(String::new(), self.list("")?)];
+        let mut at = 0;
+        while at < all.len() {
+            let folders = all[at].1.iter().filter(|e| e.dir);
+            let folders = folders.filter(|e| !e.real.as_ref().is_some_and(|real| real.is_symlink()));
+            let inside: Vec<_> = folders.filter_map(|e| Some((e.path.clone(), self.list(&e.path).ok()?))).collect();
+            all.extend(inside);
+            at += 1;
+        }
+        Ok(all)
+    }
+
     /// Every file of the merged folder, with its layer (none: the game's own). A folder that can't be read is left out.
     fn files(&self) -> &[(String, Option<usize>)] {
         self.files.get_or_init(|| {
@@ -274,6 +289,9 @@ mod tests {
         assert_eq!((pak.from.as_deref(), pak.beats.len()), (Some("A"), 0), "(over the game's own: no conflict)");
         let docs = compiled.list("docs").unwrap();
         assert_eq!(docs[0].real.as_deref(), Some(game.join(r"docs\readme.txt").as_path()), "(a folder no mod adds to)");
+        let all = compiled.list_all().unwrap();
+        assert_eq!(all.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>(), ["", "data", "docs"]);
+        assert_eq!(all[1].1, data, "(as each folder's own listing)");
         assert!(compiled.entry(r"data\a.ini").is_ok());
         assert!(compiled.entry(r"data\nope.ini").is_err());
         let find = |typed: &str| -> Vec<(String, Option<String>)> {

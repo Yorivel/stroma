@@ -34,6 +34,7 @@ function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['
   const texts: [string | null, string][] = [];
   const call = async <T>(command: string, args?: Record<string, unknown>) => {
     calls.push([command, args]);
+    if (command === 'game_folders') return Object.entries(LISTS) as T;
     return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
   };
   core.call = call;
@@ -79,6 +80,34 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     ]);
     folder.collapseAll();
     expect(folder.rows).toHaveLength(2);
+  });
+
+  it('opens every folder at once, and knows when all are folded', async () => {
+    const { folder, calls } = host();
+    expect([folder.hasFolders, folder.allFolded]).toEqual([false, true]);
+    await folder.load();
+    expect([folder.hasFolders, folder.allFolded]).toEqual([true, true]);
+    await folder.expandAll();
+    expect(folder.allFolded).toBe(false);
+    expect(folder.rows).toHaveLength(4);
+    expect(calls.map(([command]) => command)).toEqual(['game_folder', 'game_folders']);
+    folder.collapseAll();
+    expect(folder.allFolded).toBe(true);
+  });
+
+  it('leaves the folders as they are when one was opened or another game shown while all were read', async () => {
+    const { folder, open } = host();
+    await folder.load();
+    const reading = folder.expandAll();
+    folder.fold({ data: false });
+    folder.collapseAll();
+    await reading;
+    expect(folder.allFolded).toBe(true);
+    const again = folder.expandAll();
+    open.current = { game: { id: 'l/H', profile: 'P', install: 'C:\\H' } } as GameView;
+    const other = folder.load();
+    await Promise.all([again, other]);
+    expect(folder.allFolded).toBe(true);
   });
 
   it('asks nothing of a game that isn’t installed, and offers no other try', async () => {
