@@ -55,7 +55,7 @@ pub fn split(root: &Path) -> Result<Option<Parts>> {
         return Ok(None);
     }
     let mut list = Vec::new();
-    for set in &sets {
+    for (set, called) in sets.iter().zip(set_names(&files, &sets)) {
         let told: Vec<&Option<String>> = set.iter().map(|&at| &files[at].description).collect();
         let differ = told.iter().any(|one| *one != told[0]);
         for &at in set {
@@ -67,7 +67,7 @@ pub fn split(root: &Path) -> Result<Option<Parts>> {
                 folder: folder.clone(),
                 description: description.clone().filter(|_| differ),
                 required: false,
-                one_of: (sets.len() > 1).then(|| set_name(&files, set)),
+                one_of: (sets.len() > 1).then(|| called.clone()),
             });
         }
     }
@@ -148,6 +148,24 @@ fn replace_each_other(a: &File, b: &File) -> bool {
     contained
         || (complete && alike > 0)
         || (shared * 5 >= small.len() * 4 && alike < shared && small.len() * 10 >= large.len())
+}
+
+/// What each of `sets` is called ([`set_name`]). Only one of the parts of one name can be on, so two sets that begin alike
+/// are called by their first files.
+fn set_names(files: &[File], sets: &[Vec<usize>]) -> Vec<String> {
+    let names: Vec<String> = sets.iter().map(|set| set_name(files, set)).collect();
+    let is = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let mut own: Vec<String> = Vec::new();
+    for (set, name) in sets.iter().zip(&names) {
+        let alone = names.iter().filter(|other| is(other, name)).count() == 1;
+        let name = if alone { name } else { &files[set[0]].folder };
+        // (a file can have the name another set begins with)
+        let free = |name: &String| !own.iter().any(|other| is(other, name));
+        let numbered = (2..).map(|n| format!("{name} ({n})"));
+        let name = std::iter::once(name.clone()).chain(numbered).find(free).unwrap_or_else(|| name.clone());
+        own.push(name);
+    }
+    own
 }
 
 /// What a set's files are called together: how their names begin, else the first one's.
@@ -239,6 +257,19 @@ mod tests {
         let want =
             ["spirit_cost: spirit_cost_25pct", "spirit_cost: spirit_cost_50pct", "spirit_regen: spirit_regen_x2"];
         assert_eq!((&list[..3], &*list[3]), (&want.map(String::from)[..], "spirit_regen: spirit_regen_x5"));
+    }
+
+    #[test]
+    fn sets_that_begin_alike_have_names_of_their_own() {
+        let cost = [("My cost 25.json", "1.a=1 2.a=1"), ("My cost 50.json", "1.a=2 2.a=2")];
+        let regen = [("My regen.json", "1.b=1"), ("My speed.json", "1.b=2")];
+        let jump = [("My jump.json", "1.c=1"), ("My leap.json", "1.c=2")];
+        let sets: std::collections::BTreeSet<String> = parts(&[cost, regen, jump].concat())
+            .1
+            .iter()
+            .map(|part| part.split_once(": ").unwrap().0.to_owned())
+            .collect();
+        assert_eq!(sets.into_iter().collect::<Vec<_>>(), ["My cost", "My jump", "My regen"]);
     }
 
     #[test]

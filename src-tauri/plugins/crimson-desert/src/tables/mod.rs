@@ -61,8 +61,15 @@ type Made = std::result::Result<(), String>;
 #[derive(Default)]
 struct Missing(RefCell<HashMap<String, ByKey>>);
 
-/// By the record's key: the table it was for, and why it couldn't be added.
-type ByKey = HashMap<u64, (String, String)>;
+/// By the record's key: the changes that couldn't add it. (A mod may try again in another way: from another record.)
+type ByKey = HashMap<u64, Vec<Failed>>;
+
+/// A change that couldn't add its record: the table it was for, the change, and why.
+struct Failed {
+    table: String,
+    change: Value,
+    why: String,
+}
 
 /// Lower keys aren't looked for in what a change says: they could as well be an amount.
 const TELLING: u64 = 1000;
@@ -72,15 +79,31 @@ impl Missing {
     fn note(&self, from: &str, table: &str, change: &Value, why: &str) {
         if let Some(key) = added(change).filter(|key| *key >= TELLING) {
             let mut all = self.0.borrow_mut();
-            all.entry(from.to_owned()).or_default().entry(key).or_insert_with(|| (table.to_owned(), why.to_owned()));
+            let of_it = all.entry(from.to_owned()).or_default().entry(key).or_default();
+            if !of_it.iter().any(|failed| failed.table == table && failed.change == *change) {
+                of_it.push(Failed { table: table.to_owned(), change: change.clone(), why: why.to_owned() });
+            }
         }
     }
 
-    /// Why the record `change` of the mod `from` adds to `table` can't be, when that is known already.
+    /// `change` of the mod `from` was made in `table`: a record it adds is there now, whatever failed before.
+    fn made(&self, from: &str, table: &str, change: &Value) {
+        let Some(key) = added(change) else { return };
+        if let Some(keys) = self.0.borrow_mut().get_mut(from) {
+            if let Some(of_it) = keys.get_mut(&key) {
+                of_it.retain(|failed| failed.table != table);
+                if of_it.is_empty() {
+                    keys.remove(&key);
+                }
+            }
+        }
+    }
+
+    /// Why `change` of the mod `from` can't add its record to `table`, when that is known already.
     fn refused(&self, from: &str, table: &str, change: &Value) -> Option<String> {
         let all = self.0.borrow();
-        let (of, why) = all.get(from)?.get(&added(change)?)?;
-        (of == table).then(|| why.clone())
+        let of_it = all.get(from)?.get(&added(change)?)?;
+        of_it.iter().find(|failed| failed.table == table && failed.change == *change).map(|failed| failed.why.clone())
     }
 
     /// The missing record that `change` of the mod `from` names in what it puts into the game.
@@ -146,7 +169,13 @@ impl Changes<'_> {
                     let why = match stopped {
                         Some(Stopped::Needs(key)) => Some(format!("it needs {key}, which can't be added")),
                         Some(Stopped::Refused(why)) => Some(why),
-                        None => tried.next().and_then(Made::err),
+                        None => {
+                            let outcome = tried.next();
+                            if matches!(outcome, Some(Ok(()))) {
+                                self.missing.made(change.from, &self.name, each);
+                            }
+                            outcome.and_then(Made::err)
+                        }
                     };
                     let Some(why) = why else { continue };
                     if needs {
@@ -554,6 +583,31 @@ mod tests {
             notes,
             ["One: a.json: 2 of its 4 changes to shops can't be made (the first: it needs 5000, which can't be added)"]
         );
+    }
+
+    #[test]
+    fn a_record_added_in_another_way_isnt_missing() {
+        let clone = |source: u64| serde_json::json!({"op": "clone_record", "source_key": source, "new_key": 5000});
+        let json = serde_json::json!({"targets": [{"file": "items", "intents": [
+            clone(1), {"op": "set", "key": 3, "field": "gives", "new": 5000}, clone(2),
+            {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
+        let change = Change { from: "One", file: "a.json", target: "items".into(), json: Rc::new(json) };
+        let missing = Missing::default();
+        let changes = Changes { of: vec![&change], name: "items".into(), missing: &missing };
+        for _again in 0..2 {
+            let (mut notes, mut made) = (Vec::new(), Vec::new());
+            changes.make(&mut notes, |by, each| {
+                if each["source_key"] == 1 {
+                    missing.note(by.from, "items", each, "there is no 1");
+                    return Err("there is no 1".into());
+                }
+                made.push(each["source_key"].as_u64().or(each["key"].as_u64()).unwrap_or_default());
+                Ok(())
+            });
+            assert_eq!(made, [2, 4], "the second way is tried, and what comes after it finds the record");
+            assert_eq!(changes.in_need(), 0);
+            assert_eq!(notes.len(), 1, "{notes:?}");
+        }
     }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).
