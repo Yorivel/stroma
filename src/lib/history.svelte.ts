@@ -1,29 +1,61 @@
 /**
  * Histories, as VS Code keeps them:
- * - {@link TabHistory}: back and forward through the editor tabs shown (the title bar's arrows): every tab shown is
- *   recorded; going back or forward skips tabs that have been closed since.
+ * - {@link TabHistory}: back and forward through the editor tabs shown and the mods shown beside them (the title bar's
+ *   arrows): going back or forward skips tabs that have been closed since, and mods that are gone.
  * - {@link InputHistory}: what was typed into an input, walked with Up / Down (base/common/history.ts
  *   HistoryNavigator, base/browser/ui/inputbox/inputBox.ts HistoryInputBox); {@link findHistory} is the find box's.
  */
 import { untrack } from 'svelte';
 
+/** A place of the workbench: the tab shown, and the mod in the Mod view beside it ('': none; null: not known yet, its
+ *  game is still being read). */
+export interface Place {
+  tab: string;
+  mod: string | null;
+}
+
 export class TabHistory {
-  #visited = $state<string[]>([]);
+  /** `passing`: a mod that only showed because the selection went by it. */
+  #visited = $state.raw<(Place & { passing: boolean })[]>([]);
   #at = $state(0);
 
-  /** Records that tab `id` is shown (nothing when it is the one recorded last, as after going back to it). */
-  visit(id: string): void {
+  /** Records the place shown (nothing when it is the one recorded last, as after going back to it). Of the mods the
+   *  selection passes (`passing`) only the last is kept; closing the Mod view (no mod any more, the tab the same) takes the
+   *  mods out: going back is among the tabs again. */
+  visit({ tab, mod }: Place, passing = false): void {
     untrack(() => {
-      if (!id || this.#visited[this.#at] === id) return;
-      this.#visited = [...this.#visited.slice(0, this.#at + 1), id];
+      if (!tab) return;
+      const now = this.#visited[this.#at];
+      // (another tab, the mod still the one shown before: it wasn't picked there, so the one picked there takes its place)
+      const place = { tab, mod, passing: passing || (now?.tab !== tab && now?.mod === mod) };
+      if (now?.tab === tab) {
+        if (mod === null || mod === now.mod) return;
+        if (now.mod === null || (passing && now.passing))
+          return void (this.#visited = this.#visited.with(this.#at, place));
+        if (!mod) return this.#change((p) => ({ ...p, mod: '' }));
+      }
+      this.#visited = [...this.#visited.slice(0, this.#at + 1), place];
       this.#at = this.#visited.length - 1;
     });
   }
 
-  /** The tab one step back (-1) or forward (1) that is still open, made the current step; null when there is none. */
-  step(direction: -1 | 1, isOpen: (id: string) => boolean): string | null {
+  /** A mod goes by another name. */
+  rename(mod: string, now: string): void {
+    untrack(() => this.#change((p) => (p.mod === mod ? { ...p, mod: now } : p)));
+  }
+
+  /** Changes every place; those that are the same as the one before them then are one. */
+  #change(to: (place: Place & { passing: boolean }) => Place & { passing: boolean }) {
+    const places = this.#visited.map(to);
+    const same = (i: number) => i > 0 && places[i].tab === places[i - 1].tab && places[i].mod === places[i - 1].mod;
+    this.#at -= places.filter((_, i) => i <= this.#at && same(i)).length;
+    this.#visited = places.filter((_, i) => !same(i));
+  }
+
+  /** The place one step back (-1) or forward (1) that is still there, made the current step; null when there is none. */
+  step(direction: -1 | 1, isThere: (place: Place) => boolean): Place | null {
     for (let i = this.#at + direction; i >= 0 && i < this.#visited.length; i += direction) {
-      if (isOpen(this.#visited[i])) {
+      if (isThere(this.#visited[i])) {
         this.#at = i;
         return this.#visited[i];
       }
@@ -31,10 +63,10 @@ export class TabHistory {
     return null;
   }
 
-  /** Whether going back (-1) or forward (1) would find an open tab. */
-  can(direction: -1 | 1, isOpen: (id: string) => boolean): boolean {
+  /** Whether going back (-1) or forward (1) would find a place. */
+  can(direction: -1 | 1, isThere: (place: Place) => boolean): boolean {
     const steps = direction < 0 ? this.#visited.slice(0, this.#at) : this.#visited.slice(this.#at + 1);
-    return steps.some(isOpen);
+    return steps.some(isThere);
   }
 }
 

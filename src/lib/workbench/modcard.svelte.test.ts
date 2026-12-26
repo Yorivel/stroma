@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const asked = vi.hoisted(() => ({ choice: null as number | null }));
+vi.mock('#lib/tauri.ts', () => ({ choose: async () => asked.choice, confirm: async () => true }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => null }));
+vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
+
+import { ModCard, type ModCardHost } from './modcard.svelte';
+import { FileClip } from './modwindow.svelte';
+import type { Tools } from './tools.svelte';
+import type { Entry, GameView } from '#lib/types.ts';
+
+const mod = (name: string, nexusId?: number) =>
+  ({ name, nexusId, isSeparator: false, enabled: true }) as unknown as Entry;
+const [alpha, beta] = [mod('Alpha', 1), mod('Beta')];
+const game = (id: string, ...entries: Entry[]) =>
+  ({ game: { id, profile: 'Default' }, entries }) as unknown as GameView;
+
+function card(visible = false) {
+  const state = $state({ visible, current: game('lib/Alba', alpha, beta) });
+  const host: ModCardHost = {
+    call: async <T>() => null as T,
+    notify: () => {},
+    get current() {
+      return state.current;
+    },
+    ask: () => {},
+    get visible() {
+      return state.visible;
+    },
+    open: async () => void ((state.visible = true), (c.opened = true)),
+    running: false,
+    edit: async () => null,
+    unsavedTab: () => false,
+    tools: {} as Tools,
+    opened: () => {},
+    openText: () => {},
+  };
+  const c: ModCard = new ModCard(host, new FileClip());
+  /** What the workbench's effect does. */
+  const show = async (e: Entry) => (await c.show(e), c.turn());
+  return { c, state, show };
+}
+
+describe('ModCard', () => {
+  it('opens only when asked for, then follows the selection', async () => {
+    const { c, show } = card();
+    await c.follow(alpha);
+    expect(c.mod).toBeUndefined();
+    await show(alpha);
+    expect([c.mod?.name, c.passing]).toEqual(['Alpha', false]);
+    await c.follow(beta);
+    expect([c.mod?.name, c.passing]).toEqual(['Beta', true]);
+  });
+
+  it('keeps a mod for each game, and its name when it is renamed', async () => {
+    const { c, state, show } = card();
+    await show(alpha);
+    state.current = game('lib/Other', mod('Alpha'));
+    expect([c.name, c.place]).toEqual([undefined, '']);
+    state.current = game('lib/Alba', mod('Omega'));
+    expect([c.name, c.mod]).toEqual(['Alpha', undefined]);
+    c.rename('lib/Other', 'Alpha', 'Omega');
+    expect(c.mod).toBeUndefined();
+    c.rename('lib/Alba', 'Alpha', 'Omega');
+    expect(c.mod?.name).toBe('Omega');
+  });
+
+  it('keeps the tab chosen, also past a mod that has no such tab', async () => {
+    const { c, show } = card();
+    await show(alpha);
+    c.tab = 'nexus';
+    await show(beta);
+    expect(c.tab).toBe('conflicts');
+    await show(alpha);
+    expect(c.tab).toBe('nexus');
+  });
+
+  it('stays at a mod whose notes could not be saved until the user gives them up', async () => {
+    const { c, show } = card();
+    await show(alpha);
+    c.area.view = { saveAll: async () => true, saveNotes: async () => false, openNext: () => {} };
+    asked.choice = null;
+    await c.follow(beta);
+    expect(c.mod?.name).toBe('Alpha');
+    asked.choice = 1;
+    await c.follow(beta);
+    expect(c.mod?.name).toBe('Beta');
+  });
+
+  it('goes back to a place of the history, and knows when its mod is gone', async () => {
+    const { c, show } = card();
+    await show(alpha);
+    const { place } = c;
+    await show(beta);
+    c.put(place);
+    expect(c.mod?.name).toBe('Alpha');
+    expect([c.has(place), c.has('lib/Alba|Gone'), c.has('lib/Other|X')]).toEqual([true, false, true]);
+    c.put('');
+    expect(c.name).toBeUndefined();
+  });
+});

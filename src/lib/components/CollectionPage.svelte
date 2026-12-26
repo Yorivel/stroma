@@ -51,7 +51,7 @@
     onfinish,
     changes = null,
     onupdate,
-    onshow,
+    showEntries,
     onopen,
   }: {
     /** What the list knew of it: shown until its details come. */
@@ -86,8 +86,8 @@
     changes?: CollectionChanges | null;
     /** Update: the latest applied to the open profile. */
     onupdate?: () => void;
-    /** An installed mod's Show in Mod List (the open profile's list, while it is the collection's game's). */
-    onshow?: (mod: string) => void;
+    /** The menu entries that show an installed mod (the open profile's, while it is the collection's game's). */
+    showEntries?: (mod: string) => MenuEntry[];
     /** A mod opened: its page shows. */
     onopen: (m: CollectionMember) => void;
   } = $props();
@@ -136,9 +136,11 @@
     return [
       { label: 'Open', keybinding: 'Enter', disabled: !canInstall && !url, run: () => open(m) },
       'separator',
-      s.kind === 'installed'
-        ? { label: 'Show in Mod List', disabled: !canInstall || !onshow, run: () => onshow?.(s.name) }
-        : { label: getButton(s), disabled: !canInstall, run: () => onget(m) },
+      ...(s.kind !== 'installed'
+        ? [{ label: getButton(s), disabled: !canInstall, run: () => onget(m) }]
+        : canInstall && showEntries
+          ? showEntries(s.name)
+          : [{ label: 'Show Mod', disabled: true, run: () => {} }]),
       'separator',
       { label: 'Open on Nexus Mods', disabled: !url, run: () => url && onlink(url) },
       { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },

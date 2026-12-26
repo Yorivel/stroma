@@ -33,7 +33,8 @@ export interface BrowseHost extends Workbench {
   showDetails(): void;
   /** Whether the right card's mod details show (then they follow the selected card). */
   readonly detailsShown: boolean;
-  showInModList(name: string): void;
+  /** Shows a mod: beside the open tab, or in the mod list when that is the open tab. */
+  showMod(name: string): void;
 }
 
 export const SHOWS: { id: BrowseShow; label: string }[] = [
@@ -426,7 +427,7 @@ export class NexusBrowse {
     this.#host.showDetails();
   }
 
-  /** What a card's button does: Update; Show in Mod List when installed; Install (one main file) or Browse (several,
+  /** What a card's button does: Update; Show Mod when installed; Install (one main file) or Browse (several,
    *  or not known yet: its files show in the right card). */
   action(card: BrowseCard): 'update' | 'show' | 'install' | 'browse' {
     if (card.update) return 'update';
@@ -456,7 +457,7 @@ export class NexusBrowse {
         return;
       }
       case 'show':
-        return host.showInModList(card.installed[0]);
+        return host.showMod(card.installed[0]);
       case 'install':
         return void downloads.getMod(card.modId);
       default:

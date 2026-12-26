@@ -36,6 +36,19 @@ export interface ModWindowHost extends Workbench {
   opened(mod: Entry | null): void;
   /** Previous or Next went to a mod: the list follows. */
   went(mod: Entry): void;
+  /** Where a text file opens, when not in the window's own Text Files tab. */
+  openText?(mod: string, path: string): void;
+}
+
+/** What was cut or copied: one for every place a mod's files show. */
+export class FileClip {
+  /** What was cut or copied, of the game `game`. */
+  clip = $state.raw<(CutOrCopied & { game: string }) | null>(null);
+  /** The files copied in Windows, when they were last looked at (core: `copied_files`): `at` counts what was put on the
+   *  clipboard. */
+  copied = $state.raw<{ paths: string[]; at: number }>({ paths: [], at: 0 });
+  /** That count at the last Cut or Copy here: files copied in Windows since then are the ones Paste means. */
+  takenAt = $state(0);
 }
 
 const fileName = (path: string) => baseName(shownPath(path));
@@ -107,21 +120,23 @@ export class ModWindowArea {
   /** The name being typed, and what is typed. */
   naming = $state.raw<Naming | null>(null);
   typed = $state('');
-  /** What was cut or copied, of the game `game`. */
-  clip = $state.raw<(CutOrCopied & { game: string }) | null>(null);
-  /** The files copied in Windows, when they were last looked at (core: `copied_files`): `at` counts what was put on the
-   *  clipboard. */
-  #copied = $state.raw<{ paths: string[]; at: number }>({ paths: [], at: 0 });
-  /** That count at the last Cut or Copy here: files copied in Windows since then are the ones Paste means. */
-  #takenAt = $state(0);
+  #clipboard: FileClip;
   /** The last file that went by another name (null: it is gone), for the text open in the window. */
   lastMove = $state.raw<(path: string) => string | null>((path) => path);
   /** A file made here that opens as text once the window's files have it. */
   #made: string | null = null;
   #host: ModWindowHost;
 
-  constructor(host: ModWindowHost) {
+  constructor(host: ModWindowHost, clipboard = new FileClip()) {
     this.#host = host;
+    this.#clipboard = clipboard;
+  }
+
+  get clip() {
+    return this.#clipboard.clip;
+  }
+  set clip(clip) {
+    this.#clipboard.clip = clip;
   }
 
   /** The window is open. */
@@ -143,14 +158,19 @@ export class ModWindowArea {
       if (this.open.name === name) return void (this.open.tab = tab);
       if (!(await this.canLeave())) return;
     }
-    this.open = { name, tab, file: null };
+    this.turnTo(mod, tab);
+    this.#host.show();
+    void this.lookAtClipboard();
+  }
+
+  /** Starts over with `mod` (null: Game Output): what was open has been left. */
+  turnTo(mod: Entry | null, tab: ModWindowTab) {
+    this.open = { name: mod?.name ?? null, tab, file: null };
     this.files = READING;
     this.unsaved = [];
     this.naming = null;
     this.#made = null;
     this.#host.opened(mod);
-    this.#host.show();
-    void this.lookAtClipboard();
   }
 
   /** Where the open mod is among `shown`, the mods as the list shows them (those of the profile when it isn't in there),
@@ -176,7 +196,8 @@ export class ModWindowArea {
     void [this.saved, this.#again];
     const { name } = this.open;
     if (name !== null && !this.mod) return void host.hide();
-    if (this.open.tab === 'notes') return;
+    // (Game Output's header counts them on every tab)
+    if (name !== null && !['files', 'text'].includes(this.open.tab)) return;
     let gone = false;
     const { id: game } = host.current.game;
     const again = () => {
@@ -197,8 +218,15 @@ export class ModWindowArea {
     const file = made && valueOf(this.files)?.find((f) => !f.dir && shownPath(f.path).toLowerCase() === made)?.path;
     if (!file) return;
     this.#made = null;
-    if (this.open.tab === 'files') this.open = { ...this.open, tab: 'text', file };
+    if (this.open.tab === 'files') this.openText(file);
   }
+
+  /** Opens a text file of the mod: in the Text Files tab, or where the host has them. */
+  openText = (path: string) => {
+    const { name } = this.open;
+    if (name !== null && this.#host.openText) this.#host.openText(name, path);
+    else this.open = { ...this.open, tab: 'text', file: path };
+  };
 
   /** Reads the files again: something was done to them that the core doesn't tell. */
   readAgain = () => void (this.#again += 1);
@@ -321,21 +349,26 @@ export class ModWindowArea {
     const { name } = this.open;
     const game = this.#host.current?.game.id;
     if (name && game && files.length) this.clip = { game, source: name, paths: inOrder(files), cut };
-    void this.lookAtClipboard().then(() => (this.#takenAt = this.#copied.at));
+    void this.lookAtClipboard().then(() => (this.#clipboard.takenAt = this.#clipboard.copied.at));
   }
 
   /** Looks whether files were copied in Windows: as the window opens, and whenever Stroma's gets the focus back. */
   lookAtClipboard = async () => {
     if (!this.#host.shown) return;
     try {
-      this.#copied = (await invoke<{ paths: string[]; at: number } | null>('copied_files')) ?? { paths: [], at: 0 };
+      this.#clipboard.copied = (await invoke<{ paths: string[]; at: number } | null>('copied_files')) ?? {
+        paths: [],
+        at: 0,
+      };
     } catch (e) {
       log.warn(`Windows' clipboard: ${e}`);
     }
   };
   /** Whether Paste means the files copied in Windows: nothing was cut or copied here since. */
   get #fromWindows(): boolean {
-    return this.#copied.paths.length > 0 && (!this.clip || this.#copied.at !== this.#takenAt);
+    return (
+      this.#clipboard.copied.paths.length > 0 && (!this.clip || this.#clipboard.copied.at !== this.#clipboard.takenAt)
+    );
   }
   /** Whether what was cut or copied can go into this mod. */
   get canPaste(): boolean {
@@ -355,7 +388,7 @@ export class ModWindowArea {
     if (!this.canPaste || name === null) return null;
     let into = row ? (row.file.dir ? row.file.path : folderOf(row.file.path)) : '';
     if (this.#fromWindows) {
-      const { paths } = this.#copied;
+      const { paths } = this.#clipboard.copied;
       // (asked: what was copied outside isn't seen here, fileActions.ts "explorer.confirmPasteNative")
       const sure = await confirm(
         paths.length > 1
@@ -573,10 +606,7 @@ export class ModWindowArea {
           ]
         : []),
       ...(text && one
-        ? [
-            { label: 'Edit', keybinding: 'Enter', run: () => (this.open = { ...open, tab: 'text', file: path }) },
-            'separator' as const,
-          ]
+        ? [{ label: 'Edit', keybinding: 'Enter', run: () => this.openText(path) }, 'separator' as const]
         : []),
       ...(open.name === null
         ? this.outputEntries(files.map((f) => f.path))

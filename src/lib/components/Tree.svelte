@@ -33,6 +33,7 @@
     menu,
     onopen,
     onpick,
+    onactive,
     onkey,
     multiple = false,
     onaction,
@@ -56,6 +57,8 @@
     onopen: (row: Row) => void;
     /** A click on a row that doesn't fold. */
     onpick?: (row: Row) => void;
+    /** The user went to a row, by a click or the keys. */
+    onactive?: (row: Row) => void;
     /** A key the tree has no use for, on the focused row: whether it was used. */
     onkey?: (e: KeyboardEvent, row: Row, selected: Row[]) => boolean;
     /** Several rows can be selected. */
@@ -103,6 +106,7 @@
     multiple: () => multiple,
     page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
     onopen: (key) => onopen(rowOf(key)!),
+    onmoved: (key) => onactive?.(rowOf(key)!),
     place: () => place,
     reveal(index) {
       if (!scroller) return;

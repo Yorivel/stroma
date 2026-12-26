@@ -52,6 +52,8 @@ export interface ModListHost extends Workbench {
   /** Fold All / Unfold All. */
   foldEntries(): MenuEntry[];
   openModWindow(mod: Entry | null, tab?: ModWindowTab): void;
+  /** Shows a mod beside the list. */
+  openToSide(mod: Entry): void;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
   /** "Show in Game Log": what the game's last run did with a mod; empty when the game has no log. */
@@ -146,6 +148,7 @@ export class ModListActions {
         ? []
         : [
             { label: 'Open', keybinding: 'Enter', run: () => host.openModWindow(at) },
+            { label: 'Open to the Side', keybinding: 'Ctrl+Enter', run: () => host.openToSide(at) },
             { label: 'Edit Notes', run: () => host.openModWindow(at, 'notes') },
             ...(at.brokenRecord ? [{ label: 'Open Mod.toml', run: () => host.openRecord(at) }] : []),
             'separator' as const,

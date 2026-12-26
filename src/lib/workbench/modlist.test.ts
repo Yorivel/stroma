@@ -68,6 +68,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     command: (id) => ({ label: id, run: () => {} }),
     foldEntries: () => [{ label: 'Fold All', run: () => {} }],
     openModWindow: () => {},
+    openToSide: () => {},
     choosePage: () => {},
     conflictEntries: () => [],
     logEntries: () => [],
@@ -99,10 +100,16 @@ describe('ModListActions', () => {
       'Reveal in File Explorer',
     ]);
     const broken = mod('Broken', { brokenRecord: 'Mod.toml has a mistake' });
-    expect(labels(actions.menu(broken, [broken])).slice(0, 3)).toEqual(['Open', 'Edit Notes', 'Open Mod.toml']);
+    expect(labels(actions.menu(broken, [broken])).slice(0, 4)).toEqual([
+      'Open',
+      'Open to the Side',
+      'Edit Notes',
+      'Open Mod.toml',
+    ]);
     const alpha = mod('Alpha');
     expect(labels(actions.menu(alpha, [alpha]))).toEqual([
       'Open',
+      'Open to the Side',
       'Edit Notes',
       '-',
       'Disable',

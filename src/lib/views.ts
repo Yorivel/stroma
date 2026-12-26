@@ -31,7 +31,7 @@ const BUILT_IN: Record<string, string[]> = {
 };
 
 /** The views that move, and the part each starts in (its own container, named as it). */
-const MOVABLE: Record<string, Location> = { output: 'panel', download: 'secondary' };
+const MOVABLE: Record<string, Location> = { output: 'panel', download: 'secondary', mod: 'secondary' };
 
 export const isBuiltIn = (container: string) => container in BUILT_IN;
 /** A side bar container's own sections (titles, in their first order). */

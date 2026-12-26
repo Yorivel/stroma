@@ -45,7 +45,7 @@ function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['
       return open.current;
     },
     ask: () => {},
-    showInModList: (name) => void shown.push(name),
+    showEntries: (name) => [{ label: 'Show Mod', run: () => void shown.push(name) }],
     hasConflicts: (name) => name === 'B',
     compareEntries: (path, mod, others) => others.map((o) => ({ label: `Compare with '${o}'`, run: () => {} })),
     showConflicts: (name) => void shown.push(`conflicts ${name}`),
@@ -116,7 +116,7 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     await Promise.resolve();
     await Promise.resolve();
     const [ini, out] = folder.rows.slice(1, 3);
-    item(folder.menu(ini), 'Show in Mod List')!.run();
+    item(folder.menu(ini), 'Show Mod')!.run();
     item(folder.menu(ini), 'Show Conflicts')!.run();
     item(folder.menu(ini), 'Hide in Mod')!.run();
     await Promise.resolve();
@@ -131,7 +131,7 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
       [null, 'data\\out.log'],
     ]);
     expect(item(folder.menu(ini), 'Open')).toBeDefined();
-    expect(item(folder.menu(folder.rows.at(-1)!), 'Show in Mod List')).toBeUndefined();
+    expect(item(folder.menu(folder.rows.at(-1)!), 'Show Mod')).toBeUndefined();
   });
 
   it('finds the row of a mod’s file, and none for another mod’s at that place', async () => {

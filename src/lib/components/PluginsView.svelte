@@ -22,6 +22,7 @@
     ontoggle,
     onmove,
     onopen,
+    onactive,
     onkey,
     place,
   }: {
@@ -39,6 +40,8 @@
     onmove: (names: string[], above: string | null) => void;
     /** Enter or a double click on a plugin. */
     onopen: (row: PluginRow) => void;
+    /** The user went to a row. */
+    onactive: (row: PluginRow) => void;
     /** Another key on a row: whether it was used. */
     onkey: (e: KeyboardEvent, row: PluginRow, picked: PluginRow[]) => boolean;
     /** The name its place is kept under (lib/place.ts). */
@@ -90,6 +93,7 @@
       {place}
       {menu}
       onopen={(row) => row.plugin && onopen(row)}
+      {onactive}
       {onkey}
       oncheck={(row, all) => !locked && row.plugin && !row.plugin.fixed && ontoggle(names(all), !row.plugin.enabled)}
       drop={{

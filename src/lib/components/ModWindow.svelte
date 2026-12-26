@@ -5,6 +5,8 @@
    * the mod's files as a tree, with an eye on each that hides it from the game. Text Files: those in VS Code's editor
    * (TextFiles.svelte). Conflicts: the files it shares with
    * other enabled mods. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
+   * In the Mod view beside the tabs (`card`, #101) it is narrow, its header as ModPage's, with the mod's place in the list;
+   * its conflicts are by mod, and a text file opens in an editor tab.
    * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
    */
   import LoadState from './LoadState.svelte';
@@ -69,6 +71,8 @@
     conflictMenu,
     onreveal,
     nexus,
+    card,
+    ontext,
   }: {
     /** The mod; null: Game Output. */
     mod: Entry | null;
@@ -84,6 +88,10 @@
     tab: ModWindowTab;
     /** The Nexus Mods tab (NexusTab.svelte), for a mod that has a page there. */
     nexus?: Snippet;
+    /** It is the Mod view: what stands under the header's buttons, and what the Conflicts tab shows when there are any. */
+    card?: { place: Snippet; conflicts: Snippet };
+    /** Opens a text file. */
+    ontext: (path: string) => void;
     /** The text file open in the editor, by its path in the mod. */
     textFile: string | null;
     /** The text files with changes that aren't saved. */
@@ -136,6 +144,8 @@
   let notesEditor = $state<{ save: () => Promise<boolean> }>();
   /** The same for the notes. */
   let noted = $state(false);
+  /** The user picked a tab (as a mod comes into the Mod view, the keyboard stays where it is). */
+  let picked = $state(untrack(() => !card));
   $effect(() => {
     if (tab === 'text') edits = true;
     if (tab === 'notes') noted = true;
@@ -228,10 +238,12 @@
 
   const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
   const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
+  const FILES: [ModWindowTab, string] = ['files', 'Files'];
+  const CONFLICTS: [ModWindowTab, string] = ['conflicts', 'Conflicts'];
   const tabs: [ModWindowTab, string][] = $derived([
-    ['files', 'Files'],
-    ...(mod ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
-    ['conflicts', 'Conflicts'],
+    ...(card ? [CONFLICTS, FILES] : [FILES]),
+    ...(mod && !card ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
+    ...(card ? [] : [CONFLICTS]),
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
@@ -260,7 +272,7 @@
   />
 {/snippet}
 
-<div class="mod-page window">
+<div class={['mod-page window', { card }]}>
   <header>
     {#if page?.pictureUrl && !pictureFailed}
       <img
@@ -316,9 +328,10 @@
           </button>
         {/if}
       </div>
+      {@render card?.place()}
     </div>
   </header>
-  <PageTabs {tabs} bind:value={tab} label={mod ? 'Mod' : 'Game Output'} />
+  <PageTabs {tabs} bind:value={() => tab, (to) => ((picked = true), (tab = to))} label={mod ? 'Mod' : 'Game Output'} />
   {#if edits && files}
     <TextFiles
       bind:this={textFiles}
@@ -349,6 +362,8 @@
           bind:this={notesEditor}
           notes={mod.notes ?? ''}
           active={tab === 'notes'}
+          focuses={picked}
+          leaves={!!card}
           onsave={onnotes}
           {onlink}
         />
@@ -357,7 +372,9 @@
     {#if tab === 'notes'}
       <!-- (kept, above) -->
     {:else if tab === 'conflicts'}
-      {#if shared.length}
+      {#if card && conflicts}
+        {@render card.conflicts()}
+      {:else if shared.length}
         <Tree
           rows={shared}
           folded={foldedConflicts}
@@ -385,15 +402,13 @@
         folded={foldedFiles}
         onfold={(next) => (foldedFiles = next)}
         label="Files"
-        first
+        first={!card}
         multiple
         menu={(row, selected) => (row.key === NEW ? null : fileMenu(row, selected, show))}
         onopen={(row) => {
           if (row.foldable) return;
-          if (mod && isTextFile(shownPath(row.file.path))) {
-            textFile = row.file.path;
-            tab = 'text';
-          } else onreveal(row);
+          if (mod && isTextFile(shownPath(row.file.path))) ontext(row.file.path);
+          else onreveal(row);
         }}
         onkey={rowKey}
         drop={mod && !running ? { moves: (row) => row.key !== NEW, land, put } : undefined}
@@ -447,6 +462,34 @@
   }
   .content.notes {
     padding: 12px 20px 20px;
+  }
+  /* (the Mod view, narrow: the picture across the top, as ModPage's; in a low window all of it scrolls) */
+  .card {
+    overflow: hidden auto;
+  }
+  .card header {
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 20px;
+  }
+  .card .picture {
+    width: 100%;
+    max-width: 480px;
+    height: 104px;
+  }
+  .card .about {
+    width: 100%;
+  }
+  .card h1 {
+    font-size: 20px;
+    line-height: 26px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .card .content {
+    flex-basis: auto;
+    min-height: 200px;
+    height: 0;
   }
   .message {
     margin: 4px 8px;

@@ -17,6 +17,7 @@
     ignored,
     menu,
     onopen,
+    onactive,
     onkey,
     place,
   }: {
@@ -30,6 +31,8 @@
     menu: (row: ConflictRow, picked: ConflictRow[]) => MenuEntry[] | null;
     /** Enter or a double click on a mod's or a file's row. */
     onopen: (row: ConflictRow) => void;
+    /** The user went to a row. */
+    onactive: (row: ConflictRow) => void;
     /** Another key on a row: whether it was used. */
     onkey: (e: KeyboardEvent, row: ConflictRow, picked: ConflictRow[]) => boolean;
     /** The name its place is kept under (lib/place.ts). */
@@ -80,6 +83,7 @@
     {place}
     {menu}
     onopen={(row) => row.depth !== 1 && onopen(row)}
+    {onactive}
     {onkey}
   />
 {/if}

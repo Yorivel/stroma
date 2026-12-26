@@ -5,7 +5,7 @@
    * that the last scan failed); the search; Show (one source at a time), Filter (they combine; hidden mods too) and
    * Sort, each a button with its menu; Rescan. Then the grid. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
-   * Show in Mod List), Details, and its menu (also its right-click menu).
+   * Show Mod), Details, and its menu (also its right-click menu).
    */
   import { untrack } from 'svelte';
   import { finds } from '#lib/finds.ts';
@@ -130,7 +130,7 @@
     install: browse.getLabel,
     browse: 'Browse',
     update: 'Update',
-    show: 'Show in Mod List',
+    show: 'Show Mod',
   });
   /** Why there are no cards: what was asked for hides them all, or there are none. */
   const none = $derived.by(() => {

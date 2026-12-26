@@ -62,9 +62,10 @@ export interface DownloadsHost extends Workbench {
   readonly operations: Operations;
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
-  showInModList(name: string): void;
-  /** Opens a profile's list with these mods selected. */
-  showMods(target: Target, names: string[]): void;
+  /** The menu entries that show a mod: beside the open tab, and in the mod list. */
+  showEntries(name: string): MenuEntry[];
+  /** The button that shows the mods just installed in `target`. */
+  showInstalled(target: Target, names: string[]): { label: string; run: () => void };
   /** The Downloads view, where each update has its button. */
   showUpdates(): void;
   /** The name the Nexus Mods tab's cards have for a page of `game`. */
@@ -786,8 +787,7 @@ export class Downloads {
     );
     if (updated.length)
       host.notify('info', `Updated ${updated.length === 1 ? `'${updated[0]}'` : `${updated.length} mods`}.`, '', {
-        label: 'Show in Mod List',
-        run: () => host.showMods(target, updated),
+        ...host.showInstalled(target, updated),
       });
     if (!failed.length) return;
     const told = failed.slice(0, 5).map((f) => f.why);
@@ -980,7 +980,7 @@ export class Downloads {
           : []),
       ...(checked ? [...host.updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
       ...this.pageEntries(id, d.installed[0]?.version ?? null),
-      ...(mod ? [{ label: 'Show in Mod List', run: () => host.showInModList(mod) }] : []),
+      ...(mod ? host.showEntries(mod) : []),
       ...(d.archives.length
         ? [
             {

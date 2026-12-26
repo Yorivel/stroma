@@ -39,6 +39,7 @@
     menu,
     more,
     onopen,
+    onactive,
     onkey,
     place,
   }: {
@@ -61,8 +62,10 @@
     menu: (row: ConflictPageRow, picked: ConflictPageRow[]) => MenuEntry[] | null;
     /** More Actions: what is done to the rules as a whole. */
     more: () => MenuEntry[];
-    /** Enter or a double click on a rule or a file. */
+    /** Enter or a double click on a rule, two mods or a file. */
     onopen: (row: ConflictPageRow) => void;
+    /** The user went to a row. */
+    onactive: (row: ConflictPageRow) => void;
     onkey: (e: KeyboardEvent, row: ConflictPageRow, picked: ConflictPageRow[]) => boolean;
     /** The name its place is kept under (lib/place.ts). */
     place: string;
@@ -182,7 +185,8 @@
         multiple
         {place}
         {menu}
-        onopen={(row) => !row.foldable && onopen(row)}
+        onopen={(row) => (row.pair || !row.foldable) && onopen(row)}
+        {onactive}
         {onkey}
       />
     </div>

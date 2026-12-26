@@ -134,6 +134,8 @@
     onrules,
     onupdate,
     onopen,
+    onside,
+    onactive,
     output,
     outputMenu,
     ondeleteoutput,
@@ -195,6 +197,10 @@
     onupdate: (entry: Entry) => void;
     /** A mod's window (null: Game Output's), at a tab. */
     onopen: (mod: Entry | null, tab: ModWindowTab) => void;
+    /** Ctrl+Enter: a mod beside the list. */
+    onside: (mod: Entry) => void;
+    /** The user went to a mod. */
+    onactive: (mod: Entry) => void;
     /** How many files Game Output holds (none: no row), and its row's menu. */
     output: number;
     outputMenu: () => MenuEntry[];
@@ -362,6 +368,11 @@
     showsAvailable ? [] : rows.flatMap((r) => (r.part || r.entry.isSeparator || r.key === OUTPUT_KEY ? [] : [r.entry]));
   /** Makes mod `name` the active row; the keyboard stays where it is. */
   export const activate = (name: string) => show(name, false);
+  /** The active row's mod. */
+  export const activeMod = (): Entry | undefined => {
+    const row = rowOf(list.focused);
+    return row && isListed(row) && !row.entry.isSeparator && row.entry !== OUTPUT ? row.entry : undefined;
+  };
   /** Whether separator `name` is folded. */
   export const isFolded = (name: string) => !filtering && !!collapsed[name];
   /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). `said`: what a
@@ -478,6 +489,10 @@
     page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
     reveal: revealRow,
     onopen: (key) => open(rowOf(key)!),
+    onmoved(key) {
+      const row = rowOf(key);
+      if (row && isListed(row) && !row.entry.isSeparator && row.entry !== OUTPUT) onactive(row.entry);
+    },
     place: () => place,
   });
   const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
@@ -839,6 +854,7 @@
     else if (press === 'delete' && picked) ondelete(picked);
     else if (press === 'delete' && isOutput) ondeleteoutput();
     else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
+    else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onside(own);
     else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
     else if ((press === 'alt+up' || press === 'alt+down') && picked) {
       if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);

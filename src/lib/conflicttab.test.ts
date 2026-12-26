@@ -3,6 +3,7 @@ import {
   againstInWords,
   conflictPage,
   lostInWords,
+  modPairs,
   pairsOf,
   rulesAgainst,
   rulesLost,
@@ -55,6 +56,13 @@ describe('the Conflicts tab', () => {
     expect(page.rows[2].aside).toBe('by a rule (data)');
     expect(page.rows[0].files?.().map((r) => r.mod)).toEqual(['C', 'C']);
     expect(page.rows[5].pair?.folder).toBeUndefined();
+  });
+
+  it("shows one mod's by the other mod, those it loses to first", () => {
+    const rows = modPairs(pairsOf(conflicts), 'A', { 'p:A|C': true });
+    expect(shown(rows)).toEqual(['Loses to B 1', ' x.ini', 'Wins over C 2']);
+    expect(rows.map((r) => r.pair && `${r.pair.winner} ${r.pair.loser}`)).toEqual(['B A', undefined, 'A C']);
+    expect(modPairs(pairsOf(conflicts), 'D', {})).toEqual([]);
   });
 
   it('shows what is searched, opened, or only what rules decide', () => {

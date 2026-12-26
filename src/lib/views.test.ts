@@ -11,12 +11,12 @@ import {
 } from './views';
 
 describe('the view layout', () => {
-  it('starts with Output in the panel and the download page in the secondary side bar', () => {
+  it('starts with Output in the panel and the pages of a download and a mod in the secondary side bar', () => {
     const l = defaultLayout();
     expect(l.order).toEqual({
       sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'plugins', 'saves', 'tools', 'collections'],
       panel: ['output'],
-      secondary: ['download'],
+      secondary: ['download', 'mod'],
     });
     expect(containerOf(l, 'output')).toBe('output');
     expect(locationOf(l, 'download')).toBe('secondary');
@@ -25,7 +25,7 @@ describe('the view layout', () => {
   it('merges a container into another: its views join, before or after a pane, and it is gone', () => {
     let l = moveViews(defaultLayout(), ['download'], 'output', 'output', true);
     expect(l.views.output).toEqual(['download', 'output']);
-    expect(l.order.secondary).toEqual([]);
+    expect(l.order.secondary).toEqual(['mod']);
     expect(l.views.download).toBeUndefined();
     l = moveViews(defaultLayout(), ['download'], 'output', 'output', false);
     expect(l.views.output).toEqual(['output', 'download']);
@@ -81,7 +81,7 @@ describe('the view layout', () => {
 
   it('moves a view that is alone in its container by moving the container', () => {
     const l = newContainer(defaultLayout(), 'output', 'secondary', 'download', true);
-    expect(l.order.secondary).toEqual(['output', 'download']);
+    expect(l.order.secondary).toEqual(['output', 'download', 'mod']);
     expect(l.views.output).toEqual(['output']);
   });
 
@@ -93,7 +93,7 @@ describe('the view layout', () => {
     expect(l.order).toEqual({
       sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'plugins', 'saves', 'tools', 'collections'],
       panel: ['output'],
-      secondary: [],
+      secondary: ['mod'],
     });
     expect(l.views.output).toEqual(['output', 'download']);
     // (sections of before, as Tracked: gone, #87)

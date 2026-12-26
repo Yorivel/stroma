@@ -49,7 +49,10 @@ function host(answers: Record<string, unknown> = {}, running = false) {
       notify: (_severity, message) => void log.push(`error: ${message}`),
       showOutput: () => {},
     }),
-    showMods: (t, names) => void log.push(`show ${t.game}|${t.profile} ${names.join(', ')}`),
+    showInstalled: (t, names) => ({
+      label: 'Show Mod',
+      run: () => void log.push(`show ${t.game}|${t.profile} ${names.join(', ')}`),
+    }),
     showSaves: (t) => void log.push(`saves of ${t.profile}`),
     newMods: (names) => void log.push(`new ${names.join(', ')}`),
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
@@ -141,7 +144,7 @@ describe('Installing', () => {
     h.notify = (_severity, _message, _suggestion, actions) => void buttons.push(...[actions ?? []].flat());
     await new Installing(h).install(['a.zip', 'b.zip', 'c.zip']);
     expect(log).toContain('new A, B'); // (C took its old version's place)
-    expect(buttons.map((b) => b.label)).toEqual(["Enable 'A'", 'Show in Mod List']);
+    expect(buttons.map((b) => b.label)).toEqual(["Enable 'A'", 'Show Mod']);
     for (const b of buttons) b.run();
     expect(log.slice(-2)).toEqual([
       'Alba|Default set_mod_enabled {"names":["A"],"enabled":true}',

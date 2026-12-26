@@ -15,7 +15,10 @@ export interface PluginsHost extends Workbench {
   /** Why nothing can be changed now. */
   readonly locked: string | undefined;
   /** The mod's row in the mod list. */
-  showInModList(name: string): void;
+  /** Shows a mod: beside the open tab, or in the mod list when that is the open tab. */
+  showMod(name: string): void;
+  /** The menu entries that show a mod: beside the open tab, and in the mod list (`key`: the first's shortcut). */
+  showEntries(name: string, key?: string): MenuEntry[];
   copyText(text: string): void;
   /** Whether a mod of that name can be shown there (Game Output can't). */
   isMod(name: string): boolean;
@@ -81,7 +84,7 @@ export class Plugins {
 
   open = (row: PluginRow) => {
     const owner = row.plugin?.owner;
-    if (owner && this.#host.isMod(owner)) this.#host.showInModList(owner);
+    if (owner && this.#host.isMod(owner)) this.#host.showMod(owner);
   };
 
   #reveal(plugin: PluginFile) {
@@ -179,9 +182,7 @@ export class Plugins {
       { label: 'Move to Top', disabled: !!locked || !up, run: () => this.move(names, first?.name ?? null) },
       { label: 'Move to Bottom', disabled: !!locked || !down, run: () => this.move(names, null) },
       'separator',
-      ...(!all && owner && this.#host.isMod(owner)
-        ? [{ label: 'Show in Mod List', keybinding: 'Enter', run: () => this.#host.showInModList(owner) }]
-        : []),
+      ...(!all && owner && this.#host.isMod(owner) ? this.#host.showEntries(owner, 'Enter') : []),
       ...(!all && owner
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.#reveal(plugin) }]
         : []),

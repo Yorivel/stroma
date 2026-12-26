@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InputHistory } from './history.svelte';
+import { InputHistory, TabHistory, type Place } from './history.svelte';
 
 describe('InputHistory (VS Code HistoryInputBox)', () => {
   it('walks back to the oldest and stays there, then forward to an empty input', () => {
@@ -56,5 +56,62 @@ describe('InputHistory (VS Code HistoryInputBox)', () => {
     h.add('c');
     expect(changes).toBe(1);
     expect(h.values()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('TabHistory (the tabs, and the mods beside them)', () => {
+  const there = () => true;
+  const back = (h: TabHistory) => {
+    const place = h.step(-1, there);
+    return place && `${place.tab} ${place.mod}`;
+  };
+  const visited = (...places: [string, string | null, boolean?][]) => {
+    const h = new TabHistory();
+    for (const [tab, mod, passing] of places) h.visit({ tab, mod }, passing);
+    return h;
+  };
+
+  it('goes back through the mods shown beside a tab, then to how it was without one', () => {
+    const h = visited(['list', ''], ['conflicts', ''], ['conflicts', 'A'], ['conflicts', 'B']);
+    expect([back(h), back(h), back(h), back(h)]).toEqual(['conflicts A', 'conflicts ', 'list ', null]);
+    expect(h.step(1, there)).toMatchObject({ tab: 'conflicts', mod: '' });
+  });
+
+  it('comes back to the tab and its mod from the mod list', () => {
+    const h = visited(['conflicts', 'A'], ['list', 'A']);
+    expect(back(h)).toBe('conflicts A');
+  });
+
+  it('comes back in one step, also when another mod was selected in the mod list', () => {
+    const h = visited(['conflicts', 'A'], ['list', 'A'], ['list', 'B', true]);
+    expect(back(h)).toBe('conflicts A');
+    expect(h.step(1, there)).toMatchObject({ tab: 'list', mod: 'B' });
+  });
+
+  it('keeps only the last of the mods the selection passed', () => {
+    const h = visited(['list', 'A'], ['list', 'B', true], ['list', 'C', true], ['list', 'D', true]);
+    expect(back(h)).toBe('list A');
+    expect(h.can(-1, there)).toBe(false);
+  });
+
+  it('forgets the mods as their view closes, but not the way back between the tabs', () => {
+    const h = visited(['list', ''], ['conflicts', 'A'], ['conflicts', 'B'], ['conflicts', '']);
+    expect(back(h)).toBe('list ');
+    expect(h.step(1, there)).toMatchObject({ tab: 'conflicts', mod: '' });
+  });
+
+  it('waits for a tab whose mod is not known yet, and does not lose the way forward', () => {
+    const h = visited(['a', 'A'], ['b', null], ['b', 'B']);
+    expect(back(h)).toBe('a A');
+    h.visit({ tab: 'a', mod: null });
+    expect(h.can(1, there)).toBe(true);
+    expect(h.step(1, there)).toMatchObject({ tab: 'b', mod: 'B' });
+  });
+
+  it('follows a renamed mod and skips what is gone', () => {
+    const h = visited(['t', 'A'], ['t', 'B'], ['t', 'C']);
+    h.rename('A', 'Z');
+    const place = h.step(-1, (p: Place) => p.mod !== 'B');
+    expect(place?.mod).toBe('Z');
   });
 });

@@ -129,7 +129,7 @@ export interface ConflictPageRow extends ConflictRow {
   files?: () => ConflictRow[];
 }
 
-interface Pair {
+export interface Pair {
   winner: string;
   loser: string;
   contests: Contest[];
@@ -151,12 +151,13 @@ export function pairsOf(conflicts: ModConflicts[]): Pair[] {
   return counted.sort((a, b) => b.files - a.files || names(a).localeCompare(names(b))).map(({ pair }) => pair);
 }
 
+const BY_LIST = 'by the list';
 /** What decides a lost file, for the end of its row. */
 function decidedBy({ decided, inside }: Contest): string {
   if (decided?.by === 'rule') return `by a rule (${ruleWhere(decided.rule)})`;
   if (decided?.by === 'plugins') return 'by plugin order';
   if (decided?.by === 'loose') return 'outside an archive';
-  return inside ? "by the archives' order" : 'by the list';
+  return inside ? "by the archives' order" : BY_LIST;
 }
 
 export const RULES_KEY = 'rules';
@@ -170,6 +171,38 @@ export interface ConflictPage {
   files: number;
   /** How many rules show. */
   rules: number;
+}
+
+/** Mod `name`'s conflicts by the other mod, those it loses to first, each with its files: the Mod view's Conflicts tab. The
+ *  rows are this tab's, for the same menu. */
+export function modPairs(pairs: Pair[], name: string, folded: Record<string, boolean>): ConflictPageRow[] {
+  const own = pairs.filter((p) => p.winner === name || p.loser === name);
+  const rows: ConflictPageRow[] = [];
+  for (const { winner, loser, contests } of [
+    ...own.filter((p) => p.loser === name),
+    ...own.filter((p) => p.winner === name),
+  ]) {
+    const key = `p:${winner}|${loser}`;
+    // (narrow: what decides is said where it isn't the list's order)
+    const says = (c: Contest) => (decidedBy(c) === BY_LIST ? undefined : decidedBy(c));
+    const files = () => contests.map((c) => ({ ...contestRow(loser, c, true, key, 1, ''), aside: says(c) }));
+    const wins = winner === name;
+    rows.push({
+      key,
+      depth: 0,
+      label: wins ? `Wins over ${loser}` : `Loses to ${winner}`,
+      icon: wins ? 'arrow-up' : 'arrow-down',
+      badge: fileCount(contests),
+      title: `'${winner}' wins ${fileCount(contests)} of the files it shares with '${loser}'`,
+      mod: loser,
+      others: [winner],
+      pair: { winner, loser },
+      files,
+      foldable: true,
+    });
+    if (!folded[key]) rows.push(...files());
+  }
+  return rows;
 }
 
 /** The tab's rows for `show` and what is searched (in the mods' names and the paths); `folds`: what the user folded. */

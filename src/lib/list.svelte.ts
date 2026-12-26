@@ -28,6 +28,8 @@ export interface ListOptions {
   page?: () => number;
   /** Scrolls row `index` into view. */
   reveal?: (index: number) => void;
+  /** The user went to another row, by a click or the keys (not: it became active by itself, or with a right-click). */
+  onmoved?: (key: string) => void;
   /** Enter on a row. */
   onopen?: (key: string) => void;
   /** Rows that don't show now but are still there (in a folded group, left out by a filter): they stay selected. */
@@ -156,6 +158,7 @@ export class ListState {
       return false;
     }
     this.focus(key, 'alone');
+    this.#options.onmoved?.(key);
     return true;
   }
 
@@ -168,8 +171,10 @@ export class ListState {
 
   /** A key in the list (listCommands.ts); whether it was used (its default is prevented then). */
   keydown(e: KeyboardEvent): boolean {
+    const before = this.focused;
     const used = this.#key(e);
     if (used) e.preventDefault();
+    if (this.focused !== null && this.focused !== before) this.#options.onmoved?.(this.focused);
     return used;
   }
 

@@ -12,12 +12,18 @@
   let {
     notes,
     active,
+    focuses = true,
+    leaves = false,
     onsave,
     onlink,
   }: {
     notes: string;
     /** Its tab shows. */
     active: boolean;
+    /** It takes the focus as its tab shows. */
+    focuses?: boolean;
+    /** It can go at any time (another mod shows in its place): what isn't saved is saved then. */
+    leaves?: boolean;
     /** Saves them; whether they are (the user knows why not). */
     onsave: (notes: string) => Promise<boolean>;
     onlink: (url: string) => void;
@@ -38,9 +44,14 @@
     return text === saved;
   }
   $effect(() => {
-    if (active) box?.focus(); // (the Notes tab is one box: opening it is to type in it)
+    if (active && untrack(() => focuses)) box?.focus(); // (the Notes tab is one box: opening it is to type in it)
   });
-  onDestroy(() => clearTimeout(timer));
+  // (the one it was made with: by then the props are the next mod's)
+  const saveLast = untrack(() => onsave);
+  onDestroy(() => {
+    clearTimeout(timer);
+    if (leaves && text !== saved) void saveLast(text);
+  });
 
   /** The web address drawn under the pointer (beneath the text box). */
   const linkAt = (e: MouseEvent): string | null =>

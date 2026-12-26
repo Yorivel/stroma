@@ -66,11 +66,11 @@
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
-  import { bytes, isArchive, plural } from '#lib/format.ts';
+  import { bytes, isArchive, nameProblem, plural } from '#lib/format.ts';
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Plugins } from '#lib/workbench/plugins.svelte.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
-  import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
+  import { FileClip, ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { bestFirst } from '#lib/filters.ts';
@@ -88,7 +88,9 @@
     type ConflictPageRow,
     type ConflictShow,
     type RuleState,
+    pairsOf,
   } from '#lib/conflicttab.ts';
+  import { say } from '#lib/aria.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
   import { focusPart } from '#lib/parts.ts';
@@ -121,7 +123,10 @@
   import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
+  import CardConflicts from '#lib/components/CardConflicts.svelte';
+  import ModPlace from '#lib/components/ModPlace.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
+  import { ModCard } from '#lib/workbench/modcard.svelte.ts';
   import NexusTab from '#lib/components/NexusTab.svelte';
   import Panel from '#lib/components/Panel.svelte';
   import QuickInput from '#lib/components/QuickInput.svelte';
@@ -156,6 +161,7 @@
     toggleColumn,
     type Flags,
     type Sort,
+    standings,
   } from '#lib/modcolumns.ts';
   import GameCheck from '#lib/components/GameCheck.svelte';
   import GameRunning from '#lib/components/GameRunning.svelte';
@@ -176,7 +182,7 @@
     vanillaEntries,
     type ProfileTarget,
   } from '#lib/workbench/gamecommands.ts';
-  import { findHistory, TabHistory } from '#lib/history.svelte.ts';
+  import { findHistory, TabHistory, type Place } from '#lib/history.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
   import { log } from '#lib/log.ts';
@@ -710,32 +716,75 @@
   let modal = $state<'settings' | 'keybindings' | 'storage' | 'mod' | null>(null);
   // --- The mod window (#54, ModWindow.svelte), and Game Output's files (#53)
   // (lib/workbench/modwindow.svelte.ts: which mod, its tab, files and texts; Game Output's files)
-  const modWindow: ModWindowArea = new ModWindowArea({
-    call,
-    notify,
-    get current() {
-      return current;
+  const unsavedTab = (mod: string, path: string) =>
+    !!current && fileTabs.at(current.game.id, mod, path).some((id) => fileTabs.dirty[id]);
+  const fileClip = new FileClip();
+  const modWindow: ModWindowArea = new ModWindowArea(
+    {
+      call,
+      notify,
+      get current() {
+        return current;
+      },
+      ask: (request) => (quick = request),
+      get shown() {
+        return modal === 'mod';
+      },
+      show: () => (modal = 'mod'),
+      hide: () => (modal = null),
+      get running() {
+        return isRunning;
+      },
+      edit,
+      unsavedTab,
+      get tools(): Tools {
+        return tools;
+      },
+      opened: (mod) => {
+        nexusTab.reset();
+        if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
+      },
+      went: (mod) => void modList?.activate(mod.name),
     },
-    ask: (request) => (quick = request),
-    get shown() {
-      return modal === 'mod';
+    fileClip,
+  );
+  // --- The Mod view (#101): a mod beside the open tab (lib/workbench/modcard.svelte.ts; ModWindow.svelte draws it too)
+  const modCard: ModCard = new ModCard(
+    {
+      call,
+      notify,
+      get current() {
+        return current;
+      },
+      ask: (request) => (quick = request),
+      get visible() {
+        return viewShowing('mod');
+      },
+      async open() {
+        modCard.opened = true;
+        await openView('mod');
+      },
+      get running() {
+        return isRunning;
+      },
+      edit,
+      unsavedTab,
+      get tools(): Tools {
+        return tools;
+      },
+      opened: (mod) => {
+        cardNexus.reset();
+        if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
+      },
+      openText: (mod, path) => current && fileTabs.inMod(current.game.id, mod, path, baseName(shownPath(path)), false),
     },
-    show: () => (modal = 'mod'),
-    hide: () => (modal = null),
-    get running() {
-      return isRunning;
-    },
-    edit,
-    unsavedTab: (mod, path) => !!current && fileTabs.at(current.game.id, mod, path).some((id) => fileTabs.dirty[id]),
-    get tools(): Tools {
-      return tools;
-    },
-    opened: (mod) => {
-      nexusTab.reset();
-      if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
-    },
-    went: (mod) => void modList?.activate(mod.name),
+    fileClip,
+  );
+  $effect(() => {
+    void [current?.game.id, modCard.name, modCard.mod === undefined];
+    untrack(() => modCard.turn());
   });
+  $effect(() => modCard.area.read());
   const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => void modWindow.show(mod, tab);
   const closeMod: () => Promise<boolean> = modWindow.close;
   /** Shows another window in place of the one that is open, or none: every way there goes through here, as the mod
@@ -763,6 +812,26 @@
     openModWindow,
   });
   $effect(() => nexusTab.read());
+  /** The same tab in the Mod view. */
+  const cardNexus: NexusTabArea = new NexusTabArea({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get modWindow() {
+      return modCard.area;
+    },
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    openModWindow,
+  });
+  $effect(() => cardNexus.read());
 
   // --- The mod window's files, read as it opens and after every change (#54, #53)
   $effect(() => modWindow.read());
@@ -773,6 +842,7 @@
         // (one question for all of them: a Cancel leaves everything as it is)
         const texts = [
           await modWindow.unsavedTexts(),
+          await modCard.area.unsavedTexts(),
           fileTabs.unsavedTexts(),
           modLists.unsavedTexts(Object.keys(views)),
         ];
@@ -785,10 +855,10 @@
   );
 
   /** Keeps a mod's notes; whether they are. The answer shows without the rest of the view being read again: nothing else changed. */
-  async function saveNotes(name: string, notes: string): Promise<boolean> {
-    if (!current) return false;
-    const tab = profileTab;
-    const args = { game: current.game.id, profile: current.game.profile, name, notes };
+  async function saveNotes(name: string, notes: string, target = targetOf(current)): Promise<boolean> {
+    if (!target) return false;
+    const tab = profileTabId(target.game, target.profile);
+    const args = { ...target, name, notes };
     const view = await call<GameView>('set_mod_notes', args);
     if (view && views[tab]) views[tab] = view;
     return !!view;
@@ -813,14 +883,12 @@
     return [{ label: `Update to ${newer || 'the Newest File'}`, run: () => void downloads.update(download) }];
   }
 
-  /** The window's buttons: what VS Code's extension page has for an installed extension. */
-  const windowActions = $derived.by(() => {
-    if (modWindow.open.name === null)
-      return modWindow
-        .outputEntries([])
-        .flatMap((e) => (typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : []));
-    const mod = modWindow.mod;
-    if (!mod) return [];
+  const outputActions = () =>
+    modWindow
+      .outputEntries([])
+      .flatMap((e) => (typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : []));
+  /** The buttons of a mod's window and of the Mod view: what VS Code's extension page has for an installed extension. */
+  function modButtons(mod: Entry) {
     const runs = isRunning ? `${current?.game.name} is running` : undefined;
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
@@ -828,11 +896,14 @@
       ...modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs })),
       { ...entryOf(modActions.commands.delete, [mod]), why: runs },
     ];
-  });
+  }
   /** The window's Manage menu, while open. */
   let windowGear = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
-  /** The window's Manage menu: the mod list's for this mod, but what is in the window itself or is about the list. */
-  function windowMenu(mod: Entry): MenuEntry[] {
+  /** The Mod view's, while open. */
+  let cardGear = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  /** The Manage menu of a mod's window, or of the Mod view (`beside`): the mod list's for this mod, but what is in the window
+   *  itself or is about the list. */
+  function windowMenu(mod: Entry, beside = false): MenuEntry[] {
     const nexus = modActions.nexusEntries(mod, true).slice(1);
     return [
       ...(mod.parts ? [entryOf(modActions.commands.chooseParts, mod)] : []),
@@ -851,23 +922,84 @@
       'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
-      { label: 'Show in Mod List', run: () => void showInModList(mod.name) },
+      ...(beside
+        ? [
+            { label: 'Open', run: () => openModWindow(mod) },
+            ...(conflictCounts[mod.name]
+              ? [{ label: 'Show in Conflicts View', run: () => void showConflicts(mod.name) }]
+              : []),
+          ]
+        : [{ label: 'Open to the Side', run: () => void openToSide(mod) }]),
+      { label: listShown ? 'Show in Mod List' : 'Go to Mod List', run: () => void showInModList(mod.name) },
       entryOf(modActions.commands.reveal, mod),
       'separator',
       {
         ...entryOf(modActions.commands.rename, mod),
-        run: () => void showInModList(mod.name).then(() => modList?.rename(mod)),
+        run: () =>
+          beside && !listShown ? askName(mod) : void showInModList(mod.name).then(() => modList?.rename(mod)),
       },
     ];
   }
+  /** Asks for a mod's new name where its row isn't there to type it in. */
+  const askName = (mod: Entry) =>
+    (quick = {
+      placeholder: 'Name of the mod',
+      prompt: `Type the new name of '${mod.name}'.`,
+      value: mod.name,
+      validate: (typed) => nameProblem('mod', typed, modNames(mod))?.join('') ?? null,
+      onsubmit: (typed) => typed.trim() !== mod.name && modActions.rename(mod, typed.trim()),
+    });
+  /** The names the other mods have. */
+  const modNames = (but: Entry) =>
+    current?.entries.flatMap((e) => (e.isSeparator || e.name === but.name ? [] : [e.name])) ?? [];
 
-  /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
+  // --- Showing a mod (#101): the open tab stays, as VS Code opens to the side what is asked for from a view. "Go to Mod
+  // List" is the one that leaves; in the mod list itself the mod is selected there.
+  /** "Show in Mod List", "Go to Mod List": the mod selected in the mod list. */
   async function showInModList(name: string) {
     if (!(await closeMod())) return;
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
     await modList?.reveal(name);
+    void modCard.follow(modOf(name));
   }
+  const modOf = (name: string) =>
+    current?.entries.find((e) => !e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
+  /** Shows a mod in the Mod view, the keyboard staying where it is. */
+  async function openToSide(mod: Entry) {
+    if (!(await closeMod())) return;
+    await modCard.show(mod);
+    say(`${mod.name} shown in the Mod view`);
+  }
+  /** "Show Mod" (Enter, a double click): beside the open tab, or in the mod list when that is the open tab. */
+  function showMod(name: string) {
+    const mod = modOf(name);
+    void (mod && !listShown ? openToSide(mod) : showInModList(name));
+  }
+  /** The menu entries that show mod `name`; `named`: they say which, `key`: the first's shortcut. */
+  function showEntries(name: string, { named = false, key }: { named?: boolean; key?: string } = {}): MenuEntry[] {
+    if (listShown || !modOf(name))
+      return [
+        {
+          label: named ? `Show '${name}' in Mod List` : 'Show in Mod List',
+          keybinding: key,
+          run: () => void showInModList(name),
+        },
+      ];
+    return [
+      { label: named ? `Show '${name}'` : 'Show Mod', keybinding: key, run: () => showMod(name) },
+      { label: named ? `Go to '${name}' in Mod List` : 'Go to Mod List', run: () => void showInModList(name) },
+    ];
+  }
+  /** The button that shows mods just installed: several, or those of another profile, in their mod list. */
+  function showInstalled(target: Target, names: string[]) {
+    const here = () => current?.game.id === target.game && current.game.profile === target.profile;
+    return names.length === 1 && here() && !listShown
+      ? { label: 'Show Mod', run: () => (here() ? showMod(names[0]) : void showMods(target, names)) }
+      : { label: 'Show in Mod List', run: () => void showMods(target, names) };
+  }
+  /** The active row of a list is about mod `name` now: an open Mod view follows. */
+  const followMod = (name: string | undefined) => void (name && modCard.follow(modOf(name)));
 
   /** Opens the target's profile with these mods selected, the first active, and the keyboard in the list. */
   async function showMods({ game, profile }: Target, names: string[]) {
@@ -936,7 +1068,7 @@
     const output = row.mod === OUTPUT;
     const path = row.path;
     const places = [
-      ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }]),
+      ...(output ? [] : showEntries(row.mod)),
       ...otherEntries(row),
       ...(path && row.conflict?.file === path ? compareEntries(path, row.mod, row.others ?? []) : []),
     ];
@@ -971,10 +1103,10 @@
   function otherEntries({ mod, others = [], losesTo, loadAfter }: ConflictRow): MenuEntry[] {
     const goTo = others
       .filter((name) => name !== OUTPUT)
-      .map((name) => ({ label: `Go to '${name}'`, run: () => void showInModList(name) }));
+      .map((name) => ({ label: `Show '${name}'`, run: () => showMod(name) }));
     const below = mod !== OUTPUT && losesTo !== undefined && losesTo !== OUTPUT;
     return [
-      ...(goTo.length > 3 ? [{ label: 'Go to Mod', run: () => {}, submenu: goTo }] : goTo),
+      ...(goTo.length > 3 ? [{ label: 'Show Other Mod', run: () => {}, submenu: goTo }] : goTo),
       ...(below
         ? [
             {
@@ -1012,6 +1144,39 @@
     return entries.length ? entries : null;
   }
 
+  /** Every two mods that share files, and how the others stand to the mod in the Mod view. */
+  const conflictPairs = $derived(pairsOf(conflicts));
+  const cardStanding = $derived(standings(conflicts, new Set(modCard.name === undefined ? [] : [modCard.name])));
+  /** A move is told to a screen reader where the mod list, which tells it, isn't the open tab. */
+  function sayPlace(name: string) {
+    const at = current?.entries.filter((e) => !e.isSeparator).findIndex((e) => e.name === name) ?? -1;
+    if (!listShown && at >= 0) say(`${name} moved to ${at + 1}`);
+  }
+  /** Undo and Redo in the Mod view are the mod list's, but for a text box. */
+  function modViewKey(e: KeyboardEvent) {
+    const press = pressOf(e);
+    if (e.defaultPrevented || !press || !['ctrl+z', 'ctrl+y', 'ctrl+shift+z'].includes(press)) return;
+    if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+    e.preventDefault();
+    const redo = press !== 'ctrl+z';
+    if (modActions.canUndo(redo)) void modActions.undo(redo);
+  }
+
+  // (each mod's view is built anew: the keyboard stays in it, on the same part, when its mod changes from within)
+  $effect.pre(() => {
+    void modCard.place;
+    if (!document.activeElement?.closest('.mod-view')) return;
+    void tick().then(() => {
+      if (!nothingFocused()) return;
+      const parts = document.querySelectorAll<HTMLElement>(
+        '.mod-view :is(.content textarea, .content [role="tree"], .navbar .checked)',
+      );
+      const part = [...parts].filter((e) => e.checkVisibility()).at(-1);
+      if (part) part.focus({ preventScroll: true });
+      else focusContent();
+    });
+  });
+
   // --- The Conflicts tab (#89, lib/conflicttab.ts)
   const conflictTabs = new ConflictTabs();
   /** The tab whose document Save, Revert and Undo are for: a Conflicts tab changes the mod list it shows. */
@@ -1036,10 +1201,7 @@
         ...(rules.length === 1
           ? [{ label: 'Change Rule...', keybinding: 'Enter', run: () => askRule(rules[0], rules[0]) }]
           : []),
-        ...(names.length <= 3 ? names : []).map((name) => ({
-          label: `Show '${name}' in Mod List`,
-          run: () => void showInModList(name),
-        })),
+        ...(names.length <= 3 ? names : []).flatMap((name) => showEntries(name, { named: true })),
         'separator',
         {
           label: rules.length > 1 ? 'Remove Rules' : 'Remove Rule',
@@ -1062,10 +1224,7 @@
       run: () => askRule({ winner: wins, loser: over, ...where }),
     });
     const entries: MenuEntry[] = [
-      ...[winner, loser].filter(inList).map((name) => ({
-        label: `Show '${name}' in Mod List`,
-        run: () => void showInModList(name),
-      })),
+      ...[winner, loser].filter(inList).flatMap((name) => showEntries(name, { named: true })),
       ...(byList
         ? [
             {
@@ -1091,8 +1250,12 @@
   const inList = (name: string) =>
     !!current?.entries.some((e) => !e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
 
-  /** Enter or a double click in the tab: a rule is changed, a text file compared, another file's mod shown. */
-  function openConflictRow(row: ConflictPageRow) {
+  /** The mod a row of the Conflicts tab is about: the one named first, which wins. */
+  const winnerOf = ({ rule, others, mod }: ConflictPageRow) =>
+    [rule?.winner, others?.[0], mod].find((m) => m && inList(m));
+  /** Enter or a double click in the tab: a rule is changed, a text file compared; else the mod that wins is shown (in the
+   *  Mod view, the mod `beside` the one it shows). */
+  function openConflictRow(row: ConflictPageRow, beside?: string) {
     const target = targetOf(current);
     const [winner] = row.others ?? [];
     if (row.rule) askRule(row.rule, row.rule);
@@ -1104,7 +1267,12 @@
       isTextFile(row.path)
     )
       void fileTabs.compare(target, row.path, row.mod, winner);
-    else void showInModList(row.mod);
+    else {
+      const name = beside === undefined ? winnerOf(row) : [winner, row.mod].find((m) => m !== beside && inList(m));
+      const mod = name && modOf(name);
+      if (mod && beside !== undefined) void modCard.show(mod);
+      else if (mod) showMod(mod.name);
+    }
   }
 
   /** Keys in the tab: Delete removes the rules, the others are the Conflicts view's. */
@@ -1322,7 +1490,8 @@
     get locked() {
       return isRunning ? `${current?.game.name} is running` : undefined;
     },
-    showInModList: (name) => void showInModList(name),
+    showMod,
+    showEntries: (name, key) => showEntries(name, { key }),
     copyText: (text) => void copyText(text),
     isMod: (name) => name !== OUTPUT,
     pressOf,
@@ -1350,7 +1519,7 @@
     launchGame: (game) => void launchGame(game),
     showOutput: () => void openView('output'),
     get openModName(): string | null {
-      return modWindow.open.name;
+      return modal === 'mod' ? modWindow.open.name : (modCard.name ?? null);
     },
     closeMod,
     showTools: () => void showTools(),
@@ -1430,7 +1599,7 @@
     get detailsShown() {
       return viewShowing('download');
     },
-    showInModList: (name) => void showInModList(name),
+    showMod,
   });
   /** Choose Nexus Page... of a mod (lib/workbench/nexuspage.ts). */
   const pageHost: NexusPageHost = {
@@ -1544,6 +1713,7 @@
     // (not beside a game: the disk is its own then, and it is read as the game ends)
     const back = () => {
       void modWindow.lookAtClipboard();
+      void modCard.area.lookAtClipboard();
       if (!isRunning) void readAgain();
     };
     window.addEventListener('focus', back);
@@ -1555,7 +1725,7 @@
     call,
     core,
     operations,
-    showMods: (target, names) => void showMods(target, names),
+    showInstalled,
     showSaves: async ({ game, profile }) => {
       if (!(await closeMod())) return;
       await openProfile(game, profile);
@@ -1620,8 +1790,8 @@
     },
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
-    showInModList: (name) => void showInModList(name),
-    showMods: (target, names) => void showMods(target, names),
+    showEntries,
+    showInstalled,
     showUpdates: () => void showSide('downloads'),
     cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
     moveTo: (names, place) => modActions.moveTo(names, place),
@@ -1804,6 +1974,7 @@
     command: (id) => menuEntry(command(id), bindings),
     foldEntries: () => foldEntries(),
     openModWindow: (mod, tab) => openModWindow(mod, tab),
+    openToSide: (mod) => void openToSide(mod),
     conflictEntries: (mod, one) => [
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
       ...(one && plugins.ofMod(mod.name).length
@@ -1950,6 +2121,7 @@
     else if (['delete_mods', 'delete_mod_files', 'paste_mod_files', 'add_to_mod'].includes(command)) {
       await refresh();
       modWindow.readAgain();
+      modCard.area.readAgain();
       if (command !== 'delete_mods') await followMoved(command, args, target.game);
     }
     return view;
@@ -1986,7 +2158,12 @@
 
   /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
   function followMods(command: string, args: Record<string, unknown>, game: string) {
-    if (command === 'rename_mod') fileTabs.renameMod(game, String(args.old), String(args.new).trim());
+    if (command === 'rename_mod') {
+      const [old, now] = [String(args.old), String(args.new).trim()];
+      fileTabs.renameMod(game, old, now);
+      modCard.rename(game, old, now);
+      history.rename(`${game}|${old}`, `${game}|${now}`);
+    }
     if (command === 'delete_mods')
       for (const name of args.names as string[]) for (const id of fileTabs.ofMod(game, name)) closeTab(id);
     if (command === 'delete_mod_files')
@@ -2637,7 +2814,7 @@
       return current;
     },
     ask: (request) => (quick = request),
-    showInModList: (name) => void showInModList(name),
+    showEntries,
     hasConflicts: (name) => !!conflictCounts[name],
     compareEntries,
     showConflicts: (name) => void showConflicts(name),
@@ -3342,9 +3519,9 @@
   // --- Where the views are (VS Code's view containers, src/lib/views.ts): the side bar's containers are the activity
   // bar's items, the panel's and the secondary side bar's are their tabs; each part shows one. A tab, an item or a
   // pane's header drags (lib/viewdrag.svelte.ts) to another part, along its own, or onto a container's content.
-  const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download' };
+  const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download', mod: 'Mod' };
   /** A moved view's activity bar icon (VS Code's: the view's own; Download's is Stroma's). */
-  const VIEW_ICONS: Record<string, string> = { output: 'output', download: 'package' };
+  const VIEW_ICONS: Record<string, string> = { output: 'output', download: 'package', mod: 'extensions' };
   /** The view's command, whose shortcut its activity bar item names ("Output (Ctrl+Shift+U)"). */
   const VIEW_COMMANDS: Record<string, string> = {
     output: 'output',
@@ -3372,8 +3549,8 @@
   let layout = $state<Layout>(defaultLayout());
   /** The container the panel and the secondary side bar show. */
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
-  /** A view that has something to show (a download's page only while a download is open). */
-  const viewPresent = (id: string) => id !== 'download' || !!openDownload;
+  /** A view that has something to show (a download's page only while a download is open, a mod's once it was opened). */
+  const viewPresent = (id: string) => (id === 'download' ? !!openDownload : id === 'mod' ? modCard.opened : true);
   /** A container's views that show (a built-in one's sections with them). */
   const shownViews = (c: string) => (layout.views[c] ?? []).filter((v) => !isMovable(v) || viewPresent(v));
   /** (Plugins only for a game that has some) */
@@ -3420,6 +3597,13 @@
           };
     }),
   );
+  /** Shows or hides the secondary side bar; opened by hand with nothing in it, it shows the mod list's active mod. */
+  function toggleSecondary() {
+    secondaryVisible = !secondaryVisible;
+    if (!secondaryVisible || partOf('mod') !== 'secondary' || partViews('secondary').length) return;
+    modCard.opened = true;
+    void tick().then(() => modCard.follow(modList?.activeMod()));
+  }
   function hidePart(at: Location) {
     if (at === 'panel') void setPanel(false);
     else if (at === 'secondary') secondaryVisible = false;
@@ -3762,6 +3946,8 @@
   };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
+  /** The mod list is the open tab. */
+  const listShown = $derived(!!current && activeTab === profileTab);
   // (what had the focus went with the tab before: the one shown now gets it)
   $effect(() => {
     void activeTab;
@@ -4127,15 +4313,39 @@
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
-  const isShown = (shown: string) => isOpen(tabOf(shown));
-  $effect(() => history.visit(shownIn(activeTab)));
+  const isShown = ({ tab, mod }: Place) => isOpen(tabOf(tab)) && (!mod || modCard.has(mod));
+  $effect(() => {
+    // (another game's tab: its mod is known once its list shows)
+    const waits = profileOf(activeTab) ? activeTab !== profileTab : profileFor(activeTab) !== null;
+    const mod = modCard.opened && partVisible(partOf('mod')) ? modCard.place : '';
+    history.visit({ tab: shownIn(activeTab), mod: waits ? null : mod }, modCard.passing);
+  });
   const canGoBack = $derived(history.can(-1, isShown));
   const canGoForward = $derived(history.can(1, isShown));
-  function step(direction: -1 | 1) {
-    const shown = history.step(direction, isShown);
-    if (!shown) return;
-    if (shown.startsWith(GUIDE_ROW)) guide = { file: shown.slice(GUIDE_ROW.length), to: null };
-    activeTab = tabOf(shown);
+  async function step(direction: -1 | 1) {
+    if (!(await modCard.area.canLeave())) return;
+    const place = history.step(direction, isShown);
+    if (!place) return;
+    const { tab, mod } = place;
+    if (tab.startsWith(GUIDE_ROW)) guide = { file: tab.slice(GUIDE_ROW.length), to: null };
+    activeTab = tabOf(tab);
+    if (mod === null) return;
+    modCard.passing = false;
+    if (mod) {
+      modCard.put(mod);
+      modCard.opened = true;
+      await openView('mod');
+      const { name } = modCard;
+      if (listShown && name !== undefined) void modList?.activate(name);
+    } else if (viewShowing('mod')) hideMod();
+  }
+  /** Before a mod was shown: its part shows what else it has, or goes. */
+  function hideMod() {
+    const at = partOf('mod');
+    if (at === 'sidebar') return;
+    const other = partViews(at).find((v) => v.id !== containerOf(layout, 'mod'));
+    if (other) viewActive[at] = other.id;
+    else hidePart(at);
   }
 
   // --- Get Started (lib/workbench/getstarted.svelte.ts)
@@ -4616,7 +4826,7 @@
       icon: 'layout-sidebar-right',
       keys: ['Ctrl+Alt+B'],
       checked: () => secondaryVisible,
-      run: () => (secondaryVisible = !secondaryVisible),
+      run: toggleSecondary,
     },
     {
       id: 'toggle-menu-bar',
@@ -4802,14 +5012,14 @@
       label: 'Go Back', // (workbench.action.navigateBack)
       keys: ['Alt+Left'],
       enabled: () => canGoBack,
-      run: () => step(-1),
+      run: () => void step(-1),
     },
     {
       id: 'go-forward',
       label: 'Go Forward', // (workbench.action.navigateForward)
       keys: ['Alt+Right'],
       enabled: () => canGoForward,
-      run: () => step(1),
+      run: () => void step(1),
     },
     // (auxiliaryBarActions.ts; Restore's Ctrl+F4 / Ctrl+W outweigh Close Editor's while maximized: the last in force)
     {
@@ -4964,6 +5174,20 @@
       icon: 'output',
       keys: ['Ctrl+Shift+U'],
       run: () => (viewShowing('output') ? hidePart(partOf('output')) : openView('output', true)),
+    },
+    {
+      id: 'mod-view',
+      label: 'View: Toggle Mod',
+      menuLabel: 'Mod',
+      icon: 'extensions',
+      enabled: () => hasGame,
+      checked: () => viewShowing('mod'),
+      run: () => {
+        if (viewShowing('mod')) return hideMod();
+        const mod = modList?.activeMod() ?? modCard.mod;
+        modCard.opened = true;
+        void (mod ? modCard.show(mod) : openView('mod'));
+      },
     },
     {
       id: 'reset-view-locations',
@@ -5169,7 +5393,7 @@
     icon: sidebarRight ? 'layout-sidebar-left' : 'layout-sidebar-right',
     on: secondaryVisible,
     key: keyOf('toggle-secondary-side-bar'),
-    run: () => (secondaryVisible = !secondaryVisible),
+    run: toggleSecondary,
   });
 
   /** A menu bar menu from command ids ('-' is a separator line). */
@@ -5273,6 +5497,7 @@
       },
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
       '-',
+      'mod-view',
       'output',
     ]),
     // (VS Code's Run menu: Start Debugging, Run Without Debugging, ..., Add Configuration...)
@@ -5317,13 +5542,47 @@
   bind:innerWidth={windowWidth}
 />
 
+<!-- A mod's page on Nexus Mods, in its window and in the Mod view. -->
+{#snippet windowNexus()}{@render nexusPage(nexusTab)}{/snippet}
+{#snippet cardNexusPage()}{@render nexusPage(cardNexus)}{/snippet}
+{#snippet nexusPage(of: NexusTabArea)}
+  {#if of.download && of.pageId !== null}
+    {const d = $derived(of.download)}
+    {const id = $derived(of.pageId)}
+    <NexusTab
+      download={d}
+      page={downloads.pages[id]}
+      pageUrl="https://www.nexusmods.com/{nexusDomain}/mods/{id}"
+      description={downloads.descriptionOf(id)}
+      files={downloads.filesOf(id)}
+      update={downloads.rowUpdates[d.key]}
+      followed={of.trail.length > 0}
+      bind:subTab={of.subTab}
+      getLabel={downloads.getLabel}
+      doing={downloads.doing}
+      archiveMenu={downloads.archiveMenu}
+      onback={of.back}
+      onlink={of.follow}
+      onbrowser={openLink}
+      oninstall={(a) => installing.install([downloads.archive(a.file)])}
+      onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
+      onupdate={() => downloads.update(d)}
+      requirements={modActions.profileModOf(d)?.requirements}
+      onrequirement={(r, action) => {
+        const mod = modActions.profileModOf(d);
+        if (mod) modActions.runRequirement(mod.name, r, action);
+      }}
+    />
+  {/if}
+{/snippet}
+
 <Notifications
   bind:this={notificationsView}
   model={notifications}
   position={settings['notifications-position']}
   statusBar={statusBarVisible}
   onposition={(position) => changeSetting('notifications-position', position)}
-  onmod={showInModList}
+  onmod={showMod}
 />
 {#if contextMenu.open}
   <Menu
@@ -5567,36 +5826,6 @@
   </Modal>
 {:else if modal === 'mod' && (modWindow.mod || modWindow.open.name === null)}
   {const mod = $derived(modWindow.mod)}
-  {#snippet nexusTabSnippet()}
-    {#if nexusTab.download && nexusTab.pageId !== null}
-      {const d = $derived(nexusTab.download)}
-      {const id = $derived(nexusTab.pageId)}
-      <NexusTab
-        download={d}
-        page={downloads.pages[id]}
-        pageUrl="https://www.nexusmods.com/{nexusDomain}/mods/{id}"
-        description={downloads.descriptionOf(id)}
-        files={downloads.filesOf(id)}
-        update={downloads.rowUpdates[d.key]}
-        followed={nexusTab.trail.length > 0}
-        bind:subTab={nexusTab.subTab}
-        getLabel={downloads.getLabel}
-        doing={downloads.doing}
-        archiveMenu={downloads.archiveMenu}
-        onback={nexusTab.back}
-        onlink={nexusTab.follow}
-        onbrowser={openLink}
-        oninstall={(a) => installing.install([downloads.archive(a.file)])}
-        onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
-        onupdate={() => downloads.update(d)}
-        requirements={modActions.profileModOf(d)?.requirements}
-        onrequirement={(r, action) => {
-          const mod = modActions.profileModOf(d);
-          if (mod) modActions.runRequirement(mod.name, r, action);
-        }}
-      />
-    {/if}
-  {/snippet}
   <Modal
     title={mod?.name ?? OUTPUT}
     icon={mod ? 'extensions' : 'output'}
@@ -5621,7 +5850,7 @@
         readText={modWindow.readText}
         readTextAgain={modWindow.readTextAgain}
         writeText={modWindow.writeText}
-        actions={windowActions}
+        actions={mod ? modButtons(mod) : outputActions()}
         manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
         onlink={openLink}
         onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
@@ -5640,7 +5869,8 @@
         movedTo={modWindow.lastMove}
         {conflictMenu}
         onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
-        nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
+        nexus={nexusTab.download && nexusDomain ? windowNexus : undefined}
+        ontext={modWindow.openText}
       />
     {/key}
     {#if windowGear && mod}
@@ -5680,8 +5910,8 @@
     {canGoBack}
     {canGoForward}
     label={commandCenterLabel}
-    onback={() => step(-1)}
-    onforward={() => step(1)}
+    onback={() => void step(-1)}
+    onforward={() => void step(1)}
     onsearch={() => quickAccess('', true)}
     {menus}
     update={settings['update-title-bar'] ? appUpdate.title : { state: 'none' }}
@@ -5971,6 +6201,8 @@
             onrules={(e) => openConflicts('all', e.name)}
             onupdate={(e) => modUpdate(e.name)[0]?.run()}
             onopen={openModWindow}
+            onside={(mod) => void openToSide(mod)}
+            onactive={(mod) => void modCard.follow(mod)}
             output={current.output}
             {outputMenu}
             ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
@@ -6050,7 +6282,8 @@
               {someIgnored}
               menu={conflictPageMenu}
               more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
-              onopen={openConflictRow}
+              onopen={(row) => openConflictRow(row)}
+              onactive={(row) => followMod(winnerOf(row))}
               onkey={conflictPageKey}
               place={`conflictpage|${profileTab}`}
             />
@@ -6082,7 +6315,7 @@
                 ? collectionChanges(old, open.details.members)
                 : null}
               onupdate={() => open.details && collections.update(open.game, open.details)}
-              onshow={(mod) => void showInModList(mod)}
+              showEntries={(mod) => showEntries(mod)}
               onopen={(m) => browse.page(m.modId, m.name)}
               nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
               onlink={nexusTab.open}
@@ -6211,6 +6444,16 @@
           {#snippet actions()}{@render containerActions(shownView('secondary'))}{/snippet}
           {@render containerBody(shownView('secondary'), 'secondary')}
         </Panel>
+        {#if cardGear && modCard.mod}
+          <Menu
+            entries={windowMenu(modCard.mod, true)}
+            x={cardGear.x}
+            y={cardGear.y}
+            alignRight
+            selectFirst={cardGear.keyboard}
+            onclose={() => (cardGear = null)}
+          />
+        {/if}
         {#if pageMenu && openDownload}
           <Menu
             entries={downloads.menu(openDownload)}
@@ -6320,7 +6563,8 @@
           menu={conflictMenu}
           place={`conflicts|${profileTab}`}
           onkey={conflictKey}
-          onopen={(row) => void showInModList(row.mod)}
+          onopen={(row) => showMod(row.mod)}
+          onactive={(row) => followMod(row.mod)}
         />{/if}
       {#if c === 'plugins' && current}<PluginsView
           bind:this={plugins.view}
@@ -6332,6 +6576,7 @@
           ontoggle={plugins.toggle}
           onmove={plugins.move}
           onopen={plugins.open}
+          onactive={(row) => followMod(row.plugin?.owner ?? undefined)}
           onkey={plugins.key}
           place={`plugins|${profileTab}`}
         />{/if}
@@ -6385,7 +6630,7 @@
             onarguments={(i) => tools.edit(i, 'arguments')}
             onstartin={(i) => tools.edit(i, 'startIn')}
             onoutput={tools.chooseOutput}
-            onshowmod={(name) => void showInModList(name)}
+            showEntries={(name) => showEntries(name, { named: true })}
             onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
           />{/if}
       {/if}
@@ -6427,6 +6672,26 @@
       >
         <span class="codicon codicon-link-external"></span>
       </button>
+    {:else if id === 'mod' && modCard.mod}
+      <button
+        class="icon-button"
+        aria-label="Go Back"
+        disabled={!canGoBack}
+        {@attach hover({ text: `Go Back (${keyOf('go-back')})` })}
+        onclick={() => void step(-1)}
+      >
+        <span class="codicon codicon-arrow-left"></span>
+      </button>
+      {#if !listShown}
+        <button
+          class="icon-button"
+          aria-label="Go to Mod List"
+          {@attach hover({ text: 'Go to Mod List' })}
+          onclick={() => modCard.name !== undefined && void showInModList(modCard.name)}
+        >
+          <span class="codicon codicon-go-to-file"></span>
+        </button>
+      {/if}
     {/if}
   {/snippet}
   {#snippet viewBody(id: string)}
@@ -6465,7 +6730,92 @@
         }}
         onupdate={() => openDownload && downloads.update(openDownload)}
       />
+    {:else if id === 'mod'}
+      {@render modView()}
     {/if}
+  {/snippet}
+  {#snippet modView()}
+    {const mod = $derived(modCard.mod)}
+    {const target = $derived(targetOf(current))}
+    {#if mod && target && current}
+      {#key `${target.profile}|${modCard.place}`}
+        {@render modViewOf(mod, target, current)}
+      {/key}
+    {:else}
+      <p class="view-message">
+        {current ? 'Select a mod in the mod list to see it here.' : 'Open a game to see its mods here.'}
+      </p>
+    {/if}
+  {/snippet}
+  {#snippet modViewOf(mod: Entry, target: Target, view: GameView)}
+    {const { area } = modCard}
+    {const name = untrack(() => mod.name)}
+    {const of = untrack(() => target)}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="mod-view" onkeydown={modViewKey}>
+      <ModWindow
+        bind:this={area.view}
+        {mod}
+        page={mod.nexusId == null ? undefined : downloads.pages[mod.nexusId]}
+        pageUrl={mod.nexusId != null && nexusDomain
+          ? `https://www.nexusmods.com/${nexusDomain}/mods/${mod.nexusId}`
+          : null}
+        files={area.files}
+        conflicts={conflicts.find((m) => m.name === mod.name)}
+        running={isRunning}
+        bind:tab={modCard.tab}
+        bind:textFile={area.open.file}
+        bind:unsaved={area.unsaved}
+        readText={area.readText}
+        readTextAgain={area.readTextAgain}
+        writeText={area.writeText}
+        actions={modButtons(mod)}
+        manage={(at) => (cardGear = at)}
+        onlink={openLink}
+        onhide={(file) => area.hideFiles([file], !file.hidden)}
+        onnotes={(notes) => saveNotes(name, notes, of)}
+        fileMenu={area.fileMenu}
+        fileKey={area.fileKey}
+        canMove={area.canMove}
+        onmovefiles={area.moveInto}
+        onaddfiles={area.addFiles}
+        blankMenu={area.blankMenu}
+        naming={area.naming}
+        bind:typed={area.typed}
+        nameWrong={area.nameWrong}
+        onnamed={area.endNaming}
+        isCut={area.isCut}
+        movedTo={area.lastMove}
+        {conflictMenu}
+        onreveal={(row) => ('file' in row ? area.revealFile(row.file.path) : revealConflict(row))}
+        nexus={cardNexus.download && nexusDomain ? cardNexusPage : undefined}
+        ontext={area.openText}
+        card={{ place: cardPlace, conflicts: cardConflicts }}
+      />
+    </div>
+    {#snippet cardPlace()}
+      <ModPlace
+        entries={view.entries}
+        name={mod.name}
+        standing={cardStanding}
+        locked={isRunning ? `${view.game.name} is running` : undefined}
+        onmove={(by) => void modActions.nudge([mod], by).then(() => sayPlace(mod.name))}
+        onshow={(other) => void modCard.show(other)}
+        menu={(other) => [
+          ...(other.name === mod.name ? [] : [{ label: 'Show Mod', run: () => void modCard.show(other) }]),
+          { label: listShown ? 'Show in Mod List' : 'Go to Mod List', run: () => void showInModList(other.name) },
+        ]}
+      />
+    {/snippet}
+    {#snippet cardConflicts()}
+      <CardConflicts
+        pairs={conflictPairs}
+        name={mod.name}
+        menu={conflictPageMenu}
+        onopen={(row) => openConflictRow(row, mod.name)}
+        onkey={conflictPageKey}
+      />
+    {/snippet}
   {/snippet}
   <DragLabel />
   {#if viewDrag.overlay}
@@ -6578,6 +6928,9 @@
     z-index: 1000;
     opacity: 0.6;
     pointer-events: none;
+  }
+  .mod-view {
+    height: 100%;
   }
   .secondary-place {
     grid-area: aux;

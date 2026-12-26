@@ -41,8 +41,8 @@ export interface InstallingHost extends Workbench {
   readonly operations: Operations;
   /** Calls the core as `call`, but a failure is the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-  /** Opens the target's profile at these mods. */
-  showMods(target: Target, names: string[]): void;
+  /** The button that shows the mods just installed in `target`. */
+  showInstalled(target: Target, names: string[]): { label: string; run: () => void };
   /** New mods came into the open profile: selected and in view, the keyboard left where it is. */
   newMods(names: string[]): void;
   /** Whether the open game runs (Change Options... waits for it). */
@@ -269,7 +269,7 @@ export class Installing {
       label: off.length === 1 && !one ? `Enable '${off[0]}'` : one ? 'Enable' : 'Enable Them',
       run: () => void host.edit('set_mod_enabled', { names: off, enabled: true }, target),
     };
-    const show = { label: 'Show in Mod List', run: () => host.showMods(target, names) };
+    const show = host.showInstalled(target, names);
     host.notify(
       'info',
       `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.${moved}`,
