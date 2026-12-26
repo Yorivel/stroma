@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-26
+
 ### Added
 
 - The Nexus Mods tab shows its mods in pages: All Mods, Updates, Tracked, Endorsed and Download History each stay at the page you left them at, also after a restart. The bar below has the pages, a jump to any of them, and how many mods each has: 80, or 20, 40, 160 or No Limit. A search goes through all pages. Page Down on the last card turns the page
