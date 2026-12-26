@@ -12,7 +12,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   the new swap. No file lost or changed.
 - **Not tried of it:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
   lines and a real power cut; Resume of a download with a real account; a real LOOT run with Stroma closed in between.
-- **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). #98: field names only DMM knows keep
+- **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). Its open points were
+  tried on 12-26 with real REDmods and the running game (comment in the issue): `-modded` alone loads nothing, the tool has to run first; script
+  mods need the DLC's own script files corrected. #98: field names only DMM knows keep
   about a dozen item mods from adding their items.
 - **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one. Not
   tried of it: prebuilt packs in the running game.
