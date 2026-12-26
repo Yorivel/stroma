@@ -70,6 +70,7 @@
     more,
     sections = $bindable({}),
     hiddenSections = $bindable([]),
+    query = $bindable(''),
     onhide,
     hideKey,
     layoutMenu = [],
@@ -131,6 +132,8 @@
     sections?: Record<string, boolean>;
     /** Sections hidden from the context menus, by title (State.toml). */
     hiddenSections?: string[];
+    /** The Downloads view's search: rows whose name, author or file names have it. */
+    query?: string;
     /** Hide Primary Side Bar. */
     onhide: () => void;
     /** Hide Primary Side Bar's shortcut in force, for its menu entry. */
@@ -221,8 +224,6 @@
     return download && downloadMenu ? downloadMenu(download) : [];
   });
 
-  /** The Downloads view's search: rows whose name, author or file names have it. */
-  let query = $state('');
   const sectionRows = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
@@ -322,7 +323,7 @@
   let searchBox = $state<SearchBox>();
   let panesBox = $state<HTMLElement>();
   // (another search starts at its top: extensionsViews.ts setModel)
-  let searched = '';
+  let searched = untrack(() => query);
   $effect(() => {
     if (query === searched) return;
     searched = query;

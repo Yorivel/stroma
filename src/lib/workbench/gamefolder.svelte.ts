@@ -88,14 +88,21 @@ export class GameFolder {
     const root = valueOf(found);
     if (!root) return void (this.listed = {});
     const listed: Record<string, FolderEntry[]> = { '': root.sort(inOrder) };
-    const open = Object.keys(this.unfolded).filter((p) => this.unfolded[p]);
-    if (open.length > MANY) Object.assign(listed, await this.#listAll());
-    else
-      for (const path of open) {
-        const found = await this.#list(path, false);
-        if (found) listed[path] = found;
-      }
-    if (of === this.#of) this.listed = listed;
+    // (folders opened while these are read are read too)
+    const asked = new Set<string>();
+    for (;;) {
+      const open = Object.keys(this.unfolded).filter((p) => this.unfolded[p] && !listed[p] && !asked.has(p));
+      if (!open.length) break;
+      for (const path of open) asked.add(path);
+      if (open.length > MANY) Object.assign(listed, await this.#listAll());
+      else
+        for (const path of open) {
+          const found = await this.#list(path, false);
+          if (found) listed[path] = found;
+        }
+      if (of !== this.#of) return;
+    }
+    this.listed = listed;
   }
 
   async #list(path: string, fresh: boolean) {

@@ -27,13 +27,17 @@ const LISTS: Record<string, FolderEntry[]> = {
   data: [entry('data\\a.ini', false, 'B', ['A']), entry('data\\out.log', false, 'Game Output')],
 };
 
-function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['game']) {
+function host(
+  game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['game'],
+  before?: (path: string) => Promise<void>,
+) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const edits: [string, Record<string, unknown>][] = [];
   const shown: string[] = [];
   const texts: [string | null, string][] = [];
   const call = async <T>(command: string, args?: Record<string, unknown>) => {
     calls.push([command, args]);
+    if (before && command === 'game_folder') await before(String(args?.path));
     if (command === 'game_folders') return Object.entries(LISTS) as T;
     return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
   };
@@ -60,6 +64,33 @@ const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label);
 
 describe('the Explorer: the game’s folder as the game sees it', () => {
+  it('reads the folders opened while it reads the ones that were open', async () => {
+    LISTS[''].push(entry('more', true));
+    LISTS.more = [entry('more\\b.ini', false)];
+    try {
+      const slow = Promise.withResolvers<void>();
+      let reading = Promise.resolve();
+      const { folder } = host(undefined, (path) => (path === 'data' ? reading : Promise.resolve()));
+      await folder.load();
+      folder.fold({ data: false });
+      await vi.waitFor(() => expect(folder.listed.data).toBeDefined());
+      reading = slow.promise;
+      const { read } = folder;
+      const again = folder.load();
+      await vi.waitFor(() => expect(folder.read).not.toBe(read));
+      await folder.expandAll();
+      slow.resolve();
+      await again;
+      expect(folder.rows.map((r) => r.label)).toEqual(['data', 'a.ini', 'out.log', 'more', 'b.ini', 'game.exe']);
+    } finally {
+      LISTS[''].splice(
+        LISTS[''].findIndex((e) => e.path === 'more'),
+        1,
+      );
+      delete LISTS.more;
+    }
+  });
+
   it('lists the folder folded, reads a folder as it unfolds, dims the game’s own files', async () => {
     const { folder, calls } = host();
     await folder.load();

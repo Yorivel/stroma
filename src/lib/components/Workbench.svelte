@@ -983,14 +983,14 @@
     await modCard.show(mod);
     say(`${mod.name} shown in the Mod view`);
   }
-  /** "Show Mod" (Enter, a double click): beside the open tab, or in the mod list when that is the open tab. */
+  /** "Show Mod" (Enter, a double click): beside the open tab; in the mod list when that, or a tab of no game, is open. */
   function showMod(name: string) {
     const mod = modOf(name);
-    void (mod && !listShown ? openToSide(mod) : showInModList(name));
+    void (mod && here && !listShown ? openToSide(mod) : showInModList(name));
   }
   /** The menu entries that show mod `name`; `named`: they say which, `key`: the first's shortcut. */
   function showEntries(name: string, { named = false, key }: { named?: boolean; key?: string } = {}): MenuEntry[] {
-    if (listShown || !modOf(name))
+    if (listShown || !here || !modOf(name))
       return [
         {
           label: named ? `Show '${name}' in Mod List` : 'Show in Mod List',
@@ -1176,7 +1176,7 @@
 
   // (each mod's view is built anew: the keyboard stays in it, on the same part, when its mod changes from within)
   $effect.pre(() => {
-    void modCard.place;
+    void [modCard.place, modCard.mod === undefined]; // (or is gone)
     if (!document.activeElement?.closest('.mod-view')) return;
     void tick().then(() => {
       if (!nothingFocused()) return;
@@ -2135,6 +2135,8 @@
       modWindow.readAgain();
       modCard.area.readAgain();
       if (command !== 'delete_mods') await followMoved(command, args, target.game);
+      else if (current?.game.id === target.game)
+        followMods(command, { names: (args.names as string[]).filter((name) => !modOf(name)) }, target.game);
     }
     return view;
   }
@@ -2177,7 +2179,10 @@
       history.rename(`${game}|${old}`, `${game}|${now}`);
     }
     if (command === 'delete_mods')
-      for (const name of args.names as string[]) for (const id of fileTabs.ofMod(game, name)) closeTab(id);
+      for (const name of args.names as string[]) {
+        for (const id of fileTabs.ofMod(game, name)) closeTab(id);
+        history.forget(`${game}|${name}`);
+      }
     if (command === 'delete_mod_files')
       for (const path of args.paths as string[])
         for (const id of fileTabs.at(game, String(args.name), path)) closeTab(id);
@@ -3708,6 +3713,8 @@
     const c = containerOf(layout, id);
     const at = locationOf(layout, c);
     if (at === 'sidebar') {
+      if (id === 'mod' && !viewShowing(id))
+        sideBefore = { view: sideShown === c ? 'mods' : sideShown, shown: sideParts.sidebar };
       sideView = c;
       sideParts.sidebar = true;
     } else {
@@ -3799,6 +3806,8 @@
     { id: 'size', label: 'Size' },
   ];
   let downloadsSort = $state<DownloadsSort>('name');
+  /** What is typed in the Downloads view's search (kept while the side bar is hidden). */
+  let downloadsQuery = $state('');
   /** What was explained once, by name. */
   let explained = $state.raw<string[]>([]);
   let statusBarVisible = $state(true);
@@ -4391,12 +4400,14 @@
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
-  const isShown = ({ tab, mod }: Place) => isOpen(tabOf(tab)) && (!mod || modCard.has(mod));
+  const isShown = ({ tab }: Place) => isOpen(tabOf(tab));
   $effect(() => {
     // (another game's tab: its mod is known once its list shows; a tab of no game leaves the card as it is)
     const waits = profileOf(activeTab) ? activeTab !== profileTab : !here || profileFor(activeTab) !== null;
-    const mod = modCard.opened && partVisible(partOf('mod')) ? modCard.place : '';
-    history.visit({ tab: shownIn(activeTab), mod: waits ? null : mod }, modCard.passing);
+    const open = modCard.opened && partVisible(partOf('mod'));
+    const shown = open && viewShowing('mod') && !!modCard.mod;
+    const mod = waits ? null : shown ? modCard.place : '';
+    history.visit({ tab: shownIn(activeTab), mod }, modCard.passing, open && !shown);
   });
   const canGoBack = $derived(history.can(-1, isShown));
   const canGoForward = $derived(history.can(1, isShown));
@@ -4404,7 +4415,8 @@
     if (!(await modCard.area.canLeave())) return;
     const place = history.step(direction, isShown);
     if (!place) return;
-    const { tab, mod } = place;
+    const { tab } = place;
+    const mod = place.mod && !modCard.has(place.mod) ? '' : place.mod;
     if (tab.startsWith(GUIDE_ROW)) guide = { file: tab.slice(GUIDE_ROW.length), to: null };
     activeTab = tabOf(tab);
     if (mod === null) return;
@@ -4417,10 +4429,16 @@
       if (listShown && name !== undefined) void modList?.activate(name);
     } else if (viewShowing('mod')) hideMod();
   }
+  /** What the side bar showed before the Mod view opened in it. */
+  let sideBefore = { view: 'mods', shown: true };
   /** Before a mod was shown: its part shows what else it has, or goes. */
   function hideMod() {
     const at = partOf('mod');
-    if (at === 'sidebar') return;
+    if (at === 'sidebar') {
+      sideView = sideBefore.view;
+      if (!sideBefore.shown) hidePart(at);
+      return;
+    }
     const other = partViews(at).find((v) => v.id !== containerOf(layout, 'mod'));
     if (other) viewActive[at] = other.id;
     else hidePart(at);
@@ -5929,6 +5947,7 @@
           : null}
         files={modWindow.files}
         conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
+        {conflictsRead}
         running={isRunning}
         bind:tab={modWindow.open.tab}
         bind:textFile={modWindow.open.file}
@@ -6069,6 +6088,7 @@
         pages={downloads.pages}
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
+        bind:query={downloadsQuery}
         oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
         downloadWork={downloads.doing}
         downloadMenu={(d, picked) => downloads.menu(d, picked)}
@@ -6522,29 +6542,30 @@
           {#snippet actions()}{@render containerActions(shownView('secondary'))}{/snippet}
           {@render containerBody(shownView('secondary'), 'secondary')}
         </Panel>
-        {#if cardGear && modCard.mod}
-          <Menu
-            entries={windowMenu(modCard.mod, true)}
-            x={cardGear.x}
-            y={cardGear.y}
-            alignRight
-            selectFirst={cardGear.keyboard}
-            onclose={() => (cardGear = null)}
-          />
-        {/if}
-        {#if pageMenu && openDownload}
-          <Menu
-            entries={downloads.menu(openDownload)}
-            x={pageMenu.x}
-            y={pageMenu.y}
-            alignRight
-            selectFirst={pageMenu.keyboard}
-            onclose={() => (pageMenu = null)}
-          />
-        {/if}
       </div>
     {/if}
   </div>
+  <!-- (the menus of views that can be in any part) -->
+  {#if cardGear && modCard.mod}
+    <Menu
+      entries={windowMenu(modCard.mod, true)}
+      x={cardGear.x}
+      y={cardGear.y}
+      alignRight
+      selectFirst={cardGear.keyboard}
+      onclose={() => (cardGear = null)}
+    />
+  {/if}
+  {#if pageMenu && openDownload}
+    <Menu
+      entries={downloads.menu(openDownload)}
+      x={pageMenu.x}
+      y={pageMenu.y}
+      alignRight
+      selectFirst={pageMenu.keyboard}
+      onclose={() => (pageMenu = null)}
+    />
+  {/if}
   <!-- A container's content and, while it holds one view, that view's actions (its title's: VS Code's single view
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
@@ -6672,6 +6693,7 @@
           onactive={(row) => followMod(row.plugin?.owner ?? undefined)}
           onkey={plugins.key}
           place={`plugins|${profileTab}`}
+          bind:search={plugins.search}
         />{/if}
       {#if here && c === 'saves'}
         {#if current}<SavesTree
@@ -6865,6 +6887,7 @@
           : null}
         files={area.files}
         conflicts={conflicts.find((m) => m.name === mod.name)}
+        {conflictsRead}
         running={isRunning}
         bind:tab={modCard.tab}
         bind:textFile={area.open.file}

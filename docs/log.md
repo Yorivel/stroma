@@ -20,18 +20,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   from game tabs (`without-game` in `State.toml`); opened there they say to open a game, with a button to it.
   TESTED live: every view, keyboard and focus, Alt+Left, Ctrl+P, menus, maximized card, restart on Home, light and high contrast.
   **Not tried of it:** Stroma without any game; dropping an archive on Home; a message's button from Home while a mod installs.
-- **Paused by the user (12-26). `/code-review` over all since 0.54.0 (b5a0524) is done: 10 findings, none checked or fixed yet.** Next: these, then the
-  update test, then a release.
-  1. `NotesEditor`: notes changed in the mod window are written over by the old text in an open Mod view (data loss, first).
-  2. `NotesEditor`: Don't Save after a failed save still saves in `onDestroy`.
-  3. History: records the Mod view's mod while another view (a download) is in front; use `viewShowing('mod')`.
-  4. History: after deleting a mod, places with it are skipped though their tab is open.
-  5. The Mod view's Manage menu (`cardGear`) and `pageMenu` are drawn only while the secondary side bar shows.
-  6. A mod's name in a notification, clicked on Home, shows only "Open a game" (`showMod` needs `showGameTab`).
-  7. View: Toggle Mod can't close the Mod view in the side bar (`hideMod`).
-  8. `gamefolder.svelte.ts` `load()`: Expand Folders during a refresh leaves open folders that look empty.
-  9. The Downloads and Plugins search texts are lost by a visit to Home (the side bar is destroyed there).
-  10. `ModWindow` Conflicts: says there are none while they are being read or couldn't be (`conflictsRead`).
+- `/code-review` over all since 0.54.0: 10 findings, all fixed. TESTED live but for three: Don't Save for notes that couldn't be saved, a mod's name
+  clicked in a notification on Home, and Expand Folders during a refresh (that one by a unit test that fails on the old code).
+- **Next step:** the update test from 0.54.0, then release 0.55.0.
 - **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.

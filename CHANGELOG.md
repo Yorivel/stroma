@@ -13,6 +13,11 @@ All notable changes to Stroma are recorded here. The format follows
 - The window shows only what the open tab is about (#102). On Home, Release Notes, the guide and Stroma's own files the side bar and the right card close, and the status bar, the menus and the shortcuts let go of the last game. Opened there, a view says that no game is open and has a button back to your last one. Stroma remembers whether you want them open on those tabs, apart from your games' tabs. `Ctrl+P` finds your games there
 - **Collapse All** turns into **Expand All** once everything is collapsed in the Conflicts, Saves & Settings and Explorer views too, as it does in the mod list
 
+### Fixed
+
+- A mod's Conflicts tab said that no other mod has its files while the conflicts were still being read or couldn't be read, as for a game that isn't installed. It says so now
+- The Manage button of an opened download did nothing with its view in the side bar or the panel
+
 ## [0.54.0] - 2026-12-26
 
 ### Added

@@ -21,15 +21,16 @@ export class TabHistory {
 
   /** Records the place shown (nothing when it is the one recorded last, as after going back to it). Of the mods the
    *  selection passes (`passing`) only the last is kept; closing the Mod view (no mod any more, the tab the same) takes the
-   *  mods out: going back is among the tabs again. */
-  visit({ tab, mod }: Place, passing = false): void {
+   *  mods out: going back is among the tabs again. `covered`: the Mod view is open but doesn't show (another view is in
+   *  front of it, or its mod is gone), which is no closing. */
+  visit({ tab, mod }: Place, passing = false, covered = false): void {
     untrack(() => {
       if (!tab) return;
       const now = this.#visited[this.#at];
       // (another tab, the mod still the one shown before: it wasn't picked there, so the one picked there takes its place)
       const place = { tab, mod, passing: passing || (now?.tab !== tab && now?.mod === mod) };
       if (now?.tab === tab) {
-        if (mod === null || mod === now.mod) return;
+        if (mod === null || mod === now.mod || (covered && now.mod !== null)) return;
         if (now.mod === null || (passing && now.passing))
           return void (this.#visited = this.#visited.with(this.#at, place));
         if (!mod) return this.#change((p) => ({ ...p, mod: '' }));
@@ -42,6 +43,11 @@ export class TabHistory {
   /** A mod goes by another name. */
   rename(mod: string, now: string): void {
     untrack(() => this.#change((p) => (p.mod === mod ? { ...p, mod: now } : p)));
+  }
+
+  /** A mod is gone: its places are their tabs without a mod. */
+  forget(mod: string): void {
+    untrack(() => this.#change((p) => (p.mod === mod ? { ...p, mod: '' } : p)));
   }
 
   /** Changes every place; those that are the same as the one before them then are one. */

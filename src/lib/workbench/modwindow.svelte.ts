@@ -115,6 +115,8 @@ export class ModWindowArea {
   view = $state<{
     saveAll: () => Promise<boolean>;
     saveNotes: () => Promise<boolean>;
+    /** Gives up notes that couldn't be saved. */
+    dropNotes: () => void;
     openNext: (by: -1 | 1) => void;
   }>();
   /** The name being typed, and what is typed. */
@@ -276,6 +278,7 @@ export class ModWindowArea {
   async canLeave(): Promise<boolean> {
     if (!(await leaveTexts(await this.unsavedTexts()))) return false;
     this.unsaved = [];
+    this.view?.dropNotes(); // (saved, or given up: going, they aren't saved after all)
     return true;
   }
 

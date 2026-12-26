@@ -25,6 +25,7 @@
     onactive,
     onkey,
     place,
+    search = $bindable(''),
   }: {
     /** The game's name. */
     game: string;
@@ -46,9 +47,9 @@
     onkey: (e: KeyboardEvent, row: PluginRow, picked: PluginRow[]) => boolean;
     /** The name its place is kept under (lib/place.ts). */
     place: string;
+    search?: string;
   } = $props();
 
-  let search = $state('');
   let box = $state<SearchBox>();
   let tree = $state<Tree<PluginRow>>();
   const folds = new Folds(() => place);

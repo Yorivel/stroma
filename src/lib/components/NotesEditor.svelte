@@ -3,7 +3,8 @@
    * The user's notes on a mod: plain text, its web addresses underlined and followed with Ctrl+click, as in VS Code's
    * editor (editor/contrib/links). The text box lies over the same text drawn again with only its links' underlines
    * showing, so both wrap alike. Saved a moment after the last key and on leaving the box (`save`:
-   * before its window goes); the text shown stays the user's own while the window is open.
+   * before its window goes). The same mod's notes can be open twice (its window, the Mod view): what one saved shows in the
+   * other, unless something is typed there that isn't saved.
    */
   import { onDestroy, untrack } from 'svelte';
   import { LINKS, pieces, ranges } from '#lib/find.ts';
@@ -43,6 +44,18 @@
     if (now !== saved && (await onsave(now))) saved = now;
     return text === saved;
   }
+  /** Gives up what couldn't be saved ("Don't Save"): the notes are as they were saved last. */
+  export function drop() {
+    clearTimeout(timer);
+    text = saved;
+  }
+  // (while this one's own are being saved they are not `saved` yet: what comes back then is what was typed here)
+  $effect(() => {
+    const now = notes;
+    untrack(() => {
+      if (text === saved) text = saved = now;
+    });
+  });
   $effect(() => {
     if (active && untrack(() => focuses)) box?.focus(); // (the Notes tab is one box: opening it is to type in it)
   });

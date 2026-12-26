@@ -44,6 +44,7 @@
     pageUrl,
     files: read,
     conflicts,
+    conflictsRead,
     running,
     tab = $bindable(),
     textFile = $bindable(),
@@ -83,6 +84,8 @@
     files: Loaded<FileView[]>;
     /** Its conflicts, if it has any. */
     conflicts?: ModConflicts;
+    /** How the reading of the conflicts stands: until they are there, none isn't said. */
+    conflictsRead: Loaded<unknown>;
     /** The game runs: nothing about the files can change. */
     running: boolean;
     tab: ModWindowTab;
@@ -141,7 +144,7 @@
   let textFiles = $state<{ saveAll: () => Promise<boolean> }>();
   /** The text editor was opened: it stays, with what was typed, while another tab shows. */
   let edits = $state(false);
-  let notesEditor = $state<{ save: () => Promise<boolean> }>();
+  let notesEditor = $state<{ save: () => Promise<boolean>; drop: () => void }>();
   /** The same for the notes. */
   let noted = $state(false);
   /** The user picked a tab (as a mod comes into the Mod view, the keyboard stays where it is). */
@@ -154,6 +157,7 @@
   export const saveAll = async (): Promise<boolean> => (await textFiles?.saveAll()) ?? true;
   /** Saves the notes; whether they are. */
   export const saveNotes = async (): Promise<boolean> => (await notesEditor?.save()) ?? true;
+  export const dropNotes = () => notesEditor?.drop();
 
   const over = $derived(
     new Map(mod ? [] : conflicts?.wins.filter((c) => !c.inside).map((c) => [c.path.toLowerCase(), c.mods])),
@@ -384,6 +388,8 @@
           onopen={(row) => row.path && onreveal(row)}
           onkey={revealKey}
         />
+      {:else if conflictsRead.state !== 'there' && mod?.enabled !== false}
+        <LoadState of={conflictsRead} what="the conflicts" />
       {:else}
         <p class="message">
           {mod && !mod.enabled

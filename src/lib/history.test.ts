@@ -77,6 +77,26 @@ describe('TabHistory (the tabs, and the mods beside them)', () => {
     expect(h.step(1, there)).toMatchObject({ tab: 'conflicts', mod: '' });
   });
 
+  it('leaves the history as it is while another view is in front of the mod', () => {
+    const h = visited(['a', ''], ['b', ''], ['b', 'X']);
+    expect(back(h)).toBe('b ');
+    h.visit({ tab: 'b', mod: '' }, false, true);
+    expect(back(h)).toBe('a ');
+    h.visit({ tab: 'a', mod: '' }, false, true);
+    expect(h.step(1, there)).toMatchObject({ tab: 'b', mod: '' });
+    expect(h.step(1, there)).toMatchObject({ tab: 'b', mod: 'X' });
+    // (put behind a download, and another tab opened: the mod wasn't seen there)
+    h.visit({ tab: 'b', mod: '' }, false, true);
+    h.visit({ tab: 'c', mod: '' }, false, true);
+    expect([back(h), h.step(1, there)?.mod]).toEqual(['b X', '']);
+  });
+
+  it('keeps the tabs of a mod that was deleted', () => {
+    const h = visited(['a', ''], ['a', 'X'], ['b', 'X']);
+    h.forget('X');
+    expect([back(h), back(h)]).toEqual(['a ', null]);
+  });
+
   it('comes back to the tab and its mod from the mod list', () => {
     const h = visited(['conflicts', 'A'], ['list', 'A']);
     expect(back(h)).toBe('conflicts A');

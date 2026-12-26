@@ -40,6 +40,9 @@ export class Plugins {
     this.#host = host;
   }
 
+  /** What is typed in the view's search. */
+  search = $state('');
+
   get list(): PluginsList | null {
     return valueOf(this.read);
   }
