@@ -67,6 +67,8 @@ struct Redmod {
     from: String,
     /// That mod's place in the mod list.
     order: usize,
+    /// The places of the mods the user's rules let it win over, wherever they are in the list.
+    over: Vec<usize>,
     /// Its files, by their paths in its folder.
     files: Vec<(String, PathBuf)>,
 }
@@ -94,6 +96,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     }
     mods.extend(in_the_game(game, &mods)?);
     mods.sort_by(|a, b| (a.order, &a.folder).cmp(&(b.order, &b.folder)));
+    by_the_rules(&mut mods);
     if !game.join(TOOL).is_file() {
         let note = format!(
             "{}: not loaded. REDmods need the free \"REDmod\" DLC: install it in Steam (the game's properties, DLC).",
@@ -108,7 +111,9 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let _turn = turn(progress)?;
     if !made.join(NOTES).is_file() {
         clear_away(&kept);
-        deploy(game, mods.clone(), &changed, &made, progress)?;
+        if let Some(failed) = deploy(game, mods.clone(), &changed, &made, progress)? {
+            return Ok(Making { notes: vec![failed], ..Making::default() });
+        }
     }
     let notes = std::fs::read_to_string(made.join(NOTES)).map_err(io("read", made.join(NOTES)))?;
     // (its time says when it was last used: `forget_old`)
@@ -154,6 +159,19 @@ fn turn(progress: Progress) -> Result<MutexGuard<'static, ()>> {
     }
 }
 
+/// Moves each of `mods` (the mod list's order, the last wins) that a rule lets win over later ones to after the last of them.
+fn by_the_rules(mods: &mut [Redmod]) {
+    let wins = |a: &Redmod, b: &Redmod| a.over.contains(&b.order) && !b.over.contains(&a.order);
+    // (as often as there are mods: rules that go in a circle would never end)
+    for _ in 0..mods.len() {
+        let next = (0..mods.len()).find_map(|at| {
+            (at + 1..mods.len()).rev().find(|&later| wins(&mods[at], &mods[later])).map(|later| (at, later))
+        });
+        let Some((at, later)) = next else { return };
+        mods[at..=later].rotate_left(1);
+    }
+}
+
 /// The mods' names, for people.
 fn names(mods: &[Redmod]) -> String {
     let mut each: Vec<&str> = mods.iter().map(|m| m.from.as_str()).collect();
@@ -170,12 +188,14 @@ fn redmods(files: &[ModFile]) -> Vec<Redmod> {
             folder: folder.to_owned(),
             from: String::new(),
             order: 0,
+            over: Vec::new(),
             files: Vec::new(),
         });
         redmod.files.push((path.to_owned(), file.source().to_owned()));
         let winner = &file.copies[file.copies.len() - 1];
         if path.eq_ignore_ascii_case("info.json") {
             (redmod.order, redmod.from) = (winner.order + 1, winner.from.to_owned());
+            redmod.over = winner.over.iter().map(|order| order + 1).collect();
             folder.clone_into(&mut redmod.folder);
         }
     }
@@ -190,7 +210,13 @@ fn in_the_game(game: &Path, listed: &[Redmod]) -> Result<Vec<Redmod>> {
         let dir = game.join("mods").join(&folder);
         if dir.join("info.json").is_file() && !listed.iter().any(|m| m.folder.to_lowercase() == folder.to_lowercase()) {
             let files = files_in(&dir)?.into_iter().map(|path| (path.clone(), dir.join(&path))).collect();
-            found.push(Redmod { from: format!("{folder} (in the game's folder)"), folder, order: 0, files });
+            found.push(Redmod {
+                from: format!("{folder} (in the game's folder)"),
+                folder,
+                order: 0,
+                over: Vec::new(),
+                files,
+            });
         }
     }
     Ok(found)
@@ -259,8 +285,15 @@ fn key(game: &Path, mods: &[Redmod], changed: &[&ModFile]) -> Result<String> {
 }
 
 /// Deploys `mods` (the highest in the list first) into the folder `made`, there once all is in it. A mod that can't be is
-/// left out and noted.
-fn deploy(game: &Path, mut mods: Vec<Redmod>, changed: &[&ModFile], made: &Path, progress: Progress) -> Result<()> {
+/// left out and noted. When the tool fails without a word on what is wrong (out of memory, ended from outside), nothing is
+/// kept, so the next launch tries again: the answer is that, in words for the user.
+fn deploy(
+    game: &Path,
+    mut mods: Vec<Redmod>,
+    changed: &[&ModFile],
+    made: &Path,
+    progress: Progress,
+) -> Result<Option<String>> {
     let work = Work::new(made)?;
     let mut notes = Vec::new();
     while !mods.is_empty() {
@@ -272,12 +305,19 @@ fn deploy(game: &Path, mut mods: Vec<Redmod>, changed: &[&ModFile], made: &Path,
             if !mods.iter().any(|m| m.has("scripts")) {
                 // (the game's own, unchanged)
                 let scripts = stage.join(MADE_IN).join(SCRIPTS);
-                std::fs::remove_file(&scripts).map_err(io("remove", &scripts))?;
+                if scripts.is_file() {
+                    std::fs::remove_file(&scripts).map_err(io("remove", &scripts))?;
+                }
             }
             std::fs::rename(stage.join(MADE_IN), work.0.join("Made")).map_err(io("move", stage.join(MADE_IN)))?;
             break;
         };
-        for (at, why) in blamed(&mods, &said).into_iter().rev() {
+        let Some(blamed) = blamed(&mods, &said) else {
+            let last = said.lines().rfind(|line| !line.trim().is_empty()).unwrap_or_default();
+            let names = names(&mods);
+            return Ok(Some(format!("{names}: not loaded this time. The game's REDmod tool failed: {}", last.trim())));
+        };
+        for (at, why) in blamed.into_iter().rev() {
             notes.push(format!("{}: not loaded. {why}", mods.remove(at).from));
         }
     }
@@ -285,7 +325,8 @@ fn deploy(game: &Path, mut mods: Vec<Redmod>, changed: &[&ModFile], made: &Path,
     std::fs::create_dir_all(&done).map_err(io("create", &done))?;
     std::fs::write(done.join(NOTES), notes.join("\n")).map_err(io("write", done.join(NOTES)))?;
     remove(made)?;
-    std::fs::rename(&done, made).map_err(io("move", &done))
+    std::fs::rename(&done, made).map_err(io("move", &done))?;
+    Ok(None)
 }
 
 /// A folder to work in beside the made files', gone when the work ends, however it does.
@@ -474,8 +515,8 @@ fn how_far(line: &str) -> Option<f32> {
 }
 
 /// Which of `mods` (their places in it, in order) the tool failed for, as it `said`, and why, in words for the user.
-/// Never none.
-fn blamed(mods: &[Redmod], said: &str) -> Vec<(usize, String)> {
+/// None when it doesn't tell; never an empty list.
+fn blamed(mods: &[Redmod], said: &str) -> Option<Vec<(usize, String)>> {
     let errors: Vec<&str> = said.lines().filter(|l| !l.contains("][Info]") && !l.contains("][Warning]")).collect();
     let lower = errors.join("\n").to_lowercase();
     // (its own words, without its time stamp and where the file lay)
@@ -512,7 +553,7 @@ fn blamed(mods: &[Redmod], said: &str) -> Vec<(usize, String)> {
                 wrong.iter().find(|l| l.starts_with("Line ")).or(wrong.first()).map_or("", String::as_str)
             )
         };
-        return which.into_iter().map(|of| (of, why(of))).collect();
+        return Some(which.into_iter().map(|of| (of, why(of))).collect());
     }
     let of_kind = |kind: &str| (0..mods.len()).filter(|&at| mods[at].has(kind)).collect::<Vec<_>>();
     let last = errors.iter().map(|l| plain(l)).find(|l| !l.is_empty()).unwrap_or_default();
@@ -527,10 +568,9 @@ fn blamed(mods: &[Redmod], said: &str) -> Vec<(usize, String)> {
     } else if lower.contains("tweakdb compilation has failed") {
         (of_kind("tweaks"), format!("The game's REDmod tool couldn't compile the tweaks: {last}"))
     } else {
-        (Vec::new(), format!("The game's REDmod tool failed: {last}"))
+        return None;
     };
-    let which = if which.is_empty() { (0..mods.len()).collect() } else { which };
-    which.into_iter().map(|at| (at, why.clone())).collect()
+    (!which.is_empty()).then(|| which.into_iter().map(|at| (at, why.clone())).collect())
 }
 
 #[cfg(test)]
@@ -573,7 +613,7 @@ mod tests {
 
     fn redmod(folder: &str, order: usize, paths: &[&str]) -> Redmod {
         let files = paths.iter().map(|p| ((*p).to_owned(), PathBuf::new())).collect();
-        Redmod { folder: folder.into(), from: format!("{folder} mod"), order, files }
+        Redmod { folder: folder.into(), from: format!("{folder} mod"), order, over: Vec::new(), files }
     }
 
     const GAME: [(&str, &str); 6] = [
@@ -667,7 +707,8 @@ mod tests {
             redmod("B", 2, &["scripts\\b.script"]),
             redmod("C", 3, &["archives\\c.archive", "tweaks\\c.tweak"]),
         ];
-        let which = |said: &str| blamed(&mods, said).into_iter().map(|(at, _)| at).collect::<Vec<_>>();
+        let blamed = |said: &str| super::blamed(&mods, said).unwrap_or_default();
+        let which = |said: &str| blamed(said).into_iter().map(|(at, _)| at).collect::<Vec<_>>();
         let error = "[2026.12.26 10:23:03][REDMod][Error] ";
         let parsing = format!(
             "[x][REDMod][Info] in \\mods\\B\\x\n{error}Tweak compiler errors:\n{error}C:\\x\\mods\\C\\tweaks\\c.tweak:\n\
@@ -677,14 +718,14 @@ mod tests {
         let with_twice =
             format!("{error}C:\\x\\mods\\A\\tweaks\\a.tweak:\n{error}\tLine 4: Duplicated group 'X'\n{parsing}");
         assert_eq!(which(&with_twice), [2], "a mistake of its own comes first");
-        let (_, why) = &blamed(&mods, &parsing)[0];
+        let (_, why) = &blamed(&parsing)[0];
         assert_eq!(why, "The game's REDmod tool stopped at its tweaks\\c.tweak: Line 2: Error while parsing file.");
         // (as the tool says it for a file of a mod whose name it quotes first)
         let quoted = format!(
             "{error}Can't compile 'C:\\x\\mods\\C\\tweaks\\c.tweak':\n{error}Tweak compiler errors:\n\
              {error}C:\\x\\mods\\C\\tweaks\\c.tweak:\n{error}\tLine 2: Error while parsing file."
         );
-        assert_eq!(blamed(&mods, &quoted)[0].1, *why);
+        assert_eq!(blamed(&quoted)[0].1, *why);
         // (the same group in two mods, maybe: the one lower in the list stays)
         let twice = "C:\\x\\mods\\A\\tweaks\\a.tweak:\nLine 4: Duplicated group 'X'\nC:\\x\\mods\\C\\tweaks\\c.tweak:\nLine 4: Duplicated group 'X'";
         assert_eq!(which(twice), [0]);
@@ -692,13 +733,45 @@ mod tests {
             "{error}ScriptCompiler: ERROR: Imported classes (like 'ISerializable') must derive from something."
         );
         assert_eq!(which(&dlc), [1]);
-        assert!(blamed(&mods, &dlc)[0].1.contains("36429"));
+        assert!(blamed(&dlc)[0].1.contains("36429"));
         assert_eq!(which(&format!("{error}ERROR: TweakDB compilation has failed!")), [0, 2]);
-        assert_eq!(
-            which("redMod.exe ended with exit code: 0x80000003"),
-            [0, 1, 2],
-            "never none, or it would never end"
-        );
+        assert_eq!(super::blamed(&mods, "redMod.exe ended with exit code: 0x80000003"), None, "no mod's fault");
+        assert_eq!(super::blamed(&mods[..1], &dlc), None, "none has scripts");
+    }
+
+    #[test]
+    fn a_rule_counts_before_the_places_in_the_list() {
+        let of = |rules: &[(usize, usize)]| {
+            let mut mods: Vec<Redmod> = (1..=4).map(|n| redmod(&n.to_string(), n, &[])).collect();
+            for (winner, loser) in rules {
+                mods[winner - 1].over.push(*loser);
+            }
+            by_the_rules(&mut mods);
+            mods.iter().map(|m| m.folder.as_str()).collect::<String>()
+        };
+        assert_eq!(of(&[]), "1234");
+        assert_eq!(of(&[(1, 3)]), "2314");
+        assert_eq!(of(&[(1, 2), (2, 3)]), "3214");
+        assert_eq!(of(&[(4, 1)]), "1234", "it does already");
+        assert_eq!(of(&[(1, 2), (2, 1)]), "1234", "against each other: the list");
+        assert_eq!(of(&[(1, 2), (2, 3), (3, 1)]).len(), 4, "in a circle: it ends");
+    }
+
+    #[test]
+    fn a_tool_that_fails_without_a_reason_is_tried_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        write(&game, &GAME[..5]);
+        // (a program that ends with an error and says nothing of mods)
+        let tool = game.join(TOOL);
+        std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+        std::fs::copy(r"C:\Windows\System32\where.exe", &tool).unwrap();
+        write(&tmp.path().join("Mods"), &[(r"One\mods\One\info.json", "{}")]);
+        let given = given(&tmp.path().join("Mods"), &["One"]);
+        let making = make(&game, &files(&given), &tmp.path().join("Generated\\Files"), &|_, _| Ok(())).unwrap();
+        assert!(making.made.is_empty() && making.arguments.is_empty());
+        assert!(making.notes[0].starts_with("One: not loaded this time."), "{making:?}");
+        assert_eq!(subfolders(&tmp.path().join(r"Generated\REDmod")).unwrap(), [""; 0], "nothing is kept of it");
     }
 
     #[test]
