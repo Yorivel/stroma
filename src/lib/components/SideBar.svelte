@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   /*
    * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
@@ -239,7 +240,11 @@
     // (a tracked mod without a file goes after those with one)
     const weight = (d: Download) =>
       downloadsSort === 'newest' ? (d.archives[0]?.modified ?? 0) : downloadsSort === 'size' ? sizeOf(d) : 0;
-    const rows = named.sort((a, b) => weight(b.d) - weight(a.d) || byName(a.name, b.name)).map((n) => n.d);
+    // (those with an update first, however they are sorted: extensionsViews.ts does so with outdated extensions)
+    const first = (d: Download) => Number(isWaiting(updates[d.key]));
+    const rows = named
+      .sort((a, b) => first(b.d) - first(a.d) || weight(b.d) - weight(a.d) || byName(a.name, b.name))
+      .map((n) => n.d);
     return {
       'Not Installed': rows.filter((d) => !d.installed.length),
       Installed: rows.filter((d) => d.installed.length),

@@ -7,12 +7,22 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **0.58.0 is released** (`main`, tag v0.58.0): #83 (Mods Outside Stroma ready before it switches on), #35 (table of contents in Settings), most of #98 (Crimson
   Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
-- **The user wants the work to go on alone** (since 12-26, 15:00). Questions for them become issues.
+- **#81, unreleased:** the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
+- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, #82 is next. #104 (status bar colour) is for later.
 - **Closed after a check against the code:** #6 and #11, long built.
 - **#98 stays open** for what is still refused (see its comment).
 - **Next:** the audit #77, a part at a time; then further open issues that need no decision.
-- **Waits for the user:** the issues with `needs-user` (new: #81, which update check is meant; #82, a Steam plugin against the overlay message);
+- **Waits for the user:** the issues with `needs-user` (#82, #44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, #81
+
+- **Decided by the user:** every game's mods once a day while Stroma is open and no game runs, one notification for what is new. And from them:
+  mods with an update first in the Downloads view.
+- **Found on the way, there since 12-12:** the core sent an update's file as `file_id`, the interface reads `fileId`. No file was marked as the update, and Auto Update
+  did one a mod and run. Fixed in `nexus/files.rs`; the other types of that form are right.
+- **TESTED** live on test data against Nexus: the first check 20 s after the start, the notification and its button, what is kept, a second start that says nothing,
+  the list by name and by date. **Unit tests only:** waiting for a game to end, several games in one notification. **Not tried:** a real game, a whole day.
 
 ## 2026-12-27, the review before 0.58.0
 

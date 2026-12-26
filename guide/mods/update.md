@@ -4,7 +4,9 @@ description: Get the new version, keep your changes, or go back
 
 # Update Mods
 
-Stroma looks for new versions on Nexus Mods and flags the mods that have one. To look right now, choose **Check for Mod Updates** in the Mods menu.
+Stroma looks for new versions on Nexus Mods once a day, for every game, and flags the mods that have one. When there are new ones, it tells you. While a game runs it leaves you alone.
+
+To look right now, choose **Check for Mod Updates** in the Mods menu. In the Downloads view, the mods with an update come first.
 
 ## Update
 
@@ -32,6 +34,8 @@ Right-click a mod:
 
 - **Auto Update** — new versions install on their own (Premium)
 - **Ignore Updates** — Stroma stops telling you about this mod
+
+Don't want Stroma to look at all? Turn off **Mods: Check for Updates** in Settings.
 
 ## Go Back to an Older Version
 

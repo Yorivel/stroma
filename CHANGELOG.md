@@ -5,6 +5,20 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Stroma looks for updates of your mods by itself (#81): once a day for every game, while it is open and no game runs. One notification says which games have new ones and takes you there. What you have been told of, or have seen in the list, isn't told again. **Mods: Check for Updates** in Settings turns it off
+
+### Changed
+
+- Mods with an update come first in the Downloads view, however it is sorted
+- Stroma doesn't look for its own updates while a game runs. It does once the game has ended
+
+### Fixed
+
+- In the Files tab of a mod's page, the file that is its update is marked. Until now none was
+- Auto Update installs a second update of the same mod too, without a restart of Stroma in between
+
 ## [0.58.0] - 2026-12-27
 
 ### Added

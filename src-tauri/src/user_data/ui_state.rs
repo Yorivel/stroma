@@ -70,6 +70,8 @@ pub struct UiState {
     pub nexus_per_page: u32,
     /// The games whose mods named after their files were offered their Nexus pages' names once, by game id.
     pub page_names_offered: Vec<String>,
+    /// When each game's mods were last looked up for updates by themselves, and what was told, by game id.
+    pub mod_updates: BTreeMap<String, ModUpdatesState>,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -137,6 +139,7 @@ impl Default for UiState {
             nexus_browse: BTreeMap::new(),
             nexus_per_page: 80,
             page_names_offered: Vec::new(),
+            mod_updates: BTreeMap::new(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             downloads_sort: String::new(),
@@ -199,6 +202,16 @@ impl Default for ModListState {
             show_ignored_conflicts: false,
         }
     }
+}
+
+/// A game's last look for its mods' updates.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ModUpdatesState {
+    /// When, in milliseconds since 1970.
+    pub checked: i64,
+    /// The update files the user knows of.
+    pub told: Vec<u64>,
 }
 
 /// The side bar's side of the editor.
@@ -529,6 +542,11 @@ counted from 0).",
             "The games whose mods, named after their files, were offered their Nexus Mods pages' names
 (Mods > Rename Mods to Their Nexus Pages offers them again).",
         ),
+        (
+            "mod-updates",
+            "By game: when its mods were last looked up for updates by themselves (checked: milliseconds since
+1970; once a day), and the Nexus Mods file ids of the updates you were told of (told).",
+        ),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -722,6 +740,7 @@ mod tests {
             )]),
             nexus_per_page: 0,
             page_names_offered: vec!["dev/Game".into()],
+            mod_updates: [("dev/Game".into(), ModUpdatesState { checked: 1_765_000_000_000, told: vec![7, 9] })].into(),
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             downloads_sort: "newest".into(),

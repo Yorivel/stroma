@@ -168,7 +168,22 @@ fn busy_in(games: &[RunningGame], id: &str, name: &str) -> Option<String> {
     Some(there.tool.as_ref().map_or_else(|| format!("{name} is running"), |t| format!("{t} is running with its mods")))
 }
 
+/// Told at each change of the games running.
+static CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Waits until no game is starting or running (a tool may): what can wait for that doesn't disturb a game.
+pub async fn none_playing() {
+    loop {
+        let changed = CHANGED.notified();
+        if list().iter().all(|g| g.tool.is_some()) {
+            return;
+        }
+        changed.await;
+    }
+}
+
 fn tell(app: &tauri::AppHandle) {
+    CHANGED.notify_waiters();
     if let Err(e) = app.emit("games-running", list()) {
         log::warn!("games-running: {e}");
     }
@@ -833,6 +848,34 @@ mod tests {
             told.recv_timeout(Duration::from_secs(5)).expect("told");
             while told.recv_timeout(Duration::from_millis(300)).is_ok() {}
         }
+    }
+
+    #[test]
+    fn what_can_wait_for_a_game_waits_until_it_ended_but_not_for_a_tool() {
+        let run = |tool: Option<&str>| super::RunningGame {
+            game: "lib/Waited For".into(),
+            phase: super::Phase::Running,
+            profile: None,
+            modded: true,
+            mounting: None,
+            tool: tool.map(Into::into),
+            arrived: None,
+            since: std::time::SystemTime::UNIX_EPOCH,
+            app_id: 0,
+            own: false,
+        };
+        super::games().push(run(None));
+        let (tell, told) = mpsc::channel();
+        tauri::async_runtime::spawn(async move {
+            super::none_playing().await;
+            tell.send(()).unwrap_or_default();
+        });
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err(), "it runs");
+        super::games().retain(|g| g.game != "lib/Waited For");
+        super::games().push(run(Some("xEdit")));
+        super::CHANGED.notify_waiters();
+        told.recv_timeout(Duration::from_secs(5)).expect("only a tool runs");
+        super::games().retain(|g| g.game != "lib/Waited For");
     }
 
     #[test]

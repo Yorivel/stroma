@@ -4,7 +4,8 @@
 //!
 //! - **When:** `update-mode` in Settings.toml (VS Code's `update.mode`): `default` checks 3 s after start-up and then
 //!   every hour, `start` once 3 s after start-up, `manual` only on "Check for Updates...", `none` never. (VS Code
-//!   waits 30 s; the check itself takes under a second, so Stroma doesn't make an update wait half a minute.)
+//!   waits 30 s; the check itself takes under a second, so Stroma doesn't make an update wait half a minute.) Never
+//!   while a game runs: it comes once that has ended.
 //! - **What:** the release's `latest.json` (written by `tools/release/release.py`): its version, the exe's
 //!   address and the exe's signature. A newer version is downloaded in the background into `%APPDATA%\Stroma\Updates\`
 //!   (as VS Code's Windows background updates), and its signature checked against [`PUBLIC_KEY`] (the minisign key
@@ -301,6 +302,7 @@ fn schedule(app: AppHandle, mode: impl Fn() -> UpdateMode + Send + 'static) {
         tokio::time::sleep(FIRST_CHECK).await;
         let mut checked = false;
         loop {
+            crate::running::none_playing().await;
             let due = match mode() {
                 UpdateMode::Default => true,
                 UpdateMode::Start => !checked,

@@ -72,6 +72,7 @@
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { FileClip, ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
+  import { ModUpdateCheck } from '#lib/workbench/modupdates.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { bestFirst } from '#lib/filters.ts';
   import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
@@ -417,6 +418,7 @@
     'notifications-position': 'bottom-right',
     'auto-save-mod-lists': false,
     'enable-new-mods': true,
+    'check-mod-updates': true,
     'confirm-permanent-delete': true,
     'lock-while-running': true,
     'game-notice': true,
@@ -3914,6 +3916,7 @@
       // (and the libraries already on this PC's drives: a reinstall, or libraries brought from another PC)
       if (onboarding) void findLibraries(true);
       appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
+      modUpdates.checked = ui['mod-updates'] ?? {};
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
     await loadSettings();
@@ -3969,6 +3972,7 @@
       recent: recentProfiles,
       'home-order': homeOrder,
       'page-names-offered': pageNamesOffered,
+      'mod-updates': modUpdates.checked,
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(appUpdate.reminderShown !== undefined ? { 'outdated-build-reminder-shown': appUpdate.reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
@@ -4322,8 +4326,45 @@
     const game = downloads.updatesGame;
     if (!game) return;
     updatesAsked.add(game);
-    const count = countUpdates(Object.values(downloads.updates));
-    untrack(() => (updatesOf = { ...updatesOf, [game]: count }));
+    const updates = Object.values(downloads.updates);
+    untrack(() => {
+      updatesOf = { ...updatesOf, [game]: countUpdates(updates) };
+      modUpdates.seen(game, updates);
+    });
+  });
+
+  /** The mods' updates looked for by themselves (#81): lib/workbench/modupdates.svelte.ts */
+  const modUpdates: ModUpdateCheck = new ModUpdateCheck({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get games() {
+      return games;
+    },
+    get on() {
+      return restored && settings['check-mod-updates'];
+    },
+    get playing() {
+      return runs.some((r) => !r.tool);
+    },
+    found: (game, updates) => {
+      updatesAsked.add(game);
+      updatesOf = { ...updatesOf, [game]: countUpdates(updates) };
+      if (downloads.game === game && current?.game.id === game) void downloads.load();
+    },
+    show: (id) => {
+      const game = games.find((g) => g.id === id);
+      if (game) void attend(game, 'updates');
+    },
+  });
+  $effect(() => modUpdates.start());
+  // (another game, the switch turned on, or a game that ended: looked at once, for what is due)
+  $effect(() => {
+    void [games.map((g) => `${g.id}|${g.nexusDomain}`).join(), settings['check-mod-updates'], runs.length];
+    untrack(() => void modUpdates.look());
   });
 
   /** A game picked on Home: the Home tab it was picked on becomes the game's, as a browser tab goes to a page; one open

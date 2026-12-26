@@ -908,6 +908,8 @@ export interface UiState {
   'home-order': string[];
   /** The games whose mods were offered their Nexus pages' names, by id. */
   'page-names-offered'?: string[];
+  /** The daily look for the mods' updates, by game id. */
+  'mod-updates'?: Record<string, ModUpdatesChecked>;
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */
@@ -1163,6 +1165,7 @@ export interface SettingValues {
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
   'auto-save-mod-lists': boolean;
   'enable-new-mods': boolean;
+  'check-mod-updates': boolean;
   'confirm-permanent-delete': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;
@@ -1334,6 +1337,12 @@ export interface ModFile {
 /** An installed download's update, by Nexus's files (never by version strings). */
 /** What Stroma does with a mod's updates (Mod.toml `updates`): Auto Update, Ignore Updates. */
 export type ModUpdates = 'auto' | 'ignore';
+
+/** When a game's mods were last looked up by themselves (#81), and the update files the user knows of. */
+export interface ModUpdatesChecked {
+  checked: number;
+  told: number[];
+}
 
 export interface DownloadUpdate {
   key: string;

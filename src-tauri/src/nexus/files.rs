@@ -51,7 +51,7 @@ impl ModFile {
 
 /// What an installed file's page says of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Update {
     /// Nothing newer.
     Current,
@@ -130,6 +130,13 @@ mod tests {
             group_id: Some(group_id),
             changelog_text: Vec::new(),
         }
+    }
+
+    /// The interface reads it so (lib/types.ts `DownloadUpdate`).
+    #[test]
+    fn an_update_names_its_file_as_the_interface_reads_it() {
+        let told = serde_json::to_value(Update::Available { file_id: 7 }).unwrap();
+        assert_eq!(told, serde_json::json!({ "kind": "available", "fileId": 7 }));
     }
 
     #[test]
