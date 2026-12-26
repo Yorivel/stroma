@@ -2,7 +2,8 @@
   /*
    * A view's content while it isn't there (loaded.ts): VS Code's progress line along the view's top while it is read
    * (viewPane.ts getProgressIndicator; progressbar.css: 2 px, a bit running across in 4 s, shown after 800 ms), and
-   * after a failure why, with Try Again where that can help (editorPlaceholder.ts). Nothing once it is there.
+   * after a failure why, with Try Again where that can help (editorPlaceholder.ts). Once it is there, nothing; or what of it
+   * couldn't be read, above it.
    */
   import type { Loaded } from '#lib/loaded.ts';
 
@@ -18,6 +19,11 @@
   <p class="view-message" role="alert">
     Couldn't read {what}: {of.why.replace(/\.$/, '')}.
     {#if of.retry}<button class="link" onclick={of.retry}>Try Again</button>{/if}
+  </p>
+{:else if of.state === 'there' && of.missing}
+  <p class="view-message" role="alert">
+    Not all of {what} could be read: {of.missing.why.replace(/\.$/, '')}.
+    <button class="link" onclick={of.missing.retry}>Try Again</button>
   </p>
 {/if}
 

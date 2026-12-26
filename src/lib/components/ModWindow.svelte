@@ -376,6 +376,9 @@
     {#if tab === 'notes'}
       <!-- (kept, above) -->
     {:else if tab === 'conflicts'}
+      {#if mod?.enabled !== false}
+        <LoadState of={conflictsRead} what="the conflicts" />
+      {/if}
       {#if card && conflicts}
         {@render card.conflicts()}
       {:else if shared.length}
@@ -389,13 +392,15 @@
           onkey={revealKey}
         />
       {:else if conflictsRead.state !== 'there' && mod?.enabled !== false}
-        <LoadState of={conflictsRead} what="the conflicts" />
+        <!-- (said above) -->
       {:else}
         <p class="message">
           {mod && !mod.enabled
             ? 'This mod is off in this profile: turn it on to see which files it shares with other mods.'
             : mod
-              ? 'No other enabled mod has any of its files.'
+              ? conflictsRead.state === 'there' && conflictsRead.missing
+                ? 'No other enabled mod has any of its other files.'
+                : 'No other enabled mod has any of its files.'
               : 'No enabled mod has any of these files.'}
         </p>
       {/if}

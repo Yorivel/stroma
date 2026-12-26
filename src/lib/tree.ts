@@ -114,9 +114,9 @@ export interface ConflictRow extends TreeRow {
   losesTo?: string;
   /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
   loadAfter?: { own: string; winner: string; cannot?: string };
-  /** The others have their files at other paths. */
-  apart?: boolean;
-  /** Of a merged file: what of it the mods can't both have, in rows under it. A rule changes nothing there. */
+  /** A file outside archives that all of them have at this path: they can be compared, and a rule can name it. */
+  onePath?: boolean;
+  /** Of a merged file: a rule changes nothing there. */
   merged?: boolean;
   /** A file's conflict, to ignore (#84): the path that names it (its own, or the one inside its archive), the mods it
    *  is with, and whether it is ignored with all of them. None for files the archive doesn't name. */
@@ -154,7 +154,10 @@ function whyItLoses({ mods, decided }: Contest): string {
   if (!decided) return '';
   if (decided.by === 'loose')
     return `\n${mods[0]} has it outside an archive, and the game takes that before any archive's`;
-  if (decided.by === 'merging') return `\n${mods[0]} is merged first there, and what it changes stays`;
+  if (decided.by === 'merging')
+    return decided.first
+      ? `\n${mods[0]} is merged first there, and what it changes stays`
+      : `\nThat is so in whatever order the two mods are`;
   if (decided.by === 'rule') return `\nBy your rule: ${ruleInWords(decided.rule)}`;
   const { own, winner, cannot } = decided;
   return `\n${winner} loads after ${own}${cannot ? `, which can't be changed: ${cannot}` : ''}`;
@@ -184,7 +187,7 @@ export function contestRow(
   const cut = path.lastIndexOf('\\');
   const ignored = f.mods.every((name) => f.ignored?.includes(name));
   return {
-    key: `${under}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.elsewhere ? '/by name' : ''}${f.values ? `/${f.mods.join('/')}/${f.elsewhere?.[0][1]}/${f.decided?.by}` : ''}`,
+    key: `${under}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.gameFile ? `/${f.gameFile}` : ''}${f.elsewhere ? '/by name' : ''}${f.values ? `/${f.mods.join('/')}/${f.elsewhere?.[0][1]}/${f.decided?.by}` : ''}`,
     depth,
     label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
     description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,
@@ -193,8 +196,8 @@ export function contestRow(
     mod,
     path: f.path,
     shownAt: loses && !f.gameFile ? f.elsewhere?.[0][1] : undefined,
-    apart: !!f.elsewhere,
-    merged: !!f.values,
+    onePath: !f.inside && !f.elsewhere,
+    merged: !!f.merged,
     others: f.mods,
     losesTo: loses && !f.inside && !['rule', 'merging'].includes(f.decided?.by ?? '') ? f.mods[0] : undefined,
     loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
@@ -211,13 +214,16 @@ export function contestRow(
   };
 }
 
-const whatIsLeft = ({ values, mods }: Contest): string =>
+const whatIsLeft = ({ values, merged }: Contest): string =>
   values
     ? `\nIt is merged from both mods. ${values.length === 1 ? 'One place' : `${values.length} places`} in it can't have what both say`
-    : '';
+    : merged
+      ? "\nOne of the mods' copies can't be read, so they can't be merged"
+      : '';
 
-/** The rows under a merged file's: each place in it that only one of the mods can have, and what the game gets. */
-export function valueRows(row: ConflictRow, { values = [] }: Contest, loses: boolean): ConflictRow[] {
+/** The rows under a merged file's: each place in it that only one of the mods can have, and what the game gets. `loser`: the
+ *  mod that says otherwise, where it isn't the row's (or the one the row's wins over). */
+function valueRows(row: ConflictRow, { values = [], mods }: Contest, loses: boolean, loser?: string): ConflictRow[] {
   return values.map(({ at, gets, instead }, i) => ({
     ...row,
     key: `${row.key}#${i}`,
@@ -226,14 +232,19 @@ export function valueRows(row: ConflictRow, { values = [] }: Contest, loses: boo
     description: loses ? `${gets}, not ${instead}` : `${gets} instead of ${instead}`,
     badge: undefined,
     aside: undefined,
-    title: `${at}\nThe game gets: ${gets}\n${loses ? 'This mod' : row.others?.[0]} has: ${instead}`,
+    title: `${at}\nThe game gets: ${gets}\n${loses ? 'This mod' : (loser ?? mods[0])} has: ${instead}`,
     foldable: false,
   }));
 }
 
 /** A file's row and, unless it is folded, those under it. */
-export const withValues = (row: ConflictRow, f: Contest, loses: boolean, folded: Record<string, boolean>) =>
-  f.values && !folded[row.key] ? [row, ...valueRows(row, f, loses)] : [row];
+export const withValues = (
+  row: ConflictRow,
+  f: Contest,
+  loses: boolean,
+  folded: Record<string, boolean>,
+  loser?: string,
+) => (f.values && !folded[row.key] ? [row, ...valueRows(row, f, loses, loser)] : [row]);
 
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
  *  files; under a key in `folded`, nothing. */

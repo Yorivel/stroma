@@ -74,7 +74,9 @@ The **...** menu takes rules over from another profile, or clears them all.
 
 In some games, Crimson Desert for one, Stroma puts several mods' changes to one file together. Then you get what all of them change, and that is no conflict.
 
-Only when two mods change the **same thing** in it can the game not have both. The **Conflicts** view shows exactly those places under the file: what the game gets, and what the other mod says. Move the mod you prefer below the other one, as with any file.
+Only when two mods change the **same thing** in it can the game not have both. The **Conflicts** view shows exactly those places under the file: what the game gets, and what the other mod says. Move the mod you prefer below the other one, as with any file. Where that can't help, there is no **Move Below**, and the file's tooltip says why.
+
+If a file can't be read, the view says so above the list, with **Try Again**: there may be more conflicts in that one.
 
 ## Files Inside Archives
 

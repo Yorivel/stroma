@@ -45,7 +45,7 @@ describe('the Conflicts tab', () => {
     ];
     const table: Contest = {
       ...{ path: 'a.json', gameFile: 'iteminfo.pabgb', elsewhere: [['B', 'b.json']], values },
-      ...{ mods: ['B'], decided: { by: 'merging' } },
+      ...{ mods: ['B'], decided: { by: 'merging', first: true }, merged: true },
     };
     const merged = [
       mod('A', [table]),
@@ -70,6 +70,25 @@ describe('the Conflicts tab', () => {
     expect(state.says).toBe('not needed now: no file in common');
     const won = modPairs(pairsOf(merged), 'B', {});
     expect(won.map((r) => r.description)).toEqual([undefined, undefined, '9 instead of 5', '2 instead of 1']);
+    expect(won[2].title).toBe('Helm: count\nThe game gets: 9\nA has: 5');
+    // (one file of a mod's can change two tables)
+    const tables = [mod('A', [table, { ...table, gameFile: 'skillinfo.pabgb' }])];
+    const both = conflictPage(tables, [], { ...all, folds: { 'p:B|A': false } }).rows;
+    expect(both).toHaveLength(8);
+    expect(new Set(both.map((r) => r.key)).size).toBe(8);
+  });
+
+  it('offers no rule for a folder where only one for all files counts', () => {
+    const apart: Contest = {
+      path: 'ui\\x.dds',
+      gameFile: 'ui\\cd_x.dds',
+      elsewhere: [['B', 'ui\\cd_x.dds']],
+      mods: ['B'],
+    };
+    const folderOf = (...files: Contest[]) =>
+      conflictPage([mod('A', files)], [], { ...all, folds: { 'p:B|A': false } }).rows[1].pair?.folder;
+    expect(folderOf(lost('ui\\a.dds', 'B'))).toBe('ui');
+    expect(folderOf(lost('ui\\a.dds', 'B'), apart)).toBeUndefined();
   });
 
   it('puts the two mods with the most files first, and their files in folders', () => {

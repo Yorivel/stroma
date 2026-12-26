@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use stroma_game_api::{
-    is_leftover, Clash, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders,
+    is_leftover, Clashes, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders,
     Progress, Result, SaveForm, Use,
 };
 
@@ -97,7 +97,7 @@ impl GamePlugin for CrimsonDesert {
 
     /// The values that merging leaves to one mod, and files at different paths that are the same one to the game
     /// ([`clashes`]).
-    fn clashes(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
+    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
         clashes::find(game, files)
     }
 

@@ -111,7 +111,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             textures.insert(texture_key(key));
         }
         let own = places.own(key);
-        let made = content(key, target, own, &mut making.notes)?;
+        let made = content(key, target, own, &mut making.notes, &mut Vec::new())?;
         making.made.extend(made.map(|(content, from_game)| Made {
             path: target.path.clone(),
             content,
@@ -357,14 +357,15 @@ fn untagged(name: &str) -> Option<String> {
 }
 
 /// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
-/// is right as it is. `own`: the game's.
+/// is right as it is. `own`: the game's. `refused` is told which of the target's files can't be used at all.
 pub(crate) fn content(
     key: &str,
     target: &Target,
     own: Option<&Packed>,
     notes: &mut Vec<String>,
+    refused: &mut Vec<usize>,
 ) -> Result<Option<(Content, bool)>> {
-    let changes = || target.files.iter().filter(|f| !matches!(f.2, Does::Replace));
+    let changes = || target.files.iter().enumerate().filter(|(_, f)| !matches!(f.2, Does::Replace));
     let mut whole: Vec<&ModCopy> = Vec::new();
     for (copy, _, _) in target.files.iter().filter(|f| matches!(f.2, Does::Replace)) {
         whole.push(copy);
@@ -420,13 +421,13 @@ pub(crate) fn content(
         from_game = true;
         own.read()?
     } else {
-        for (copy, file, _) in changes() {
+        for (_, (copy, file, _)) in changes() {
             note(copy.from, file, "the game has no such file, and no mod brings it");
         }
         return Ok(None);
     };
     let start = bytes.clone();
-    for (copy, file, does) in changes() {
+    for (at, (copy, file, does)) in changes() {
         let mut said = Vec::new();
         if let Does::Bytes(json, game_file) = does {
             partial::patch_bytes(&mut bytes, json, game_file, &mut said);
@@ -434,7 +435,10 @@ pub(crate) fn content(
             let change = read(&copy.source)?;
             match changed_text(key, &bytes, &change, matches!(does, Does::Patch), &mut said) {
                 Ok(text) => bytes = text,
-                Err(why) => said.push(format!("{why}, so it isn't used")),
+                Err(why) => {
+                    said.push(format!("{why}, so it isn't used"));
+                    refused.push(at);
+                }
             }
         }
         for what in said {
@@ -467,7 +471,7 @@ pub(crate) fn changed_text(
     let before = doc.clone();
     let overfull = key.ends_with("palette.xml") && partial::overfull_palettes(&doc).is_empty();
     if patch {
-        partial::patch_xml(&mut doc, &changes, key.ends_with(".app_xml"), notes);
+        partial::patch_xml(&mut doc, &changes, key.ends_with(".app_xml"), notes)?;
     } else {
         partial::merge_xml(&mut doc, &changes, notes);
     }

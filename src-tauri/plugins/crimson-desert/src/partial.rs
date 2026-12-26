@@ -106,27 +106,28 @@ fn merge_element(target: &mut Doc, scope: Id, changes: &Doc, new: Id) {
 
 /// Makes the changes of the `.patch` file `changes` in `target`. `whole`: all of them or none (a character's look file:
 /// half of another version's changes makes a look the game quits on).
-pub fn patch_xml(target: &mut Doc, changes: &Doc, whole: bool, notes: &mut Vec<String>) {
+///
+/// # Errors
+/// Not all could be made of a `whole` one: why. `target` is of no use then.
+pub fn patch_xml(target: &mut Doc, changes: &Doc, whole: bool, notes: &mut Vec<String>) -> Result<(), String> {
     let Some(&patch) = changes.children(TOP).iter().find(|&&id| changes.name(id).eq_ignore_ascii_case("xml-patch"))
     else {
         notes.push("it has no <xml-patch>".into());
-        return;
+        return Ok(());
     };
-    let before = whole.then(|| target.clone());
     let (all, mut failed) = (changes.children(patch), Vec::new());
     for &step in all {
         if let Err(why) = patch_step(target, changes, step) {
             failed.push(format!("<{}> {why}", changes.name(step)));
         }
     }
-    let Some(first) = failed.first() else { return };
+    let Some(first) = failed.first() else { return Ok(()) };
     let count = format!("{} of its {} changes don't fit the game's file (the first: {first})", failed.len(), all.len());
-    if let Some(before) = before {
-        *target = before;
-        notes.push(format!("{count}, so none of them were made"));
-    } else {
-        notes.push(count);
+    if whole {
+        return Err(count);
     }
+    notes.push(count);
+    Ok(())
 }
 
 fn patch_step(target: &mut Doc, changes: &Doc, step: Id) -> Result<(), String> {
@@ -534,8 +535,8 @@ mod tests {
         let patched = |changes: &str, whole| {
             let mut target = doc("<A><P n='1'><i Key='1' v='a'/><i Key='2'/></P><P n='2'/></A>");
             let mut notes = Vec::new();
-            patch_xml(&mut target, &doc(&format!("<xml-patch>{changes}</xml-patch>")), whole, &mut notes);
-            (tight(&target), notes.join("; "))
+            let made = patch_xml(&mut target, &doc(&format!("<xml-patch>{changes}</xml-patch>")), whole, &mut notes);
+            (tight(&target), made.err().unwrap_or_else(|| notes.join("; ")))
         };
         let (after, notes) = patched(
             "<set find='i' key='1' attr='v' value='b'/><insert-after find='i' match-Key='1'><n/><m/></insert-after>\
@@ -555,8 +556,8 @@ mod tests {
                     .into()
             )
         );
-        let (after, notes) = patched(some, true);
-        assert!(after.contains("Key='2'") && notes.ends_with("so none of them were made"), "{after} {notes}");
+        let why = patched(some, true).1;
+        assert!(why.starts_with("1 of its 2 changes don't fit"), "refused as a whole: {why}");
         assert!(patched("<set target='//i/@v' value='1'/>", false).1.contains("XPath"));
         assert!(patched("<swap find='i'/>", false).1.contains("isn't a change"));
     }

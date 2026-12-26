@@ -138,6 +138,28 @@ fn meant(class: &str, name: &str) -> String {
     game.unwrap_or(plain)
 }
 
+/// The place DMM's `path` names in a record of `table`, under the game's names as far as they are known without the record:
+/// two paths of one place come to the same.
+pub fn path_in(table: &str, path: &str) -> String {
+    let class_of = |name: &str| NAMES.iter().map(|n| n.0).find(|class| class.eq_ignore_ascii_case(name));
+    // (the slots' table is the only one its class isn't named like)
+    let mut class = class_of(if table == "equipslotinfo" { "equipinfo" } else { table });
+    let mut all = Vec::new();
+    for step in path.split('.') {
+        let (name, numbers) = step.find('[').map_or((step, ""), |at| step.split_at(at));
+        let game = Some(meant(class.unwrap_or_default(), name)).filter(|game| !game.is_empty());
+        let game = game.unwrap_or_else(|| plain(name));
+        // (a list is named for the class of its items, or is just the `list` of its own)
+        let items = match (class, game.strip_suffix("list")) {
+            (Some(class), Some("")) => format!("{class}Data"),
+            (_, items) => items.unwrap_or(&game).to_owned(),
+        };
+        class = class_of(&items);
+        all.push(game + numbers);
+    }
+    all.join(".")
+}
+
 /// Whether the characters' fields `names` are the ones of DMM's newer builder ([`newer`]).
 pub fn are_newer<'n>(mut names: impl Iterator<Item = &'n str>) -> bool {
     names.any(|name| NEWER[..2].iter().any(|n| n.0 == plain(name)))

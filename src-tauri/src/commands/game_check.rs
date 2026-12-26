@@ -61,7 +61,7 @@ pub async fn conflicts(
     state: State<'_>,
     game: String,
     profile: Option<String>,
-) -> Answer<Vec<crate::conflicts::ModConflicts>> {
+) -> Answer<crate::conflicts::Found> {
     use tauri::{Emitter, Manager};
     let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
     // (the game's list of its own paths, when its plugin names one: fetched the first time, the view read again after)

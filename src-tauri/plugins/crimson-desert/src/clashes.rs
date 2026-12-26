@@ -3,68 +3,99 @@
 //!
 //! - **XML and style sheets**: every change a mod's file makes to the game's own is looked for in what the mods' files
 //!   become together. One that isn't in it is lost, to the mod whose change of the same place is.
-//! - **Other files**, and copies that aren't XML: the last mod's is the game's, the others' are lost as a whole.
+//! - **Other files**, and copies that aren't XML: the last mod's is the game's, the others' are lost as a whole. (Alike or
+//!   not, as everywhere: nothing of them is read.)
+//! - **A partial file** that can't be made after another mod's, and could alone, is lost as a whole too.
 //! - **Byte patches**: one that would fit the game's file and doesn't fit it any more after another mod's.
 //! - **Changes to the game's tables** are compared as the mods write them, without the tables: a value a later mod sets, a
-//!   record an earlier one added. (Whether one can be made at all is told when the game starts.)
+//!   record an earlier one added. (Whether one can be made at all is told when the game starts, and which records a
+//!   `match` finds isn't known here.)
+//!
+//! Whether the mod list decides ([`Settled`]) is tried out: the files are made once more with the loser's past the winner's.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use serde_json::Value;
-use stroma_game_api::{Clash, ClashSide, Content, Making, ModCopy, ModFile, Result};
+use stroma_game_api::{Clash, ClashSide, Clashes, Content, Making, ModCopy, ModFile, Result, Settled};
 
 use crate::make::{self, Does, Places, Target};
 use crate::merge::{keys, Key};
 use crate::packs::Packed;
 use crate::partial;
-use crate::tables::Change;
+use crate::tables::{info, record, Change};
 use crate::xml::{plain, Doc, Id, TOP};
 
 /// The longest value that is shown whole.
 const LONGEST: usize = 60;
 
-/// What the clashes of a packed file were found from: they stay as long as it does.
+/// What the clashes of a packed file were found from: they stay as long as it does. Each file with which of the mods it is
+/// of, counted among those that have one (their places in the list change with every mod above them).
 type Stamp = Vec<(PathBuf, usize, Option<(SystemTime, u64)>)>;
 
-/// What was found the last time, by packed file.
+/// What was found the last time, by packed file; the sides' `order` counted as in the [`Stamp`].
 type Known = HashMap<String, (Stamp, Vec<Clash>)>;
 
 /// The clashes among `files` over the game in `game`.
-///
-/// # Errors
-/// A file that can't be read, or packs laid out in a way this version doesn't know.
-pub fn find(game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
+pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     // (kept from one asking to the next: every change in the mod list asks, and most files stay as they are)
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    let (given, changes) = make::given(files, &mut Making::default())?;
+    let mut all = Clashes::default();
+    let (given, changes) = match make::given(files, &mut Making::default()) {
+        Ok(given) => given,
+        Err(why) => return Clashes { unread: vec![why.to_string()], ..all },
+    };
+    let tables = of_tables(&changes);
     let packs = game.join(crate::packs::GROUPS);
     let places =
-        if packs.is_file() { Places::find(game, &given, &changes, &|_, _| Ok(()))? } else { Places::default() };
+        if packs.is_file() { Places::find(game, &given, &changes, &|_, _| Ok(())) } else { Ok(Places::default()) };
+    let places = match places {
+        Ok(places) => places,
+        Err(why) => {
+            return Clashes { found: tables, unread: vec![why.to_string()] };
+        }
+    };
     let targets = make::targets(given, &places, &mut Making::default());
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut before = known.take().unwrap_or_default();
-    let (mut now, mut all) = (HashMap::new(), Vec::new());
+    let mut now = HashMap::new();
     for (key, mut target) in targets {
-        if target.files.iter().map(|f| f.0.order).collect::<BTreeSet<_>>().len() < 2 {
+        let mods: Vec<usize> = target.files.iter().map(|f| f.0.order).collect::<BTreeSet<_>>().into_iter().collect();
+        if mods.len() < 2 {
             continue;
         }
         target.arrange(&key);
-        let of = |path: &Path, order| (path.to_owned(), order, written(path));
-        let files = target.files.iter().map(|f| of(&f.0.source, f.0.order));
+        let which = |order: usize| mods.binary_search(&order).unwrap_or_default();
+        let of = |path: &Path, which| (path.to_owned(), which, written(path));
+        let files = target.files.iter().map(|f| of(&f.0.source, which(f.0.order)));
         let stamp: Stamp = files.chain([of(&packs, 0)]).collect();
         let found = match before.remove(&key) {
             Some((same, found)) if same == stamp => found,
-            _ => of_target(&key, &target, places.own(&key))?,
+            _ => match of_target(&key, &target, places.own(&key)) {
+                Ok(mut found) => {
+                    found.iter_mut().flat_map(|c| [&mut c.lost, &mut c.won]).for_each(|s| s.order = which(s.order));
+                    found
+                }
+                Err(why) => {
+                    all.unread.push(format!("{}: {why}", target.path));
+                    continue;
+                }
+            },
         };
-        all.extend(found.iter().cloned());
+        all.found.extend(found.iter().cloned().map(|mut clash| {
+            clash.file.clone_from(&target.path);
+            for side in [&mut clash.lost, &mut clash.won] {
+                side.order = mods[side.order];
+            }
+            clash
+        }));
         now.insert(key, (stamp, found));
     }
     *known = Some(now);
-    all.extend(of_tables(&changes));
-    Ok(all)
+    all.found.extend(tables);
+    all
 }
 
 fn written(path: &Path) -> Option<(SystemTime, u64)> {
@@ -79,59 +110,147 @@ fn side((copy, path, _): &File) -> ClashSide {
     ClashSide { order: copy.order, path: (*path).to_owned() }
 }
 
+/// What the files of `target` make of the packed file `key`, and which of them can't be used; None: there is none.
+fn made(key: &str, target: &Target, own: Option<&Packed>) -> Result<Option<(Vec<u8>, Vec<usize>)>> {
+    let mut refused = Vec::new();
+    let winner = || target.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
+    let bytes = match make::content(key, target, own, &mut Vec::new(), &mut refused)? {
+        Some((Content::Bytes(bytes), _)) => bytes,
+        Some((Content::Same(source), _)) => make::read(&source)?,
+        None => match (winner(), own) {
+            (Some(winner), _) => make::read(&winner.0.source)?,
+            (None, Some(own)) => own.read()?,
+            (None, None) => return Ok(None),
+        },
+    };
+    Ok(Some((bytes, refused)))
+}
+
 /// The clashes over the packed file `key`; `own`: the game's.
 fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Clash>> {
     let whole: Vec<&File> = target.files.iter().filter(|f| matches!(f.2, Does::Replace)).collect();
-    let made = make::content(key, target, own, &mut Vec::new())?;
-    let last = match (made, whole.last(), own) {
-        (Some((Content::Bytes(bytes), _)), _, _) => bytes,
-        (Some((Content::Same(source), _)), _, _) => make::read(&source)?,
-        (None, Some(winner), _) => make::read(&winner.0.source)?,
-        (None, None, Some(own)) => own.read()?,
-        (None, None, None) => return Ok(Vec::new()),
-    };
-    let game = own.map(Packed::read).transpose()?;
     let mut found = Vec::new();
-    let copies = whole.iter().map(|f| make::read(&f.0.source)).collect::<Result<Vec<_>>>()?;
-    let docs: Option<Vec<Doc>> = copies.iter().map(|c| doc(key, c)).collect();
-    if let (Some((winner, others)), true) = (whole.split_last(), !make::is_xml(key) || docs.is_none()) {
-        for (loser, copy) in others.iter().zip(&copies) {
-            if loser.0.order != winner.0.order && Some(copy) != copies.last() {
-                let says = |what: &str| (None, what.to_owned(), what.to_owned());
-                found.push(clash(&target.path, says(""), side(loser), side(winner)));
-            }
+    let as_a_whole = |loser: &File, winner: &File| {
+        let says = (None, String::new(), String::new());
+        clash(&target.path, says, (side(loser), side(winner)), Settled::Later)
+    };
+    let others = || whole.split_last().into_iter().flat_map(|(winner, all)| all.iter().map(move |f| (*f, *winner)));
+    let others = || others().filter(|(loser, winner)| loser.0.order != winner.0.order);
+    if !make::is_xml(key) {
+        found.extend(others().map(|(loser, winner)| as_a_whole(loser, winner)));
+        if whole.len() == target.files.len() {
+            return Ok(found);
         }
     }
+    let Some((last, refused)) = made(key, target, own)? else { return Ok(found) };
+    let game = own.map(Packed::read).transpose()?;
+    // (of whole style sheets only the last is in the game)
+    let used = if make::is_xml(key) { &whole[..] } else { &whole[whole.len().saturating_sub(1)..] };
+    let copies = used.iter().map(|f| make::read(&f.0.source)).collect::<Result<Vec<_>>>()?;
     found.extend(of_patches(target, game.as_deref().or(copies.last().map(Vec::as_slice)), whole.last().copied()));
-    let (Some(docs), Some(last)) = (docs, doc(key, &last)) else { return Ok(found) };
     let game_doc = game.as_deref().and_then(|bytes| doc(key, bytes));
+    let mut docs: Vec<Option<Doc>> = copies.iter().map(|c| doc(key, c)).collect();
+    if make::is_xml(key) && (docs.iter().any(Option::is_none) || game.is_some() && game_doc.is_none()) {
+        // (one that isn't XML can't be merged: the last one's copy is used whole)
+        let unlike = whole.iter().zip(&copies).filter(|(_, copy)| Some(*copy) != copies.last());
+        let unlike = unlike.filter_map(|(loser, _)| Some((loser, whole.last()?)));
+        let unlike = unlike.filter(|(loser, winner)| loser.0.order != winner.0.order);
+        found.extend(unlike.map(|(loser, winner)| as_a_whole(loser, winner)));
+        docs.iter_mut().rev().skip(1).for_each(|doc| *doc = None);
+    }
+    let Some(last) = doc(key, &last) else { return Ok(found) };
     let empty = Doc::default();
     let mut steps = Vec::new();
-    for (at, (file, copy)) in whole.iter().zip(docs).enumerate() {
-        // (of whole style sheets only the last is in the game, and the others were told above)
-        if make::is_xml(key) || at + 1 == whole.len() && game_doc.is_some() {
+    for (file, copy) in used.iter().zip(docs) {
+        if let Some(copy) = copy.filter(|_| make::is_xml(key) || game_doc.is_some()) {
             steps.push(Step::new(file, game_doc.as_ref().unwrap_or(&empty), copy));
         }
     }
-    if let Some(base) = game.as_ref().or(copies.last()) {
-        for file in target.files.iter().filter(|f| matches!(f.2, Does::Merge | Does::Patch)) {
-            let change = make::read(&file.0.source)?;
-            let patch = matches!(file.2, Does::Patch);
-            // (one that fits nothing is told when the game starts)
-            let changed = make::changed_text(key, base, &change, patch, &mut Vec::new());
-            let docs = changed.ok().and_then(|text| Some((doc(key, base)?, doc(key, &text)?)));
-            steps.extend(docs.map(|(base, changed)| Step::new(file, &base, changed)));
+    let base = game.as_ref().or(copies.last()).and_then(|base| Some((base, doc(key, base)?)));
+    let mut tried = Tried { key, target, own, made: HashMap::new() };
+    for (at, file) in target.files.iter().enumerate() {
+        let (Some((bytes, base)), Does::Merge | Does::Patch) = (&base, &file.2) else { continue };
+        let change = make::read(&file.0.source)?;
+        // (one that fits nothing is told when the game starts)
+        let alone = make::changed_text(key, bytes, &change, matches!(file.2, Does::Patch), &mut Vec::new());
+        let Some(alone) = alone.ok().and_then(|text| doc(key, &text)) else { continue };
+        if refused.contains(&at) {
+            let earlier = target.files[..at].iter().rev().filter(|f| !matches!(f.2, Does::Replace));
+            let Some(winner) = earlier.chain(whole.iter().rev().copied()).find(|f| f.0.order != file.0.order) else {
+                continue;
+            };
+            let settled = tried.settled(file, winner, |_, refused| !refused.contains(&file.0.order))?;
+            let says = (Some("everything it changes".into()), "left out".into(), "made".into());
+            found.push(clash(&target.path, says, (side(file), side(winner)), settled));
+        } else {
+            steps.push(Step::new(file, base, alone));
         }
     }
-    found.extend(lost(&steps, &last, game_doc.is_none()).into_iter().map(|l| {
-        let [loser, winner] = [l.loser, l.winner].map(|at| side(steps[at].file));
-        clash(&target.path, (Some(l.at), l.gets, l.instead), loser, winner)
-    }));
+    for lost in lost(&steps, &mut Last::new(last), game_doc.is_none()) {
+        let (step, winner) = (&steps[lost.loser], steps[lost.winner].file);
+        let settled = tried.settled(step.file, winner, |last, _| last.has(lost.edit, step).is_ok())?;
+        let says = (Some(lost.at), lost.gets, lost.instead);
+        found.push(clash(&target.path, says, (side(step.file), side(winner)), settled));
+    }
     Ok(found)
 }
 
-fn clash(file: &str, (at, gets, instead): (Option<String>, String, String), lost: ClashSide, won: ClashSide) -> Clash {
-    Clash { file: file.to_owned(), at, gets, instead, lost, won }
+/// A packed file, and the mods with a file that can't be used for it.
+type Moved = (Last, Vec<usize>);
+
+/// What a packed file would be with a mod moved past another in the list.
+struct Tried<'t> {
+    key: &'t str,
+    target: &'t Target<'t>,
+    own: Option<&'t Packed>,
+    /// By the mod moved and the one it is moved past: the file, and the mods with one that can't be used then.
+    made: HashMap<(usize, usize), Option<Moved>>,
+}
+
+impl Tried<'_> {
+    /// Why `loser`'s change isn't in the game and `winner`'s is, where `is` says whether it is there.
+    fn settled(
+        &mut self,
+        loser: &File,
+        winner: &File,
+        is: impl FnOnce(&mut Last, &[usize]) -> bool,
+    ) -> Result<Settled> {
+        let (own, other) = (loser.0.order, winner.0.order);
+        if !self.made.contains_key(&(own, other)) {
+            let (moved, mut files): (Vec<_>, Vec<_>) =
+                self.target.files.iter().cloned().partition(|f| f.0.order == own);
+            let of_other = |f: &File| f.0.order == other;
+            let at = if own < other {
+                files.iter().rposition(of_other).map_or(files.len(), |at| at + 1)
+            } else {
+                files.iter().position(of_other).unwrap_or_default()
+            };
+            files.splice(at..at, moved);
+            let target = Target { path: self.target.path.clone(), files };
+            let made = made(self.key, &target, self.own)?.and_then(|(bytes, refused)| {
+                Some((Last::new(doc(self.key, &bytes)?), refused.iter().map(|&at| target.files[at].0.order).collect()))
+            });
+            self.made.insert((own, other), made);
+        }
+        let wins = match self.made.get_mut(&(own, other)) {
+            Some(Some((last, refused))) => is(last, refused),
+            _ => false,
+        };
+        Ok(match (wins, own < other) {
+            (false, _) => Settled::Always,
+            (true, true) => Settled::Later,
+            (true, false) => Settled::First,
+        })
+    }
+}
+
+fn clash(
+    file: &str,
+    (at, gets, instead): (Option<String>, String, String),
+    (lost, won): (ClashSide, ClashSide),
+    settled: Settled,
+) -> Clash {
+    Clash { file: file.to_owned(), at, gets, instead, lost, won, settled }
 }
 
 /// The packed file `key` as a document: XML, or a style sheet's rules. None for others.
@@ -156,8 +275,8 @@ enum What {
     Gone,
     /// The element is added.
     New,
-    /// Its elements are other ones (without names: they can't be told apart), as in the mod's element.
-    List(Id),
+    /// Its elements without names are other ones (they can't be told apart): those of the mod's element, not of the game's.
+    List(Id, Id),
     /// Its elements are in this order.
     Order(Vec<Key>),
 }
@@ -172,15 +291,17 @@ struct Edit {
 /// One mod's file and what it alone changes in the game's.
 struct Step<'a> {
     file: &'a File<'a>,
+    /// The game's.
+    base: &'a Doc,
     doc: Doc,
     edits: Vec<Edit>,
 }
 
 impl<'a> Step<'a> {
-    fn new(file: &'a File<'a>, base: &Doc, doc: Doc) -> Self {
+    fn new(file: &'a File<'a>, base: &'a Doc, doc: Doc) -> Self {
         let mut edits = Vec::new();
         changes((base, Some(TOP)), (&doc, TOP), &mut Vec::new(), &mut edits);
-        Self { file, doc, edits }
+        Self { file, base, doc, edits }
     }
 }
 
@@ -205,23 +326,26 @@ fn changes((game, g): (&Doc, Option<Id>), (copy, m): (&Doc, Id), at: &mut Vec<Ke
     let (game_list, mod_list) = (g.map_or(&[][..], |g| game.children(g)), copy.children(m));
     let (game_keys, mod_keys) = (keys(game, game_list), keys(copy, mod_list));
     // (where the game has none, each can be told)
-    if !game_keys.is_empty() && crate::merge::is_other_list(&game_keys, &mod_keys) {
-        return edit(at, What::List(m));
+    let other_list = !game_keys.is_empty() && crate::merge::is_other_list(&game_keys, &mod_keys);
+    if let Some(g) = g.filter(|_| other_list) {
+        edit(at, What::List(m, g));
     }
+    // (those with names can be told in such a list too)
+    let told = |key: &&Key| !other_list || key.1.is_some();
     let in_mod: HashSet<&Key> = mod_keys.iter().collect();
     let in_game: HashMap<&Key, Id> = game_keys.iter().zip(game_list.iter().copied()).collect();
     let kept =
         |keys: &[Key], other: &dyn Fn(&Key) -> bool| keys.iter().filter(|k| other(k)).cloned().collect::<Vec<_>>();
     let order = kept(&mod_keys, &|k| in_game.contains_key(k));
-    if order != kept(&game_keys, &|k| in_mod.contains(k)) {
+    if !other_list && order != kept(&game_keys, &|k| in_mod.contains(k)) {
         edit(at, What::Order(order));
     }
-    for key in game_keys.iter().filter(|k| !in_mod.contains(k)) {
+    for key in game_keys.iter().filter(told).filter(|k| !in_mod.contains(k)) {
         at.push(key.clone());
         edit(at, What::Gone);
         at.pop();
     }
-    for (key, &is) in mod_keys.iter().zip(mod_list) {
+    for (key, &is) in mod_keys.iter().zip(mod_list).filter(|(key, _)| told(key)) {
         let was = in_game.get(key).copied();
         if was.is_some_and(|was| game.same(was, copy, is)) {
             continue;
@@ -236,33 +360,43 @@ fn changes((game, g): (&Doc, Option<Id>), (copy, m): (&Doc, Id), at: &mut Vec<Ke
 }
 
 /// What all files became, with its elements by their keys (looked up once: there can be thousands of changes).
-struct Last<'a> {
-    doc: &'a Doc,
+struct Last {
+    doc: Doc,
     lists: HashMap<Id, HashMap<Key, Id>>,
 }
 
-impl Last<'_> {
+/// The elements in `id` without a name.
+fn nameless(doc: &Doc, id: Id) -> Vec<Id> {
+    let all = doc.children(id);
+    keys(doc, all).iter().zip(all).filter(|(key, _)| key.1.is_none()).map(|(_, &id)| id).collect()
+}
+
+impl Last {
+    fn new(doc: Doc) -> Self {
+        Self { doc, lists: HashMap::new() }
+    }
+
     /// The element at `at`, or how many of its keys lead somewhere.
     fn spot(&mut self, at: &[Key]) -> std::result::Result<Id, usize> {
         let mut id = TOP;
         for (depth, key) in at.iter().enumerate() {
             let list = self.lists.entry(id).or_insert_with(|| {
                 let children = self.doc.children(id);
-                keys(self.doc, children).into_iter().zip(children.iter().copied()).collect()
+                keys(&self.doc, children).into_iter().zip(children.iter().copied()).collect()
             });
             id = *list.get(key).ok_or(depth)?;
         }
         Ok(id)
     }
 
-    /// Whether the change `edit` of `of` is in it; if not, how much of its place is there.
-    fn has(&mut self, edit: &Edit, of: &Doc) -> std::result::Result<(), Option<usize>> {
+    /// Whether the change `edit` of `step` is in it; if not, how much of its place is there.
+    fn has(&mut self, edit: &Edit, step: &Step) -> std::result::Result<(), Option<usize>> {
         let id = match (self.spot(&edit.at), &edit.what) {
             (Err(_), What::Gone) => return Ok(()),
             (Err(depth), _) => return Err(Some(depth)),
             (Ok(id), _) => id,
         };
-        let doc = self.doc;
+        let doc = &self.doc;
         let is = match &edit.what {
             What::Attribute(name, value) => {
                 let now = doc.attribute(id, name);
@@ -273,9 +407,18 @@ impl Last<'_> {
             What::Text(text) => doc.text(id) == text,
             What::New => true,
             What::Gone => false,
-            What::List(m) => {
-                let (own, its) = (doc.children(id), of.children(*m));
-                own.len() == its.len() && own.iter().zip(its).all(|(&a, &b)| doc.same(a, of, b))
+            What::List(m, g) => {
+                // (what the mod adds is there, and what it takes out isn't, whatever else another mod adds)
+                let (now, its, was) = (nameless(doc, id), nameless(&step.doc, *m), nameless(step.base, *g));
+                let many =
+                    |all: &[Id], of: &Doc, like: &Doc, one: Id| all.iter().filter(|&&a| of.same(a, like, one)).count();
+                its.iter().all(|&one| {
+                    let asked = many(&its, &step.doc, &step.doc, one);
+                    asked <= many(&was, step.base, &step.doc, one) || asked <= many(&now, doc, &step.doc, one)
+                }) && was.iter().all(|&one| {
+                    let there = many(&was, step.base, step.base, one);
+                    there <= many(&its, &step.doc, step.base, one) || there > many(&now, doc, step.base, one)
+                })
             }
             What::Order(order) => {
                 let now = keys(doc, doc.children(id));
@@ -294,8 +437,9 @@ impl Last<'_> {
 
 /// A change that isn't in what the files became: whose, whose is in its place, where, what the game gets and what the
 /// loser says.
-#[derive(Debug, PartialEq)]
-struct Lost {
+#[derive(Debug)]
+struct Lost<'e> {
+    edit: &'e Edit,
     loser: usize,
     winner: usize,
     at: String,
@@ -304,14 +448,13 @@ struct Lost {
 }
 
 /// The changes of `steps` (in the order they are made in) that aren't in `last`. `alone`: the game has no such file.
-fn lost(steps: &[Step], last: &Doc, alone: bool) -> Vec<Lost> {
-    let mut last = Last { doc: last, lists: HashMap::new() };
+fn lost<'e>(steps: &'e [Step], last: &mut Last, alone: bool) -> Vec<Lost<'e>> {
     // (by place: the changes there, each with whether it is in the game)
     let mut there: HashMap<&[Key], Vec<(usize, &What, bool)>> = HashMap::new();
     let mut missing = Vec::new();
     for (at, step) in steps.iter().enumerate() {
         for edit in &step.edits {
-            let is = last.has(edit, &step.doc);
+            let is = last.has(edit, step);
             there.entry(&edit.at).or_default().push((at, &edit.what, is.is_ok()));
             if let Err(depth) = is {
                 missing.push((at, edit, depth));
@@ -319,7 +462,7 @@ fn lost(steps: &[Step], last: &Doc, alone: bool) -> Vec<Lost> {
         }
     }
     let order = |step: usize| steps[step].file.0.order;
-    let (mut found, mut told) = (Vec::new(), HashSet::new());
+    let (mut found, mut places, mut told) = (Vec::new(), Vec::new(), HashSet::new());
     for (loser, edit, depth) in missing {
         // (with an element that isn't there, all in it is lost: told once)
         let place = &edit.at[..depth.map_or(edit.at.len(), |depth| depth + 1)];
@@ -333,24 +476,24 @@ fn lost(steps: &[Step], last: &Doc, alone: bool) -> Vec<Lost> {
         let own = others(place, &|other| match (what, other) {
             (What::Attribute(name, _), What::Attribute(other, _)) => name == other,
             (What::Text(_), What::Text(_))
-            | (What::Order(_), What::Order(_) | What::List(_))
-            | (What::New | What::Gone | What::List(_), _)
+            | (What::Order(_), What::Order(_) | What::List(..))
+            | (What::New | What::Gone | What::List(..), _)
             | (_, What::Gone | What::New) => true,
             _ => false,
         });
         let above = || {
-            let whole = |other: &What| matches!(other, What::Gone | What::List(_) | What::New);
+            let whole = |other: &What| matches!(other, What::Gone | What::List(..) | What::New);
             (0..place.len()).rev().find_map(|len| others(&place[..len], &whole))
         };
         let below = || {
             let all = there.iter().filter(|(other, _)| other.len() > place.len() && other.starts_with(place));
-            let inside = matches!(what, What::Gone | What::List(_));
+            let inside = matches!(what, What::Gone | What::List(..));
             all.filter(|_| inside).filter_map(|(other, _)| others(other, &|_| true)).max()
         };
         let any = || (0..steps.len()).rev().find(|&at| alone && order(at) != order(loser)).map(|at| (true, at));
         let Some((_, winner)) = own.or_else(above).or_else(below).or_else(any) else { continue };
-        let at = shown(place, what);
-        if !told.insert((loser, at.clone())) {
+        let name = if let What::Attribute(name, _) = what { name } else { "" };
+        if !told.insert((loser, place, std::mem::discriminant(what), name)) {
             continue;
         }
         let id = last.spot(place);
@@ -359,11 +502,22 @@ fn lost(steps: &[Step], last: &Doc, alone: bool) -> Vec<Lost> {
             (What::Attribute(name, value), Ok(id)) => (is(last.doc.attribute(id, name)), is(value.as_deref())),
             (What::Text(text), Ok(id)) => (is(Some(last.doc.text(id))), is(Some(text))),
             (What::Gone, _) => ("kept".into(), "removed".into()),
-            (What::List(_), _) => ("the winner's list".into(), "the loser's".into()),
+            (What::List(..), _) => ("the winner's list".into(), "the loser's".into()),
             (What::Order(_), _) => ("the winner's order".into(), "the loser's".into()),
             _ => ("removed".into(), "kept".into()),
         };
-        found.push(Lost { loser, winner, at, gets, instead });
+        places.push((place, what));
+        found.push(Lost { edit, loser, winner, at: shown(place, what, false), gets, instead });
+    }
+    // (two places that read the same: with all they are in)
+    let mut alike: HashMap<(usize, String), usize> = HashMap::new();
+    for l in &found {
+        *alike.entry((l.loser, l.at.clone())).or_default() += 1;
+    }
+    for (lost, (place, what)) in found.iter_mut().zip(places) {
+        if alike[&(lost.loser, lost.at.clone())] > 1 {
+            lost.at = shown(place, what, true);
+        }
     }
     found
 }
@@ -379,9 +533,10 @@ fn quoted(value: &str) -> String {
     format!("\"{}\"", cut(&plain(value)))
 }
 
-/// A place in a file, as the user reads it: its elements from the first with a name on, and the attribute.
-fn shown(at: &[Key], what: &What) -> String {
+/// A place in a file, as the user reads it: its elements from the first with a name on (`all`: every one), and the attribute.
+fn shown(at: &[Key], what: &What, all: bool) -> String {
     let named = at.iter().position(|key| key.1.is_some()).unwrap_or_else(|| at.len().saturating_sub(1));
+    let named = if all { 0 } else { named };
     let each = at[named..].iter().map(|(tag, name, number)| {
         let number = if *number > 1 { format!(" {number}") } else { String::new() };
         match name {
@@ -422,7 +577,9 @@ fn of_patches(target: &Target, start: Option<&[u8]>, whole: Option<&File>) -> Ve
             };
             let what = hunk.label.clone().unwrap_or_else(|| format!("the bytes at {:#x}", hunk.offset));
             let says = (Some(what), "the winner's change".into(), "the loser's".into());
-            found.push(clash(&target.path, says, side(file), side(winner)));
+            // (patches are made after whole copies, and each where the ones before it left the bytes as they were)
+            let settled = if matches!(winner.2, Does::Replace) { Settled::Always } else { Settled::First };
+            found.push(clash(&target.path, says, (side(file), side(winner)), settled));
         }
     }
     found
@@ -432,71 +589,124 @@ fn of_patches(target: &Target, start: Option<&[u8]>, whole: Option<&File>) -> Ve
 struct Told<'a> {
     by: &'a Change<'a>,
     op: &'a str,
+    /// The record's name, where the change gives it.
     entry: &'a str,
-    key: Option<u64>,
-    field: String,
+    /// What the user knows it by.
+    record: String,
+    /// As the mod names it.
+    field: &'a str,
+    /// Under the game's names.
+    path: String,
     value: &'a Value,
+}
+
+/// The record a change of a table is for: its name (none: ""), and its key.
+fn record_of(change: &Value) -> (&str, Option<u64>) {
+    let (entry, key) = info::record_of(change);
+    // (a name that is a number is the key)
+    (if change["key"].is_null() && key.is_some() { "" } else { entry }, key)
+}
+
+/// The name of the record `change` adds.
+fn new_name(change: &Value) -> Option<&str> {
+    let patches = change["patches"].as_array().into_iter().flatten();
+    let named = |p: &&Value| p["path"].as_str().or_else(|| p["field"].as_str()) == Some("string_key");
+    let set = patches.rev().find(named).and_then(|p| p["new"].as_str().or_else(|| p["value"].as_str()));
+    set.or_else(|| change["template"]["string_key"].as_str())
+}
+
+/// A `match`, in words.
+fn asked(of: &Value) -> String {
+    let each = of.as_object().into_iter().flatten();
+    let each =
+        each.map(|(name, value)| format!("{name} {}", if value.is_object() { "" } else { "= " }) + &value.to_string());
+    cut(&format!("records with {}", each.collect::<Vec<_>>().join(", ")))
 }
 
 /// The clashes among the changes to the game's tables.
 fn of_tables(changes: &[Change]) -> Vec<Clash> {
-    let mut records: HashMap<(String, String), Vec<Told>> = HashMap::new();
-    let mut added: HashMap<(String, u64), (&Change, [&Value; 5])> = HashMap::new();
-    let mut found = Vec::new();
-    let of = |by: &Change| ClashSide { order: by.order, path: by.file.to_owned() };
+    let short = |by: &Change| by.target.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
+    let mut tables: BTreeMap<String, Vec<&Change>> = BTreeMap::new();
     for by in changes {
-        let table = by.target.to_ascii_lowercase();
-        let texts = make::extension(&table) == "paloc";
+        let short = short(by);
+        let texts = make::extension(&short) == "paloc";
+        let table = if texts { &short } else { short.rsplit_once('.').map_or(&*short, |(table, _)| table) };
+        tables.entry(table.to_owned()).or_default().push(by);
+    }
+    let mut found = Vec::new();
+    for (table, changes) in &tables {
+        of_table(table, changes, &mut found);
+    }
+    found
+}
+
+/// Those among the changes to one `table` (its name; a file of texts with its ending).
+fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
+    let texts = make::extension(table) == "paloc";
+    let of = |by: &Change| ClashSide { order: by.order, path: by.file.to_owned() };
+    // (a record is named by its name, its key or both: what one mod gives both of, another may give either of)
+    let (mut keys, mut names): (HashMap<&str, u64>, HashMap<u64, &str>) = Default::default();
+    for change in changes.iter().flat_map(|by| by.each()).filter(|_| !texts) {
+        let new = change["new_key"].as_u64().and_then(|key| Some((new_name(change)?, key)));
+        let (entry, key) = record_of(change);
+        for (name, key) in new.into_iter().chain(key.filter(|_| !entry.is_empty()).map(|key| (entry, key))) {
+            keys.entry(name).or_insert(key);
+            names.entry(key).or_insert(name);
+        }
+    }
+    let mut records: BTreeMap<String, Vec<Told>> = BTreeMap::new();
+    let mut added: HashMap<u64, (&Change, [&Value; 5])> = HashMap::new();
+    for by in changes {
+        let fields = by.each().filter_map(|change| change["field"].as_str());
+        let newer = table == "characterinfo" && record::are_newer(fields);
         for change in by.each() {
             let op = change["op"].as_str().unwrap_or("set");
-            let key = change["key"].as_u64();
-            let entry = change["entry"].as_str().unwrap_or_default();
             if matches!(op, "clone_record" | "new_record") && !texts {
                 let Some(key) = change["new_key"].as_u64() else { continue };
                 let says = ["source_key", "template_key", "patches", "template", "string_key"].map(|n| &change[n]);
-                let (first, its) = added.entry((table.clone(), key)).or_insert((by, says));
+                let (first, its) = added.entry(key).or_insert((by, says));
                 if first.order != by.order && *its != says {
                     let what = (Some(format!("new record {key}")), "the winner's record".into(), "the loser's".into());
-                    found.push(clash(&by.target, what, of(by), of(first)));
+                    found.push(clash(&by.target, what, (of(by), of(first)), Settled::First));
                 }
                 continue;
             }
-            let value = ["new", "value", "factor"].iter().find_map(|name| change.get(*name)).unwrap_or(&Value::Null);
-            let field = if texts { String::new() } else { change["field"].as_str().unwrap_or_default().to_owned() };
-            let record = if texts {
-                format!("{} {entry}", key.unwrap_or_default())
-            } else if let Some(asked) = change.get("match").filter(|asked| asked.is_object()) {
-                asked.to_string()
+            let (entry, key) = record_of(change);
+            let (id, record) = if texts {
+                let (entry, key) = (change["entry"].as_str().unwrap_or_default(), change["key"].as_u64());
+                (format!("{} {entry}", key.unwrap_or_default()), entry.to_owned())
+            } else if change["match"].is_object() {
+                (format!("match {}", change["match"]), asked(&change["match"]))
             } else {
-                String::new()
+                match (entry, keys.get(entry).copied().or(key)) {
+                    ("", None) => continue,
+                    (entry, None) => (format!("entry {entry}"), entry.to_owned()),
+                    (entry, Some(key)) => {
+                        let name = names.get(&key).filter(|_| entry.is_empty()).copied().unwrap_or(entry);
+                        let shown = if name.is_empty() { key.to_string() } else { name.to_owned() };
+                        (format!("key {key}"), shown)
+                    }
+                }
             };
-            let told = || Told { by, op, entry, key, field: field.clone(), value };
-            if !record.is_empty() {
-                records.entry((table.clone(), record)).or_default().push(told());
-                continue;
-            }
-            // (a record is named by its name, its key or both: found by either)
-            let names = [(!entry.is_empty()).then(|| format!("entry {entry}")), key.map(|key| format!("key {key}"))];
-            for name in names.into_iter().flatten() {
-                records.entry((table.clone(), name)).or_default().push(told());
-            }
+            let field = change["field"].as_str().filter(|_| !texts).unwrap_or_default();
+            // (one whose field isn't known isn't made)
+            let Ok(path) = (if newer { record::newer(field) } else { Ok(field) }) else { continue };
+            let value = ["new", "value", "factor"].iter().find_map(|name| change.get(*name)).unwrap_or(&Value::Null);
+            let path = record::path_in(table, path);
+            records.entry(id).or_default().push(Told { by, op, entry, record, field, path, value });
         }
     }
     let mut told = HashSet::new();
-    let mut each: Vec<_> = records.into_iter().collect();
-    each.sort_by(|a, b| a.0.cmp(&b.0));
-    for (_, changes) in &each {
+    for (id, changes) in &records {
         for (at, one) in changes.iter().enumerate() {
             let same_record = |other: &Told| one.entry.is_empty() || other.entry.is_empty() || one.entry == other.entry;
             let mut later = changes[at + 1..].iter().rev().filter(|l| matches!(l.op, "set" | "new_record"));
-            let Some(last) = later.find(|l| same_record(l) && meet(&l.field, &one.field)) else { continue };
-            let same = last.op == one.op && last.field == one.field && last.value == one.value;
-            if last.by.order == one.by.order || same {
+            let Some(last) = later.find(|l| same_record(l) && meet(&l.path, &one.path)) else { continue };
+            let same = last.op == one.op && last.path == one.path && last.value == one.value;
+            if last.by.order == one.by.order || same || !told.insert((one.by.order, one.by.file, id, &one.path)) {
                 continue;
             }
-            let record =
-                if one.entry.is_empty() { one.key.unwrap_or_default().to_string() } else { one.entry.to_owned() };
-            let place = if one.field.is_empty() { record } else { format!("{record}: {}", one.field) };
+            let place = [&*one.record, one.field].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
             let says = |of: &Told| {
                 let value = cut(&of.value.to_string());
                 if matches!(of.op, "set" | "new_record") {
@@ -505,20 +715,16 @@ fn of_tables(changes: &[Change]) -> Vec<Clash> {
                     format!("{} {value}", of.op)
                 }
             };
-            if told.insert((one.by.order, one.by.file, one.by.target.to_ascii_lowercase(), place.clone())) {
-                found.push(clash(&one.by.target, (Some(place), says(last), says(one)), of(one.by), of(last.by)));
-            }
+            let what = (Some(place.join(": ")), says(last), says(one));
+            found.push(clash(&one.by.target, what, (of(one.by), of(last.by)), Settled::Later));
         }
     }
-    found
 }
 
 /// Whether one of the fields is the other, or is in it.
 fn meet(one: &str, other: &str) -> bool {
-    let plain = |path: &str| path.replace('_', "").to_ascii_lowercase();
-    let (one, other) = (plain(one), plain(other));
-    let (short, long) = if one.len() <= other.len() { (&one, &other) } else { (&other, &one) };
-    long.strip_prefix(&**short).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+    let (short, long) = if one.len() <= other.len() { (one, other) } else { (other, one) };
+    long.strip_prefix(short).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
 
 #[cfg(test)]
@@ -537,7 +743,8 @@ mod tests {
         let empty = Doc::default();
         let steps: Vec<Step> =
             files.iter().zip(docs).map(|(f, d)| Step::new(f, own.as_ref().unwrap_or(&empty), d)).collect();
-        let told = lost(&steps, &last, own.is_none());
+        let mut last = Last::new(last);
+        let told = lost(&steps, &mut last, own.is_none());
         told.into_iter().map(|l| format!("{}<{} {} {}/{}", l.loser, l.winner, l.at, l.gets, l.instead)).collect()
     }
 
@@ -575,15 +782,27 @@ mod tests {
         assert_eq!(left(game, &lists), ["0<1 L the winner's list/the loser's"]);
         let fit = ["<L><p v='3'/><p v='2'/></L>", "<L><p v='1'/><p v='4'/></L>"];
         assert_eq!(left(game, &fit), [""; 0]);
+        // (one adds to the list, the other changes one with a name in it)
+        let mixed = Some("<L><p v='1'/><i Name='a' v='1'/></L>");
+        let both = ["<L><p v='1'/><i Name='a' v='1'/><p v='3'/></L>", "<L><p v='1'/><i Name='a' v='2'/></L>"];
+        assert_eq!(left(mixed, &both), [""; 0]);
+        // (alike in two sections: each is told, with where it is)
+        let two = |v| format!("<A><P><i Key='1' v='{v}'/></P><Q><i Key='1' v='{v}'/></Q></A>");
+        let expected = [r#"0<1 A > P > i 1: v "3"/"2""#, r#"0<1 A > Q > i 1: v "3"/"2""#];
+        assert_eq!(left(Some(&two(1)), &[&two(2), &two(3)]), expected);
         let own = |v| format!("<L><i Name='a' v='{v}'/></L>");
         assert_eq!(left(None, &[&own(1), &own(2)]), [r#"0<1 i a: v "2"/"1""#]);
     }
 
     fn table(changes: &[(usize, &str)]) -> Vec<String> {
+        table_of("iteminfo.pabgb", changes)
+    }
+
+    fn table_of(target: &str, changes: &[(usize, &str)]) -> Vec<String> {
         let read = |(order, intents): &(usize, &str)| {
-            let json = format!(r#"{{"targets":[{{"file":"iteminfo.pabgb","intents":[{intents}]}}]}}"#);
+            let json = format!(r#"{{"targets":[{{"file":"{target}","intents":[{intents}]}}]}}"#);
             let json = std::rc::Rc::new(serde_json::from_str(&json).unwrap());
-            Change { order: *order, from: "", file: "a.json", target: "iteminfo.pabgb".into(), json }
+            Change { order: *order, from: "", file: "a.json", target: target.into(), json }
         };
         let changes: Vec<Change> = changes.iter().map(read).collect();
         let told = |c: Clash| {
@@ -606,6 +825,113 @@ mod tests {
         let new = |to| format!(r#"{{"op":"clone_record","source_key":{to},"new_key":7000}}"#);
         assert_eq!(table(&[(0, &new(1)), (1, &new(2))]), ["1<0 new record 7000 the winner's record/the loser's"]);
         assert_eq!(table(&[(0, &new(1)), (1, &new(1))]), [""; 0]);
+    }
+
+    #[test]
+    fn a_tables_record_is_one_however_mods_name_it() {
+        let set = |record: &str, new: u8| format!(r#"{{{record},"field":"max_count","new":{new}}}"#);
+        let both = set(r#""entry":"Helm","key":5"#, 5);
+        let (by_name, by_key) = (set(r#""entry":"Helm""#, 7), set(r#""key":5"#, 9));
+        let last = ["0<2 Helm: max_count 9/5", "1<2 Helm: max_count 9/7"];
+        assert_eq!(table(&[(0, &both), (1, &by_name), (2, &by_key)]), last);
+        assert_eq!(
+            table(&[(0, &set(r#""entry":"5""#, 5)), (1, &by_key)]),
+            ["0<1 5: max_count 9/5"],
+            "a number is the key"
+        );
+        let of = |category: u8, new| set(&format!(r#""match":{{"category":{category}}}"#), new);
+        let (one, other) = ([of(1, 5), of(2, 5)].join(","), [of(1, 6), of(2, 6)].join(","));
+        let expected = [1, 2].map(|c| format!("0<1 records with category = {c}: max_count 6/5"));
+        assert_eq!(table(&[(0, &one), (1, &other)]), expected);
+
+        // (fields under DMM's own names, and those of its newer builder)
+        let set = |field: &str, new: u8| format!(r#"{{"key":1,"field":"{field}","new":{new}}}"#);
+        let characters = |one: &str, other: &str| table_of("characterinfo.pabgb", &[(0, one), (1, other)]);
+        assert_eq!(characters(&set("f36", 1), &set("gender", 2)), ["0<1 1: f36 2/1"]);
+        let newer = [set("appearance_name", 1), set("skeleton_name", 1)].join(",");
+        assert_eq!(characters(&newer, &set("skeleton_name", 2)), [""; 0], "it means another field");
+        assert_eq!(characters(&newer, &set("character_game_play_data_name", 2)), ["0<1 1: skeleton_name 2/1"]);
+        let shop = |field: &str, new| {
+            table_of("storeinfo.pabgb", &[(0, &set(field, new)), (1, &set("stock_data_list[0].min_price_percent", 9))])
+        };
+        assert_eq!(shop("stock_data_list[0].raw_a", 1), ["0<1 1: stock_data_list[0].raw_a 9/1"]);
+        assert_eq!(shop("stock_data_list[1].raw_a", 1), [""; 0]);
+    }
+
+    /// Mods' files over no game: `file loser<winner at gets/instead why`.
+    fn told(files: &[(&str, &[&str])]) -> Vec<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        let copies = files.iter().enumerate().map(|(n, (path, texts))| {
+            let each = texts.iter().enumerate().filter(|(_, text)| !text.is_empty()).map(|(order, text)| {
+                let source = tmp.path().join(format!("{n}-{order}"));
+                std::fs::write(&source, text).unwrap();
+                ModCopy { order, from: "", source, over: &[] }
+            });
+            ModFile { path, copies: each.collect() }
+        });
+        let found = find(tmp.path(), &copies.collect::<Vec<_>>());
+        assert_eq!(found.unread, [""; 0]);
+        let say = |c: Clash| {
+            let at = c.at.unwrap_or_else(|| "whole".into());
+            format!("{} {}<{} {at} {}/{} {:?}", c.file, c.lost.order, c.won.order, c.gets, c.instead, c.settled)
+        };
+        found.found.into_iter().map(say).collect()
+    }
+
+    #[test]
+    fn whether_the_lists_order_decides_is_told() {
+        let v = |v: &str| format!("<L><i Name='a' v='{v}'/><i Name='b'/></L>");
+        let (one, two) = (v("1"), v("2"));
+        assert_eq!(told(&[("a\\1.xml", &[&one, &two])]), [r#"a\1.xml 0<1 i a: v "2"/"1" Later"#]);
+        // (a partial file goes over whole ones)
+        let merge = "<i Name='a' v='9'/>";
+        assert_eq!(
+            told(&[("a\\2.xml", &[&one]), ("a\\2.xml.merge", &["", merge])]),
+            [r#"a\2.xml 0<1 i a: v "9"/"1" Always"#]
+        );
+        assert_eq!(
+            told(&[("a\\3.xml", &["", &one]), ("a\\3.xml.merge", &[merge])]),
+            [r#"a\3.xml 1<0 i a: v "9"/"1" Always"#]
+        );
+        // (a look's patch is made whole or not at all)
+        let set = "<xml-patch><set find='i' key='a' attr='v' value='3'/><delete find='i' key='b'/></xml-patch>";
+        let patches = [("a\\4.app_xml", &["", "", &one[..]][..]), ("a\\4.app_xml.patch", &[set, set])];
+        let expected = [
+            r"a\4.app_xml 1<0 everything it changes left out/made First",
+            r#"a\4.app_xml 2<0 i a: v "3"/"1" Always"#,
+            r"a\4.app_xml 2<0 i b removed/kept Always",
+        ];
+        assert_eq!(told(&patches), expected);
+        // (whole files: every mod's copy, also one like the winner's; and one that isn't XML can't be merged)
+        let expected = [r"a\5.dds 0<2 whole / Later", r"a\5.dds 1<2 whole / Later"];
+        assert_eq!(told(&[("a\\5.dds", &["x", "y", "y"])]), expected);
+        assert_eq!(told(&[("a\\6.xml", &["<L><i>", &two])]), [r"a\6.xml 0<1 whole / Later"]);
+    }
+
+    #[test]
+    fn what_was_found_stays_when_another_mod_moves_and_one_bad_file_hides_no_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let sources = ["1", "2"].map(|v| write(v, &format!("<L><i Name='a' v='{v}'/></L>")));
+        let gone = tmp.path().join("gone");
+        let at = |first: usize| {
+            let copy = |order, source: &PathBuf| ModCopy { order, from: "", source: source.clone(), over: &[] };
+            let files = [
+                ModFile { path: r"b\x.xml", copies: vec![copy(first, &sources[0]), copy(first + 2, &sources[1])] },
+                ModFile { path: r"b\y.xml", copies: vec![copy(first, &sources[0]), copy(first + 1, &gone)] },
+            ];
+            find(tmp.path(), &files)
+        };
+        for first in [3, 0] {
+            let found = at(first);
+            let sides: Vec<_> = found.found.iter().map(|c| (c.lost.order, c.won.order)).collect();
+            assert_eq!(sides, [(first, first + 2)]);
+            assert!(found.unread.len() == 1 && found.unread[0].starts_with(r"b\y.xml: "), "{:?}", found.unread);
+        }
     }
 
     #[test]
@@ -641,7 +967,7 @@ mod tests {
         ];
         for _ in 0..2 {
             // (the second time from what is known)
-            let found: Vec<String> = find(tmp.path(), &files).unwrap().into_iter().map(told).collect();
+            let found: Vec<String> = find(tmp.path(), &files).found.into_iter().map(told).collect();
             assert_eq!(found, expected);
         }
     }

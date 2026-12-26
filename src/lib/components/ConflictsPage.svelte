@@ -102,7 +102,9 @@
           ? 'No file is decided by a rule. Right-click a file or a mod and choose Always Win Over... to add one.'
           : someIgnored
             ? 'Every conflict of the enabled mods is ignored.'
-            : "No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.",
+            : read.state === 'there' && read.missing
+              ? 'No conflicts in the rest.'
+              : "No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.",
   );
 
   let tree = $state<Tree<ConflictPageRow>>();
@@ -160,8 +162,9 @@
       </button>
     </div>
   </header>
+  <LoadState of={read} what="the conflicts" />
   {#if read.state !== 'there'}
-    <LoadState of={read} what="the conflicts" />
+    <!-- (said above) -->
   {:else if !page.rows.length}
     <p class="view-message">
       {none}

@@ -694,14 +694,16 @@ export interface Contest {
   elsewhere?: [mod: string, path: string][];
   /** The game's file this one becomes, where that, or the other mod's, has another path. */
   gameFile?: string;
-  /** The mods' files are merged, and these places in them are what only one can have (#103). Missing: the whole file. */
+  /** The mods' files are merged, or would be if each could be read: no rule decides there. */
+  merged?: boolean;
+  /** The places in a merged file that only one of the mods can have (#103). Missing: it is about the whole file. */
   values?: { at: string; gets: string; instead: string }[];
   /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
-   *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there. */
+   *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there (`first`), or this one wherever the two are. */
   decided?:
     | { by: 'plugins'; own: string; winner: string; cannot?: string }
     | { by: 'loose' }
-    | { by: 'merging' }
+    | { by: 'merging'; first: boolean }
     | { by: 'rule'; rule: Rule };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
@@ -721,9 +723,9 @@ export interface Rule {
 export interface RuleFile {
   /** Its path in the game's folder, or inside the archives (null: they don't say it). */
   path: string;
-  /** What says who wins it: the mod list with the rules, the archives' order (rules for whole mods count in it), or the
-   *  game's plugins (no rule does). */
-  decided: 'list' | 'archives' | 'plugins';
+  /** What says who wins it: the mod list with the rules (`mods`: with those for whole mods, as the mods have it at different
+   *  paths), the archives' order (rules for whole mods count in it), or the game's plugins (no rule does). */
+  decided: 'list' | 'mods' | 'archives' | 'plugins';
   /** Both mods of the rule have it. */
   shared: boolean;
   /** It is one of those the rule is for (its folder, its file, inside archives). */

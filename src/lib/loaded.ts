@@ -8,7 +8,8 @@ export type Loaded<T> =
   | { state: 'reading' }
   /** Why it couldn't be read, and reading it again (none: another try can't help). */
   | { state: 'failed'; why: string; retry?: () => void }
-  | { state: 'there'; value: T };
+  /** `missing`: some of it couldn't be read; why, and reading it again. */
+  | { state: 'there'; value: T; missing?: { why: string; retry: () => void } };
 
 export const READING = { state: 'reading' } as const;
 

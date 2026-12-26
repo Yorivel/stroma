@@ -33,7 +33,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** Whether `contest` is one of the files `rule` is for. */
 function covers(rule: Rule, contest: Contest): boolean {
-  if (contest.values) return false;
+  if (contest.merged) return false;
   const scope = scopeOf(rule);
   if (contest.inside) return (scope === 'mod' || scope === 'archives') && (contest.decided?.by ?? 'rule') === 'rule';
   if (scope === 'mod') return true;
@@ -158,7 +158,7 @@ function decidedBy({ decided, inside }: Contest): string {
   if (decided?.by === 'rule') return `by a rule (${ruleWhere(decided.rule)})`;
   if (decided?.by === 'plugins') return 'by plugin order';
   if (decided?.by === 'loose') return 'outside an archive';
-  if (decided?.by === 'merging') return 'merged first';
+  if (decided?.by === 'merging') return decided.first ? 'merged first' : 'in any order';
   return inside ? "by the archives' order" : BY_LIST;
 }
 
@@ -202,7 +202,7 @@ export function modPairs(pairs: Pair[], name: string, folded: Record<string, boo
       files,
       foldable: true,
     });
-    if (!folded[key]) files().forEach((row, i) => rows.push(...withValues(row, contests[i], !wins, folded)));
+    if (!folded[key]) files().forEach((row, i) => rows.push(...withValues(row, contests[i], !wins, folded, loser)));
   }
   return rows;
 }
@@ -301,8 +301,12 @@ export function conflictPage(
         badge: fileCount(inIt),
         mod: loser,
         others: [winner],
-        // (inside archives a rule for a folder would do nothing)
-        pair: { winner, loser, folder: path && inIt.every((c) => !c.inside && !c.values) ? path : undefined },
+        // (inside archives, in merged files and between files at other paths a rule for a folder would do nothing)
+        pair: {
+          winner,
+          loser,
+          folder: path && inIt.every((c) => !c.inside && !c.merged && !(c.gameFile && c.elsewhere)) ? path : undefined,
+        },
         files: () => rows,
         foldable: true,
       });

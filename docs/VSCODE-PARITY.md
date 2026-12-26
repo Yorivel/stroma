@@ -635,8 +635,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Fully Overridden finds them. For archives the plugin tells how many files each holds (`packed::Holder::files`).
 - A merged file (#103, Crimson Desert; `GamePlugin::clashes`) is a row only when two mods change the same thing in it, with a count, and folds out to
   a row per such place, as Search's file to its lines: open at first; the place, then what the game gets and what the other says. A file two mods merge
-  the same way, or in different places, isn't there. It has no Always Win Over..., as a rule changes nothing in a merged file; and where the mod
-  further up the list wins (two that add the same thing), no Move Below: its tooltip says why. A file the mods have under other names shows by the game's.
+  the same way, or in different places, isn't there. It has no Always Win Over..., as a rule changes nothing in a merged file; and where moving the
+  loser down wouldn't help (tried out by the plugin: `Settled`), no Move Below: its tooltip says why. What couldn't be read is said above the rows, with Try Again (LoadState). A file the mods have under other names shows by the game's.
 - Files inside archives (#58) are rows as the others: by their path in the archive, or "102 files, inside x.archive"
   where neither the archive nor the game's list of its paths (#62, fetched once) names them. Always Win Over... and Conflict Rules in the menus of the rows and of the mod (#89, the window: components/RuleDialog.svelte; VS Code has nothing like it, so it is its dialog with its select boxes).
   The Conflicts tab (#89, components/ConflictsPage.svelte) is to the Conflicts view what the Search editor is to the Search view (search.action.openInEditor, the same icon in the view's title); a list of pairs in place of a text file, because each row has its own actions.

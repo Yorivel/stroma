@@ -716,7 +716,7 @@ fn simply(record: &Record, parts: Vec<Part>, (changes, after): Together, reader:
 }
 
 /// The record a change is for: its name and its key.
-fn record_of(change: &Value) -> (&str, Option<u64>) {
+pub fn record_of(change: &Value) -> (&str, Option<u64>) {
     let entry = change["entry"].as_str().unwrap_or_default();
     (entry, change["key"].as_u64().or_else(|| entry.parse().ok()))
 }

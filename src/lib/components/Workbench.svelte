@@ -1082,7 +1082,7 @@
     const places = [
       ...(output ? [] : showEntries(row.mod)),
       ...otherEntries(row),
-      ...(path && row.conflict?.file === path && !row.apart ? compareEntries(path, row.mod, row.others ?? []) : []),
+      ...(path && row.onePath ? compareEntries(path, row.mod, row.others ?? []) : []),
     ];
     const entries: MenuEntry[] = [
       ...(places.length ? [...places, 'separator' as const] : []),
@@ -1092,7 +1092,7 @@
         : ruleEntries(
             row.mod,
             path ? (row.others ?? []) : rivalsOf(row.mod, allConflicts, OUTPUT),
-            row.conflict?.file === path ? { file: path } : {},
+            row.onePath ? { file: path } : {},
           )),
       ...ignoreEntries(row),
       ...(path || !output
@@ -1274,14 +1274,7 @@
     const target = targetOf(current);
     const [winner] = row.others ?? [];
     if (row.rule) askRule(row.rule, row.rule);
-    else if (
-      target &&
-      row.path &&
-      row.conflict?.file === row.path &&
-      !row.apart &&
-      ![row.mod, winner].includes(OUTPUT) &&
-      isTextFile(row.path)
-    )
+    else if (target && row.path && row.onePath && ![row.mod, winner].includes(OUTPUT) && isTextFile(row.path))
       void fileTabs.compare(target, row.path, row.mod, winner);
     else {
       const name = beside === undefined ? winnerOf(row) : [winner, row.mod].find((m) => m !== beside && inList(m));
@@ -1445,11 +1438,16 @@
     if (uninstalled) return void (conflictsRead = notInstalled(uninstalled));
     const found = await load(
       `conflicts of ${game}`,
-      () => invoke<ModConflicts[]>('conflicts', { game, profile }),
+      () => invoke<{ mods: ModConflicts[]; unread: string[] }>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
     if (asked !== viewsAsked) return;
-    conflictsRead = found;
+    if (found.state === 'there') {
+      const { mods, unread } = found.value;
+      const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
+      const retry = () => void loadConflicts(game, profile, viewsAsked);
+      conflictsRead = { state: 'there', value: mods, missing: why ? { why, retry } : undefined };
+    } else conflictsRead = found;
     checkRules(of);
   }
 

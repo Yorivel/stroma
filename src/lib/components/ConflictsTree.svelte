@@ -63,12 +63,15 @@
   }
 </script>
 
+<LoadState of={read} what="the conflicts" />
 {#if read.state !== 'there'}
-  <LoadState of={read} what="the conflicts" />
+  <!-- (said above) -->
 {:else if !conflicts.length}
   <p class="view-message">
     {#if ignored}
       Every conflict of the enabled mods is ignored. Show Ignored Conflicts, in this view's title, shows them.
+    {:else if read.missing}
+      No conflicts in the rest.
     {:else}
       No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.
     {/if}

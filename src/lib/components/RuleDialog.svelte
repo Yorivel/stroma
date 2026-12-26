@@ -66,6 +66,9 @@
   /** Inside archives the order is of whole archives, or of plugins: a rule for less would do nothing there. */
   const wholeOnly = $derived(!!files?.some((f) => f.shared && f.decided === 'archives'));
 
+  /** Of files that are one to the game but lie at other paths in each mod, too. */
+  const apart = $derived(!!files?.some((f) => f.shared && f.decided === 'mods'));
+
   const rule = $derived<Rule>({
     winner,
     loser,
@@ -189,6 +192,12 @@
     <p class="note">
       Some of these files are inside archives. The game goes by whole archives there, so only a rule for all files
       counts for them.
+    </p>
+  {/if}
+  {#if apart}
+    <p class="note">
+      Some of these files lie in different places in the two mods, and are one file to the game. Only a rule for all
+      files counts for them.
     </p>
   {/if}
   {#if against}

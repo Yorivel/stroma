@@ -7,9 +7,9 @@ use std::path::Path;
 
 use serde::Serialize;
 use stroma_game_api::packed::By;
-use stroma_game_api::GamePlugin;
+use stroma_game_api::{ClashSide, GamePlugin};
 
-use crate::conflicts::packed_contests;
+use crate::conflicts::{clashes, packed_contests, told_whole};
 use crate::error::Result;
 use crate::files::{name_key, same_name};
 use crate::library::load_order::LoadOrder;
@@ -23,6 +23,8 @@ use crate::session::{self, owner};
 pub enum Decided {
     /// The mod list, with the rules.
     List,
+    /// The mod list, between files at different paths that are one to the game: of the rules, only those for whole mods.
+    Mods,
     /// The archives' order: of whole archives, with the rules for whole mods.
     Archives,
     /// The game's plugins, or a loose file over an archive: no rule does.
@@ -81,7 +83,7 @@ pub fn files(
                 shared,
                 covered: match now.decided {
                     Decided::List => now.paths.iter().any(|path| scope.covers(path)),
-                    Decided::Archives => matches!(scope, Scope::Mod | Scope::Archives),
+                    Decided::Mods | Decided::Archives => matches!(scope, Scope::Mod | Scope::Archives),
                     Decided::Plugins => false,
                 },
                 before: now.winner,
@@ -110,7 +112,22 @@ fn contested(
             found.insert(key, Contested { path, decided, winner, mods, paths });
         }
     };
-    for file in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
+    let shared = |path: &str| plugin.is_some_and(|p| p.shares(path));
+    let over = session::wins_over(order, &layers);
+    let clashes = clashes(plugin, folder, &session::mod_files(&index, &layers, &over)).found;
+    let whole = told_whole(&clashes);
+    // (each such file's sides, its winner first)
+    let mut told: BTreeMap<String, Vec<&ClashSide>> = BTreeMap::new();
+    for clash in clashes.iter().filter(|c| c.at.is_none() && !shared(&c.lost.path)) {
+        told.entry(name_key(&clash.file)).or_insert_with(|| vec![&clash.won]).push(&clash.lost);
+    }
+    for (key, sides) in told {
+        let one = sides.iter().all(|side| same_name(&side.path, &sides[0].path));
+        let paths = sides.iter().map(|side| name_key(&side.path)).collect();
+        let decided = if one { Decided::List } else { Decided::Mods };
+        add((key, 0), sides[0].path.clone(), decided, sides.iter().map(|side| mod_of(side.order)).collect(), paths);
+    }
+    for file in index.conflicts().filter(|f| !shared(&f.path) && !whole.contains(&f.path.to_lowercase())) {
         let others = file.losers.iter().copied().chain(file.named.iter().map(|(layer, _)| *layer));
         let mods = std::iter::once(file.winner).chain(others).map(mod_of).collect();
         let by_name = plugin.is_some_and(|p| p.by_name(&file.path));
@@ -138,6 +155,44 @@ fn contested(
 mod tests {
     use super::*;
     use crate::files::FolderName;
+
+    #[test]
+    fn files_at_other_paths_that_are_one_to_the_game_are_told_and_only_a_rule_for_all_reaches_them() {
+        /// Every mod's `.dds` is one file to the game, the last mod's its.
+        struct One;
+        impl GamePlugin for One {
+            fn game(&self) -> &stroma_game_api::Game {
+                &stroma_crimson_desert::GAME
+            }
+            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> stroma_game_api::Clashes {
+                let side = |f: &stroma_game_api::ModFile| ClashSide { order: f.copies[0].order, path: f.path.into() };
+                let (mut lost, mut won) = (side(&files[0]), side(&files[1]));
+                if files[0].copies[0].over.contains(&won.order) {
+                    std::mem::swap(&mut lost, &mut won);
+                }
+                let (gets, instead, settled) = (String::new(), String::new(), stroma_game_api::Settled::Later);
+                let clash =
+                    stroma_game_api::Clash { file: "ui\\x.dds".into(), at: None, gets, instead, lost, won, settled };
+                stroma_game_api::Clashes { found: vec![clash], unread: Vec::new() }
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        crate::testing::touch(&setup.mods_dir(), &["Alpha\\ui\\a.dds", "Beta\\ui\\b.dds"]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["Alpha", "Beta"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let told = |scope| {
+            let rule = Rule { winner: "Alpha".into(), loser: "Beta".into(), scope };
+            let game = tmp.path().join("Game");
+            let files = files(&setup, &order, (&game, Some(&One)), None, &rule, None).unwrap();
+            files.into_iter().map(|f| (f.decided, f.shared, f.covered, f.after)).collect::<Vec<_>>()
+        };
+        assert_eq!(told(Scope::Mod), [(Decided::Mods, true, true, "Alpha".to_owned())]);
+        assert_eq!(told(Scope::Folder("ui".into())), [(Decided::Mods, true, false, "Beta".to_owned())]);
+    }
 
     #[test]
     fn a_rules_files_are_told_before_it_is_saved() {

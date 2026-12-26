@@ -98,12 +98,9 @@ pub trait GamePlugin: Sync {
     /// merged file that two mods change, or files at different paths that are one to the game. `game` and `files` as
     /// `make` gets them. The Conflicts view shows them beside the files that several mods have at one path. None by
     /// default.
-    ///
-    /// # Errors
-    /// The game's or the mods' files can't be read.
-    fn clashes(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
+    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
         let _ = (game, files);
-        Ok(Vec::new())
+        Clashes::default()
     }
 
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
@@ -507,6 +504,15 @@ pub struct ModCopy<'a> {
     pub over: &'a [usize],
 }
 
+/// What [`GamePlugin::clashes`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clashes {
+    /// The clashes, by file.
+    pub found: Vec<Clash>,
+    /// What couldn't be read, and why, in words for the user: there may be more in it.
+    pub unread: Vec<String>,
+}
+
 /// What one mod's file says and the game doesn't get, as another's says otherwise ([`GamePlugin::clashes`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clash {
@@ -523,6 +529,19 @@ pub struct Clash {
     pub lost: ClashSide,
     /// The one the game gets it from.
     pub won: ClashSide,
+    /// Why that one.
+    pub settled: Settled,
+}
+
+/// What makes one mod win over another where their files are put together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// It is further down the mod list.
+    Later,
+    /// It is further up: what it changes first stays.
+    First,
+    /// Neither: it wins wherever the two are (a partial file goes over whole copies, what one removes stays away).
+    Always,
 }
 
 /// A mod's file in a [`Clash`].
