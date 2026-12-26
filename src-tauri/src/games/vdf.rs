@@ -50,7 +50,7 @@ impl Value {
 /// Reads a whole file's text: the top level is a block of its key/value pairs. `None` when the text is broken
 /// (an unclosed block or string, a key without a value).
 pub fn parse(text: &str) -> Option<Value> {
-    let mut tokens = Tokens { chars: text.chars().peekable() };
+    let mut tokens = Tokens::new(text);
     let pairs = block(&mut tokens, true)?;
     Some(Value::Block(pairs))
 }
@@ -64,44 +64,61 @@ enum Token {
 }
 
 struct Tokens<'a> {
-    chars: std::iter::Peekable<std::str::Chars<'a>>,
+    text: &'a str,
+    chars: std::iter::Peekable<std::str::CharIndices<'a>>,
+    /// Where the last token starts.
+    from: usize,
 }
 
-impl Tokens<'_> {
+impl<'a> Tokens<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, chars: text.char_indices().peekable(), from: 0 }
+    }
+
+    /// How far the text is read.
+    fn at(&mut self) -> usize {
+        self.chars.peek().map_or(self.text.len(), |(at, _)| *at)
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.chars.peek().map(|(_, c)| *c)
+    }
+
+    fn take(&mut self) -> Option<char> {
+        self.chars.next().map(|(_, c)| c)
+    }
+
     /// The next token; `None` for broken text (an unclosed string, a stray `/`).
     fn next(&mut self) -> Option<Token> {
         loop {
-            match self.chars.peek().copied() {
+            self.from = self.at();
+            match self.peek() {
                 None => return Some(Token::End),
                 Some(c) if c.is_whitespace() => {
-                    self.chars.next();
+                    self.take();
                 }
                 Some('/') => {
-                    self.chars.next();
-                    if self.chars.peek() != Some(&'/') {
+                    self.take();
+                    if self.peek() != Some('/') {
                         return None;
                     }
-                    for c in self.chars.by_ref() {
-                        if c == '\n' {
-                            break;
-                        }
-                    }
+                    while self.take().is_some_and(|c| c != '\n') {}
                 }
                 Some('{') => {
-                    self.chars.next();
+                    self.take();
                     return Some(Token::Open);
                 }
                 Some('}') => {
-                    self.chars.next();
+                    self.take();
                     return Some(Token::Close);
                 }
                 Some('"') => {
-                    self.chars.next();
+                    self.take();
                     let mut s = String::new();
                     loop {
-                        match self.chars.next()? {
+                        match self.take()? {
                             '"' => return Some(Token::Text(s)),
-                            '\\' => s.push(match self.chars.next()? {
+                            '\\' => s.push(match self.take()? {
                                 'n' => '\n',
                                 't' => '\t',
                                 other => other,
@@ -112,18 +129,65 @@ impl Tokens<'_> {
                 }
                 Some(_) => {
                     let mut s = String::new();
-                    while let Some(&c) = self.chars.peek() {
-                        if c.is_whitespace() || matches!(c, '{' | '}' | '"') {
-                            break;
-                        }
+                    while let Some(c) = self.peek().filter(|&c| !c.is_whitespace() && !matches!(c, '{' | '}' | '"')) {
                         s.push(c);
-                        self.chars.next();
+                        self.take();
                     }
                     return Some(Token::Text(s));
                 }
             }
         }
     }
+}
+
+/// `text` with the string at `path` (keys, from the top level down) set to `value`, and every other byte as it was. A key
+/// that isn't there is added at the end of its block, blocks on the way to it from `made` keys down too. `None` when the
+/// text is broken or isn't shaped like that: then it is better left alone.
+pub fn set(text: &str, path: &[&str], made: usize, value: &str) -> Option<String> {
+    parse(text)?;
+    let quoted = |s: &str| {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\t', "\\t"))
+    };
+    let mut tokens = Tokens::new(text);
+    let mut depth = 0;
+    let (from, to, put) = loop {
+        let key = match tokens.next()? {
+            Token::Text(key) => key,
+            // (the end of the block it should be in: what is missing goes before its brace)
+            Token::Close if depth >= made => {
+                let line = text[..tokens.from].rfind('\n').map_or(0, |at| at + 1);
+                let brace = &text[line..tokens.from];
+                let (at, indent) = if brace.trim().is_empty() { (line, brace) } else { (tokens.from, "") };
+                let end = if text[..at].ends_with("\r\n") { "\r\n" } else { "\n" };
+                let tabs = |more: usize| format!("{indent}{}", "\t".repeat(more));
+                let blocks = &path[depth..path.len() - 1];
+                let mut lines = Vec::new();
+                for (i, block) in blocks.iter().enumerate() {
+                    lines.extend([format!("{}{}", tabs(i + 1), quoted(block)), format!("{}{{", tabs(i + 1))]);
+                }
+                let last = quoted(path[path.len() - 1]);
+                lines.push(format!("{}{last}\t\t{}", tabs(blocks.len() + 1), quoted(value)));
+                lines.extend((0..blocks.len()).rev().map(|i| format!("{}}}", tabs(i + 1))));
+                let before = if at == line { "" } else { end };
+                let put = format!("{before}{}{end}", lines.join(end));
+                break (at, at, put);
+            }
+            Token::Open | Token::Close | Token::End => return None,
+        };
+        let is_it = key.eq_ignore_ascii_case(path[depth]);
+        match tokens.next()? {
+            Token::Text(_) if is_it && depth + 1 == path.len() => break (tokens.from, tokens.at(), quoted(value)),
+            Token::Open if is_it && depth + 1 < path.len() => depth += 1,
+            Token::Text(_) if !is_it => {}
+            Token::Open if !is_it => drop(block(&mut tokens, false)?),
+            _ => return None,
+        }
+    };
+    let changed = [&text[..from], &put, &text[to..]].concat();
+    let root = parse(&changed)?;
+    let (key, blocks) = path.split_last()?;
+    let is_set = blocks.iter().try_fold(&root, |at, key| at.get(key))?.str(key) == Some(value);
+    is_set.then_some(changed)
 }
 
 fn block(tokens: &mut Tokens, top: bool) -> Option<Vec<(String, Value)>> {
@@ -175,6 +239,29 @@ mod tests {
         assert_eq!(paths, [r"C:\Program Files (x86)\Steam", r"D:\SteamLibrary"]);
         assert_eq!(folders.get("1").unwrap().get("apps").unwrap().str("3321460"), Some("1"));
         assert_eq!(folders.get("1").unwrap().get("APPS").unwrap().pairs().len(), 1);
+    }
+
+    #[test]
+    fn a_value_is_set_and_nothing_else_changes() {
+        let path = ["a", "apps", "7", "LaunchOptions"];
+        let text = "// kept\r\n\"a\"\r\n{\r\n\t\"7\" { \"LaunchOptions\" \"not this\" }\r\n\t\"Apps\"\r\n\t{\r\n\t\t\"7\"\r\n\t\t{\r\n\t\t\t\"LaunchOptions\"\t\t\"-old\"\r\n\t\t\t\"Name\" \"ä\"\r\n\t\t}\r\n\t\t\"8\"\r\n\t\t{\r\n\t\t}\r\n\t}\r\n}\r\n";
+        let value = r#""C:\new folder\Stroma.exe" --launch %command%"#;
+        let changed = set(text, &path, 2, value).unwrap();
+        assert_eq!(changed, text.replace("-old", r#"\"C:\\new folder\\Stroma.exe\" --launch %command%"#));
+        assert_eq!(set(&changed, &path, 2, "-old").unwrap(), text, "and back");
+
+        // (a game without any, and one Steam has nothing about)
+        let added = set(text, &["a", "apps", "8", "LaunchOptions"], 2, "-x").unwrap();
+        let line = "\t\t\t\"LaunchOptions\"\t\t\"-x\"\r\n";
+        assert_eq!(added, text.replace("\"8\"\r\n\t\t{\r\n", &format!("\"8\"\r\n\t\t{{\r\n{line}")));
+        let added = set(text, &["a", "apps", "9", "LaunchOptions"], 2, "-x").unwrap();
+        let block = format!("\t\t\"9\"\r\n\t\t{{\r\n{line}\t\t}}\r\n\t}}\r\n}}\r\n");
+        assert_eq!(added, text.replace("\t}\r\n}\r\n", &block));
+
+        assert_eq!(set(text, &["b", "apps", "9", "LaunchOptions"], 2, "-x"), None, "not such a file");
+        assert_eq!(set(text, &["a", "none", "9", "LaunchOptions"], 2, "-x"), None);
+        assert_eq!(set(&text[..text.len() - 4], &path, 2, "-x"), None, "cut short");
+        assert_eq!(set("\"a\" { \"apps\" { } }", &path, 2, "-x").as_deref().and_then(parse).map(|_| ()), Some(()));
     }
 
     #[test]

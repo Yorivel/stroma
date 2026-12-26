@@ -8,7 +8,6 @@
    * Its hovers show above (statusbarPart.ts). Its context menu, as VS Code's: Hide Status Bar, every item ticked
    * while shown, and Hide '<item>' for the item right-clicked.
    */
-  import { OUTSIDE_TIP } from '#lib/home.ts';
   import { hover, type HoverOptions } from '#lib/hover.ts';
   import { focusContent } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -24,7 +23,7 @@
     message = '',
     progress = null,
     onprogress,
-    outside = false,
+    outside = null,
     hidden = $bindable([]),
     bell,
     api = null,
@@ -51,8 +50,8 @@
     progress?: string | null;
     /** A click on it: the notifications, where running work can be stopped (createWindowProgress, showList). */
     onprogress: () => void;
-    /** The game plays its mods when started outside Stroma (#75): an item after the game's. */
-    outside?: boolean;
+    /** The game plays its mods when started outside Stroma (#75): what the item after the game's says of it; null: no item. */
+    outside?: string | null;
     /** The items hidden from its context menu, by id (State.toml). */
     hidden?: string[];
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
@@ -103,7 +102,7 @@
             name: 'Mods Outside Stroma',
             icon: 'plug',
             label: 'Mods Outside Stroma',
-            tip: OUTSIDE_TIP,
+            tip: outside,
             run: onoutside,
           },
         ]

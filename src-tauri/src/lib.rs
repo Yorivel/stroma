@@ -48,6 +48,7 @@ mod running;
 mod session;
 mod setup;
 mod shell;
+mod steam_options;
 mod steam_start;
 mod storage;
 #[cfg(test)]
@@ -177,6 +178,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_mods_outside,
         commands::steam_launch_line,
         commands::open_steam_launch_options,
+        commands::set_steam_options,
         commands::game_place,
         commands::pick_own_folder,
         commands::game_view,

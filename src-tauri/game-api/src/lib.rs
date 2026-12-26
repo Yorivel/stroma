@@ -155,6 +155,12 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// What its store has to start it with for a start that needs arguments ([`Making::arguments`]) to reach the game itself:
+    /// past the store's own launcher. None by default.
+    fn store_arguments(&self) -> &[&'static str] {
+        &[]
+    }
+
     /// What has to be made from the mods' files before the game gets them: merged or patched files, files rewritten to
     /// the form the game takes, files of the game's changed to fit them. `files` are the enabled mods' files, each
     /// path with every mod's copy; `game` is the game's folder, `into` the folder the made files go to, `progress` is

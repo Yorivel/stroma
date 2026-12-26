@@ -22,7 +22,7 @@ Remove Stroma in Windows' settings, under Installed apps. It asks what else shou
 
 Your games stay installed, and Stroma's own file leaves their folders in every case. From then on they start without mods.
 
-Does Steam start a game through Stroma, like Skyrim? Then take Stroma's line out of its **Launch Options** in Steam first, or Steam can't start the game any more.
+Did you set up a game in Steam, like Skyrim? Then it also asks whether to take that out of the game's **Launch Options**. Say yes: with Stroma's line in there, Steam can't start the game any more. Steam restarts for it.
 
 {% hint style="warning" %}
 **Does a profile have saves of its own?** The game can't find them without Stroma. Before you uninstall, untick **Own Saves** and choose **Move Them into the Shared Saves**, or copy the ones you want with **Copy Saves To**. See [Profiles, Saves & Settings](../play/profiles.md).

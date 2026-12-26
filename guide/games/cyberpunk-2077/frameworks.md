@@ -29,6 +29,8 @@ REDmods are a kind of their own: a folder inside `mods`, with an `info.json`. In
 | **REDmod 2.5 Deploy Fix** from Nexus Mods                  | Those with scripts. The game's own scripts for them are broken since version 2.5, for everyone    |
 | **RED4ext**                                                | Those with scripts, when you also use **redscript** mods. Otherwise the redscript mods don't play |
 
+**Do you start the game from Steam?** Then REDmods need `-modded` in its Launch Options. Right-click the game on Home and choose **Set Up in Steam...**: Steam restarts, and Stroma adds it. If you have it in there already, there's nothing to do.
+
 The lowest one in the mod list wins. When the tool can't use a REDmod, Stroma leaves it out, plays the others and tells you which one it was and why.
 
 {% content-ref url="problems.md" %}

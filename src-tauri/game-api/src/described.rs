@@ -15,6 +15,7 @@
 //! through = ['skse64_loader.exe']         # a script extender's loader: started in the exe's place when a mod brings it
 //! folder-dll = 'bin\x64\powrprof.dll'      # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
 //!                                         # so a start outside Stroma plays the mods ([`FolderDll`], [`FOLDER_DLLS`])
+//! from-store = ["--launcher-skip"]        # what gets the store's start past its launcher, when the mods need arguments
 //!
 //! [mods]
 //! folders = ["archive", "bin"]            # the game's folders mods add to
@@ -210,6 +211,8 @@ struct StartTable {
     #[serde(default)]
     through: Vec<String>,
     folder_dll: Option<String>,
+    #[serde(default)]
+    from_store: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -255,6 +258,7 @@ pub struct Described {
     arguments: Vec<&'static str>,
     through: Vec<&'static str>,
     folder_dll: Option<&'static str>,
+    from_store: Vec<&'static str>,
     folders: Vec<&'static str>,
     /// What a mod's content can start with: `folders`, and the top folders' names.
     content: Vec<&'static str>,
@@ -498,6 +502,7 @@ impl Described {
             arguments: file.start.arguments.into_iter().map(keep).collect(),
             through: file.start.through.into_iter().map(keep).collect(),
             folder_dll: file.start.folder_dll.map(keep),
+            from_store: file.start.from_store.into_iter().map(keep).collect(),
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             by_name: file.mods.by_name,
@@ -792,6 +797,10 @@ impl GamePlugin for Described {
 
     fn start(&self) -> Start<'_> {
         Start::Exe { arguments: &self.arguments, through: &self.through }
+    }
+
+    fn store_arguments(&self) -> &[&'static str] {
+        &self.from_store
     }
 
     fn is_content(&self, folder: &str) -> bool {

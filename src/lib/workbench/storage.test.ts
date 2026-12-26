@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
 
 import { gameCommands } from './gamecommands';
 import { Storage, type StorageHost } from './storage.svelte';
@@ -40,6 +42,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     }),
     showFound: () => {},
     confirmOutside: async () => true,
+    confirmSteam: async () => true,
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
       runs: () => false,
@@ -129,5 +132,42 @@ describe('Storage', () => {
     expect(labels(storage.gameMenu(library('l', []), [game('l/A')])).map(([l]) => l)).toContain('Mods Outside Stroma');
     await storage.toggleOutside(games[0]);
     expect(calls).toEqual([['set_mods_outside', { game: 'l/A', on: false }]]);
+  });
+
+  it('sets a game up in Steam only where something is missing, and takes out only what Stroma put there', async () => {
+    const told: unknown[][] = [];
+    const calls: unknown[] = [];
+    const storage = new Storage({
+      ...host([], ['l/R']),
+      call: async <T>(command: string, args?: unknown) => (calls.push([command, args]), {} as T),
+      confirmOutside: async () => (calls.push('asked'), 'steam'),
+      notify: (...all: unknown[]) => void told.push(all),
+    });
+    const g = (outside: string, steamOptions: string | null, more = {}) =>
+      ({ id: 'l/A', name: 'A', outside, steamOptions, ...more }) as unknown as Game;
+    const shown = (game: Game) => labels(storage.outsideEntry(game)).slice(1);
+    expect(shown(g('on', 'missing'))).toEqual([['Set Up in Steam...', false]]);
+    expect(shown(g('on', 'missing', { id: 'l/R' }))).toEqual([['Set Up in Steam...', true]]);
+    expect(shown(g('off', 'missing'))).toEqual([]);
+    expect(shown(g('off', 'ours'))).toEqual([['Take Out of Steam...', false]]);
+    expect(shown(g('on', 'theirs'))).toEqual([]); // (the user's own: nothing to do, nothing to take)
+    expect(shown(g('on', null))).toEqual([]);
+
+    // (Steam has the line: on without a question; not yet: both in one go)
+    await storage.toggleOutside(g('off', 'ours', { throughSteam: true }));
+    expect(calls).toEqual([['set_mods_outside', { game: 'l/A', on: true }]]);
+    invoke.mockResolvedValueOnce(g('on', 'ours'));
+    await storage.toggleOutside(g('off', 'missing', { throughSteam: true }));
+    expect(calls.slice(1)).toEqual(['asked', ['set_mods_outside', { game: 'l/A', on: true }]]);
+    expect(invoke).toHaveBeenLastCalledWith('set_steam_options', { game: 'l/A', on: true });
+    expect(told.at(-1)![0]).toBe('info');
+
+    // (off: what is left in Steam is said; it failed: by hand)
+    await storage.toggleOutside(g('on', 'ours'));
+    expect((told.at(-1)![3] as { label: string }).label).toBe('Take Out of Steam...');
+    invoke.mockRejectedValueOnce('Steam is busy');
+    await storage.setInSteam(g('on', 'missing'), true);
+    expect([told.at(-1)![0], (told.at(-1)![3] as { label: string }).label]).toEqual(['error', 'Copy and Open Steam']);
+    expect(storage.steamBusy).toBe(false);
   });
 });

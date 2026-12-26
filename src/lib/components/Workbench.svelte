@@ -145,7 +145,7 @@
   import Menu from '#lib/components/Menu.svelte';
   import { contextMenu, textBoxMenus } from '#lib/contextmenu.svelte.ts';
   import Home from '#lib/components/Home.svelte';
-  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '#lib/home.ts';
+  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered, outsideTip } from '#lib/home.ts';
   import {
     BY_PRIORITY,
     inLoadOrder,
@@ -2538,37 +2538,59 @@
     refresh,
     gameCommands: ofGame,
     confirmOutside: (game) => confirmOutside(game),
+    confirmSteam: (game, on) =>
+      confirm(
+        on ? `Set up ${game.name} in Steam?` : `Take Stroma out of ${game.name}'s Launch Options?`,
+        `Steam restarts for this. ${on ? 'What your mods need is added to its Launch Options, and w' : 'W'}hat you put in there yourself stays.`,
+        '&Restart Steam',
+      ),
     operations,
   });
 
   // --- Mods Outside Stroma (#75): the card that asks before it goes on, with its warning about online games; for a
   // game added (or added before Stroma asked) it is the question itself, Turn On or Keep It Off.
   const OUTSIDE_NOTICE = 'mods-outside-stroma';
-  let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | null) => void } | null>(null);
+  let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | 'steam' | null) => void } | null>(null);
   let outsideNoAsk = $state(false);
   /** Whether the question comes by itself. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
   const asksOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
   /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
-  function confirmOutside(game: Game, adding = false): Promise<boolean | null> {
+  function confirmOutside(game: Game, adding = false): Promise<boolean | 'steam' | null> {
     if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE))
       return Promise.resolve(true);
     outsideNoAsk = false;
     return new Promise((answer) => (outsideAsk = { game, adding, answer }));
   }
-  /** A game that needs a line in Steam's Launch Options: the line is copied, and Steam opens where it goes. */
-  async function toSteam(game: Game) {
-    const line = await call<string>('steam_launch_line');
-    if (!line) return;
-    await copyText(line);
-    answerOutside(true);
-    await call('open_steam_launch_options', { game: game.id });
-  }
-  function answerOutside(on: boolean | null) {
+  function answerOutside(on: boolean | 'steam' | null) {
     const ask = outsideAsk;
     outsideAsk = null;
     if (on && outsideNoAsk && ask && !ask.adding) void call('dismiss_notice', { id: OUTSIDE_NOTICE });
     ask?.answer(on);
   }
+
+  /** Mods that only come along from Steam with something in the Launch Options (Cyberpunk's REDmods): said once a run. */
+  const STEAM_NOTICE = 'steam-options';
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- (only remembered)
+  const steamTold = new Set<string>();
+  $effect(() => {
+    if (settings['dismissed-notices'].includes(STEAM_NOTICE)) return;
+    for (const game of games) {
+      if (game.outside !== 'on' || game.throughSteam || game.steamOptions !== 'missing' || steamTold.has(game.id))
+        continue;
+      steamTold.add(game.id);
+      untrack(() =>
+        notify(
+          'info',
+          `Started from Steam, ${game.name} leaves out some of its mods: its Launch Options need setting up.`,
+          '',
+          [
+            { label: 'Set Up in Steam...', run: () => void storage.setInSteam(game, true) },
+            { label: "Don't Show Again", run: () => void call('dismiss_notice', { id: STEAM_NOTICE }) },
+          ],
+        ),
+      );
+    }
+  });
 
   async function openStorage() {
     if (await showModal('storage')) await storage.load();
@@ -2955,6 +2977,7 @@
     if (toggle.enabled && !toggle.enabled())
       return notify('info', `Close ${game.name} first to turn Mods Outside Stroma off.`);
     await storage.toggleOutside(game);
+    if (game.steamOptions === 'ours') return; // (said with the way out of Steam)
     const now = games.find((g) => g.id === game.id);
     if (now?.outside === 'on') return;
     notify('info', `Mods Outside Stroma is off for ${game.name}: started outside Stroma, it has no mods.`, '', {
@@ -4353,6 +4376,20 @@
       enabled: () => hasGame && !isRunning && current?.game.outside !== 'unsupported',
       run: () => current && void storage.toggleOutside(current.game),
     },
+    ...([true, false] as const).map((on) => {
+      const label = on ? 'Set Up in Steam...' : 'Take Out of Steam...';
+      const entry = () => {
+        const [found] = current ? storage.steamEntry(current.game) : [];
+        return typeof found === 'object' && found.label === label && !found.disabled ? found : null;
+      };
+      return {
+        id: on ? 'set-up-in-steam' : 'take-out-of-steam',
+        label,
+        icon: 'plug',
+        enabled: () => !!entry(),
+        run: () => entry()?.run?.(),
+      };
+    }),
     {
       id: 'remove-game',
       label: 'Remove Game from Stroma...',
@@ -5356,17 +5393,25 @@
   <Dialog
     title={`Play ${asked.name}'s mods when it's started from Steam?`}
     width={520}
-    buttons={[{ label: 'Copy Line and Open Steam', run: () => void toSteam(asked) }]}
+    buttons={[
+      { label: 'Set Up in Steam', run: () => answerOutside('steam') },
+      {
+        label: 'Do It by Hand',
+        secondary: true,
+        run: () => (answerOutside(true), void storage.steamByHand(asked)),
+      },
+    ]}
     oncancel={() => answerOutside(null)}
   >
     {#snippet icon()}<span class="codicon codicon-plug"></span>{/snippet}
     <div class="dialog-message-detail">
-      Steam then starts it through Stroma, with its main profile. This needs one line in Steam, once:<br /><br />
-      1. Press Copy Line and Open Steam.<br />
-      2. Under General, paste the line into Launch Options. Is something in there already? Put it after the line.<br
-      /><br />
-      You can turn this off here at any time and leave the line in. Take it out before you uninstall Stroma, or Steam can't
-      start the game.
+      Steam then starts it through Stroma, with its main profile. This needs one line in its Launch Options in Steam,
+      once.<br /><br />
+      <strong>Set Up in Steam</strong> does it for you: Steam restarts, and what you have in there stays. Close your
+      games first.<br /><br />
+      <strong>Do It by Hand</strong> copies the line and opens Steam: paste it into Launch Options under General. Is
+      something in there already? Put it after the line.<br /><br />
+      You can turn this off here at any time and leave the line in.
     </div>
   </Dialog>
 {:else if outsideAsk}
@@ -6427,7 +6472,7 @@
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}
       game={gameLabel}
-      outside={current?.game.outside === 'on'}
+      outside={current?.game.outside === 'on' ? outsideTip(current.game) : null}
       {enabled}
       total={mods.length}
       updates={(current && updatesOf[current.game.id]) || 0}

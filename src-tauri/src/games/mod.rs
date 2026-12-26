@@ -32,6 +32,7 @@ use crate::files::{self, name_key, Document, FolderName};
 use crate::libraries::{self, Library};
 use crate::library::load_order::{LoadOrder, SyncReport};
 use crate::library::{GameSetup, FIRST_PROFILE};
+use crate::steam_options::{self, Steam};
 use crate::user_data::UserData;
 use steam::SteamApp;
 use stroma_game_api::GamePlugin;
@@ -238,6 +239,8 @@ pub struct Game {
     pub outside: Outside,
     /// Whether that goes through its Launch Options in Steam ([`ManagedGame::is_through_steam`]).
     pub through_steam: bool,
+    /// How its Launch Options in Steam are, when its mods need something there (`steam_options.rs`).
+    pub steam_options: Option<steam_options::State>,
     /// The clean-ups' folders in `Found in Game Folder`, the newest first.
     pub found: Vec<String>,
 }
@@ -462,7 +465,7 @@ impl ManagedGame {
     }
 
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).
-    fn describe(&self, this_pc: &mut ThisPc, apps: &[SteamApp]) -> Game {
+    fn describe(&self, data: &UserData, steam: Option<&Steam>, this_pc: &mut ThisPc, apps: &[SteamApp]) -> Game {
         let app = match self.file.store {
             Store::Steam => apps.iter().find(|a| a.app_id == self.file.app_id),
         };
@@ -479,6 +482,7 @@ impl ManagedGame {
             nexus_domain: self.nexus_domain().map(str::to_owned),
             outside: self.outside(),
             through_steam: self.is_through_steam(),
+            steam_options: steam.and_then(|steam| steam.state(data, self)),
             found: self.setup.found_folders(),
         }
     }
@@ -515,7 +519,7 @@ impl ManagedGame {
     /// How the interface sees the game (see [`managed`]).
     pub fn summary(&self, data: &UserData, apps: &[SteamApp]) -> Result<Game> {
         let mut this_pc = ThisPc::load(data);
-        let game = self.describe(&mut this_pc, apps);
+        let game = self.describe(data, Steam::locate().as_ref(), &mut this_pc, apps);
         this_pc.save_if_changed(data)?;
         Ok(game)
     }
@@ -725,11 +729,12 @@ pub struct Moved {
 /// can't be opened is logged and left out, so one broken `Game.toml` doesn't hide the others.
 pub fn managed(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Game>> {
     let mut this_pc = ThisPc::load(data);
+    let steam = Steam::locate();
     let mut games = Vec::new();
     for library in libraries::available(data) {
         for folder in library.games()? {
             match ManagedGame::open_in(&library, folder.clone()) {
-                Ok(game) => games.push(game.describe(&mut this_pc, apps)),
+                Ok(game) => games.push(game.describe(data, steam.as_ref(), &mut this_pc, apps)),
                 Err(e) => log::warn!("games: {} left out: {e}", library.dir.join(&folder).display()),
             }
         }

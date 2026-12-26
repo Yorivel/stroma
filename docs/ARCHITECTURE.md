@@ -101,6 +101,10 @@ deploy of the enabled REDmods with the game's own tool (`redmod.rs`), in a folde
 reads. What it makes is kept in `Generated\REDmod\` by what it was made from, and `Making::arguments` starts the game with
 `-modded`.
 
+A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.
+Steam is closed, the one value in its `localconfig.vdf` changed (`vdf::set` keeps every other byte), and Steam started again.
+`GamePlugin::store_arguments` and `Making::arguments` say what is needed, `User\Steam Options.toml` what Stroma added.
+
 `plugins/crimson-desert/` (crate `stroma-crimson-desert`) is Crimson Desert's: its `Game` and DMM's format (`dmm.rs`:
 wrapper folders, manifests, packs of modules, variants, native files to `bin64\`), where each file belongs
 (`place.rs`), what is made from the mods' files before a launch (`make.rs`; changes to the game's tables in `tables/`,

@@ -243,6 +243,22 @@ pub fn open_terminal(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The process of the exe at `exe`, opened to wait for its end; None when none runs.
+pub fn process_of(exe: &Path) -> Option<WindowProcess> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        let pid = win32::process_running(exe)?;
+        // SAFETY: a plain open by id; the handle is closed when the WindowProcess drops.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(WindowProcess)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
 /// Whether a process of the exe at `exe` is there.
 pub fn exe_runs(exe: &Path) -> bool {
     #[cfg(windows)]
@@ -454,7 +470,7 @@ pub fn window_process(hwnd: isize) -> Option<WindowProcess> {
     }
 }
 
-/// Another process, held open to wait for its end ([`window_process`]).
+/// Another process, held open to wait for its end ([`window_process`], [`process_of`]).
 pub struct WindowProcess(#[cfg(windows)] windows::Win32::Foundation::HANDLE);
 
 // SAFETY: a process handle may be waited on and closed from any thread.

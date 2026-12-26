@@ -8,7 +8,7 @@
 //! - It starts what Steam would have: Mods Outside Stroma is off, Stroma's own Play Vanilla asked Steam for it, or Stroma
 //!   doesn't know the game. So the line never keeps a game from starting while Stroma is installed.
 //!
-//! The user puts the line in: Steam keeps its settings in a file it writes over while it runs. Stroma only reads that file.
+//! The line gets in there by `steam_options.rs`, or by the user's hand.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

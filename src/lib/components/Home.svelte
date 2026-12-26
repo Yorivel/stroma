@@ -24,7 +24,7 @@
     HOME_VIEWS,
     launchProblem,
     movedTo,
-    OUTSIDE_TIP,
+    outsideTip,
     playedText,
     stepView,
     type Art,
@@ -355,7 +355,7 @@
         {@attach hover({
           text: isRunning(g)
             ? `${g.game.name} is running`
-            : `${on ? OUTSIDE_TIP : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
+            : `${on ? outsideTip(g.game) : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
         })}
         onclick={() => onoutside(g)}
       >

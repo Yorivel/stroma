@@ -30,6 +30,9 @@ export interface Game {
   outside: 'unsupported' | 'unasked' | 'on' | 'off';
   /** That goes through a line in its Launch Options in Steam (core: steam_start.rs). */
   throughSteam: boolean;
+  /** How its Launch Options in Steam are, when its mods need something there (core: steam_options.rs): `ours` can be
+   *  taken out again, `theirs` the user put in. */
+  steamOptions: 'missing' | 'ours' | 'theirs' | null;
   /** The Found Files' folders, one per clean-up (what Check Game Files took out), the newest first. */
   found: string[];
 }

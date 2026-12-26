@@ -100,11 +100,11 @@ pub async fn set_mods_outside(state: State<'_>, game: String, on: bool) -> Answe
     set_outside(&state, &game, on).await
 }
 
-/// The line for a game's Launch Options in Steam that starts it through Stroma (`steam_start.rs`).
+/// What a game's mods need in its Launch Options in Steam, to put in there by hand (`steam_options.rs`).
 #[tauri::command]
-pub fn steam_launch_line() -> Answer<String> {
-    answer(std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe")))
-        .map(|exe| crate::steam_start::line(&exe))
+pub fn steam_launch_line(state: State, game: String) -> Answer<String> {
+    let managed = state.user_data().and_then(|data| ManagedGame::open(data, &game));
+    answer(managed.and_then(|managed| crate::steam_options::by_hand(&managed)))
 }
 
 /// Opens the game's properties in Steam, where its Launch Options are.
@@ -114,6 +114,28 @@ pub fn open_steam_launch_options(state: State, game: String) -> Answer<()> {
     let app_id = answer(managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", game.as_str())))?;
     crate::desktop::open_url(&format!("steam://gameproperties/{app_id}"));
     Ok(())
+}
+
+/// Puts what the game's mods need into its Launch Options in Steam (`on`), or takes out what Stroma put there; Steam
+/// restarts for it unless nothing has to be changed. The game as it is then.
+#[tauri::command]
+pub async fn set_steam_options(app: tauri::AppHandle, state: State<'_>, game: String, on: bool) -> Answer<Game> {
+    use crate::steam_options::Change;
+    let data = answer(state.user_data())?.clone();
+    if crate::running::is_running(&game) {
+        return Err(Error::refused("Game", game, "it is running: try again once it has closed").to_string());
+    }
+    let apps = state.steam_apps(false);
+    let changed = tauri::async_runtime::spawn_blocking(move || {
+        let managed = ManagedGame::open(&data, &game)?;
+        let change = if on { Change::SetUp } else { Change::TakeOut };
+        crate::progress::report(&app, "steam-options", "Restarting Steam", None);
+        let done = crate::steam_options::change(&data, std::slice::from_ref(&managed), change);
+        crate::progress::done(&app, "steam-options");
+        done?;
+        managed.summary(&data, &apps)
+    });
+    answer(changed.await.map_err(|e| e.to_string())?)
 }
 
 async fn set_outside(state: &AppState, game: &str, on: bool) -> Answer<Game> {

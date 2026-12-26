@@ -49,6 +49,8 @@ const FOLDER_DLL: [[&[u8]; 2]; FOLDER_DLLS.len()] = [
 ];
 /// The record in `Generated\`.
 pub(crate) const RECORD: &str = "Folder DLL.toml";
+/// Beside it: what the default profile's mods need the game to be started with ([`arguments`]).
+const ARGUMENTS: &str = "Start Arguments.txt";
 /// The index in `Generated\` of a launch of a profile that isn't the default one (the launch points the VFS at it).
 pub const LAUNCH_INDEX: &str = "Launch Index.bin";
 /// The VFS's log in `Generated\`: what the game opened from the mods, and the ASI mods loaded.
@@ -374,6 +376,28 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
     vec![dll.path.to_owned(), note]
 }
 
+/// Notes what a start outside Stroma has to give the game for its mods, one a line (`steam_options.rs` puts it into Steam).
+fn keep_arguments(setup: &GameSetup, arguments: &[&str]) {
+    let file = setup.generated_dir().join(ARGUMENTS);
+    let kept = if arguments.is_empty() {
+        crate::files::missing_ok(std::fs::remove_file(&file)).map(drop).map_err(crate::error::io("remove", &file))
+    } else {
+        crate::files::write_atomic(&file, arguments.join("\n").as_bytes())
+    };
+    if let Err(e) = kept {
+        log::warn!("folder DLL: what the game has to be started with isn't noted: {e}");
+    }
+}
+
+/// What a start outside Stroma has to give the game for the default profile's mods; none without a folder DLL.
+pub fn arguments(setup: &GameSetup) -> Vec<String> {
+    if !is_set_up(setup) {
+        return Vec::new();
+    }
+    let kept = std::fs::read_to_string(setup.generated_dir().join(ARGUMENTS)).unwrap_or_default();
+    kept.lines().map(str::to_owned).collect()
+}
+
 /// Gets the default profile's mods (`order`) ready in the note's index, when the game has a folder DLL; a mod list that
 /// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list. `progress` may
 /// stop it: the index stays as it was then.
@@ -387,10 +411,14 @@ pub fn keep_current(
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     let index = crate::session::INDEX;
     let ready = crate::session::prepare(setup, order, profile, &record.game, plugin, index, progress);
+    if let Ok(ready) = &ready {
+        keep_arguments(setup, &ready.arguments);
+    }
     // (stopped: asked for again meanwhile, or by who waits for it, and they make it ready)
     if let Err(e) = ready.map(drop).or_else(|e| if matches!(e, Error::Stopped) { Ok(()) } else { Err(e) }) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
+        keep_arguments(setup, &[]);
     }
 }
 

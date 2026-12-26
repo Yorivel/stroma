@@ -32,7 +32,10 @@ export interface StorageHost extends Workbench {
   /** Shows the game's Found Files in the Explorer (Show Found Files), opening the game first. */
   showFound(game: Game): void;
   /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
-  confirmOutside(game: Game): Promise<boolean | null>;
+  /** ('steam': on, and set up in Steam as well) */
+  confirmOutside(game: Game): Promise<boolean | 'steam' | null>;
+  /** Asks before Steam restarts, to put what `game` needs into its Launch Options (`on`) or take it out. */
+  confirmSteam(game: Game, on: boolean): Promise<boolean>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   readonly operations: Operations;
 }
@@ -412,14 +415,76 @@ export class Storage {
         disabled: host.running.includes(game.id),
         run: () => void this.toggleOutside(game),
       },
+      ...this.steamEntry(game),
     ];
+  };
+
+  /** What the game's mods need in its Launch Options in Steam: put in there, or taken out again when Stroma put it there.
+   *  (None when the user has it all in there.) */
+  steamEntry = (game: Game): MenuEntry[] => {
+    const on = game.steamOptions === 'missing';
+    if (!(on ? game.outside === 'on' : game.steamOptions === 'ours')) return [];
+    const disabled = this.#host.running.includes(game.id) || this.steamBusy;
+    const label = on ? 'Set Up in Steam...' : 'Take Out of Steam...';
+    return [{ label, disabled, run: () => void this.setInSteam(game, on) }];
+  };
+
+  /** Steam restarts for its Launch Options: one at a time. */
+  steamBusy = $state(false);
+
+  /** Puts what `game` needs into its Launch Options in Steam (`on`), or takes it out; `asked`: the user agreed already. */
+  setInSteam = async (game: Game, on: boolean, asked = false) => {
+    const host = this.#host;
+    if (this.steamBusy || (!asked && !(await host.confirmSteam(game, on)))) return;
+    this.steamBusy = true;
+    try {
+      const now = await invoke<Game>('set_steam_options', { game: game.id, on });
+      if (on && now.steamOptions === 'missing') throw `${game.name}'s Launch Options aren't as they should be`;
+      host.notify(
+        'info',
+        on
+          ? `${game.name} is set up in Steam: started there, it plays its main profile's mods.`
+          : `Stroma is out of ${game.name}'s Launch Options in Steam.`,
+      );
+    } catch (e) {
+      host.notify('error', String(e), '', {
+        label: on ? 'Copy and Open Steam' : 'Open Steam',
+        run: () => void this.steamByHand(game, on),
+      });
+    } finally {
+      this.steamBusy = false;
+      await host.refresh();
+    }
+  };
+
+  /** Steam opened at the game's Launch Options, with what belongs in there copied (`copy`). */
+  steamByHand = async (game: Game, copy = true) => {
+    const host = this.#host;
+    if (copy) {
+      const line = await host.call<string>('steam_launch_line', { game: game.id });
+      if (!line) return;
+      await copyText(line);
+    }
+    await host.call('open_steam_launch_options', { game: game.id });
   };
 
   /** Mods Outside Stroma switched (the menus' toggle, the command palette's); the games read again after. */
   toggleOutside = async (game: Game) => {
     const on = game.outside !== 'on';
-    if (on && !(await this.#host.confirmOutside(game))) return;
-    if (await this.#host.call<Game>('set_mods_outside', { game: game.id, on })) await this.#host.refresh();
+    // (Steam has Stroma's line already: nothing to do there, and nothing to ask)
+    const ask = on && !(game.throughSteam && game.steamOptions === 'ours');
+    const answer = !ask || (await this.#host.confirmOutside(game));
+    if (!answer) return;
+    if (!(await this.#host.call<Game>('set_mods_outside', { game: game.id, on }))) return;
+    await this.#host.refresh();
+    if (answer === 'steam') await this.setInSteam(game, true, true);
+    else if (!on && game.steamOptions === 'ours')
+      this.#host.notify(
+        'info',
+        `Mods Outside Stroma is off for ${game.name}: started outside Stroma, it has no mods.`,
+        'What Stroma put into its Launch Options in Steam does nothing now and can stay.',
+        { label: 'Take Out of Steam...', run: () => void this.setInSteam(game, false) },
+      );
   };
 
   /** Remove Game from Stroma..., in a game's menus and the palette. */
