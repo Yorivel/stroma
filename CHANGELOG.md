@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-27
+
 ### Added
 
 - Settings has a table of contents, as VS Code's (#35): the categories on the left, a click brings one to the top, and it follows as you scroll. Each category has its heading. In a search it shows how many settings each has, and a click shows only those
