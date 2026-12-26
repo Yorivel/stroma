@@ -682,6 +682,9 @@ mod tests {
                 start.elapsed(),
                 options()
             );
+            // (signed in, Steam may bring its own from its servers)
+            std::thread::sleep(Duration::from_secs(40));
+            println!("40 s later: {:?}", options());
         }
         assert_eq!(options(), before);
     }

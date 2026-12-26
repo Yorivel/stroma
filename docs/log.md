@@ -8,14 +8,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **On `main`, not released yet:** The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
-- **TESTED on the real Steam** (12-26, two restarts, with the user's word): it closes, starts and signs in again, and an option set and taken
-  out left every other one as it was. **Not yet shown:** that a set option is still there after Steam has signed in; the first version looked
-  too early. Stroma waits for Steam's own write to the file now. Another restart needs the user's word again.
+- **TESTED on the real Steam** (12-26): Stroma's option stays in with Steam signed in for 40 s, comes out again, and all other options stay as
+  they were. The user: Steam may be restarted for tests as often as needed.
 - `/code-review` over all since 0.53.0: 13 findings, all fixed.
 - Every question about Launch Options shows them as they are now and after (`steam_options::preview`, the code that makes the change).
   Tried with a stand-in Steam: set up, take out, cancel, Steam putting its own back, removing the game with a cancel at each question.
   The uninstaller's question is the same one, not run.
-- **Next:** that one more look at the real Steam; the update tests; then 0.54.0.
+- **Next:** the update tests; then 0.54.0. After it: the Nexus Mods tab in pages, asked for by the user but not urgent, begun on the branch
+  `feat/nexus-pages` (built, not tried in the running program).
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
   has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.
