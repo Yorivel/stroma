@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Crimson Desert: a mod with several `.json` files that change the same things (`cost_25pct`, `cost_50pct`) asks which one to use, instead of using all of them (#96). With more than one such choice in a mod, one of each kind can be on. The gear beside its name changes it later. Mods that are already installed stay as they are until you install them again
+
 ### Fixed
 
 - Crimson Desert: a mod whose `.json` file has changes to the game's tables beside changes to other files' bytes, or an empty list of those, only got the second kind, and nothing said so. Both are made now (dye and weapon packs had this)

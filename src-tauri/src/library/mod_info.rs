@@ -309,10 +309,10 @@ pub use stroma_game_api::{Part, Parts, PartsKind};
 
 /// What a profile may choose of a mod's [`Parts`]: Stroma's own rules, on the plugin interface's type.
 pub trait PartsChoice {
-    /// What a profile uses when it hasn't chosen: every module, or the first variant.
+    /// What a profile uses when it hasn't chosen: every module (of a set the first), or the first variant.
     fn default_choice(&self) -> Choice;
-    /// `choice` checked against these parts, in their order, required modules on: a part that isn't one of them, or
-    /// a choice of the other kind, is refused.
+    /// `choice` checked against these parts, in their order, required modules on and of a set only the first: a part
+    /// that isn't one of them, or a choice of the other kind, is refused.
     ///
     /// # Errors
     /// A part that isn't one of them, or a choice of the other kind.
@@ -321,10 +321,26 @@ pub trait PartsChoice {
     fn resolve(&self, choice: Option<&Choice>) -> Choice;
 }
 
+/// The modules of `list` that are `on`, of each set ([`Part::one_of`]) only the first.
+fn on_of(list: &[Part], on: impl Fn(&Part) -> bool) -> Vec<String> {
+    let mut sets: Vec<&str> = Vec::new();
+    let mut all = Vec::new();
+    for part in list.iter().filter(|part| on(part)) {
+        if let Some(set) = part.one_of.as_deref() {
+            if sets.contains(&set) {
+                continue;
+            }
+            sets.push(set);
+        }
+        all.push(part.folder.clone());
+    }
+    all
+}
+
 impl PartsChoice for Parts {
     fn default_choice(&self) -> Choice {
         match self.kind {
-            PartsKind::Modules => Choice::Modules(self.list.iter().map(|p| p.folder.clone()).collect()),
+            PartsKind::Modules => Choice::Modules(on_of(&self.list, |_| true)),
             PartsKind::Variants => Choice::Variant(self.list.first().map_or_default(|p| p.folder.clone())),
         }
     }
@@ -336,13 +352,8 @@ impl PartsChoice for Parts {
                 if let Some(bad) = on.iter().find(|f| known(f).is_none()) {
                     return Err(Error::not_found("module", bad));
                 }
-                let on = self
-                    .list
-                    .iter()
-                    .filter(|p| p.required || on.iter().any(|f| f.eq_ignore_ascii_case(&p.folder)))
-                    .map(|p| p.folder.clone())
-                    .collect();
-                Ok(Choice::Modules(on))
+                let is_on = |p: &Part| p.required || on.iter().any(|f| f.eq_ignore_ascii_case(&p.folder));
+                Ok(Choice::Modules(on_of(&self.list, is_on)))
             }
             (PartsKind::Variants, Choice::Variant(v)) => {
                 known(&v).map(|p| Choice::Variant(p.folder.clone())).ok_or_else(|| Error::not_found("variant", &v))
@@ -408,7 +419,8 @@ each part's files in its own folder, and the profiles say which parts are used."
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
              on). \"variants\": the parts replace each other, and each profile uses one.",
         ),
-        ("part", "A part: its folder next to this file, what it does, and whether it is required."),
+        ("part", "A part: its folder next to this file, what it does, whether it is required, and the set it\n\
+             is in, when only one of several can be on (one-of)."),
         (
             "layout",
             "How you sorted the files of its archive, for the next version: the folder whose contents go into the game's\n\
@@ -454,6 +466,23 @@ mod tests {
         let mut noted = list(20);
         noted[0].notes = Some("Hard requirement".into());
         assert_eq!(optional("Patches", noted), 19);
+    }
+
+    #[test]
+    fn of_a_set_of_modules_one_is_on() {
+        let part = |folder: &str, set: Option<&str>| Part {
+            folder: folder.into(),
+            description: None,
+            required: false,
+            one_of: set.map(str::to_owned),
+        };
+        let list =
+            vec![part("c25", Some("cost")), part("c50", Some("cost")), part("x2", Some("regen")), part("ui", None)];
+        let parts = Parts { kind: PartsKind::Modules, list };
+        let on = |names: &[&str]| Choice::Modules(names.iter().map(|name| (*name).to_owned()).collect());
+        assert_eq!(parts.default_choice(), on(&["c25", "x2", "ui"]));
+        assert_eq!(parts.check(on(&["c50"])).unwrap(), on(&["c50"]), "none of a set may be on");
+        assert_eq!(parts.check(on(&["ui", "c50", "c25"])).unwrap(), on(&["c25", "ui"]));
     }
 
     #[test]
@@ -541,8 +570,13 @@ mod tests {
             tool: Some(ToolFiles::Own),
             ignored_requirements: vec![7],
             part: vec![
-                Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
-                Part { folder: "Kliff".into(), description: None, required: false },
+                Part {
+                    folder: "Main (required)".into(),
+                    description: Some("Shared".into()),
+                    required: true,
+                    one_of: None,
+                },
+                Part { folder: "Kliff".into(), description: None, required: false, one_of: None },
             ],
             layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],

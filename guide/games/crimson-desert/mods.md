@@ -40,7 +40,7 @@ One archive often has several parts:
 Press the gear beside the mod's name to change them later. You don't have to install it again.
 
 {% hint style="info" %}
-**Several `.json` files side by side, like `cost_25pct` and `cost_50pct`?** Stroma doesn't ask here: all of them count. Open the mod and choose **Hide from the Game** on the ones you don't want.
+**Several `.json` files side by side, like `cost_25pct` and `cost_50pct`?** When they change the same things, Stroma asks which one to use. Is there one choice for the cost and another for the speed? Then you get a tick for each, and one of every kind can be on. Mods you installed with an older version of Stroma don't ask: install them again, or choose **Hide from the Game** on the files you don't want.
 {% endhint %}
 
 {% content-ref url="../../mods/install.md" %}

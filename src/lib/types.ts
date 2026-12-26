@@ -505,6 +505,8 @@ export interface Part {
   description?: string;
   /** A module that is always on. */
   required?: boolean;
+  /** Of a module: the set it is in, of which only one can be on. */
+  'one-of'?: string;
 }
 
 /** Which parts are used (core: load_order::Choice): the modules that are on, or the one variant. */
