@@ -203,6 +203,8 @@ struct StartTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct ModsTable {
     folders: Vec<String>,
+    #[serde(default)]
+    by_name: Vec<String>,
     inside: Option<String>,
     #[serde(default)]
     top_files: Vec<String>,
@@ -243,6 +245,8 @@ pub struct Described {
     folders: Vec<&'static str>,
     /// What a mod's content can start with: `folders`, and the top folders' names.
     content: Vec<&'static str>,
+    /// The folders in which the game finds loose files by their names alone.
+    by_name: Vec<String>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
     /// The folder most archives start in.
@@ -356,6 +360,7 @@ impl Described {
     pub fn read(text: &str) -> std::result::Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
+        let paths = paths.chain(&file.mods.by_name);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| std::iter::once(&p.folder).chain(&p.order));
         let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
@@ -432,6 +437,7 @@ impl Described {
             folder_dll: file.start.folder_dll.map(keep),
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
+            by_name: file.mods.by_name,
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
             other_folders,
             inside: file.mods.inside,
@@ -770,6 +776,17 @@ impl GamePlugin for Described {
     fn make(&self, game: &Path, files: &[ModFile], _: &Path, _: Progress) -> Result<Making> {
         let made = self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)).into_iter().collect();
         Ok(Making { made, ..Making::default() })
+    }
+
+    fn by_name(&self, path: &str) -> bool {
+        let is_in = |path: &str, folder: &String| {
+            path.get(..folder.len()).is_some_and(|start| start.eq_ignore_ascii_case(folder))
+                && matches!(path.as_bytes().get(folder.len()), None | Some(b'\\'))
+        };
+        self.by_name.iter().any(|folder| {
+            is_in(path, folder)
+                && path.rsplit_once('\\').and_then(|(_, name)| self.loose_place(name)).is_some_and(|p| is_in(p, folder))
+        })
     }
 
     fn knows(&self, name: &str) -> bool {

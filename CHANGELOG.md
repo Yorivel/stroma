@@ -9,6 +9,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The question before something is deleted for good because the Recycle Bin doesn't take it has **Do not ask me again**. The setting Files: Confirm Permanent Delete brings it back. Saves and whole games are still asked about every time
 - Mods that an earlier version put where the game doesn't look are found when you open a game, and **Put Them in Place** moves their files, without installing them again. Mods you sorted or changed yourself are left alone
+- The Witcher: your mod list now decides between files of the same name in different folders. The game finds its files by name alone, so until now it picked one itself and Stroma showed no conflict. It gets the one of the mod further down the list now, and Conflicts shows where the others have theirs. Look through your order once: a large pack at the bottom wins over the single mods above it
 
 ### Fixed
 

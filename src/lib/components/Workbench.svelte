@@ -916,7 +916,7 @@
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
         : []),
-      ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(path) }] : []),
+      ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(row.shownAt ?? path) }] : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
     ];
     return entries.length ? entries : null;

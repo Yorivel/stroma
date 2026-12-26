@@ -450,3 +450,19 @@ describe('changedBetween', () => {
     expect(names([a, sep('X'), b], [a, b])).toEqual([]);
   });
 });
+
+describe('a conflict over a name', () => {
+  it('names the file without its folder, and says where the others have it', () => {
+    const contest = (path: string, other: string, at: string) => ({ path, mods: [other], elsewhere: [[other, at]] });
+    const [one, two] = ['Data\\Override\\a.dds', 'Data\\z_pack\\a.dds'];
+    const mods = [
+      { name: 'Model', wins: [], loses: [contest(one, 'Pack', two)], overridden: true },
+      { name: 'Pack', wins: [contest(two, 'Model', one)], loses: [], overridden: false },
+    ] as unknown as ModConflicts[];
+    const [lost, won] = conflictRows(mods, {}).filter((r) => r.depth === 2);
+    expect([lost.conflict?.file, won.conflict?.file]).toEqual(['a.dds', 'a.dds']);
+    expect([lost.shownAt, won.shownAt]).toEqual([two, undefined]);
+    expect(lost.title).toContain(`Pack: ${two}`);
+    expect(lost.losesTo).toBe('Pack');
+  });
+});

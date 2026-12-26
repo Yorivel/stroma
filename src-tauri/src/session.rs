@@ -142,7 +142,7 @@ pub fn prepare(
     progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
     let mut layers = layers(setup, &order);
-    let mut index = compile_layers(setup, &layers, folder)?;
+    let mut index = compile_layers(setup, &layers, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, notes } = match plugin {
@@ -183,7 +183,7 @@ pub fn prepare(
         layers.push(over);
     }
     if !made.is_empty() || !unready.is_empty() {
-        index = compile_layers(setup, &layers, folder)?;
+        index = compile_layers(setup, &layers, folder, plugin)?;
     }
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
@@ -237,8 +237,21 @@ pub fn compile(
 ) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
     let (order, _) = setup.without_broken(order, crate::library::check::Judge { plugin, game: Some(folder) });
     let layers = layers(setup, &order);
-    let index = stroma_vfs::Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+    let index = index_of(&layers, folder, plugin)?;
     Ok((index, layers))
+}
+
+/// The index of `layers` over the game in `folder`; where `plugin` says that only a file's name counts, with one mod's
+/// copies of each name.
+fn index_of(layers: &[Layer], folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Index> {
+    let mut index = Index::compile(folder, layers).map_err(io("read the mods for", folder))?;
+    if let Some(plugin) = plugin {
+        // (each layer's mod, by the first layer that is of it)
+        let first = |at: usize| layers.iter().position(|l| owner(l) == owner(&layers[at])).unwrap_or(at);
+        let mods: Vec<usize> = (0..layers.len()).map(first).collect();
+        index.one_of_each_name(|path| plugin.by_name(path), |at| mods[at]);
+    }
+    Ok(index)
 }
 
 /// The mod a layer is of.
@@ -275,8 +288,13 @@ pub fn mod_files<'a>(index: &'a Index, layers: &'a [Layer], over: &'a [Vec<usize
 
 /// `layers` compiled over the game's `folder`: refused when a path is a file in one place and a
 /// folder in another (each logged).
-fn compile_layers(setup: &GameSetup, layers: &[Layer], folder: &Path) -> Result<Index> {
-    let index = Index::compile(folder, layers).map_err(io("read the mods for", folder))?;
+fn compile_layers(
+    setup: &GameSetup,
+    layers: &[Layer],
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+) -> Result<Index> {
+    let index = index_of(layers, folder, plugin)?;
     for c in index.clashes() {
         log::warn!(
             "mod list: {} is a file in one place and a folder in another ({:?} / {:?})",

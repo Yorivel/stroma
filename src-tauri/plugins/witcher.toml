@@ -19,6 +19,9 @@ folder-dll = 'System\dbghelp.dll'
 # DLLs and compiled scripts). A mod with a file in neither needs fixing.
 [mods]
 folders = ["Data", "System"]
+# In Data the game finds its loose files (the kinds below that belong there) by their names, whatever folder they are in:
+# of two mods with a file of one name it gets the one of the mod further down the list.
+by-name = ["Data"]
 
 # Files that lie loose in a mod's archive, and the folder they belong in: the engine's resources go into Override,
 # which wins over the game's packed ones.

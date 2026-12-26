@@ -31,6 +31,10 @@ pub struct Contest {
     pub inside: Option<Inside>,
     /// Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it.
     pub mods: Vec<String>,
+    /// Where the game finds files by name: the others' copies that lie at other paths, each with its mod. The conflict is
+    /// over the name then, not over the path.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<(String, String)>,
     /// Losing inside an archive, where neither the archives' order nor the mod list's says who wins: what does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
@@ -41,11 +45,15 @@ pub struct Contest {
 
 impl Contest {
     fn new(path: &str, inside: Option<Inside>, mods: Vec<String>) -> Self {
-        Self { path: path.to_owned(), inside, mods, decided: None, ignored: Vec::new() }
+        Self { path: path.to_owned(), inside, mods, elsewhere: Vec::new(), decided: None, ignored: Vec::new() }
     }
 
-    /// The path that names the file: its own, or the one inside its archive. None: the archive has none for it.
+    /// What names the file: its path, the one inside its archive, or its name where only that counts. None: the archive
+    /// has none for it.
     fn file(&self) -> Option<&str> {
+        if !self.elsewhere.is_empty() {
+            return self.path.rsplit('\\').next();
+        }
         self.inside.as_ref().map_or(Some(&self.path), |inside| inside.name.as_deref())
     }
 }
@@ -126,7 +134,10 @@ pub fn find(
     let add = |side: &mut Vec<Contest>, contest: Contest| {
         let unnamed = |c: &Contest| c.inside.as_ref().is_some_and(|i| i.name.is_none());
         // (a loose file that wins over other loose ones and over archives is one file)
-        let loose = side.iter_mut().find(|c| c.inside.is_none() && contest.inside.is_none() && c.path == contest.path);
+        let by_name = |c: &Contest| !c.elsewhere.is_empty();
+        let loose = side.iter_mut().find(|c| {
+            c.inside.is_none() && contest.inside.is_none() && c.path == contest.path && by_name(c) == by_name(&contest)
+        });
         if let Some(known) = loose {
             let before = known.mods.clone();
             known.mods.extend(contest.mods.into_iter().filter(|m| !before.contains(m)));
@@ -145,22 +156,9 @@ pub fn find(
         add(side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })), contest);
     };
     for provided in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
-        let winner = owner(provided.winner);
-        let mut losers: Vec<String> = Vec::new();
-        for &l in &provided.losers {
-            let name = owner(l);
-            if name != winner && !losers.contains(&name) {
-                losers.push(name);
-            }
+        for (name, won, contest) in loose_contests(provided, &owner) {
+            entry(&name, if won { |m| &mut m.wins } else { |m| &mut m.loses }, contest);
         }
-        if losers.is_empty() {
-            continue;
-        }
-        for loser in &losers {
-            let contest = Contest::new(&provided.path, None, vec![winner.clone()]);
-            entry(loser, |m| &mut m.loses, contest);
-        }
-        entry(&winner, |m| &mut m.wins, Contest::new(&provided.path, None, losers));
     }
     let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
@@ -200,7 +198,11 @@ pub fn find(
             entry(&winner, |m| &mut m.wins, Contest::new(&first.path, inside, losers));
         }
     }
-    let kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
+    let mut kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
+    // (a mod whose every file lost by its name is in none of the index's paths)
+    for (layer, _) in index.files().flat_map(|f| &f.named) {
+        kept.entry(owner(*layer)).or_default();
+    }
     let ignored = order.ignored_conflicts();
     for mods in found.values_mut() {
         for contest in mods.wins.iter_mut().chain(&mut mods.loses) {
@@ -211,6 +213,38 @@ pub fn find(
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
     Ok(found.into_values().collect())
+}
+
+/// The conflicts over a loose file, each with its mod and whether that wins it: over its path, and where only its name
+/// counts, over that.
+fn loose_contests(file: &stroma_vfs::Provided, owner: &impl Fn(usize) -> String) -> Vec<(String, bool, Contest)> {
+    let winner = owner(file.winner);
+    let (mut over, mut named) =
+        (Contest::new(&file.path, None, Vec::new()), Contest::new(&file.path, None, Vec::new()));
+    let mut all = Vec::new();
+    for &layer in &file.losers {
+        let loser = owner(layer);
+        if loser != winner && !over.mods.contains(&loser) {
+            all.push((loser.clone(), false, Contest::new(&file.path, None, vec![winner.clone()])));
+            over.mods.push(loser);
+        }
+    }
+    for (layer, path) in &file.named {
+        let copy = (owner(*layer), path.clone());
+        // (a mod's part and its own files can both have it)
+        if named.elsewhere.contains(&copy) {
+            continue;
+        }
+        let mut contest = Contest::new(path, None, vec![winner.clone()]);
+        contest.elsewhere = vec![(winner.clone(), file.path.clone())];
+        all.push((copy.0.clone(), false, contest));
+        if !named.mods.contains(&copy.0) {
+            named.mods.push(copy.0.clone());
+        }
+        named.elsewhere.push(copy);
+    }
+    all.extend([over, named].into_iter().filter(|c| !c.mods.is_empty()).map(|c| (winner.clone(), true, c)));
+    all
 }
 
 /// Whether each mod (`owner` of a copy's layer) keeps any file the game gets: a loose file it wins, or an archive
@@ -310,6 +344,45 @@ mod tests {
         let merging =
             find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
         assert!(merging.iter().all(|m| m.name != "C"), "the XML is merged: {merging:?}");
+    }
+
+    #[test]
+    fn where_only_the_name_counts_both_mods_say_where_the_other_has_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let mods = setup.mods_dir();
+        crate::testing::touch(&mods.join("Model"), &["Data\\Override\\cm_triss1.mdb"]);
+        crate::testing::touch(
+            &mods.join("Pack"),
+            &["Data\\Override\\Models\\cm_triss1.mdb", "Data\\a.dds", "readme.txt"],
+        );
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["Model", "Pack"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let witcher = crate::plugins::for_steam(20_900);
+        let conflicts = |order: &LoadOrder| find(&setup, order, &tmp.path().join("Game"), witcher, None).unwrap();
+        let found = conflicts(&order);
+        let [model, pack] = found.as_slice() else { panic!("{found:?}") };
+        assert!(model.overridden && !pack.overridden);
+        let (lost, won) = (&model.loses[0], &pack.wins[0]);
+        assert_eq!((lost.path.as_str(), &lost.mods), ("Data\\Override\\cm_triss1.mdb", &vec!["Pack".to_owned()]));
+        assert_eq!(lost.elsewhere, [("Pack".to_owned(), "Data\\Override\\Models\\cm_triss1.mdb".to_owned())]);
+        assert_eq!(won.elsewhere, [("Model".to_owned(), "Data\\Override\\cm_triss1.mdb".to_owned())]);
+
+        // (ignored by its name, on both sides)
+        order.ignore_conflict("cm_triss1.mdb", "Pack", &["Model".into()], true);
+        let found = conflicts(&order);
+        assert_eq!(
+            (&found[0].loses[0].ignored[..], &found[1].wins[0].ignored[..]),
+            (&["Pack".to_owned()][..], &["Model".to_owned()][..])
+        );
+
+        // (the other way round once the model is below the pack)
+        order.entries.reverse();
+        let found = conflicts(&order);
+        assert_eq!((found[0].name.as_str(), found[0].loses.len(), found[0].overridden), ("Pack", 1, false));
     }
 
     #[test]
@@ -482,5 +555,37 @@ mod tests {
         assert!(source(&setup, &order, "Other", "data\\shared.xml").is_some(), "spelt as another mod spells it");
         assert_eq!(source(&setup, &order, "Other", "x.txt"), None, "another mod's file");
         assert_eq!(source(&setup, &order, "Gone", "x.txt"), None);
+    }
+
+    /// The conflicts of a real library's first profile: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the
+    /// game's, `STROMA_PLUGIN` its Steam number. Only reads.
+    #[test]
+    #[ignore = "reads a real library"]
+    fn real_mods() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let (setup, game) = (GameSetup::at(var("STROMA_LIBRARY")), PathBuf::from(var("STROMA_GAME")));
+        let plugin = crate::plugins::for_steam(var("STROMA_PLUGIN").parse().unwrap());
+        let order = LoadOrder::load(&setup.dir.join("Profiles").join(crate::library::FIRST_PROFILE)).unwrap();
+        let start = std::time::Instant::now();
+        let (index, layers) = session::compile(&setup, &order, &game, plugin).unwrap();
+        println!("{} files compiled in {:?}", index.files().count(), start.elapsed());
+        let start = std::time::Instant::now();
+        let found = find(&setup, &order, &game, plugin, None).unwrap();
+        println!("conflicts in {:?}", start.elapsed());
+        let mut names: BTreeMap<String, Vec<(&str, &str)>> = BTreeMap::new();
+        for file in index.files().filter(|f| plugin.is_some_and(|p| p.by_name(&f.path))) {
+            let name = files_name(&file.path);
+            names.entry(name).or_default().push((owner(&layers[file.winner]), &file.path));
+        }
+        let shared = names.values().filter(|all| all.iter().any(|(of, _)| *of != all[0].0)).count();
+        println!("names two mods still bring: {shared}");
+        for m in &found {
+            let gone = if m.overridden { " (nothing left)" } else { "" };
+            println!("{}: wins {}, loses {}{gone}", m.name, m.wins.len(), m.loses.len());
+        }
+    }
+
+    fn files_name(path: &str) -> String {
+        path.rsplit('\\').next().unwrap_or(path).to_lowercase()
     }
 }

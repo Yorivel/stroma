@@ -114,6 +114,12 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// Whether the game finds the file at `path` by its name alone, whatever folder it lies in: two mods' files of one name
+    /// are the same file to it then, and it gets the one of the mod further down the list. The default: never.
+    fn by_name(&self, _path: &str) -> bool {
+        false
+    }
+
     /// Whether the plugin has a place for files named `name`, wherever they lie: a mod with one the game doesn't look for
     /// where it is may have been installed before the plugin learned that. The default: none.
     fn knows(&self, _name: &str) -> bool {
