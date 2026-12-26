@@ -5,7 +5,8 @@
 //! ([`NAMING`]), counted when several share them, and one without any by its place. From each mod:
 //!
 //! - changed attributes and texts are made, the last mod's winning;
-//! - added elements go after the one they follow in that mod, and removed ones go;
+//! - added elements go after the one they follow in that mod (one that an earlier mod added too gets this one's attributes and
+//!   elements over its own), and removed ones go;
 //! - a list it put in another order takes that order, what other mods added staying behind the element it followed;
 //! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it.
 
@@ -88,11 +89,16 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
             }
         }
     }
-    let mut before = None;
+    let (mut before, nothing) = (None, Doc::default());
     for (key, &id) in mod_keys.iter().zip(mod_list) {
-        if !in_game.contains_key(key) && !in_merged.contains_key(key) {
-            let at = before.and_then(|id| merged.place(id)).map_or(0, |(_, at)| at + 1);
-            in_merged.insert(key.clone(), merged.insert(r, at, copy, id));
+        match in_merged.get(key) {
+            _ if in_game.contains_key(key) => {}
+            // (an earlier mod added it too: this one's goes over it)
+            Some(&now) => change(&nothing, TOP, copy, id, merged, now),
+            None => {
+                let at = before.and_then(|id| merged.place(id)).map_or(0, |(_, at)| at + 1);
+                in_merged.insert(key.clone(), merged.insert(r, at, copy, id));
+            }
         }
         before = in_merged.get(key).copied().or(before);
     }
@@ -144,6 +150,12 @@ mod tests {
                 ]
             ),
             "<L><i Name='c'/><i Name='a' v='1'/><i Name='x'/></L>"
+        );
+        // (both add one of a name: it has what either says, and the later one's where both say something)
+        let new = |of: &str| format!("<L><i Name='a' v='1' w='1'/><i Name='b'/><i Name='c'/><i Name='n' {of}</i></L>");
+        assert_eq!(
+            merged(game, &[&new("v='1' w='1'><k Key='1'/>"), &new("v='2'><k Key='2'/>")]),
+            "<L><i Name='a' v='1' w='1'/><i Name='b'/><i Name='c'/><i Name='n' v='2' w='1'><k Key='2'/><k Key='1'/></i></L>"
         );
         // (nameless elements: by their place while as many, else the mod's list)
         assert_eq!(

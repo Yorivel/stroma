@@ -8,9 +8,20 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.56.0 is released** (`main`, tag v0.56.0): #100, the Nexus Mods tab in pages, and the Mod view's tabs in the window's order. TESTED before
   publishing, on test data: the genuine 0.55.0 updated to the real release file, no file lost or changed.
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
-- **Being built: #103**, Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`). Then #99, #98, #83.
+- **#103 is done, unreleased:** Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`).
+- **Next: #99** (Skyrim: SKSE plugins that don't fit the game's version), then a release, then #98, #83.
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-26, #103
+
+- **TESTED** live on test data: the view, the tab, the menus (Move Below, Compare and Always Win Over... only where they do something), folding by click
+  and keys, search, a file that can't be read with Try Again, one mod file that changes two tables. On real mods (read only, 41 of them): six
+  true conflicts between two Visible Sheathed Gears mods, no false ones seen; 0.8 s in a debug build.
+- `/code-review`: 18 findings, all fixed, with tests.
+- Found on the way and fixed: of two mods that add the same XML element, the upper one won.
+- **Not tried:** the running game with such mods; ignoring a merged conflict, style sheets' and byte patches' rows, and the new note in
+  the rule window in the running program (tests only); light and high contrast.
 
 ## Released before, and what wasn't tried of it
 

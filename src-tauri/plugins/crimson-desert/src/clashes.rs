@@ -79,7 +79,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
                     found
                 }
                 Err(why) => {
-                    all.unread.push(format!("{}: {why}", target.path));
+                    all.unread.push(why.to_string());
                     continue;
                 }
             },
@@ -770,9 +770,9 @@ mod tests {
             "<L><i Name='b'/><i Name='a' v='1' w='1'/><i Name='c'/></L>",
         );
         assert_eq!(of(&[turned, other]), ["0<1 L the winner's order/the loser's"]);
-        // (both add one of that name: the first one's stays)
+        // (both add one of that name)
         let new = |v| format!("<L><i Name='a' v='1' w='1'/><i Name='b'/><i Name='c'/><i Name='n' v='{v}'/></L>");
-        assert_eq!(of(&[&new(1), &new(2)]), [r#"1<0 i n: v "1"/"2""#]);
+        assert_eq!(of(&[&new(1), &new(2)]), [r#"0<1 i n: v "2"/"1""#]);
     }
 
     #[test]
@@ -930,7 +930,7 @@ mod tests {
             let found = at(first);
             let sides: Vec<_> = found.found.iter().map(|c| (c.lost.order, c.won.order)).collect();
             assert_eq!(sides, [(first, first + 2)]);
-            assert!(found.unread.len() == 1 && found.unread[0].starts_with(r"b\y.xml: "), "{:?}", found.unread);
+            assert!(found.unread.len() == 1 && found.unread[0].contains("gone"), "{:?}", found.unread);
         }
     }
 
