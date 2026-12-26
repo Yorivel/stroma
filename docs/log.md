@@ -3,8 +3,17 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, midday)
+## Where things stand (2026-12-26, afternoon)
 
+- **On `main`, not released yet:** The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
+  and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
+  `-modded`. The user agreed to build all of it on `main`.
+- **Next:** one restart of the real Steam, which needs the user's word first; `/code-review`; the update tests; then 0.54.0.
+- **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
+  bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
+  has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.
+- **Not tried of it:** a REDmod's effect while playing; Steam's own start with `-modded` through REDlauncher; Steam's cloud putting old Launch
+  Options back; two Steam accounts.
 - **0.53.0 is released** (`main`, tag v0.53.0), nothing unpushed. In it: #91, a downloaded save goes into a profile's own saves; #89, conflict
   rules; #96, alternatives in loose `.json` files; #94, the new update swap; and the small faults the live tests had left open. Its
   branches (`next/small-and-issues` and the five in it) are in `main`.
@@ -12,9 +21,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   the new swap. No file lost or changed.
 - **Not tried of it:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
   lines and a real power cut; Resume of a download with a real account; a real LOOT run with Stroma closed in between.
-- **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). Its open points were
-  tried on 12-26 with real REDmods and the running game (comment in the issue): `-modded` alone loads nothing, the tool has to run first; script
-  mods need the DLC's own script files corrected. #98: field names only DMM knows keep
+- **#98:** field names only DMM knows keep
   about a dozen item mods from adding their items.
 - **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one. Not
   tried of it: prebuilt packs in the running game.
@@ -25,7 +32,6 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
 - **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 - **Released without a test:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
-- **Gap, in the guide, doesn't block:** Cyberpunk's REDmods aren't loaded (#95).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
 - **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files.

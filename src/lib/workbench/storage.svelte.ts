@@ -443,7 +443,9 @@ export class Storage {
       host.notify(
         'info',
         on
-          ? `${game.name} is set up in Steam: started there, it plays its main profile's mods.`
+          ? now.steamOptions
+            ? `${game.name} is set up in Steam: started there, it plays its main profile's mods.`
+            : `${game.name}'s mods need nothing in Steam now.`
           : `Stroma is out of ${game.name}'s Launch Options in Steam.`,
       );
     } catch (e) {

@@ -320,7 +320,18 @@ struct Closed(Option<PathBuf>);
 impl Closed {
     fn close(steam: &Path) -> Result<Self> {
         let exe = steam.join("steam.exe");
-        let Some(process) = desktop::process_of(&exe) else { return Ok(Self(None)) };
+        let Some(process) = desktop::process_of(&exe) else {
+            // (it would write its own over what is changed)
+            return if desktop::exe_runs(&exe) {
+                Err(Error::refused(
+                    "Steam",
+                    "Launch Options",
+                    "it can't be closed from here: does it run as administrator?",
+                ))
+            } else {
+                Ok(Self(None))
+            };
+        };
         log::info!("steam: closed for its Launch Options");
         std::process::Command::new(&exe).arg("-shutdown").spawn().map_err(io("start", &exe))?;
         if !process.wait(CLOSES) {
@@ -365,17 +376,21 @@ pub fn change(data: &UserData, games: &[ManagedGame], change: Change) -> Result<
     let needs = |game: &ManagedGame| Needs::of(game).map(|needs| (game.steam_app_id(), needs));
     let of = games.iter().map(needs).collect::<Result<Vec<_>>>()?;
     let of: Vec<(u32, Needs)> = of.into_iter().filter_map(|(id, needs)| Some((id?, needs))).collect();
+    apply(data, &steam, &of, change)
+}
+
+/// [`change`] for the games `of`, by their numbers in Steam.
+fn apply(data: &UserData, steam: &Steam, of: &[(u32, Needs)], change: Change) -> Result<bool> {
     let (file, notes) = (steam.config(), Added::file(data));
     let make = |added: &mut Added| {
         let text = std::fs::read_to_string(&file).map_err(io("read", &file))?;
-        let new = changed(&text, steam.account, &of, change, added)?;
+        let new = changed(&text, steam.account, of, change, added)?;
         Ok::<_, Error>((text, new))
     };
     // (as it is now: nothing to do means Steam isn't touched)
     let mut added = Added::read_to_change(&notes)?;
     if make(&mut added)?.1.is_none() {
-        added.write(&notes)?;
-        return Ok(false);
+        return if notes.is_file() { added.write(&notes).map(|()| false) } else { Ok(false) };
     }
     if let Some(reason) = busy() {
         return Err(Error::refused("Steam", "Launch Options", reason));
@@ -528,5 +543,28 @@ mod tests {
         println!("new lines: {:?}; gone: {:?}", same(&now, &text), same(&text, &now));
         let back = changed(&now, 7, &of, Change::TakeOut, &mut added).unwrap().unwrap();
         println!("after taking out: new {:?}, gone {:?}", same(&back, &text), same(&text, &back));
+    }
+
+    /// The real Steam, restarted twice: an argument that means nothing goes into a game's Launch Options and out again.
+    /// `STROMA_STEAM_APP`: the game's number.
+    #[test]
+    #[ignore = "restarts Steam"]
+    fn the_real_steam() {
+        let app: u32 = std::env::var("STROMA_STEAM_APP").unwrap().parse().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let data = UserData { dir: tmp.path().to_path_buf() };
+        let steam = Steam::locate().unwrap();
+        let options = || Steam::options(&std::fs::read_to_string(steam.config()).unwrap(), app).unwrap();
+        let (before, of) = (options(), [(app, Needs::Arguments(words(&["-stroma-test"])))]);
+        for change in [Change::SetUp, Change::TakeOut] {
+            let start = Instant::now();
+            println!(
+                "{change:?}: {:?} after {:?}, now {:?}",
+                apply(&data, &steam, &of, change),
+                start.elapsed(),
+                options()
+            );
+        }
+        assert_eq!(options(), before);
     }
 }

@@ -85,10 +85,10 @@ and does the push to `main`; the user gives the final OK.
       each profile. For Vortex, also for a profile that isn't in use, and after its Purge Mods.
 - [x] REDmods are loaded (`games/cyberpunk-2077/frameworks.md`; #95).
 
-**Skyrim from Steam** (`steam_start.rs`; nothing of it has met the real Steam yet, and the user is open to another way, Stroma writing the
-Launch Options itself too)
+**Skyrim from Steam** (`steam_start.rs`, `steam_options.rs`; nothing of it has met the real Steam yet)
 
-- [ ] The plug on Skyrim: the line is copied, and `steam://gameproperties/489830` opens its properties.
+- [ ] The plug on Skyrim, Set Up in Steam: Steam closes and comes back by itself, signed in, with the line in Skyrim's Launch Options and
+      every other game's as it was. Do It by Hand: the line is copied, and `steam://gameproperties/489830` opens its properties.
 - [ ] Play in Steam with Stroma closed, then with Stroma open: Stroma comes up and launches the main profile, through SKSE. Bethesda's
       launcher doesn't show.
 - [ ] Steam while it runs: "running", the overlay, the playing time, Steam Cloud. After the game: Play again works, and Steam doesn't count
@@ -96,7 +96,7 @@ Launch Options itself too)
 - [ ] Play Vanilla from Stroma with the line in: no mods, Bethesda's launcher. The next Play in Steam has the mods again.
 - [ ] The plug off with the line in: no mods. A desktop shortcut made by Steam: as Play.
 - [ ] Skyrim restarting itself through Steam (after an update, say) doesn't go round in a circle.
-- [ ] Uninstalling (test copy): the question names Skyrim and its Launch Options.
+- [ ] Uninstalling (test copy): it offers to take Stroma out of Steam, and does.
 
 **The game guides** (`guide/games/`, the user's decision: the general pages are for every game and only use games as examples; what is
 one game's own is in that game's guide, each built the same: At a Glance, Your First Mod, its own pages, its problems and known issues)
