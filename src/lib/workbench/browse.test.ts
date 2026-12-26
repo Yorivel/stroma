@@ -50,6 +50,7 @@ const choice = (c: Partial<BrowseChoice> = {}): BrowseChoice => ({
   only: [],
   sort: 'endorsements',
   hidden: [],
+  pages: {},
   ...c,
 });
 const names = (c: Partial<BrowseChoice>, search = '', showHidden = false) =>
@@ -104,12 +105,44 @@ describe('the Nexus Mods tab', () => {
   it('turns Installed and Not Installed off for each other, and reads State.toml with unknown names as defaults', () => {
     expect(toggled(['installed', 'hasUpdate'], 'notInstalled')).toEqual(['hasUpdate', 'notInstalled']);
     expect(toggled(['hasUpdate'], 'hasUpdate')).toEqual([]);
-    expect(choiceOf({ show: 'history', only: ['installed', 'nonsense'], sort: 'odd', hidden: [4] })).toEqual({
+    expect(
+      choiceOf({ show: 'history', only: ['installed', 'nonsense'], sort: 'odd', hidden: [4], pages: { history: 3 } }),
+    ).toEqual({
       show: 'history',
       only: ['installed'],
       sort: 'endorsements',
       hidden: [4],
+      pages: { history: 3 },
     });
     expect(choiceOf(undefined).show).toBe('all');
+  });
+
+  it('keeps the page of each source and of a search, until other filters or another order make other pages', () => {
+    const browse = new NexusBrowse({} as BrowseHost);
+    browse.turn('g', '', 4);
+    browse.choose('g', { show: 'history' });
+    expect(browse.pageAt('g', '')).toBe(1);
+    browse.turn('g', '', 2);
+    browse.turn('g', 'sword', 3);
+    expect(['', 'sword', 'swor'].map((s) => browse.pageAt('g', s))).toEqual([2, 3, 1]);
+    browse.setHidden('g', 7, true);
+    browse.choose('g', { show: 'all' });
+    expect(browse.pageAt('g', '')).toBe(4);
+    const again = new NexusBrowse({} as BrowseHost);
+    again.restore(browse.saved(), 40);
+    expect([again.pageAt('g', ''), again.perPage]).toEqual([4, 40]);
+    again.choose('g', { sort: 'name' });
+    expect(again.pageAt('g', '')).toBe(1);
+  });
+
+  it('keeps the first mod of a page in view when the pages get another size', () => {
+    const browse = new NexusBrowse({} as BrowseHost);
+    browse.restore(undefined, 33); // (no size there is)
+    expect(browse.perPage).toBe(80);
+    browse.turn('g', '', 4); // (from the 241st)
+    browse.setPerPage(40);
+    expect(browse.pageAt('g', '')).toBe(7);
+    browse.setPerPage(0);
+    expect(browse.pageAt('g', '')).toBe(1);
   });
 });

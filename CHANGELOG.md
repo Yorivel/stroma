@@ -5,6 +5,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Nexus Mods tab shows its mods in pages: All Mods, Updates, Tracked, Endorsed and Download History each stay at the page you left them at, also after a restart. The bar below has the pages, a jump to any of them, and how many mods each has: 80, or 20, 40, 160 or No Limit. A search goes through all pages. Page Down on the last card turns the page
+
+### Changed
+
+- The tabs of a mod shown on the right have the order of the mod's window: Files, Conflicts, Nexus Mods, Notes. It still opens at Conflicts
+
+### Fixed
+
+- In a very narrow window the Nexus Mods tab's Filter and Sort buttons were cut off
+
 ## [0.55.0] - 2026-12-26
 
 ### Added

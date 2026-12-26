@@ -514,8 +514,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
   places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
 - It is the mod's window (ModWindow.svelte) narrow: the picture across the top as in the Download view, then where the mod stands in
-  the list with the two rows on either side and Move Up / Move Down, then Conflicts (by the other mod, those it loses to first; the
-  rows and their menu are the Conflicts tab's), Files, Nexus Mods, Notes. A text file opens in an editor tab. Not here: dragging a
+  the list with the two rows on either side and Move Up / Move Down, then the window's tabs in the window's order: Files, Conflicts
+  (by the other mod, those it loses to first; the rows and their menu are the Conflicts tab's; it opens at this one), Nexus Mods,
+  Notes. A text file opens in an editor tab. Not here: dragging a
   row in the few that show of the list; the mod list is for that.
 
 ## Lists (the mod list, the trees)
@@ -951,6 +952,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   View button: `monaco-button.tool`, its menu under it, left edges aligned) and Rescan. Filter says how many are on;
   Show Hidden Mods and Clear Filters are in its menu, and Clear Filters after "No mods match." too. In a narrow tab the
   buttons go under the heading.
+- In pages (#100, the user's wish: one endless list is hard to find a way through; VS Code's lists have none, Nexus Mods' website does):
+  80 mods each, or 20, 40, 160, No Limit. `Pager.svelte` under the cards: which show, Previous, the first, the last and the numbers
+  around the open page (always as many, so the buttons stay under the pointer), Next, "..." asks for a number; its right-click menu
+  has the same. Each source of each game keeps its page, also after a restart; a search has its own, clearing it leads back; another
+  filter or order starts at the first. Another size keeps the first card in view. Page Down on the last card and Page Up on the
+  first turn the page. No bar while all fit the smallest page. Drawn only where in view as before, so No Limit costs nothing.
 
 ## Settings editor (#21)
 

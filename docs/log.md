@@ -5,6 +5,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, afternoon)
 
+- **On `main`, not released: #100**, the Nexus Mods tab in pages (`Pager.svelte`, `pages.ts`; how it behaves: `VSCODE-PARITY.md`). TESTED live with 29,470 mods:
+  buttons, numbers, Go to Page, Page Up and Down, search, sizes, sources, order, another tab and back, a restart, during a scan, 242 px narrow, light and
+  high contrast. And the Mod view's tabs in the window's order (the user's wish).
+- **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Next: release 0.56.0, then #103 (what is a conflict after
+  merging: in the issue), #99, #98. Questions for them become issues.
 - **0.55.0 is released** (`main`, tag v0.55.0), nothing unpushed. In it, down to 0.54.0 below:
 - **#101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
   (`workbench/modcard.svelte.ts`, `ModPlace.svelte`, `CardConflicts.svelte`; how it behaves: `VSCODE-PARITY.md`, "The Mod view").
@@ -24,7 +29,6 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - `/code-review` over all since 0.54.0: 10 findings, all fixed. TESTED live but for three: Don't Save for notes that couldn't be saved, a mod's name
   clicked in a notification on Home, and Expand Folders during a refresh (that one by a unit test that fails on the old code).
 - **Before publishing, TESTED** on test data: the genuine 0.54.0 updated to the real release file. No file lost or changed.
-- **Next step:** nothing agreed is left open. #100 only when the user says so; #83, #98 and #99 are open.
 - **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.

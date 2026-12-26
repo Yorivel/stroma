@@ -18,6 +18,8 @@ Type in the search box, then narrow it down with the three buttons:
 | **Filter** | **Not Installed**, **Installed**, **Has Update**, **Required by My Mods**                           |
 | **Sort**   | **Most Endorsed**, **Most Downloaded**, **Last Updated**, **Newest**, **Last Downloaded**, **Name** |
 
+The mods come in pages. The bar below the cards turns them, and its button at the right sets how many each page has, up to **No Limit**. Stroma remembers the page of each list, and a search always goes through all of them.
+
 Press **Details** on a card to read the mod's page, or its main button to get it. You can also drag a card into the mod list, right where you want the mod.
 
 {% hint style="info" %}

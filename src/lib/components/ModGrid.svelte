@@ -30,6 +30,7 @@
     menu,
     onopen,
     onshown,
+    onpast,
     dragged,
   }: {
     items: T[];
@@ -53,6 +54,8 @@
     menu: (item: T) => MenuEntry[];
     onopen?: (item: T) => void;
     onshown?: (items: T[]) => void;
+    /** Page Down on the last item (1), Page Up on the first (-1): in a grid in pages, on to the next. */
+    onpast?: (by: -1 | 1) => void;
     /** What a card is when it is dragged out of the grid (lib/drag.svelte.ts); null: it can't be. */
     dragged?: (item: T) => { dragged: Dragged; label: string } | null;
   } = $props();
@@ -130,10 +133,32 @@
     selected = key(item);
   };
 
+  /** The first item in view (by its place in `items`). */
+  export const firstShown = () => Math.min(items.length - 1, Math.round(top / rowHeight) * columns);
+
+  /** Scrolls item `index` to the top. */
+  export function scrollTo(index: number) {
+    if (scroller) scroller.scrollTop = Math.floor(index / columns) * rowHeight;
+  }
+
   /** Takes the focus: at its active card, else at the first. */
   export function focus() {
     scroller?.focus({ preventScroll: true });
     if (model.focused === null && items.length) model.focus(`${key(items[0])}`);
+  }
+
+  /** Makes the first item active, or the last. */
+  export function focusEnd(last: boolean) {
+    const item = items.at(last ? -1 : 0);
+    if (item !== undefined) model.focus(`${key(item)}`);
+  }
+
+  function keydown(e: KeyboardEvent) {
+    const at = items.findIndex((i) => `${key(i)}` === model.focused);
+    const by = e.key === 'PageDown' && at === items.length - 1 ? 1 : e.key === 'PageUp' && at === 0 ? -1 : 0;
+    if (!by || !onpast || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return void model.keydown(e);
+    e.preventDefault();
+    onpast(by);
   }
 
   const itemOf = (target: Element) => {
@@ -152,7 +177,7 @@
     tabindex="0"
     bind:this={scroller}
     onscroll={() => (top = scroller?.scrollTop ?? 0)}
-    onkeydown={(e) => e.target === scroller && model.keydown(e)}
+    onkeydown={(e) => e.target === scroller && keydown(e)}
     {@attach takesFocus()}
     {@attach keepsFocus()}
     {@attach scrollbar({ smooth: 125 })}

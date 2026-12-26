@@ -66,6 +66,8 @@ pub struct UiState {
     pub mod_list: ModListState,
     /// The Nexus Mods tab's choices (#87), by game id: what it shows, its filters and sort, the mods hidden from it.
     pub nexus_browse: BTreeMap<String, NexusBrowseState>,
+    /// How many mods a page of it has, in every game's; 0: no limit.
+    pub nexus_per_page: u32,
     /// The games whose mods named after their files were offered their Nexus pages' names once, by game id.
     pub page_names_offered: Vec<String>,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
@@ -133,6 +135,7 @@ impl Default for UiState {
             activity_bar: ActivityBarState::default(),
             mod_list: ModListState::default(),
             nexus_browse: BTreeMap::new(),
+            nexus_per_page: 80,
             page_names_offered: Vec::new(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
@@ -169,6 +172,8 @@ pub struct NexusBrowseState {
     pub sort: String,
     /// The mods hidden from the tab (page ids).
     pub hidden: Vec<u64>,
+    /// The page each source was left at; missing: the first.
+    pub pages: BTreeMap<String, u32>,
 }
 
 /// The mod list as the user set it up: its columns once for every game, its folded separators per profile.
@@ -511,8 +516,12 @@ folded separators; and whether conflicts the user ignores show too (show-ignored
             "nexus-browse",
             "Each game's Nexus Mods tab, by game: the source it shows (show: all, updates, tracked, endorsed,
 history), its filters (only: notInstalled, installed, hasUpdate, required), its order (sort:
-endorsements, downloads, updated, created, downloaded, name) and the mods hidden from it
-(hidden: their Nexus Mods page ids).",
+endorsements, downloads, updated, created, downloaded, name), the mods hidden from it (hidden:
+their Nexus Mods page ids) and the page each source was left at (pages).",
+        ),
+        (
+            "nexus-per-page",
+            "How many mods a page of the Nexus Mods tab has: 20, 40, 80 (the default), 160, or 0 for no limit.",
         ),
         (
             "page-names-offered",
@@ -707,8 +716,10 @@ mod tests {
                     only: vec!["notInstalled".into()],
                     sort: "name".into(),
                     hidden: vec![42],
+                    pages: BTreeMap::from([("history".to_owned(), 3)]),
                 },
             )]),
+            nexus_per_page: 0,
             page_names_offered: vec!["dev/Game".into()],
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
