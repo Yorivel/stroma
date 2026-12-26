@@ -5,7 +5,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, afternoon)
 
-- **On `main`, not released: #101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
+- **0.55.0 is released** (`main`, tag v0.55.0), nothing unpushed. In it, down to 0.54.0 below:
+- **#101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
   (`workbench/modcard.svelte.ts`, `ModPlace.svelte`, `CardConflicts.svelte`; how it behaves: `VSCODE-PARITY.md`, "The Mod view").
 - **TESTED** in the running program on test data: from the mod list, Conflicts (view and tab), Explorer, Plugins, Downloads and the Nexus Mods tab; notes cut short
   by a click, Alt+Left or another tab; rename, moving and undo, separators, a mod that is off, other games, Home; small windows, all four
@@ -13,16 +14,17 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Not tried of it:** Show Mod from Tools, a collection and a notification (the same code, unit tests only); the view
   moved to the side bar or the panel; while a game runs; deleting for real from it.
 - **Left out of it:** dragging rows in its short piece of the list; the view isn't open again after a restart.
-- **Also on `main`, not released:** Collapse All turns into Expand All in the Conflicts, Saves & Settings and Explorer views too
+- **Also:** Collapse All turns into Expand All in the Conflicts, Saves & Settings and Explorer views too
   (`FoldButton.svelte`; the Explorer's reads every folder at once, `game_folders`). TESTED with 6,800 rows. In no list without the button before.
-- **Also on `main`, not released: #102**, the open tab decides what the window shows (the user: both ways, hidden and with a message). `here` in
+- **#102**, the open tab decides what the window shows (the user: both ways, hidden and with a message). `here` in
   `Workbench.svelte` is the open tab's game, `current` the last one (engine, running work). On Home and the like the side bars close, kept apart
   from game tabs (`without-game` in `State.toml`); opened there they say to open a game, with a button to it.
   TESTED live: every view, keyboard and focus, Alt+Left, Ctrl+P, menus, maximized card, restart on Home, light and high contrast.
   **Not tried of it:** Stroma without any game; dropping an archive on Home; a message's button from Home while a mod installs.
 - `/code-review` over all since 0.54.0: 10 findings, all fixed. TESTED live but for three: Don't Save for notes that couldn't be saved, a mod's name
   clicked in a notification on Home, and Expand Folders during a refresh (that one by a unit test that fails on the old code).
-- **Next step:** the update test from 0.54.0, then release 0.55.0.
+- **Before publishing, TESTED** on test data: the genuine 0.54.0 updated to the real release file. No file lost or changed.
+- **Next step:** nothing agreed is left open. #100 only when the user says so; #83, #98 and #99 are open.
 - **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
