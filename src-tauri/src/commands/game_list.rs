@@ -152,10 +152,12 @@ async fn set_outside(handle: &tauri::AppHandle, state: &AppState, game: &str, on
     let managed = answer(ManagedGame::open(&data, game))?;
     answer(state.hold(&data, &managed))?;
     let app = answer(installed(state, &managed, false))?;
+    let _at_work = answer(state.work_on(&managed))?; // (its folder stays where it is)
     let id = managed.id.to_string();
     let apps = state.steam_apps(false);
     let handle = handle.clone();
     let changed = tauri::async_runtime::spawn_blocking(move || -> Result<Game> {
+        let _to_its_end = crate::games::before_closing();
         // (a launch or Play Vanilla begun meanwhile waits: the note is theirs then)
         let _alone = alone(&id);
         let mut managed = ManagedGame::open(&data, &id)?; // (as the change waited for left it)
@@ -169,8 +171,9 @@ async fn set_outside(handle: &tauri::AppHandle, state: &AppState, game: &str, on
         // (the mods first: with the DLL in before them, a start would play what an earlier time left there, #83)
         if on && managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll).is_some() {
             crate::progress::report(&handle, TASK, "Preparing Mods", Some(managed.name.to_string()));
-            managed.make_index_ready(&app.folder);
+            let ready = managed.make_index_ready(&app.folder);
             crate::progress::done(&handle, TASK);
+            ready?;
         }
         managed.set_outside(on)?;
         crate::folder_dll::follow(&data, &managed, Some(&app.folder))?;

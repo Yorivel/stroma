@@ -371,7 +371,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 /// Quitting: the games' locks let go (their files deleted), and an update that is ready goes in place for the next
 /// start (update.rs).
 fn on_exit(app: &tauri::AppHandle) {
-    games::index_is_current();
+    games::all_is_done();
     if let Some(state) = app.try_state::<commands::AppState>() {
         state.let_go();
     }

@@ -263,12 +263,24 @@ pub fn path_in(table: &str, path: &str) -> String {
     // (the slots' table is the only one its class isn't named like)
     let mut class = class_of(if table == "equipslotinfo" { "equipinfo" } else { table });
     let mut all = Vec::new();
-    for step in path.split('.') {
+    let mut steps = path.split('.').peekable();
+    while let Some(step) = steps.next() {
         let (name, numbers) = step.find('[').map_or((step, ""), |at| step.split_at(at));
+        // (a group only DMM has, as `find` leaves it out; and its names for the one value without one)
+        if numbers.is_empty() && steps.peek().is_some() && of_class(GROUPS, class.unwrap_or_default()).contains(&name) {
+            continue;
+        }
+        let unnamed = of_class(UNNAMED, class.unwrap_or_default());
+        if unnamed.contains(&name) {
+            all.push(unnamed[0].to_owned() + numbers);
+            class = None;
+            continue;
+        }
         let game = Some(meant(class.unwrap_or_default(), name)).filter(|game| !game.is_empty());
         let game = game.unwrap_or_else(|| plain(name));
         // (a list is named for the class of its items, or is just the `list` of its own)
         let items = match (class, game.strip_suffix("list")) {
+            (None, Some("")) if table == "dropsetinfo" => "DropInfoData".to_owned(),
             (Some(class), Some("")) => format!("{class}Data"),
             (_, items) => items.unwrap_or(&game).to_owned(),
         };
@@ -616,7 +628,10 @@ fn write_object(
         let meant = meant(class, name);
         let part = shape.iter().find(|p| is_for(p, &meant));
         match value {
-            Value::Object(inner) if part.is_none_or(Part::single) => {
+            Value::Object(inner)
+                if part.is_none_or(Part::single)
+                    && condition(inner, part.and_then(|part| part.field.as_ref())).is_none() =>
+            {
                 open.extend(inner.iter().map(|(name, value)| (name.as_str(), value)));
             }
             // (what a drop has beside that depends on its kind: only one of the same shows its form)
@@ -734,14 +749,36 @@ pub fn number_in(shape: &[Part], record: &[u8]) -> Option<u64> {
     Some(bytes.iter().rev().fold(0, |all, byte| all << 8 | u64::from(*byte)))
 }
 
-/// The fields of a record that `given`, in DMM's names, has no value for: what the game sets itself is left out.
-pub fn missing<'a>(record: &'a [Part], given: &Map<String, Value>) -> Option<&'a str> {
-    let class = class(record)?;
-    let given: Vec<String> = given.keys().map(|name| meant(class, name)).collect();
-    let mut fields = record.iter().filter_map(|part| part.field.as_ref()).filter(|f| f.class == class);
-    let lacks =
-        |field: &&Field| !OWN.contains(&&field.name[..]) && !given.iter().any(|name| is_plain(&field.name, name));
-    fields.find(lacks).map(|field| shown(Some(field)))
+/// Whether `given`, in DMM's names, has a value for everything in `record`, and nothing else; what the game sets itself aside.
+///
+/// # Errors
+/// What it doesn't say, or what the game doesn't have.
+pub fn says_all(record: &[Part], given: &Map<String, Value>) -> Result<(), Why> {
+    if !given.contains_key("string_key") {
+        return Err("it doesn't say its string_key".into());
+    }
+    let own = |field: &Field| OWN.contains(&&field.name[..]);
+    for part in record {
+        let Some(field) = &part.field else { return Err("it doesn't say a value whose name isn't known".into()) };
+        let is_given = || given.keys().any(|name| is_plain(&field.name, &meant(&field.class, name)));
+        if !own(field) && !is_given() {
+            return Err(format!("it doesn't say its {}", shown(Some(field))));
+        }
+    }
+    // (said at once: no other record of the table has it either)
+    let has = |name: &str| {
+        record.iter().filter_map(|part| part.field.as_ref()).any(|field| {
+            let meant = meant(&field.class, name);
+            (&field.class[..], name) == RAW || is_plain(&field.name, meant.split(['.', '[']).next().unwrap_or(&meant))
+        })
+    };
+    let asked = |(name, value): &(&String, &Value)| {
+        !matches!(&name[..], "key" | "string_key") && !says_there(name, value, given) && !has(name)
+    };
+    match given.iter().find(asked) {
+        Some((name, _)) => Err(format!("the game has no field {name} there")),
+        None => Ok(()),
+    }
 }
 
 /// The only value of `shape`, when it is one.
@@ -1080,6 +1117,11 @@ pub(crate) mod tests {
         let none = parts(&[one("", &mut 0, 1)]);
         let put = |value: &Value, field| write(value, &none, &[0], field, &|_| None);
         assert_eq!(put(&raw, field.as_ref()).unwrap(), [1, 3, 70, 0], "also where the record had none");
+        // (in a value made of fields, whose form has none there)
+        let mut at = 0;
+        let item = parts(&fields_of("ConditionInfo", &[("_isBlocked", 1), ("_gameCondition", 1)], &mut at));
+        let whole = write(&json!({"is_blocked": 2, "game_condition": raw}), &item, &[0, 0], None, &|_| None);
+        assert_eq!(whole.unwrap(), [2, 1, 3, 70, 0]);
         assert!(put(&json!({"kind": "raw", "raw_b64": "?"}), field.as_ref()).is_err());
         assert!(put(&raw, None).is_err(), "nowhere else");
         let whole = json!({"game_condition": raw, "other": 0});
@@ -1136,6 +1178,18 @@ pub(crate) mod tests {
         let times =
             write(&json!({"a": 1, "b": 2, "c": 3}), &parts(&nodes), &[&[1][..], &[0; 24]].concat(), None, &|_| None);
         assert_eq!(times.unwrap()[..10], [1, 1, 0, 0, 0, 0, 0, 0, 0, 2]);
+    }
+
+    #[test]
+    fn two_paths_of_one_place_are_the_same() {
+        let same = |one: &str, other: &str| {
+            assert_eq!(path_in("dropsetinfo", one), path_in("dropsetinfo", other));
+        };
+        same("list[0].payload.raw_16", "list[0].raw_16");
+        same("list[0].raw_16", "list[0].percent");
+        same("list[0].variant.lookup", "list[0].payload.body");
+        assert_ne!(path_in("dropsetinfo", "list[0].raw_16"), path_in("dropsetinfo", "list[1].raw_16"));
+        assert_ne!(path_in("dropsetinfo", "list[0].raw_16"), path_in("dropsetinfo", "list[0].raw_32"));
     }
 
     #[test]

@@ -15,6 +15,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-27, the review before 0.58.0
+
+- `/code-review` of what is unreleased: 10 findings, all real, all fixed. Mods Outside Stroma: a game can't be moved or removed during the switch, a mod
+  list that can't be read refuses it, closing Stroma waits for it, Cancel counts while a launch waits for it, and what is put back after a run is what the
+  user wants by then. Crimson Desert's tables: a whole record is checked against each record it is made from, a search for one that fits can be
+  cancelled, conditions inside lists, and two spellings of one place count as one in Conflicts.
+- **TESTED** live on test data: an unreadable list, Cancel while waiting, closing during the switch, and the tests of #83 again. 159 real Crimson
+  Desert mod files make exactly the same as before. **Not tried:** moving or removing a game during the switch, a real game, importing a backup.
+
 ## 2026-12-26, #35
 
 - VS Code measured live in the sandbox first; the numbers and what differs are in `docs/VSCODE-PARITY.md`.

@@ -743,9 +743,13 @@ fn loader_said(game: &ManagedGame) -> Vec<String> {
 }
 
 /// After a run, or a launch that failed on its way, the game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player
-/// wants that (`folder_dll::follow`).
+/// wants that (`folder_dll::follow`), as they want it by now: it may have been switched since `game` was opened.
 pub fn play_default(data: &UserData, game: &ManagedGame) {
-    if let Err(e) = folder_dll::follow(data, game, None) {
+    let now = match ManagedGame::open(data, &game.id.to_string()) {
+        Err(_) if !game.setup.dir.join(crate::games::GAME_FILE).exists() => return, // (no longer Stroma's)
+        now => now,                                                                 // (can't be read: as it was)
+    };
+    if let Err(e) = folder_dll::follow(data, now.as_ref().unwrap_or(game), None) {
         log::warn!("{}: its next start may not play its default profile: {e}", game.name);
     }
 }

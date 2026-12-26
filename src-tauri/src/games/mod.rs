@@ -307,6 +307,22 @@ static INDEX_TURNS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 static INDEX_WORK: Mutex<()> = Mutex::new(());
 /// The threads making mods ready.
 static INDEX_WORKS: Mutex<Vec<(ManagedGame, std::thread::JoinHandle<()>)>> = Mutex::new(Vec::new());
+/// Held by what Stroma ends before it closes ([`before_closing`]).
+static AT_WORK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// Stroma closes only once the answer is dropped: a change the user made that takes a moment, and would be gone without a
+/// word.
+pub fn before_closing() -> std::sync::RwLockReadGuard<'static, ()> {
+    AT_WORK.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Before Stroma closes: waits for what is at work ([`before_closing`]), then for the mods asked for
+/// ([`index_is_current`]).
+pub fn all_is_done() {
+    drop(AT_WORK.write().unwrap_or_else(std::sync::PoisonError::into_inner));
+    index_is_current();
+}
+
 /// Told when what a game's mods need of its store has changed with them ([`on_needs`]).
 static ON_NEEDS: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 
@@ -506,18 +522,17 @@ impl ManagedGame {
 
     /// Gets the default profile's mods ready before the folder DLL goes into the game's `folder` (#83): it would play what an
     /// earlier time left there, or nothing when the game was updated since.
-    pub fn make_index_ready(&self, folder: &Path) {
+    ///
+    /// # Errors
+    /// The default profile's mod list can't be read: the DLL would play an older one.
+    pub fn make_index_ready(&self, folder: &Path) -> Result<()> {
         let _one_at_a_time = lock(&INDEX_WORK);
-        let ready = self.setup.existing_profile(&self.file.profile).and_then(|profile| {
-            let (now, _) = self.setup.load_order(&profile)?;
-            let order = self.setup.saved_beside(&profile, &now).unwrap_or(now);
-            let dir = self.setup.profile_dir(&profile);
-            crate::folder_dll::make_ready(&self.setup, &order, &dir, folder, self.plugin(), &|_, _| Ok(()));
-            Ok(())
-        });
-        if let Err(e) = ready {
-            log::warn!("{}: the default profile's mod list can't be read: {e}", self.name);
-        }
+        let profile = self.setup.existing_profile(&self.file.profile)?;
+        let (now, _) = self.setup.load_order(&profile)?;
+        let order = self.setup.saved_beside(&profile, &now).unwrap_or(now);
+        let dir = self.setup.profile_dir(&profile);
+        crate::folder_dll::make_ready(&self.setup, &order, &dir, folder, self.plugin(), &|_, _| Ok(()));
+        Ok(())
     }
 
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).
@@ -1009,13 +1024,20 @@ pub(crate) mod tests {
         // (left by an earlier time the switch was on)
         crate::testing::files(&game.setup.generated_dir(), &[(crate::session::INDEX, "an old one")]);
         crate::testing::files(&game.setup.mods_dir(), &[("New\\Data\\new.txt", "")]);
-        game.make_index_ready(&app.folder);
+        game.make_index_ready(&app.folder).unwrap();
         assert!(!crate::folder_dll::is_set_up(&game.setup), "nothing in the game's folder yet");
         assert_ne!(std::fs::read(&index).unwrap(), b"an old one", "made from the mods as they are now");
         assert_eq!(stroma_vfs::made::changed(&index, &app.folder), None, "and for the game as it is now");
         game.set_outside(true).unwrap();
         crate::folder_dll::follow(&data, &game, Some(&app.folder)).unwrap();
         assert!(crate::folder_dll::is_set_up(&game.setup) && !crate::folder_dll::outdated(&game.setup));
+        // (a list that can't be read isn't an empty one: said, and the one made before stays)
+        let before = std::fs::read(&index).unwrap();
+        let list = game.setup.profile_dir(&game.setup.existing_profile(&game.file.profile).unwrap());
+        let list = list.join("Load order.toml");
+        std::fs::write(&list, "not = [a list").unwrap();
+        assert!(game.make_index_ready(&app.folder).is_err());
+        assert_eq!(std::fs::read(&index).unwrap(), before);
     }
 
     #[test]

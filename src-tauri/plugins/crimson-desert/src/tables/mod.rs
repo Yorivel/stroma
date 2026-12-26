@@ -296,7 +296,7 @@ pub fn make(
                 &format!("Editing {}", changes.name),
             )?;
             let (in_need, mut said) = (changes.in_need(), Vec::new());
-            let files = table(short, changes, game, (&mut exe, &mut kinds), &mut said)?;
+            let files = table(short, changes, game, (&mut exe, &mut kinds), &mut said, progress)?;
             done.insert(at, (in_need, files, said));
         }
         next.extend(done.iter().filter(|(at, (in_need, ..))| targets[**at].1.in_need() > *in_need).map(|(at, _)| *at));
@@ -322,10 +322,11 @@ fn table(
     game: &Game,
     (exe, kinds): (&mut Code, &mut Kinds),
     notes: &mut Vec<String>,
+    progress: Progress,
 ) -> Result<Files> {
     let (name, end) = short.rsplit_once('.').unwrap_or((short, ""));
     match end {
-        "pabgb" | "staticinfobody" => info(name, changes, game, exe, notes),
+        "pabgb" | "staticinfobody" => info(name, changes, game, exe, notes, progress),
         "paloc" => texts(name.rsplit('_').next().unwrap_or_default(), changes, game, kinds, notes),
         "pappt" => {
             let Some(file) = (game.named)(short).first() else {
@@ -346,7 +347,14 @@ fn table(
 type Code = Option<Option<(Exe, run::Known, Vec<(String, u64)>)>>;
 
 /// A data table's two files with the changes.
-fn info(table: &str, changes: &Changes, game: &Game, code: &mut Code, notes: &mut Vec<String>) -> Result<Files> {
+fn info(
+    table: &str,
+    changes: &Changes,
+    game: &Game,
+    code: &mut Code,
+    notes: &mut Vec<String>,
+    progress: Progress,
+) -> Result<Files> {
     // (the game's own part, then the DLCs'; a DLC that has nothing for it has no body)
     let files = |part| {
         let start = format!("{table}.");
@@ -392,6 +400,8 @@ fn info(table: &str, changes: &Changes, game: &Game, code: &mut Code, notes: &mu
     let learned = Mutex::new(vec![std::mem::take(known)]);
     let of_exe = || learned.lock().unwrap_or_else(PoisonError::into_inner);
     let read = |record: &[u8]| {
+        // (stopped: nothing is read any more, so the rest is over at once; what came of it is dropped below)
+        progress(0.0, "").map_err(|e| e.to_string())?;
         let mut known = of_exe().pop().unwrap_or_default();
         let read = run::read(exe, &mut known, reader, record);
         of_exe().push(known);
@@ -435,6 +445,7 @@ fn info(table: &str, changes: &Changes, game: &Game, code: &mut Code, notes: &mu
         }
         made
     });
+    progress(0.0, "")?;
     let parts = match editor.done() {
         Ok(parts) => parts,
         Err(why) => {

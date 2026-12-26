@@ -12,7 +12,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Many more Crimson Desert mods that add items, outfits, characters and loot work (#98): Frenoa, Venus Carmine, White Pearl Outfit, Virtuous Treaty, Assassin Katana 1.2, Refinement and Pack Leader now add all they bring, Useful Loot all but 40 of its drops, which name conditions the game no longer has. Mods that change cooldowns work too. What Stroma can't place is still left out and named, never guessed
-- Mods Outside Stroma gets your mods ready before it switches on (#83). Until now a game started from Steam right after could run without its mods, or with an older list of them. A launch or Play Vanilla begun meanwhile waits until it is done
+- Mods Outside Stroma gets your mods ready before it switches on (#83). Until now a game started from Steam right after could run without its mods, or with an older list of them. A launch or Play Vanilla begun meanwhile waits until it is done, and can be cancelled while it waits. When the mod list can't be read, it says so and stays off
 
 ## [0.57.0] - 2026-12-26
 

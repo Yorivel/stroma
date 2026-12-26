@@ -229,7 +229,12 @@ pub async fn launch_game(
                 Err(instead) => return Ok(Err(instead)),
             };
             // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
+            // (it may take a moment to come, Mods Outside Stroma being switched: the card's Cancel counts then too)
+            let waiting = Cancellable::start(VANILLA_TASK.to_owned());
             let _alone = alone(&managed.id.to_string());
+            if waiting.stopped() {
+                return Ok(Err(Launch::Cancelled));
+            }
             managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
             let (order, _) = managed.load_order()?;
             if let Err(instead) = check_mods(&managed, &order, &folder, plugin, said)? {
@@ -238,15 +243,11 @@ pub async fn launch_game(
             let dll = plugin.folder_dll();
             let by_exe = matches!(plugin.start(), Start::Exe { .. });
             if dll.is_none() && !by_exe {
-                let built = session::build(&setup, &order, &profile_dir, &folder, Some(plugin))?;
-                unserved(&name, built.unserved.len(), built.unserved.first())?;
-                session::deploy(&setup, &folder, &built)?;
-                log::info!(
-                    "{name}: {} file(s) put into the game, {} served by its loader",
-                    built.deployed.len(),
-                    built.served
-                );
+                put_in(&name, &setup, &order, &profile_dir, &folder, plugin)?;
                 return Ok(Ok(Ready { folder: checked, ..Ready::default() }));
+            }
+            if waiting.stopped() {
+                return Ok(Err(Launch::Cancelled));
             }
             let ready = match prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin) {
                 Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
@@ -290,6 +291,22 @@ pub async fn launch_game(
     };
     answer(started.map_err(put_back))?;
     Ok(Launch::Started { notes, folder: checked })
+}
+
+/// Puts what the mods bring into the game's folder for a session: a game the virtual file system doesn't serve.
+fn put_in(
+    name: &str,
+    setup: &crate::library::GameSetup,
+    order: &LoadOrder,
+    profile: &std::path::Path,
+    folder: &std::path::Path,
+    plugin: &dyn stroma_game_api::GamePlugin,
+) -> Result<()> {
+    let built = crate::session::build(setup, order, profile, folder, Some(plugin))?;
+    unserved(name, built.unserved.len(), built.unserved.first())?;
+    crate::session::deploy(setup, folder, &built)?;
+    log::info!("{name}: {} file(s) put into the game, {} served by its loader", built.deployed.len(), built.served);
+    Ok(())
 }
 
 /// Builds the index of the mods the game (or a tool, #65) runs with ([`crate::folder_dll::LAUNCH_INDEX`]), telling

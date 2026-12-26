@@ -287,10 +287,8 @@ pub async fn import_backup(
             let folder = steam.and_then(|app| {
                 crate::games::steam::installed_apps().into_iter().find(|a| a.app_id == app).map(|a| a.folder)
             });
-            if let Some(folder) = folder.as_deref().filter(|_| outside) {
-                managed.make_index_ready(folder);
-            }
-            match crate::folder_dll::follow(&data, &managed, folder.as_deref()) {
+            let ready = folder.as_deref().filter(|_| outside).map_or(Ok(()), |folder| managed.make_index_ready(folder));
+            match ready.and_then(|()| crate::folder_dll::follow(&data, &managed, folder.as_deref())) {
                 Ok(()) => managed.keep_index_current(),
                 Err(e) => log::warn!("{}: imported, but its folder DLL isn't in yet: {e}", managed.name),
             }
