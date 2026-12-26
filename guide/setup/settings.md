@@ -4,7 +4,7 @@ description: Every setting, and what it does
 
 # Settings
 
-Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset Setting**.
+Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset Setting**. The list on the left goes to a category; in a search, it shows only what that one has.
 
 ## Look
 
