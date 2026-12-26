@@ -23,8 +23,8 @@ SPOTS = [
     ('editor tab', '.tabs-container .tab', '.tabs-container .tab', (0.4, 0.5)),
     ('tab strip (empty)', '.tabs-and-actions, .editor-tabs, .tabs-container', '.title.tabs .tabs-container', (0.95, 0.5)),
     ('breadcrumbs', '.breadcrumbs .item', '.breadcrumbs-control .monaco-breadcrumb-item', (0.5, 0.5)),
-    ('status bar item', 'footer.status .item', '.part.statusbar .statusbar-item', (0.5, 0.5)),
-    ('status bar (empty)', 'footer.status', '.part.statusbar', (0.5, 0.5)),
+    ('status bar item', '.status[data-part] .item', '.part.statusbar .statusbar-item', (0.5, 0.5)),
+    ('status bar (empty)', '.status[data-part]', '.part.statusbar', (0.5, 0.5)),
 ]
 
 MENU = r"""(() => { const m = [...document.querySelectorAll('.monaco-menu-container, .context-view .monaco-menu, [role=menu]')].find(e => e.getBoundingClientRect().height > 4);

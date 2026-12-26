@@ -25,10 +25,12 @@ vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
 import type { NeededMods } from './needed';
+import type { OperationOptions } from './operations.svelte';
 import type {
   Download,
   DownloadUpdate,
   DownloadsView,
+  Game,
   GameView,
   MenuEntry,
   ModFile,
@@ -85,6 +87,30 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
 const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
 
 describe('Downloads', () => {
+  it('takes up what an earlier run left unfinished, for the game it is of', async () => {
+    const left = {
+      game: 'lib/Brin',
+      domain: 'brin',
+      modId: 7,
+      fileId: 70,
+      name: 'Seven',
+      have: 1048576,
+      size: 4194304,
+    };
+    core.answers = { unfinished_downloads: [left, { ...left, game: 'lib/Gone' }] };
+    const log: string[] = [];
+    const h = host([], log, true);
+    const taken: { o: OperationOptions; detail: string; progress: number | null }[] = [];
+    h.operations.left = (o, detail, progress) => void taken.push({ o, detail, progress });
+    await new Downloads(h).showLeft([{ id: 'lib/Brin', profile: 'Main' } as Game]);
+    expect(taken.map(({ o, detail, progress }) => [o.id, o.title, detail, progress])).toEqual([
+      ['download:lib/Brin:70', "Downloading 'Seven'", '1.0 MB of 4.0 MB', 0.25],
+    ]);
+    taken[0].o.again!();
+    await new Promise((done) => setTimeout(done));
+    expect(log[0]).toBe('download nxm://brin/mods/7/files/70');
+  });
+
   it("gives a mod page's row: the downloaded one, else one made up from the installed mods", async () => {
     const at = host();
     at.current!.entries[0].nexusId = 1;

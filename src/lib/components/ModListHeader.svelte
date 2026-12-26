@@ -103,28 +103,31 @@
   }
 </script>
 
-<div class="monaco-table-tr" role="row" tabindex="-1" bind:this={header} {@attach contextmenu(menu)}>
-  {#each titles as { id, label }, n (id)}
-    {const edge = $derived(n > 1 ? edgeOf(n - 2) : null)}
-    <div
-      class={[
-        'monaco-table-th',
-        {
-          on: id === 'on',
-          dragged: dragged?.id === id,
-          'drop-before': edge === 'before',
-          'drop-after': edge === 'after',
-        },
-      ]}
-      role="columnheader"
-      tabindex="-1"
-      aria-sort={sort.by === id ? (sort.descending ? 'descending' : 'ascending') : 'none'}
-      data-column={n > 1 ? id : undefined}
-      onpointerdown={(e) => press(e, id)}
-    >
-      {label}{#if sort.by === id}<span class="codicon codicon-chevron-{sort.descending ? 'down' : 'up'}"></span>{/if}
-    </div>
-  {/each}
+<!-- (a table of its own to screen readers, as the rows under it are a tree's) -->
+<div class="columns" role="table" aria-label="Columns">
+  <div class="monaco-table-tr" role="row" tabindex="-1" bind:this={header} {@attach contextmenu(menu)}>
+    {#each titles as { id, label }, n (id)}
+      {const edge = $derived(n > 1 ? edgeOf(n - 2) : null)}
+      <div
+        class={[
+          'monaco-table-th',
+          {
+            on: id === 'on',
+            dragged: dragged?.id === id,
+            'drop-before': edge === 'before',
+            'drop-after': edge === 'after',
+          },
+        ]}
+        role="columnheader"
+        tabindex="-1"
+        aria-sort={sort.by === id ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+        data-column={n > 1 ? id : undefined}
+        onpointerdown={(e) => press(e, id)}
+      >
+        {label}{#if sort.by === id}<span class="codicon codicon-chevron-{sort.descending ? 'down' : 'up'}"></span>{/if}
+      </div>
+    {/each}
+  </div>
 </div>
 <!-- The column lines, over the header and the rows (not over separators, which lie above them), and their sashes. -->
 <div class="lines" aria-hidden="true">
@@ -141,6 +144,9 @@
 </div>
 
 <style>
+  .columns {
+    display: contents;
+  }
   .monaco-table-tr,
   .lines {
     display: grid;
@@ -203,7 +209,7 @@
     border-right: 1px solid transparent;
     transition: border-color 0.2s ease-out;
   }
-  :global(.mod-table:hover) > .monaco-table-tr,
+  :global(.mod-table:hover) > .columns > .monaco-table-tr,
   :global(.mod-table:hover) > .lines > div:not(.last) {
     border-color: var(--table-columns-border);
   }

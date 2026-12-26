@@ -8,7 +8,7 @@ import { untrack } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import type { Dragged } from '#lib/drag.svelte.ts';
-import { byName, currentFiles, nameLines, plural } from '#lib/format.ts';
+import { byName, bytes, currentFiles, nameLines, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
@@ -23,6 +23,7 @@ import type {
   Entry,
   FomodAnswer,
   Game,
+  LeftDownload,
   ListPlace,
   MenuEntry,
   ModFile,
@@ -1113,6 +1114,31 @@ export class Downloads {
     );
     if (path) void this.changed(game.id);
     return path ?? null;
+  }
+
+  /** The downloads an earlier run left unfinished, cut off or paused: paused ones again, with Resume and Cancel. */
+  async showLeft(games: Game[]) {
+    const host = this.#host;
+    const left = await host.call<LeftDownload[]>('unfinished_downloads');
+    for (const { game: id, domain, modId, fileId, name, have, size } of left ?? []) {
+      const game = games.find((g) => g.id === id);
+      if (!game) continue;
+      const what = name ? `'${name}'` : 'a file';
+      const task = `download:${id}:${fileId}`;
+      const into = { game, target: { game: id, profile: game.profile }, domain };
+      host.operations.left(
+        {
+          id: task,
+          title: `Downloading ${what}`,
+          about: { game: id, doing: 'Downloading', modIds: [modId], fileIds: [fileId] },
+          failed: `Couldn't download ${what}`,
+          again: () => void this.getFile(modId, fileId, { into, name: name ?? undefined }),
+          cancel: () => void host.call('cancel_task', { id: task }),
+        },
+        size ? `${bytes(have)} of ${bytes(size)}` : bytes(have),
+        size ? have / size : null,
+      );
+    }
   }
 
   /** "Change Downloads Folder..." (the folder picker), or with `reset` back to the game's own Downloads\. */

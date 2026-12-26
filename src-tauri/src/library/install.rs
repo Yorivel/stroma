@@ -32,7 +32,7 @@ use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
-use stroma_game_api::{is_document, GamePlugin};
+use stroma_game_api::{is_document, GamePlugin, KnownTool};
 
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
 pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
@@ -166,6 +166,21 @@ impl Staged {
         self.info.set_parts(None);
         self.info.tool = Some(mod_info::ToolFiles::Own);
         Ok(())
+    }
+
+    /// The installed mod `name` as a tool that runs from its own folder, with its files as its archive has them; None when
+    /// they are so already, its archive is gone, or an installer chose them. `known`: the game's tools.
+    pub fn made_tool(mut self, setup: &GameSetup, name: &FolderName, known: &[KnownTool]) -> Result<Option<Self>> {
+        if self.question().is_some() || self.info.source.is_none() {
+            return Ok(None);
+        }
+        let top = super::tools::own_folder(known, &self.files()?);
+        self.keep_as_tool(top)?;
+        let paths = |files: Vec<FileView>| -> std::collections::BTreeSet<String> {
+            files.into_iter().filter(|f| !f.dir).map(|f| crate::files::name_key(&f.path)).collect()
+        };
+        let same = paths(mod_files::list(&self.root(), &[mod_info::FILE.to_owned()])?) == paths(setup.mod_files(name)?);
+        Ok((!same).then_some(self))
     }
 
     /// Has the game's plugin do its part on the mod as it is laid out (`again` lays it out anew, when the plugin
@@ -1402,6 +1417,27 @@ mod tests {
         assert_eq!(laid(&staged), ["T.exe"], "what the installer chose, not the archive");
         lib.finish(staged, &name, false).unwrap();
         assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+    }
+
+    #[test]
+    fn a_mod_made_a_tool_gets_its_archives_own_folders_back() {
+        let (tmp, lib) = library();
+        let night_city = Judge { plugin: crate::plugins::for_steam(1_091_500), game: None };
+        let archive = tmp.path().join("Tool.zip");
+        zip_with(&archive, &[("Tool.exe", ""), ("sample.archive", "")]);
+        let staged = lib.stage(&archive, night_city, Unpacker::default(), None).unwrap();
+        assert_eq!(laid(&staged), [r"archive\pc\mod\sample.archive", "Tool.exe"], "for the game");
+        let name = FolderName::new("Tool").unwrap();
+        lib.finish(staged, &name, false).unwrap();
+        let again =
+            || lib.stage_again(&name, night_city, Unpacker::default()).unwrap().made_tool(&lib, &name, &[]).unwrap();
+        let staged = again().unwrap();
+        assert_eq!(laid(&staged), ["sample.archive", "Tool.exe"]);
+        lib.finish(staged, &name, false).unwrap();
+        assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+        assert!(again().is_none(), "nothing left to do");
+        std::fs::remove_file(&archive).unwrap();
+        assert!(again().is_none(), "(its archive is gone)");
     }
 
     #[test]

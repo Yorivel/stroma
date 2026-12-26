@@ -571,6 +571,11 @@ pub async fn install_mods(
         .await
         .map_err(|e| e.to_string())?,
     };
+    let (data, managed) =
+        (answer(app.state::<AppState>().user_data())?.clone(), answer(app.state::<AppState>().game(&game))?);
+    let archives = tauri::async_runtime::spawn_blocking(move || ask_other_games(hwnd, &data, &managed, archives))
+        .await
+        .map_err(|e| e.to_string())?;
     let task = Cancellable::start(task);
     // (without it only the archives that need it fail)
     let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path), Some(&task)).await;
@@ -635,6 +640,47 @@ pub async fn install_mods(
     .map_err(|e| e.to_string())?
 }
 
+/// Those of `archives` to install: when the notes beside some say that they are for another game than `game`, the user is
+/// asked, once for all of them. None are left when it is cancelled.
+fn ask_other_games(
+    hwnd: isize,
+    data: &crate::user_data::UserData,
+    game: &ManagedGame,
+    archives: Vec<std::path::PathBuf>,
+) -> Vec<std::path::PathBuf> {
+    let Some(domain) = game.nexus_domain() else { return archives };
+    let others: Vec<(usize, String)> = archives
+        .iter()
+        .enumerate()
+        .filter_map(|(at, archive)| Some((at, crate::nexus::lookup::for_another_game(archive, domain)?)))
+        .collect();
+    let Some((first, theirs)) = others.first() else { return archives };
+    let known = crate::games::all(data).into_iter().find(|g| g.nexus_domain() == Some(theirs));
+    let theirs = known.map_or_else(|| format!("another game ({theirs} on Nexus Mods)"), |g| g.name.to_string());
+    let file = archives[*first].file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    let only = others.len() == archives.len();
+    let message = if others.len() == 1 {
+        format!("'{file}' is for {theirs}. Do you want to install it into {}?", game.name)
+    } else {
+        format!("{} of the archives are for other games. Do you want to install them into {}?", others.len(), game.name)
+    };
+    let detail = if others.len() == 1 {
+        "The notes of its download say so.".to_owned()
+    } else {
+        format!("The notes of their downloads say so. The first is '{file}', for {theirs}.")
+    };
+    let skip = if others.len() == 1 { "&Skip It" } else { "&Skip Them" };
+    let buttons: &[&str] = if only { &["&Install Anyway"] } else { &[skip, "&Install Anyway"] };
+    match crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, buttons, 0) {
+        None => Vec::new(),
+        Some(0) if !only => {
+            let skipped = |at: &usize| others.iter().any(|(other, _)| other == at);
+            archives.into_iter().enumerate().filter(|(at, _)| !skipped(at)).map(|(_, archive)| archive).collect()
+        }
+        Some(_) => archives,
+    }
+}
+
 /// What an install says of an `archive` that couldn't be installed.
 fn failure(archive: &std::path::Path, reason: String, replaces: Option<String>) -> Failed {
     Failed { file: archive.display().to_string(), reason, replaces }
@@ -665,21 +711,28 @@ async fn seven_zip_for(
 }
 
 /// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
-/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces.
+/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces. `as_tool`: they
+/// aren't sorted but as a tool of its own folder has them; none when the mod's are so already.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
 pub async fn sort_files(
     app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     archive: Option<String>,
     name: Option<String>,
+    as_tool: Option<bool>,
     task: String,
     progress: tauri::ipc::Channel<InstallStep>,
-) -> Answer<PendingView> {
+) -> Answer<Option<PendingView>> {
     use tauri::Manager;
     let managed = answer(state.game(&game))?;
     let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
     let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
+    let as_tool = as_tool == Some(true);
+    if as_tool && !source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file()) {
+        return Ok(None);
+    }
     let task = Cancellable::start(task);
     let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new), Some(&task)).await?;
     let apps = state.steam_apps(false);
@@ -695,7 +748,15 @@ pub async fn sort_files(
                 let archive = std::path::PathBuf::from(archive.unwrap_or_default());
                 stage_one(&managed, &apps, &archive, unpacker, None, None)?
             };
-            waiting.add(staged, name, true)
+            let staged = match name.as_ref().filter(|_| as_tool) {
+                Some(name) => {
+                    let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+                    let Some(staged) = staged.made_tool(&managed.setup, name, known)? else { return Ok(None) };
+                    staged
+                }
+                None => staged,
+            };
+            waiting.add(staged, name, !as_tool).map(Some)
         })())
     })
     .await

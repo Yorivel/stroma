@@ -475,7 +475,10 @@ export class ModListActions {
     const host = this.#host;
     const marked = () => host.current?.entries.find((e) => !e.isSeparator && e.name === mod.name)?.tool;
     const mark = async (tool: string) => {
+      const target = targetOf(host.current);
       await host.edit('set_mod_tool', { name: mod.name, tool });
+      if (tool === 'own' && mod.tool !== 'own' && marked() === 'own')
+        await host.installing.asToolFiles(mod.name, target);
       if (!mod.tool && marked()) await host.tools.addModTool(mod.name);
     };
     const unmark = async () => {

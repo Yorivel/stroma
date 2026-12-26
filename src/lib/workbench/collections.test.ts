@@ -73,6 +73,7 @@ function host({
     ask: (request: QuickRequest) => {
       const id = answers.shift();
       if (id == null) request.oncancel?.();
+      else if (request.canPickMany) request.onaccept?.(request.items!.filter((i) => id.split(',').includes(i.id)));
       else request.onpick?.({ id, label: id } as PickItem);
     },
     games: [{ id: 'Alba', nexusDomain: 'alba', profile: 'Default' } as Game],
@@ -148,7 +149,7 @@ describe('Collections', () => {
   });
 
   it('installs into a new profile (its name kept free), signed out: what is here goes in, the rest is waited for', async () => {
-    const { calls, log, records, collections } = host({ answers: ['new', 'yes'] });
+    const { calls, log, records, collections } = host({ answers: ['new', '40'] });
     await collections.install('Alba', details(2, [member(1, 10), member(2, 20), member(4, 40, true)]));
     expect(calls.map(([command]) => command)).not.toContain('collection_plan');
     const at = 'Alba|Night City (2)';
@@ -228,7 +229,7 @@ describe('Collections', () => {
   });
 
   it('stops when the profile question or an optional mod is cancelled, or no profile was made', async () => {
-    for (const answers of [[null], ['current', null], ['new', 'yes']]) {
+    for (const answers of [[null], ['current', null], ['new', '40']]) {
       const { h, calls, log, collections } = host({ answers });
       h.createProfile = async () => null;
       await collections.install('Alba', details(2, [member(1, 10), member(4, 40, true)]));

@@ -291,11 +291,13 @@
   </div>
 
   <div class="keybindings-body">
-    <div class="monaco-table-tr header" role="row">
-      <div class="monaco-table-th" role="columnheader"></div>
-      <div class="monaco-table-th" role="columnheader">Command</div>
-      <div class="monaco-table-th" role="columnheader">Keybinding</div>
-      <div class="monaco-table-th" role="columnheader">Source</div>
+    <div class="columns" role="table" aria-label="Columns">
+      <div class="monaco-table-tr header" role="row">
+        <div class="monaco-table-th" role="columnheader"></div>
+        <div class="monaco-table-th" role="columnheader">Command</div>
+        <div class="monaco-table-th" role="columnheader">Keybinding</div>
+        <div class="monaco-table-th" role="columnheader">Source</div>
+      </div>
     </div>
     <div
       class={['rows list-rows', { 'element-focused': active >= 0 }]}
@@ -453,6 +455,9 @@
     flex-direction: column;
   }
   /* VS Code's column weights: a 40 px actions column, then .3 / .2 / .15 (When's .35 left out). */
+  .columns {
+    display: contents;
+  }
   .monaco-table-tr {
     display: grid;
     grid-template-columns: 40px 30fr 20fr 15fr;

@@ -53,10 +53,8 @@ pub fn cancel_task(id: String, keep: Option<bool>) -> Answer<()> {
         let at = paused.iter().position(|(t, _)| *t == id);
         at.map(|at| paused.remove(at).1)
     };
-    match part.map(|part| (std::fs::remove_file(&part), part)) {
-        Some((Err(e), part)) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("{} couldn't be deleted: {e}", part.display()))
-        }
+    match part.map(|part| (crate::nexus::download::drop_part(&part), part)) {
+        Some((Err(e), part)) => Err(format!("{} couldn't be deleted: {e}", part.display())),
         _ => Ok(()),
     }
 }
@@ -77,8 +75,15 @@ pub(super) fn stopped(id: &str, part: std::path::PathBuf) {
         paused.retain(|(t, _)| t != id);
         paused.push((id.to_owned(), part));
     } else {
-        let _ = std::fs::remove_file(&part);
+        let _ = crate::nexus::download::drop_part(&part);
     }
+}
+
+/// The download `id` was left with `part` there by an earlier run of Stroma: it counts as paused.
+pub(super) fn left(id: &str, part: std::path::PathBuf) {
+    let mut paused = lock(&PAUSED);
+    paused.retain(|(t, _)| t != id);
+    paused.push((id.to_owned(), part));
 }
 
 /// A progress callback for a channel: sends `[done, total]` when the per mille changes (not per buffer).

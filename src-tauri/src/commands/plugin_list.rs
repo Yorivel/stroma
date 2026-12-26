@@ -162,6 +162,12 @@ pub fn move_plugin_below(
     edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| core::move_below(plugins, &name, &below))
 }
 
+/// What games and tools changed in their plugin lists while Stroma was closed, by the game's id: asked once, at its start.
+#[tauri::command(async)]
+pub fn plugins_left(state: State) -> Answer<Vec<(String, crate::running::RunPlugins)>> {
+    Ok(crate::running::plugins_left(answer(state.user_data())?))
+}
+
 /// Does to the profile's plugins what a tool, or the game, changed in the list it was given.
 #[tauri::command(async)]
 pub fn take_over_plugins(

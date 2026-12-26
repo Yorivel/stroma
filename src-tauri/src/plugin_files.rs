@@ -376,11 +376,17 @@ pub fn list(plugins: &[Plugin]) -> (Vec<u8>, Vec<String>) {
     (text, left)
 }
 
-/// The list a run was given, to be compared once it has ended.
-#[derive(Debug)]
+/// The list a run was given, to be compared once it has ended. It is kept beside the list too: Stroma may be closed while
+/// the run goes on, and looks at its next start ([`Given::left`]).
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Given {
+    /// The profile it is of.
+    pub profile: String,
+    #[serde(rename = "plugin", default)]
+    plugins: Vec<PluginEntry>,
+    /// The list.
+    #[serde(skip)]
     at: PathBuf,
-    text: Vec<u8>,
 }
 
 /// What a run changed in its list.
@@ -395,36 +401,75 @@ pub struct Rewritten {
 }
 
 impl Given {
-    /// Notes the list written beside the index at `index`; None when the game has none.
-    pub fn note(index: &Path) -> Option<Self> {
+    /// Notes the list written beside the index at `index` for a run with `profile`; None when the game has none.
+    pub fn note(index: &Path, profile: &str) -> Option<Self> {
         let at = file_for(index);
-        std::fs::read(&at).ok().map(|text| Self { at, text })
+        let text = std::fs::read(&at).ok()?;
+        let given = Self { profile: profile.to_owned(), plugins: order_in(&text), at };
+        given.keep();
+        Some(given)
     }
 
-    /// What the run that is over changed in it; None: nothing.
+    /// The list a run was given that nobody saw the end of; None: there was none.
+    pub fn left(index: &Path) -> Option<Self> {
+        let at = file_for(index);
+        let note = Self::file(&at);
+        let text = std::fs::read_to_string(&note).ok()?;
+        match toml::from_str::<Self>(&text) {
+            Ok(given) => Some(Self { at, ..given }),
+            Err(e) => {
+                log::warn!("{}: what the last run was given can't be read: {e}", note.display());
+                None
+            }
+        }
+    }
+
+    fn file(list: &Path) -> PathBuf {
+        let name = list.file_stem().map_or_default(|n| n.to_string_lossy().into_owned());
+        list.with_file_name(format!("{name} given.toml"))
+    }
+
+    fn keep(&self) {
+        const ABOUT: &str = "The plugin list the last run was given. Stroma compares it with the list afterwards, to take over what a\n\
+                             tool or the game changed in it, also when Stroma was closed meanwhile.";
+        if let Err(e) = files::write_toml(&Self::file(&self.at), self, ABOUT, &[]) {
+            log::warn!("changes to the plugin list are only taken over while Stroma stays open: {e}");
+        }
+    }
+
+    /// What the run changed in the list so far; None: nothing. The run may still go on (a tool's, with Stroma closed in
+    /// between): from here on only what changes after this counts.
     ///
     /// # Errors
     /// It can't be read, or no plugin is left in it: a list cut short is no order.
-    pub fn rewritten(self) -> Result<Option<Rewritten>> {
-        let text = std::fs::read(&self.at).map_err(io("read", &self.at))?;
-        if text == self.text {
-            return Ok(None);
-        }
-        let (before, after) = (listed(&self.text), listed(&text));
-        if after.is_empty() && !before.is_empty() {
+    pub fn rewritten(&mut self) -> Result<Option<Rewritten>> {
+        let after = order_in(&std::fs::read(&self.at).map_err(io("read", &self.at))?);
+        if after.is_empty() && !self.plugins.is_empty() {
             return Err(Error::refused("Plugin list", self.at.display().to_string(), "no plugin is left in it"));
         }
-        Ok(changes(&before, &after))
+        let changed = changes(&self.plugins, &after);
+        if changed.is_some() {
+            self.plugins = after;
+            self.keep();
+        }
+        Ok(changed)
+    }
+
+    /// The run is over and its changes are known.
+    pub fn done(self) {
+        Self::forget(&self.at);
+    }
+
+    fn forget(list: &Path) {
+        let note = Self::file(list);
+        if let Err(e) = files::missing_ok(std::fs::remove_file(&note)) {
+            log::warn!("{}: can't be removed: {e}", note.display());
+        }
     }
 }
 
 /// The order another program's list (`text`, as the game reads it) has the plugins in.
 pub fn order_in(text: &[u8]) -> Vec<PluginEntry> {
-    listed(text).into_iter().map(|(name, enabled)| PluginEntry { name, enabled }).collect()
-}
-
-/// The plugins a list names, each once, with whether it is on.
-fn listed(text: &[u8]) -> Vec<(String, bool)> {
     let mut seen = HashSet::new();
     let text = decode(text).map_or_default(|(text, _)| text);
     text.lines()
@@ -432,20 +477,20 @@ fn listed(text: &[u8]) -> Vec<(String, bool)> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| line.strip_prefix('*').map_or((line, false), |name| (name.trim_start(), true)))
         .filter(|(name, _)| seen.insert(name_key(name)))
-        .map(|(name, on)| (name.to_owned(), on))
+        .map(|(name, enabled)| PluginEntry { name: name.to_owned(), enabled })
         .collect()
 }
 
 /// What `after` says otherwise than `before` of the plugins both name. Skyrim itself writes the list anew at every start,
 /// with those that are off gathered at its top: that is no place given to them, so they keep theirs.
-fn changes(before: &[(String, bool)], after: &[(String, bool)]) -> Option<Rewritten> {
+fn changes(before: &[PluginEntry], after: &[PluginEntry]) -> Option<Rewritten> {
     let was: HashMap<String, (usize, bool)> =
-        before.iter().enumerate().map(|(at, (name, on))| (name_key(name), (at, *on))).collect();
+        before.iter().enumerate().map(|(at, p)| (name_key(&p.name), (at, p.enabled))).collect();
     let mut changed = Rewritten::default();
-    let gathered = !after.iter().skip_while(|(_, on)| !on).any(|(_, on)| !on);
+    let gathered = !after.iter().skip_while(|p| !p.enabled).any(|p| !p.enabled);
     let counts = |on: bool| on || !gathered;
     let mut places = Vec::new();
-    for (name, on) in after {
+    for PluginEntry { name, enabled: on } in after {
         let Some((at, was_on)) = was.get(&name_key(name)) else { continue };
         if counts(*on) {
             places.push(*at);
@@ -456,7 +501,7 @@ fn changes(before: &[(String, bool)], after: &[(String, bool)]) -> Option<Rewrit
     }
     changed.moved = places.len() - longest_rising(&places);
     if changed.moved > 0 {
-        changed.order = after.iter().filter(|(_, on)| counts(*on)).map(|(name, _)| name.clone()).collect();
+        changed.order = after.iter().filter(|p| counts(p.enabled)).map(|p| p.name.clone()).collect();
     }
     (changed != Rewritten::default()).then_some(changed)
 }
@@ -522,6 +567,7 @@ pub fn write(
     let plugins = arrange(files, folder, &order.plugins, found(files, folder, compiled, layers)?);
     let (text, left) = list(&plugins);
     let at = file_for(index);
+    Given::forget(&at); // (what an earlier run was given says nothing about this list)
     files::write_atomic(&at, &text)?;
     let mut notes: Vec<String> = left
         .iter()
@@ -810,9 +856,18 @@ pub(crate) mod tests {
         let (text, _) = list(&plugins);
         let run = |after: &str| {
             std::fs::write(file_for(&index), &text).unwrap();
-            let given = Given::note(&index).unwrap();
+            Given::note(&index, "Default").unwrap();
             std::fs::write(file_for(&index), after).unwrap();
-            given.rewritten()
+            // (Stroma was closed and started again meanwhile)
+            let mut given = Given::left(&index).unwrap();
+            assert_eq!(given.profile, "Default");
+            let changed = given.rewritten();
+            if changed.is_ok() {
+                assert_eq!(Given::left(&index).unwrap().rewritten().unwrap(), None, "taken over once");
+            }
+            given.done();
+            assert!(Given::left(&index).is_none());
+            changed
         };
         let same = String::from_utf8(text.clone()).unwrap();
         assert_eq!(run(&same).unwrap(), None);

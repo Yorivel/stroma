@@ -278,7 +278,7 @@ export class Collections {
   }
 
   /** Install: into a new profile named after the collection or the one in use (asked), then its optional mods
-   *  asked one by one (as a FOMOD installer's steps). The mods installed already are turned on, downloaded ones
+   *  asked in one list. The mods installed already are turned on, downloaded ones
    *  installed and the rest downloaded (Premium) or left to their row's button (a free account: Nexus asks for each
    *  file's page); each installer is given the collection's choices, and the list is put in the collection's order. */
   async install(game: string, details: CollectionDetails) {
@@ -361,23 +361,26 @@ export class Collections {
     return new Promise((resolve) => this.#host.ask({ ...request, onpick: resolve, oncancel: () => resolve(null) }));
   }
 
-  /** A collection's optional mods asked one by one (as a FOMOD installer's steps): those taken, or null when it was
-   *  cancelled. */
-  async #askOptional(collection: string, optional: CollectionMember[]): Promise<CollectionMember[] | null> {
-    const taken: CollectionMember[] = [];
-    for (const [i, m] of optional.entries()) {
-      const take = await this.#pick({
-        title: `${collection}: Optional Mod ${i + 1} of ${optional.length}`,
-        placeholder: m.name,
-        items: [
-          { id: 'yes', label: `Install ${m.name}`, icon: 'check', description: `${m.author} · ${bytes(m.size)}` },
-          { id: 'no', label: 'Skip It', icon: 'close' },
-        ],
-      });
-      if (!take) return null;
-      if (take.id === 'yes') taken.push(m);
-    }
-    return taken;
+  /** A collection's optional mods asked in one list, none ticked: those taken, or null when it was cancelled. */
+  #askOptional(collection: string, optional: CollectionMember[]): Promise<CollectionMember[] | null> {
+    if (!optional.length) return Promise.resolve([]);
+    return new Promise((resolve) =>
+      this.#host.ask({
+        title: `${collection}: ${plural(optional.length, 'Optional Mod')}`,
+        placeholder: 'Tick the optional mods to install as well',
+        accept: 'Install',
+        canPickMany: true,
+        matchOnDescription: true,
+        items: optional.map((m) => ({
+          id: `${m.fileId}`,
+          label: m.name,
+          icon: 'package',
+          description: `${m.author} · ${bytes(m.size)}`,
+        })),
+        onaccept: (picked) => resolve(optional.filter((m) => picked.some((p) => p.id === `${m.fileId}`))),
+        oncancel: () => resolve(null),
+      }),
+    );
   }
 
   /** Install's and Update's work: keeps that the profile waits for `wanted`, then gets them. */

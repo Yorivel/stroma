@@ -23,7 +23,7 @@ SEL = {
                    aux="section.panel[aria-label='Secondary Side Bar']",
                    title="section.panel[aria-label='Secondary Side Bar'] > .title",
                    actions="section.panel[aria-label='Secondary Side Bar'] button[aria-label]",
-                   titlebar='header.titlebar', statusbar='footer.status'),
+                   titlebar='header.titlebar', statusbar='.status[data-part]'),
     'code': dict(toggles='.titlebar-right .action-label[aria-label^=Toggle], .titlebar-right .action-label[aria-label^=Customize]',
                  icon=None, aux='.part.auxiliarybar', title='.part.auxiliarybar > .title',
                  actions='.part.auxiliarybar > .title .title-actions .action-label[aria-label]',

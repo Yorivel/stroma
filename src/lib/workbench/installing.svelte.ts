@@ -341,11 +341,29 @@ export class Installing {
     await host.downloads.changed(target.game);
   }
 
+  /** The files of a mod that runs as a tool from its own folder, as its archive has them: what was put in order for the
+   *  game may keep its program from finding them. Nothing happens when they are so already, or the archive is gone. */
+  async asToolFiles(name: string, target = targetOf(this.#host.current)) {
+    const host = this.#host;
+    if (!target) return;
+    const again = () => this.asToolFiles(name, target);
+    const pending = await this.#unpack('sort_files', target.game, { name, asTool: true }, name, again);
+    if (!pending) return;
+    const placed = await host.operations.run(
+      { id: `install:${++count}`, title: `Installing '${name}'`, failed: `Couldn't install '${name}'` },
+      () => host.core<InstallReport>('finish_install', { ...target, id: pending.id, choice: null, asTool: true }),
+    );
+    if (placed) await host.takeView(placed.view);
+    else return host.refresh();
+    this.#tellFailed(placed.failed, again);
+    this.#tell(target, placed);
+  }
+
   /** Unpacks a mod's archive for a question about it. */
   #unpack(
     command: 'change_options' | 'sort_files',
     game: string,
-    of: Record<string, string>,
+    of: Record<string, string | boolean>,
     name: string,
     again: () => Promise<void>,
   ): Promise<PendingInstall | null> {
@@ -360,7 +378,7 @@ export class Installing {
         again: () => void again(),
         cancel: () => void call('cancel_task', { id }),
       },
-      (tell) => core<PendingInstall>(command, { game, ...of, task: id, progress: stepsTold(tell) }),
+      (tell) => core<PendingInstall | null>(command, { game, ...of, task: id, progress: stepsTold(tell) }),
     );
   }
 

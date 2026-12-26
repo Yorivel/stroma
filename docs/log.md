@@ -3,32 +3,20 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, night)
-
-- **0.52.0** comes from `feat/more-mod-forms` (the user, 12-26: may go into `main` once tested): #50, prebuilt packs and the table changes
-  real mods use; #92, several archives in one.
-- **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
-  not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Finished on branches, waiting for the user's word before `main`:** #91 `feat/save-installs`, #89 `feat/conflict-rules`, #96
-  `feat/json-variants`, #94 `fix/update-swap` (this one). All change this file and the changelog: small merge conflicts there.
-- **Next:** #95, first a plan for the user, as it changes how the game is started.
-- **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one.
-  Not tried of it: prebuilt packs in the running game. Not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the
-  game doesn't have, places in a list that don't exist.
-- **`feat/save-installs` (#91) is finished and tested in the window; it waits for the user's word before `main`.** Not tried: a downloaded
-  save in the real games.
-- **Next:** #89 (approved) on `feat/conflict-rules`, then #95, #96, #94. Those branches wait for the user's word too.
 ## Where things stand (2026-12-26, morning)
 
-- **On `feat/conflict-rules`** (#89, from `main` = 0.52.0), pushed: conflict rules whole, that is the core, the rule window, the Conflicts
-  tab, import, clear, the flag in the mod list, and notices when a rule stops working or holds against a move. Waits for the user's word before `main`.
-- **On `feat/save-installs`** (#91), pushed and finished: a downloaded save goes into a profile's own saves. Waits for the same word.
-- **Not tried of #89:** rules in the running real games (tried with a stand-in for The Witcher that writes down what it reads; the three
-  real libraries give the same conflicts as before without rules, read only). Rules for whole mods inside Skyrim's `.bsa` do nothing, by
-  design: the plugins' order decides there, and the window says so.
-- **Next:** #95, #96, #94, each on its own branch.
-  `feat/json-variants` (this one). All three change this file and the changelog: small merge conflicts there.
-- **Next:** #94, then #95 (first a plan for the user, as it changes how the game is started).
+- **On `next/small-and-issues`** (pushed, from `main` = 0.52.0): five finished branches merged and checked together, so that one merge brings
+  them all. It waits for the user's word before `main`: #91 `feat/save-installs` (a downloaded save goes into a profile's own saves), #89
+  `feat/conflict-rules`, #96 `feat/json-variants` (alternatives in loose `.json` files), #94 `fix/update-swap`, and `fix/small-findings`
+  (the small faults the live tests had left open).
+- **Not tried of them:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
+  lines and a real power cut; Resume of a download with a real account; a real LOOT run with Stroma closed in between.
+- **Before the next release:** `/code-review` of the whole, the update from the genuine 0.52.0 on test data, and one update from a build
+  that has the new swap.
+- **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). #98: field names only DMM knows keep
+  about a dozen item mods from adding their items.
+- **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one. Not
+  tried of it: prebuilt packs in the running game.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -39,12 +27,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Gap, in the guide, doesn't block:** Cyberpunk's REDmods aren't loaded (#95).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
-- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
-  closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
+- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
-- **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
-  nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
+- **Known and left so:** contrast and a close button inside a tab are as VS Code has them (`docs/VSCODE-PARITY.md`); a mod restored from
+  the Recycle Bin comes back at the bottom of the list and off (in the guide: remembering every profile's place of a deleted mod is more
+  machinery than it is worth).
 - **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
   slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
 - **Left as it was found:** "Mods Outside Stroma" is on for The Witcher 1, Cyberpunk 2077 and Crimson Desert. No test copy is running.
@@ -71,6 +59,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   record the mod couldn't add were still made: shops, recipes and enemies with items that don't exist. Compared over the 26 real mods
   that add records: only such changes are gone, and two mods can add their items now. **Not tried:** any of it in the running game.
 - **Left:** fields that only DMM has names for keep about a dozen item mods from adding their items (an issue lists them).
+- **Small findings, TESTED in the window** on test data: the plugin list changed while Stroma was closed (`Launch Plugins given.toml` beside
+  the list keeps what the run was given), a cut-off download back as paused with Resume and Cancel (`<name>.part.meta`), an archive whose
+  notes name another game, Mark as Tool > Nowhere bringing back the archive's own folders, the roles (UX checker: gone).
+  **By tests only:** readmes of one name, the stopped import's count. **Not tried:** Resume with a real account, a real LOOT run with Stroma
+  closed in between, Narrator by ear, the four parity checks whose status bar selector changed.
+- A tool still running when Stroma starts again: what it wrote so far is taken over then, the rest at the start after.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being

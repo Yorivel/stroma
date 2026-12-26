@@ -279,7 +279,27 @@ pub struct Described {
     tools: Vec<KnownTool>,
 }
 
-/// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
+/// Moves the file `from` to `to`. What is there already gives way, but a readme or a picture: both are kept, the one that
+/// comes with a number (`Readme (2).txt`).
+fn move_file(from: &Path, to: &Path) -> Result<()> {
+    let name = |path: &Path, part: fn(&Path) -> Option<&std::ffi::OsStr>| {
+        part(path).map_or_default(|s| s.to_string_lossy().into_owned())
+    };
+    let mut free = to.to_path_buf();
+    if is_document(&name(to, Path::file_name)) {
+        let (stem, end) = (name(to, Path::file_stem), name(to, Path::extension));
+        let mut number = 2;
+        while free.exists() {
+            free = to.with_file_name(format!("{stem} ({number}).{end}"));
+            number += 1;
+        }
+    } else if to.is_file() {
+        std::fs::remove_file(to).map_err(io("replace", to))?;
+    }
+    std::fs::rename(from, &free).map_err(io("move", from))
+}
+
+/// Moves the folder `from` to `to`, into what is there already ([`move_file`]).
 fn merge_into(from: &Path, to: &Path) -> Result<()> {
     if !to.exists() {
         let parent = to.parent().unwrap_or(to);
@@ -292,10 +312,7 @@ fn merge_into(from: &Path, to: &Path) -> Result<()> {
         if entry.path().is_dir() && target.is_dir() {
             merge_into(&entry.path(), &target)?;
         } else {
-            if target.is_file() {
-                std::fs::remove_file(&target).map_err(io("replace", &target))?;
-            }
-            std::fs::rename(entry.path(), &target).map_err(io("move", entry.path()))?;
+            move_file(&entry.path(), &target)?;
         }
     }
     std::fs::remove_dir(from).map_err(io("remove", from))
@@ -733,7 +750,7 @@ impl Described {
             let Some(folder) = place(name).or_else(beside).or_else(preset) else { continue };
             let (from, folder) = (root.join(name), root.join(folder));
             std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
-            std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
+            move_file(&from, &folder.join(name))?;
         }
         for (name, dir) in names(root)? {
             if let Some(place) = self.folder_of_its_kind(root, &name).filter(|_| dir) {
@@ -1211,6 +1228,23 @@ top-folders = { Meshes = 'Data\meshes' }",
         assert_eq!(used("a.dll"), Use::Elsewhere);
         assert_eq!(used("meta.ini"), Use::Nothing);
         assert!(game.shares("meta.ini") && game.shares(r"fomod\ModuleConfig.xml") && !game.shares(r"bin\meta.ini"));
+    }
+
+    #[test]
+    fn a_readme_of_a_name_that_is_there_keeps_its_own() {
+        let at = tempfile::tempdir().unwrap();
+        let (from, to) = (at.path().join("from"), at.path().join("to"));
+        for (file, text) in
+            [("from/Readme.txt", "b"), ("from/a.esp", "new"), ("to/Readme.txt", "a"), ("to/a.esp", "old")]
+        {
+            let file = at.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        merge_into(&from, &to).unwrap();
+        let read = |name: &str| std::fs::read_to_string(to.join(name)).unwrap();
+        assert_eq!([read("Readme.txt"), read("Readme (2).txt"), read("a.esp")], ["a", "b", "new"]);
+        assert!(!from.exists());
     }
 
     #[test]

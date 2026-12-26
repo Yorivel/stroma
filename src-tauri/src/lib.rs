@@ -198,6 +198,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_plugins_enabled,
         commands::move_plugin_below,
         commands::take_over_plugins,
+        commands::plugins_left,
+        commands::unfinished_downloads,
         commands::move_plugins,
         commands::use_tool_order,
         commands::game_update,

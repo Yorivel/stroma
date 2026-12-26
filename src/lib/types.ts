@@ -1227,6 +1227,18 @@ export interface DownloadInstalled {
 }
 
 /** A download: the archives of one Nexus Mods page, or one archive Nexus doesn't name. */
+/** A download an earlier run of Stroma left unfinished (core: commands::LeftDownload). */
+export interface LeftDownload {
+  game: string;
+  /** The game's name on Nexus Mods. */
+  domain: string;
+  modId: number;
+  fileId: number;
+  name: string | null;
+  have: number;
+  size: number | null;
+}
+
 export interface Download {
   key: string;
   modId: number | null;

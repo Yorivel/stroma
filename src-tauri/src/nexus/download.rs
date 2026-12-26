@@ -105,6 +105,11 @@ pub async fn file(
     if have > 0 {
         log::info!("{name}: going on from the {have} bytes downloaded before");
     }
+    let whole = expected.map_or_default(|size| format!("size={size}\n"));
+    let about = "A download of Stroma's that isn't whole yet: the Nexus Mods file it is, to go on with it.";
+    if let Err(e) = write_notes_as(&part, about, link, &details, &whole) {
+        log::warn!("{name}: it won't be offered again if it is cut off: {e}");
+    }
     let mut url: Option<String> = None;
     let mut fruitless = 0;
     let mut started_over = false;
@@ -150,7 +155,7 @@ pub async fn file(
                     std::fs::remove_file(&part).map_err(io("delete", &part))?;
                 }
                 Check::Wrong(why) => {
-                    let _ = std::fs::remove_file(&part);
+                    let _ = drop_part(&part);
                     return Err(Error::nexus(ACTION, format!("{why}, downloaded twice")));
                 }
             },
@@ -160,6 +165,7 @@ pub async fn file(
         }
     }
     std::fs::rename(&part, &to).map_err(io("save", &to))?;
+    let _ = drop_part(&part); // (its notes)
     write_notes(&to, link, &details)?;
     Ok(Done::Saved(to))
 }
@@ -168,21 +174,80 @@ pub async fn file(
 /// is, so installing it, now or offline later, knows the exact file; its name alone may be another file's (an author
 /// uploading the same file again under the same name). Notes from before, about a download of the same name, go.
 fn write_notes(archive: &Path, link: &FileLink, details: &FileDetails) -> Result<()> {
-    let mut path = archive.as_os_str().to_owned();
-    path.push(".meta");
-    let path = PathBuf::from(path);
+    let about = "Written by Stroma when it downloaded the archive beside it: the Nexus Mods file it is.";
+    write_notes_as(archive, about, link, details, "")
+}
+
+fn write_notes_as(archive: &Path, about: &str, link: &FileLink, details: &FileDetails, more: &str) -> Result<()> {
+    let path = lookup::notes_file(archive);
     let entry = |key: &str, value: &str| format!("{key}={}\n", value.replace(['\r', '\n'], " "));
     let notes = [
-        "; Written by Stroma when it downloaded the archive beside it: the Nexus Mods file it is.\n[General]\n"
-            .to_owned(),
+        format!("; {about}\n[General]\n"),
         entry("gameName", &link.game),
         entry("modID", &link.mod_id.to_string()),
         entry("fileID", &link.file_id.to_string()),
         entry("name", details.name.as_deref().unwrap_or_default()),
         entry("version", details.version.as_deref().unwrap_or_default()),
+        more.to_owned(),
     ]
     .concat();
     std::fs::write(&path, notes).map_err(io("write", &path))
+}
+
+/// A download that isn't whole: paused, failed, or cut off with Stroma.
+#[derive(Debug)]
+pub struct Unfinished {
+    pub part: PathBuf,
+    pub mod_id: u64,
+    pub file_id: u64,
+    /// The file's name on Nexus Mods.
+    pub name: Option<String>,
+    /// The bytes that came, and those of the whole file.
+    pub have: u64,
+    pub size: Option<u64>,
+}
+
+/// The downloads of `domain`'s game in `dir` that aren't whole. Notes whose part is gone are taken away.
+///
+/// # Errors
+/// The folder is there and can't be read.
+pub fn unfinished(dir: &Path, domain: &str) -> Result<Vec<Unfinished>> {
+    let Some(entries) = crate::files::missing_ok(std::fs::read_dir(dir)).map_err(io("read", dir))? else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let notes = entry.map_err(io("read", dir))?.path();
+        let Some(part) = notes.to_str().and_then(|n| n.strip_suffix(".part.meta")) else {
+            continue;
+        };
+        let part = PathBuf::from(format!("{part}.part"));
+        let Some(meta) = crate::files::missing_ok(std::fs::metadata(&part)).map_err(io("read", &part))? else {
+            let _ = std::fs::remove_file(&notes);
+            continue;
+        };
+        let known = lookup::offline(&part).filter(|_| lookup::for_another_game(&part, domain).is_none());
+        let Some((known, file_id)) = known.and_then(|k| Some((k.file_id?, k)).map(|(id, k)| (k, id))) else { continue };
+        let size = lookup::noted_of(&part, "size").and_then(|size| size.parse().ok());
+        found.push(Unfinished {
+            mod_id: known.mod_id,
+            file_id,
+            name: lookup::noted_of(&part, "name"),
+            have: meta.len(),
+            size,
+            part,
+        });
+    }
+    Ok(found)
+}
+
+/// Lets go of what came of a download.
+///
+/// # Errors
+/// It is there and can't be deleted.
+pub fn drop_part(part: &Path) -> std::io::Result<()> {
+    crate::files::missing_ok(std::fs::remove_file(part))?;
+    crate::files::missing_ok(std::fs::remove_file(lookup::notes_file(part))).map(|_| ())
 }
 
 /// The file's first download link.
@@ -336,6 +401,30 @@ mod tests {
         assert_eq!((found.mod_id, found.file_id), (23_350, Some(176_781)));
         assert_eq!(found.file_version.as_deref(), Some("3.0"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_cut_off_is_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = |name: &str| dir.path().join(name);
+        let link = FileLink { game: "witcher".into(), mod_id: 7, file_id: 70, key: None };
+        let details =
+            FileDetails { file_name: "a.zip".into(), size_in_bytes: None, name: Some("A".into()), version: None };
+        for name in ["a.zip.part", "gone.zip.part"] {
+            write_notes_as(&part(name), "", &link, &details, "size=100\n").unwrap();
+        }
+        std::fs::write(part("a.zip.part"), "1234").unwrap();
+        std::fs::write(part("nobody knows.zip.part"), "1").unwrap();
+        assert!(unfinished(dir.path(), "crimsondesert").unwrap().is_empty(), "another game's");
+        let found = unfinished(dir.path(), "witcher").unwrap();
+        assert_eq!(
+            found.iter().map(|f| (f.file_id, f.have, f.size)).collect::<Vec<_>>(),
+            [(link.file_id, 4, Some(100))]
+        );
+        assert!(!part("gone.zip.part.meta").exists(), "(its part is gone)");
+        drop_part(&found[0].part).unwrap();
+        assert!(!part("a.zip.part").exists() && !part("a.zip.part.meta").exists());
+        assert!(unfinished(&part("no folder"), "witcher").unwrap().is_empty());
     }
 
     #[test]

@@ -163,17 +163,48 @@ pub fn offline(archive: &Path) -> Option<Found> {
     }
 }
 
-/// MO2's `<archive>.meta`: `modID=`, `fileID=`, `version=`, `name=`, `modName=` (nothing else is read).
-fn from_meta(archive: &Path) -> Option<Found> {
+/// Where an archive's notes are: MO2's `<archive>.meta`, which Stroma writes too.
+pub fn notes_file(archive: &Path) -> std::path::PathBuf {
     let mut path = archive.as_os_str().to_owned();
     path.push(".meta");
-    let text = std::fs::read_to_string(path).ok()?;
-    let value = |key: &str| {
-        text.lines().find_map(|line| {
-            let (k, v) = line.split_once('=')?;
-            (k.trim() == key).then(|| v.trim().trim_matches('"').to_owned()).filter(|v| !v.is_empty())
-        })
-    };
+    path.into()
+}
+
+fn notes_of(archive: &Path) -> Option<String> {
+    std::fs::read_to_string(notes_file(archive)).ok()
+}
+
+/// What an archive's notes have for `key`.
+pub fn noted_of(archive: &Path, key: &str) -> Option<String> {
+    noted(&notes_of(archive)?, key)
+}
+
+/// What `notes` have for `key`.
+fn noted(notes: &str, key: &str) -> Option<String> {
+    notes.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches('"').to_owned()).filter(|v| !v.is_empty())
+    })
+}
+
+/// The game an archive's notes say it is for, by its Nexus name (`crimsondesert`), when that isn't `domain`'s.
+pub fn for_another_game(archive: &Path, domain: &str) -> Option<String> {
+    /// MO2 writes its own short name of a game; these aren't Nexus's.
+    const SHORT: [(&str, &str); 4] = [
+        ("skyrimse", "skyrimspecialedition"),
+        ("skyrimvr", "skyrimspecialedition"),
+        ("enderalse", "enderalspecialedition"),
+        ("falloutnv", "newvegas"),
+    ];
+    let named = noted_of(archive, "gameName")?.to_ascii_lowercase();
+    let game = SHORT.iter().find(|(short, _)| *short == named).map_or(named, |(_, nexus)| (*nexus).to_owned());
+    (!game.eq_ignore_ascii_case(domain)).then_some(game)
+}
+
+/// Its notes: `modID=`, `fileID=`, `version=`, `name=`, `modName=` (nothing else is read).
+fn from_meta(archive: &Path) -> Option<Found> {
+    let text = notes_of(archive)?;
+    let value = |key: &str| noted(&text, key);
     let mod_id = value("modID")?.parse().ok().filter(|&id| id > 0)?;
     Some(Found {
         file_id: value("fileID").and_then(|id| id.parse().ok()).filter(|&id| id > 0),
@@ -255,6 +286,12 @@ mod tests {
         .unwrap();
         let found = offline(&archive).unwrap();
         assert_eq!((found.by, found.mod_id, found.file_id), (By::Meta, 4029, Some(21000)));
+        assert_eq!(for_another_game(&archive, "crimsondesert"), None);
+        assert_eq!(for_another_game(&archive, "witcher").as_deref(), Some("crimsondesert"));
+        assert_eq!(for_another_game(&dir.path().join("No notes.zip"), "witcher"), None);
+        let from_mo2 = dir.path().join("SkyUI.7z");
+        std::fs::write(dir.path().join("SkyUI.7z.meta"), "[General]\ngameName=SkyrimSE\nmodID=12604\n").unwrap();
+        assert_eq!(for_another_game(&from_mo2, "skyrimspecialedition"), None);
         assert_eq!((found.mod_name.as_deref(), found.file_version.as_deref()), (Some("Outfit Manager"), Some("0.8.4")));
         // (a Nexus file name beside notes: its own name and version as Nexus wrote them, the rest from the notes)
         let archive = dir.path().join("Smaller Crosshair 719 1.2 2026-11-13T13-56Z yz2XUgbgZ.zip");

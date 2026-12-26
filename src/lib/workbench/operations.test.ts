@@ -129,6 +129,19 @@ describe('Operations (progressService.ts)', () => {
     expect(operations.all).toEqual([]);
   });
 
+  it('takes one that an earlier run left as paused', async () => {
+    const { notifications, operations } = made();
+    const [again, cancel] = [vi.fn(), vi.fn()];
+    operations.left(options({ again, cancel }), '3 of 4 GB', 0.75);
+    operations.left(options(), '0 of 4 GB', 0); // (there already)
+    expect(notifications.all.map((n) => n.message)).toEqual(["Paused: Downloading 'Alpha' (3 of 4 GB)"]);
+    expect([operations.runs('download:1'), operations.anyPaused]).toEqual([false, true]);
+    operations.on('lib/Alba', { fileId: 70 })?.resume?.();
+    expect(again).toHaveBeenCalledOnce();
+    press(notifications, 'Cancel');
+    expect([cancel.mock.calls.length, operations.all]).toEqual([1, []]);
+  });
+
   it('tells a step of other work there, and leaves its failure to it', async () => {
     const { notifications, operations, said } = made();
     const w = work();

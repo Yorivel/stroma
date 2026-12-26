@@ -262,70 +262,69 @@
     onwheel={wheel}
     {@attach scrollbar({ horizontal: true, size: 3, top: true, shadow: false })}
   >
-    <div
-      class="tabs-container"
-      role="tablist"
-      aria-label={pane ? 'Active View Switcher' : 'Open editors'}
-      {@attach contextmenu(tabMenu)}
-    >
-      {#each shown as t, i (t.id)}
-        <div
-          class={['tab', { active: t.id === active, 'has-icon': !!t.icon || t.logo, pane, dirty: t.dirty }]}
-          role="tab"
-          data-id={t.id}
-          data-view-id={dropPart ? t.id : undefined}
-          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
-          tabindex={t.id === active || (!active && i === 0) ? 0 : -1}
-          aria-selected={t.id === active}
-          aria-label={[t.label, t.description].filter(Boolean).join(', ')}
-          onmousedown={(e) => mousedown(e, t.id)}
-          onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
-          ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
-          onkeydown={(e) => keydown(e, i)}
-          {@attach takesDrops({ over: () => opensRested(t.id), drop: () => {} })}
-          {@attach hover({ text: tabTip(t) })}
-        >
-          {#if dropEdge(t.id, i)}<span class={[`drop-line ${dropEdge(t.id, i)}`, { first: i === 0 }]} data-drop-line
-            ></span>{/if}
-          <span class="tab-fill"></span>
-          <span class="tab-connected-edge"></span>
-          <span class="tab-divider"></span>
-          {#if t.logo}<span class="icon logo"><Logo /></span>
-          {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
-          <span class={['label', { preview: t.preview }]}>{t.label}</span>
-          {#if t.description}<span class="label-description">{t.description}</span>{/if}
-          {#if !pane}
-            <span class="tab-actions">
-              <button
-                class="icon-button small"
-                tabindex="-1"
-                aria-label="Close {t.label}"
-                {@attach hover({ text: closeTip })}
-                onclick={() => close(t.id)}
-              >
-                <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
-                {#if t.dirty}<span class="codicon codicon-circle-filled"></span>{/if}
-              </button>
-            </span>
-          {/if}
-        </div>
-      {/each}
-      {#if folded.length}
-        <div
-          class="tab pane more"
-          role="tab"
-          tabindex="-1"
-          aria-selected="false"
-          aria-label="Additional Views"
-          aria-haspopup="menu"
-          {@attach hover({ text: 'Additional Views' })}
-          onclick={openMore}
-          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMore(e as never))}
-        >
-          <span class="tab-fill"></span>
-          <span class="icon codicon codicon-more"></span>
-        </div>
-      {/if}
+    <div class="tabs-container" {@attach contextmenu(tabMenu)}>
+      <!-- (New Tab, beside them in the strip, is a button and no tab) -->
+      <div class="tablist" role="tablist" aria-label={pane ? 'Active View Switcher' : 'Open editors'}>
+        {#each shown as t, i (t.id)}
+          <div
+            class={['tab', { active: t.id === active, 'has-icon': !!t.icon || t.logo, pane, dirty: t.dirty }]}
+            role="tab"
+            data-id={t.id}
+            data-view-id={dropPart ? t.id : undefined}
+            onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
+            tabindex={t.id === active || (!active && i === 0) ? 0 : -1}
+            aria-selected={t.id === active}
+            aria-label={[t.label, t.description].filter(Boolean).join(', ')}
+            onmousedown={(e) => mousedown(e, t.id)}
+            onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
+            ondblclick={(e) =>
+              !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
+            onkeydown={(e) => keydown(e, i)}
+            {@attach takesDrops({ over: () => opensRested(t.id), drop: () => {} })}
+            {@attach hover({ text: tabTip(t) })}
+          >
+            {#if dropEdge(t.id, i)}<span class={[`drop-line ${dropEdge(t.id, i)}`, { first: i === 0 }]} data-drop-line
+              ></span>{/if}
+            <span class="tab-fill"></span>
+            <span class="tab-connected-edge"></span>
+            <span class="tab-divider"></span>
+            {#if t.logo}<span class="icon logo"><Logo /></span>
+            {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
+            <span class={['label', { preview: t.preview }]}>{t.label}</span>
+            {#if t.description}<span class="label-description">{t.description}</span>{/if}
+            {#if !pane}
+              <span class="tab-actions">
+                <button
+                  class="icon-button small"
+                  tabindex="-1"
+                  aria-label="Close {t.label}"
+                  {@attach hover({ text: closeTip })}
+                  onclick={() => close(t.id)}
+                >
+                  <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
+                  {#if t.dirty}<span class="codicon codicon-circle-filled"></span>{/if}
+                </button>
+              </span>
+            {/if}
+          </div>
+        {/each}
+        {#if folded.length}
+          <div
+            class="tab pane more"
+            role="tab"
+            tabindex="-1"
+            aria-selected="false"
+            aria-label="Additional Views"
+            aria-haspopup="menu"
+            {@attach hover({ text: 'Additional Views' })}
+            onclick={openMore}
+            onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMore(e as never))}
+          >
+            <span class="tab-fill"></span>
+            <span class="icon codicon codicon-more"></span>
+          </div>
+        {/if}
+      </div>
       {#if onnew}
         {const keys = $derived(keyOf('new-tab'))}
         <button
@@ -402,6 +401,9 @@
     display: flex;
     width: max-content;
   }
+  .tablist {
+    display: contents;
+  }
   /* A tab (tabs.css:78-97, multieditortabscontrol.css:370). */
   .tab {
     position: relative;
@@ -441,7 +443,7 @@
   .drop-line.after {
     right: -1px;
   }
-  .tab:last-child > .drop-line.after {
+  .tablist:last-child > .tab:last-child > .drop-line.after {
     right: 0;
   }
   /* An editor tab's (multieditortabscontrol.css:600-625, Modern UI tabs.css:837-845; measured live): the tab's full
@@ -462,7 +464,7 @@
   .tab:not(.pane) > .drop-line.after {
     right: 1px;
   }
-  .tab:not(.pane):last-child > .drop-line.after {
+  .tablist:last-child > .tab:not(.pane):last-child > .drop-line.after {
     right: -2px;
   }
   .title.dropping {
@@ -473,7 +475,8 @@
     padding: 0 16px;
     color: var(--pane-tab-fg);
   }
-  .tab:last-child {
+  .tablist:last-child > .tab:last-child,
+  .tab.new {
     margin-right: 8px; /* (room for the right shoulder) */
   }
   /* "Additional Views" (paneCompositePart.css .action-item.icon, measured live 1.146): 28 x 32, the 16 px glyph in

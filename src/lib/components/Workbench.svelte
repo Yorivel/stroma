@@ -329,12 +329,21 @@
 
   /** How many calls failed so far (closing stays for a failure's message: {@link editsEnded}). */
   let callsFailed = 0;
+  /** The user said no to deleting for good what the Recycle Bin refused: nothing is left to tell (fileActions.ts). */
+  class Declined {
+    #why: string;
+    constructor(why: string) {
+      this.#why = why;
+    }
+    toString = () => this.#why;
+  }
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     if (AFTER_EDITS.has(command)) await edits();
     try {
       return await core<T>(command, args);
     } catch (e) {
+      if (e instanceof Declined) return null;
       callsFailed++;
       // (the core logs what fails, with more of why)
       notify('error', String(e), '', { label: 'Show Output', run: () => void openView('output') });
@@ -351,11 +360,12 @@
       return answer;
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
-      if (
-        await invoke<boolean>('delete_for_good', { message: String(e), saves: SAVES.has(command) }).catch(() => false)
-      )
-        return core<T>(command, args);
-      throw e;
+      const sure = await invoke<boolean | null>('delete_for_good', {
+        message: String(e),
+        saves: SAVES.has(command),
+      }).catch(() => null);
+      if (sure) return core<T>(command, args);
+      throw sure === false ? new Declined(String(e)) : e;
     }
   }
   /** The commands that use what the edits leave: they wait for those at work ({@link edits}). */
@@ -2351,6 +2361,20 @@
       }),
     ),
   );
+  /** What an earlier run left is looked for once, as soon as the games are read: what a game or a tool changed in its
+   *  plugin list while Stroma was closed, and downloads that were cut off. */
+  let lookedBack = false;
+  $effect(() => {
+    if (lookedBack || !games.length) return;
+    lookedBack = true;
+    void untrack(() => call<[string, RunPlugins][]>('plugins_left')).then(async (left) => {
+      for (const [game, plugins] of left ?? []) {
+        const name = games.find((g) => g.id === game)?.name ?? game;
+        await takeOverPlugins(game, `While Stroma was closed, ${name} or a tool`, plugins);
+      }
+    });
+    void untrack(() => downloads.showLeft(games));
+  });
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(

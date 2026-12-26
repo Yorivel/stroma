@@ -217,6 +217,55 @@ pub async fn download_nxm(
     }
 }
 
+/// A download an earlier run of Stroma left unfinished: paused, or cut off with it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftDownload {
+    game: String,
+    /// The game's name on Nexus Mods.
+    domain: String,
+    mod_id: u64,
+    file_id: u64,
+    /// The file's name there.
+    name: Option<String>,
+    /// The bytes that came, and those of the whole file.
+    have: u64,
+    size: Option<u64>,
+}
+
+/// The downloads earlier runs left unfinished, in every game's downloads: paused from here on (`cancel_task` with
+/// `download:<game>:<file id>` lets go of one).
+#[tauri::command(async)]
+pub fn unfinished_downloads(state: State) -> Answer<Vec<LeftDownload>> {
+    let data = answer(state.user_data())?;
+    let mut left = Vec::new();
+    for managed in crate::games::all(data) {
+        let Some(domain) = managed.nexus_domain() else { continue };
+        let found = crate::nexus::download::unfinished(&managed.downloads_dir(data).0, domain).unwrap_or_else(|e| {
+            log::warn!("{}: its unfinished downloads can't be read: {e}", managed.name);
+            Vec::new()
+        });
+        for one in found {
+            let id = format!("download:{}:{}", managed.id, one.file_id);
+            if Cancellable::any(&id) {
+                continue; // (it is on its way)
+            }
+            log::info!("{}: file {} is downloaded in part ({} bytes)", managed.name, one.file_id, one.have);
+            backups::left(&id, one.part);
+            left.push(LeftDownload {
+                game: managed.id.to_string(),
+                domain: domain.to_owned(),
+                mod_id: one.mod_id,
+                file_id: one.file_id,
+                name: one.name,
+                have: one.have,
+                size: one.size,
+            });
+        }
+    }
+    Ok(left)
+}
+
 /// Whether Steam updated a game since Stroma last saw it (M6, #11; `games/update.rs`): the mods that replace files the
 /// update changed or removed, told once per update and logged file by file. None: the same build as last time, the
 /// first build seen, or no Steam record to compare (logged).
