@@ -220,6 +220,11 @@ impl<'a> Editor<'a> {
         }
     }
 
+    /// Whether there is a record with this key.
+    pub fn has(&self, key: u64) -> bool {
+        self.parts.iter().any(|part| part.keys.contains_key(&key))
+    }
+
     /// The changed parts.
     ///
     /// # Errors

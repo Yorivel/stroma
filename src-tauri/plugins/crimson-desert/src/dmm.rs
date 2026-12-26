@@ -36,7 +36,7 @@ use stroma_game_api::{
     are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Result,
 };
 
-use crate::partial::{self, Json};
+use crate::partial;
 use crate::prebuilt;
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
@@ -321,7 +321,7 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
     let is_patch = |p: &Path| {
         ext(p) == "json"
             && std::fs::read(p)
-                .is_ok_and(|b| partial::read_json(&b).is_some_and(|json| partial::kind_of(&json) != Json::Other))
+                .is_ok_and(|b| partial::read_json(&b).is_some_and(|json| partial::changed(&json).is_some()))
     };
     let goes = |p: &Path| {
         let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());

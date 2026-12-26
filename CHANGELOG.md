@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Crimson Desert: a mod whose `.json` file has changes to the game's tables beside changes to other files' bytes, or an empty list of those, only got the second kind, and nothing said so. Both are made now (dye and weapon packs had this)
+- Crimson Desert: when a mod's new item can't be added, its other changes no longer put that item into shops, recipes or enemies' hands, where the game would look for something that isn't there. The launch says which item it is about
+- Crimson Desert: more mods can add their items: names given in parts (`item_name.index`) are understood
+
 ## [0.52.0] - 2026-12-26
 
 ### Added
