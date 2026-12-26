@@ -42,7 +42,7 @@ pub enum Placement {
 /// Every notice "Don't Show Again" (or a dialog's "Don't ask again") can hide: the libraries' places in the order
 /// [`check`] reports them, then the dialogs'. Its id, and its title where the Settings page lists dismissed notices
 /// (Settings.toml's note lists the ids too).
-pub const NOTICES: [NoticeInfo; 12] = [
+pub const NOTICES: [NoticeInfo; 13] = [
     NoticeInfo { id: "drive-root", title: "A library that is a whole drive" },
     NoticeInfo { id: "user-folder", title: "A library that is a personal folder" },
     NoticeInfo { id: "program-files", title: "A library in Program Files" },
@@ -56,6 +56,7 @@ pub const NOTICES: [NoticeInfo; 12] = [
     NoticeInfo { id: "own-folder", title: "A library in a folder of your own" },
     // (the dialogs')
     NoticeInfo { id: MODS_OUTSIDE_NOTICE, title: "Turning on Mods Outside Stroma" },
+    NoticeInfo { id: "steam-options", title: "A game whose Launch Options in Steam need setting up" },
 ];
 
 /// The warning Turning on Mods Outside Stroma shows (#75): online games.

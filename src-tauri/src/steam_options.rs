@@ -10,7 +10,8 @@
 //! there already nothing is touched. What Stroma added is noted, so that taking it out leaves the user's own.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use winreg::enums::HKEY_CURRENT_USER;
@@ -28,9 +29,11 @@ const KEY: &str = r"Software\Valve\Steam";
 /// The keys down to the apps in `localconfig.vdf`, and the one in each app's.
 const APPS: [&str; 5] = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"];
 const OPTIONS: &str = "LaunchOptions";
-/// How long Steam may take to close (it saves to its cloud first), and to be signed in again.
+/// How long Steam may take to close (it saves to its cloud first), and to be there again.
 const CLOSES: Duration = Duration::from_mins(1);
-const SIGNS_IN: Duration = Duration::from_mins(1);
+const COMES_BACK: Duration = Duration::from_mins(1);
+/// How long one that takes longer is still waited for, to start it again.
+const CLOSES_LATE: Duration = Duration::from_mins(15);
 /// A Steam id is an account's number and this.
 const ID_BASE: u64 = 76_561_197_960_265_728;
 
@@ -242,7 +245,38 @@ impl Steam {
     }
 }
 
-/// The signed-in account, as a running Steam notes it.
+/// Whether Steam is being restarted: no game can be started then ([`is_restarting`]).
+static RESTARTING: AtomicBool = AtomicBool::new(false);
+
+/// Whether Stroma restarts Steam at the moment.
+pub fn is_restarting() -> bool {
+    RESTARTING.load(Ordering::SeqCst)
+}
+
+/// While it is there, [`is_restarting`].
+struct Restart;
+
+impl Restart {
+    fn begin() -> Result<Self> {
+        if RESTARTING.swap(true, Ordering::SeqCst) {
+            return Err(Error::refused("Steam", "Launch Options", "Steam is restarting already"));
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Restart {
+    fn drop(&mut self) {
+        RESTARTING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// When `file` was last written; None while it can't be asked.
+fn written(file: &Path) -> Option<SystemTime> {
+    std::fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+/// The signed-in account, or the last one: Steam's note of it stays when it closes.
 fn signed_in() -> Option<u32> {
     let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(format!(r"{KEY}\ActiveProcess")).ok()?;
     key.get_value::<u32, _>("ActiveUser").ok().filter(|&account| account != 0)
@@ -332,10 +366,20 @@ impl Closed {
                 Ok(Self(None))
             };
         };
+        if let Some(reason) = busy() {
+            return Err(Error::refused("Steam", "Launch Options", reason));
+        }
         log::info!("steam: closed for its Launch Options");
         std::process::Command::new(&exe).arg("-shutdown").spawn().map_err(io("start", &exe))?;
         if !process.wait(CLOSES) {
-            let reason = "it didn't close, so nothing was changed. Is it asking something?";
+            // (it was asked to, and may yet)
+            std::thread::spawn(move || {
+                if process.wait(CLOSES_LATE) {
+                    drop(Self(Some(exe)));
+                }
+            });
+            let reason = "it takes long to close, so nothing was changed. Is it asking something? Once it has closed, \
+                          Stroma starts it again";
             return Err(Error::refused("Steam", "Launch Options", reason));
         }
         Ok(Self(Some(exe)))
@@ -392,13 +436,19 @@ fn apply(data: &UserData, steam: &Steam, of: &[(u32, Needs)], change: Change) ->
     if make(&mut added)?.1.is_none() {
         return if notes.is_file() { added.write(&notes).map(|()| false) } else { Ok(false) };
     }
-    if let Some(reason) = busy() {
-        return Err(Error::refused("Steam", "Launch Options", reason));
+    let _restart = Restart::begin()?;
+    if !crate::running::list().is_empty() {
+        return Err(Error::refused(
+            "Steam",
+            "Launch Options",
+            "a game is running. Close it first, as Steam has to restart",
+        ));
     }
     let closed = Closed::close(&steam.folder)?;
     // (and as Steam left it: it may have written down more)
     let mut added = Added::read_to_change(&notes)?;
     let (text, new) = make(&mut added)?;
+    let should = new.clone().unwrap_or_else(|| text.clone());
     if let Some(new) = new {
         write_atomic(
             &data.user().join(format!("Steam's localconfig before ({}).vdf", steam.account)),
@@ -410,15 +460,23 @@ fn apply(data: &UserData, steam: &Steam, of: &[(u32, Needs)], change: Change) ->
             of.iter().map(|(id, _)| id).collect::<Vec<_>>()
         );
     }
+    let before = Added::read_to_change(&notes)?;
     added.write(&notes)?;
     if closed.0.is_some() {
+        let ours = written(&file);
         drop(closed);
+        // (it writes the file once it is signed in and has read it. Its note of who is signed in stays when it closes, so
+        // that doesn't tell)
         let since = Instant::now();
-        while signed_in().is_none() && since.elapsed() < SIGNS_IN {
+        while written(&file) == ours && since.elapsed() < COMES_BACK {
             std::thread::sleep(Duration::from_millis(500));
         }
         // (Steam keeps its settings on its servers too: it may have brought the old ones back)
-        if make(&mut added)?.1.is_some() {
+        let now = std::fs::read_to_string(&file).map_err(io("read", &file))?;
+        if !of.iter().all(|(id, _)| Steam::options(&now, *id) == Steam::options(&should, *id)) {
+            if change == Change::TakeOut {
+                before.write(&notes)?; // (it is Stroma's still)
+            }
             let reason = "Steam put its own back. Set them by hand, in the game's properties in Steam";
             return Err(Error::refused("Steam", "Launch Options", reason));
         }
@@ -558,6 +616,7 @@ mod tests {
         let (before, of) = (options(), [(app, Needs::Arguments(words(&["-stroma-test"])))]);
         for change in [Change::SetUp, Change::TakeOut] {
             let start = Instant::now();
+            // (Steam wrote the file last: what it holds is what Steam has)
             println!(
                 "{change:?}: {:?} after {:?}, now {:?}",
                 apply(&data, &steam, &of, change),

@@ -67,7 +67,7 @@ pub fn run(data: Option<&UserData>) -> bool {
         Some(_) => Extra::Nothing,
         None => return false,
     };
-    if !take_out_of_steam(data, &in_steam) {
+    if !take_out_of_steam(0, data, &in_steam) {
         return false;
     }
     remove_folder_dlls(data);
@@ -82,8 +82,9 @@ pub fn run(data: Option<&UserData>) -> bool {
     true
 }
 
-/// Offers to take what Stroma put into the Launch Options of `games` out of Steam; false when the user cancelled.
-fn take_out_of_steam(data: &UserData, games: &[ManagedGame]) -> bool {
+/// Offers to take what Stroma put into the Launch Options of `games` out of Steam, as they leave Stroma or it goes; false when
+/// the user cancelled. `hwnd`: the window it asks over.
+pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) -> bool {
     if games.is_empty() {
         return true;
     }
@@ -94,7 +95,7 @@ fn take_out_of_steam(data: &UserData, games: &[ManagedGame]) -> bool {
         ""
     };
     let chosen = desktop::ask(
-        0,
+        hwnd,
         DialogKind::Info,
         "Take Stroma out of Steam too?",
         &format!(
@@ -108,7 +109,7 @@ fn take_out_of_steam(data: &UserData, games: &[ManagedGame]) -> bool {
         Some(0) => {
             if let Err(e) = crate::steam_options::change(data, games, crate::steam_options::Change::TakeOut) {
                 desktop::tell(
-                    0,
+                    hwnd,
                     DialogKind::Warning,
                     "Stroma is still in Steam's Launch Options.",
                     &format!("{e}.\n\nTake it out by hand: in Steam, right-click {names}, Properties, General."),
@@ -121,28 +122,26 @@ fn take_out_of_steam(data: &UserData, games: &[ManagedGame]) -> bool {
     }
 }
 
-/// The games besides `known` that Steam starts through Stroma (`steam_start.rs`; another account's, or not written down by
-/// Steam yet): without it, it can't start them until the user takes the line out.
+/// The games Steam starts through Stroma (`steam_start.rs`) besides what is `known` of them, the signed-in account's line
+/// (another account's, or not written down by Steam yet): without it, it can't start them until the user takes the line out.
 fn through_stroma(data: &UserData, known: &[ManagedGame]) -> String {
     let steam = crate::games::steam::steam_folder();
     let has_line = |game: &ManagedGame| {
         let options = steam.as_deref().zip(game.steam_app_id());
         let options = options.map_or_default(|(steam, id)| crate::games::steam::launch_options(steam, id));
         // (switched on: Steam may not have written the line down yet)
-        game.is_through_steam()
-            && (game.outside() == Outside::On || options.iter().any(|o| crate::steam_start::is_through_stroma(o)))
+        let lines = options.iter().filter(|o| crate::steam_start::is_through_stroma(o)).count();
+        let is_known = known.iter().any(|k| k.id == game.id);
+        game.is_through_steam() && if is_known { lines > 1 } else { lines > 0 || game.outside() == Outside::On }
     };
-    let names: Vec<String> = crate::games::all(data)
-        .iter()
-        .filter(|g| has_line(g) && !known.iter().any(|k| k.id == g.id))
-        .map(|g| g.name.to_string())
-        .collect();
+    let names: Vec<String> =
+        crate::games::all(data).iter().filter(|g| has_line(g)).map(|g| g.name.to_string()).collect();
     if names.is_empty() {
         return String::new();
     }
     format!(
         "\n\nIn Steam, take Stroma's line out of the Launch Options of {} (right-click it, Properties, General): with it, \
-         Steam can't start it once Stroma is gone.",
+         Steam can't start it once Stroma is gone. Each account in Steam has its own.",
         names.join(" and ")
     )
 }

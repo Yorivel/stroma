@@ -8,7 +8,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **On `main`, not released yet:** The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
-- **Next:** one restart of the real Steam, which needs the user's word first; `/code-review`; the update tests; then 0.54.0.
+- **TESTED on the real Steam** (12-26, two restarts, with the user's word): it closes, starts and signs in again, and an option set and taken
+  out left every other one as it was. **Not yet shown:** that a set option is still there after Steam has signed in; the first version looked
+  too early. Stroma waits for Steam's own write to the file now. Another restart needs the user's word again.
+- `/code-review` over all since 0.53.0: 13 findings, all fixed.
+- **Next:** that one more look at the real Steam; the update tests; then 0.54.0.
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
   has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.

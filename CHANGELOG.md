@@ -7,9 +7,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
-- Cyberpunk 2077: REDmods are loaded (#95). Stroma runs the game's own REDmod tool for the ones that are on, in the order of the mod list (the lowest wins), and starts the game with them. It takes up to half a minute after a change to them and nothing after that, and writes nothing into the game's folder. A REDmod the tool can't use is left out and named with the reason, and the others are loaded. Needed is the free "REDmod" DLC; REDmods with scripts also need "REDmod 2.5 Deploy Fix" from Nexus Mods, as the game's own scripts for them are broken since version 2.5
+- Cyberpunk 2077: REDmods are loaded (#95). Stroma runs the game's own REDmod tool for the ones that are on, in the order of the mod list (the lowest wins, and *Always Win Over* counts first), and starts the game with them. It takes up to half a minute after a change to them and nothing after that, and writes nothing into the game's folder. A REDmod the tool can't use is left out and named with the reason, and the others are loaded. Needed is the free "REDmod" DLC; REDmods with scripts also need "REDmod 2.5 Deploy Fix" from Nexus Mods, as the game's own scripts for them are broken since version 2.5
 
-- **Set Up in Steam** puts what a game's mods need into its Launch Options in Steam, so nothing has to be copied: Stroma's line for Skyrim, and `-modded` for Cyberpunk 2077 once it has REDmods. Steam restarts for it, after a question and never while a game runs or updates. What is in there already stays, and when all of it is there nothing is touched. **Take Out of Steam** undoes it, and the uninstaller offers it too. Doing it by hand is still possible
+- **Set Up in Steam** puts what a game's mods need into its Launch Options in Steam, so nothing has to be copied: Stroma's line for Skyrim, and `-modded` for Cyberpunk 2077 once it has REDmods. Steam restarts for it, after a question and never while a game runs or updates. What is in there already stays, and when all of it is there nothing is touched. **Take Out of Steam** undoes it, and removing the game from Stroma or uninstalling it offers it too. Doing it by hand is still possible
 
 ### Fixed
 

@@ -195,6 +195,9 @@ impl Launching {
     pub fn new(managed: &ManagedGame, app_id: u32) -> Result<Self> {
         let mut games = games();
         let game = managed.id.to_string();
+        if crate::steam_options::is_restarting() {
+            return Err(Error::refused("Game", managed.name.as_str(), "Steam is restarting: try again when it's back"));
+        }
         if let Some(busy) = busy_in(&games, &game, managed.name.as_str()) {
             return Err(Error::refused("Game", managed.name.as_str(), format!("{busy} already")));
         }

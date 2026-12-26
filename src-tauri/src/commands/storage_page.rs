@@ -122,6 +122,18 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .await
     .map_err(|e| e.to_string())?;
     let Some(choice) = asked else { return Ok(false) };
+    // (nothing could take it out later: only the games in Stroma are looked at)
+    let taken_out = tauri::async_runtime::spawn_blocking({
+        let (data, managed) = (data.clone(), managed.clone());
+        move || {
+            let steam = crate::steam_options::Steam::locate();
+            let is_ours = steam.is_some_and(|s| s.state(&data, &managed) == Some(crate::steam_options::State::Ours));
+            !is_ours || crate::uninstall::take_out_of_steam(hwnd, &data, std::slice::from_ref(&managed))
+        }
+    });
+    if !taken_out.await.map_err(|e| e.to_string())? {
+        return Ok(false);
+    }
     // (it may have been started while the question was open)
     let _going = answer(state.take_away(&managed))?;
     // (its lock file is in the folder: given up first)
