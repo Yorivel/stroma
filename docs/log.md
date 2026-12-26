@@ -3,14 +3,20 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, afternoon)
+## Where things stand (2026-12-26, evening)
 
-- **On `main`, not released: #100**, the Nexus Mods tab in pages (`Pager.svelte`, `pages.ts`; how it behaves: `VSCODE-PARITY.md`). TESTED live with 29,470 mods:
-  buttons, numbers, Go to Page, Page Up and Down, search, sizes, sources, order, another tab and back, a restart, during a scan, 242 px narrow, light and
-  high contrast. And the Mod view's tabs in the window's order (the user's wish).
-- **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Next: release 0.56.0, then #103 (what is a conflict after
-  merging: in the issue), #99, #98. Questions for them become issues.
-- **0.55.0 is released** (`main`, tag v0.55.0), nothing unpushed. In it, down to 0.54.0 below:
+- **0.56.0 is released** (`main`, tag v0.56.0): #100, the Nexus Mods tab in pages, and the Mod view's tabs in the window's order. TESTED before
+  publishing, on test data: the genuine 0.55.0 updated to the real release file, no file lost or changed.
+- **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
+- **Being built: #103**, Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`). Then #99, #98, #83.
+- **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
+  need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## Released before, and what wasn't tried of it
+
+- **#100**, TESTED live with 29,470 mods: buttons, numbers, Go to Page, Page Up and Down, search, sizes, sources, order, another tab and back, a
+  restart, during a scan, 242 px narrow, light and high contrast. `/code-review`: 6 findings, all fixed and tried.
+- **0.55.0** (tag v0.55.0). In it, down to 0.54.0 below:
 - **#101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
   (`workbench/modcard.svelte.ts`, `ModPlace.svelte`, `CardConflicts.svelte`; how it behaves: `VSCODE-PARITY.md`, "The Mod view").
 - **TESTED** in the running program on test data: from the mod list, Conflicts (view and tab), Explorer, Plugins, Downloads and the Nexus Mods tab; notes cut short
@@ -39,7 +45,6 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   Tried with a stand-in Steam: set up, take out, cancel, Steam putting its own back, removing the game with a cancel at each question.
   The uninstaller's question is the same one, not run.
 - **Before publishing, TESTED** on test data: the genuine 0.53.0 updated to the real release file. No file lost or changed.
-- **Not before the user says so:** #100, the Nexus Mods tab in pages, begun on the branch `feat/nexus-pages` (built, not tried in the program).
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
   has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.
