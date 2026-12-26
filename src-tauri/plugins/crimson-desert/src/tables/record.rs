@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use base64::Engine as _;
 use serde_json::{Map, Value};
 
 use crate::exe::run::Node;
@@ -38,7 +39,7 @@ type ByClass<T> = &'static [(&'static str, &'static [T])];
 
 /// DMM's names for fields that aren't the game's. Each was found by comparing a mod's values with the game's data: what
 /// Heroine of Pywel copies of Damiane's row, where Camp Happens goes on with a shop's numbers. "" stands for something
-/// the game's data doesn't have.
+/// the game's data doesn't have; `a.b[1]` for the second of the values the game has as `b` in its group `a`.
 const NAMES: ByClass<(&str, &str)> = &[
     (
         "CharacterInfo",
@@ -46,9 +47,13 @@ const NAMES: ByClass<(&str, &str)> = &[
             ("f36", "gender"),
             ("lookup22", "appearancename"),
             ("lookup25", "skeletonvariationname"),
+            // (the names Pack Leader gives are made of the character's key as the game's there)
+            ("name", "charactername"),
             ("oforiginskills", "characterinfooverridableflagsorigin.aliveskillinfolist"),
         ],
     ),
+    // (Useful Loot's 5756 chances are 0.3, 0.4 or 0.5 of the game's there, each pair alike)
+    ("CharacterEquipmentData", &[("p0", "deaddroppercent"), ("p1", "throwdroppercent")]),
     ("EquipInfo", &[("entries", "list")]),
     ("EquipInfoData", &[("etlhashes", "equiptypelist")]),
     (
@@ -78,6 +83,8 @@ const NAMES: ByClass<(&str, &str)> = &[
         &[
             ("disc", "dropresulttype"),
             ("type", ""),
+            ("dispatchtag", "dropresulttype"),
+            ("tag", ""),
             ("lookupa", "ownercondition"),
             ("lookupb", "playercondition"),
             ("lookupc", "gimmickcachedtargetcondition"),
@@ -88,9 +95,108 @@ const NAMES: ByClass<(&str, &str)> = &[
             ("rawf", "maxvalue"),
             ("rawg", "enchantlevel"),
             ("rawq", "keyraw"),
+            // (in a drop set of its own, DMM names the same twelve for where they are in the game's memory)
+            ("lookup4", "ownercondition"),
+            ("lookup6", "playercondition"),
+            ("lookup8", "gimmickcachedtargetcondition"),
+            ("raw12", "droptagnamehash"),
+            ("raw16", "percent"),
+            ("raw32", "subpercent"),
+            ("raw40", "minvalue"),
+            ("raw48", "maxvalue"),
+            ("raw56", "enchantlevel"),
+            ("rawat120", "keyraw"),
+        ],
+    ),
+    // (of the items Stormsteel Crystal copies, those it sets number 2 of to 8 have none there, all the others 8 already)
+    (
+        "ItemInfo",
+        &[
+            ("pushinventorytype0116", "itempushinventorycontentstype[0]"),
+            ("pushinventorytype2116", "itempushinventorycontentstype[2]"),
+        ],
+    ),
+    // (the game's own slips)
+    ("DockingChildData", &[("characterkey", "charcaterkey")]),
+    ("MultiChangeInfo", &[("completedescription", "compltedescription")]),
+    (
+        "EnchantStatData",
+        &[
+            ("maxstatlist", "maxstatlistdatadefinedregenerate"),
+            ("regenstatlist", "regenstatlistdatadefinedregenerate"),
+            ("statliststatic", "statlistdatadefinedstatic"),
+            ("statliststaticlevel", "statlistdatadefinedstaticlevel"),
+        ],
+    ),
+    // (36 sub-meshes in mods are the game's own, byte for byte, in this order and in no other)
+    (
+        "PartSubMeshDyeData",
+        &[
+            ("name", "submeshname"),
+            ("flaga", "dyeslotno[0]"),
+            ("flagb", "dyeslotno[1]"),
+            ("flagc", "dyeslotno[2]"),
+            ("texturea", "default.tag[0]"),
+            ("textureb", "default.tag[1]"),
+            ("texturec", "default.tag[2]"),
+            ("flagd", "default.usedyegrime[0]"),
+            ("flage", "default.usedyegrime[1]"),
+            ("flagf", "default.usedyegrime[2]"),
+            ("usedyegrime3", "default.usedyegrime[3]"),
+            ("usedyegrime4", "default.usedyegrime[4]"),
+            ("usedyegrime5", "default.usedyegrime[5]"),
+            ("usedyegrime6", "default.usedyegrime[6]"),
+            ("usedyegrime7", "default.usedyegrime[7]"),
+            ("usedyegrime8", "default.usedyegrime[8]"),
+            ("usedyegrime9", "default.usedyegrime[9]"),
+            ("usedyegrime10", "default.usedyegrime[10]"),
+            ("usedyegrime11", "default.usedyegrime[11]"),
+            ("flagg112", "default.modelpropertyindex"),
+            ("modelpropertylist", "modelpropertydyeinfolist"),
         ],
     ),
 ];
+
+/// What each record has that a mod doesn't have to give: Stroma sets it.
+const OWN: &[&str] = &["_key", "_staticInfoIndex"];
+
+/// How many items of a list a new one is tried in the form of.
+const FORMS: usize = 64;
+
+/// Groups DMM makes of a class's own fields, which the game doesn't have: what is in one is beside it there. (A price's
+/// has the name of a field in it.)
+const GROUPS: ByClass<&str> = &[("DropInfoData", &["payload", "variant"]), ("PriceFloor", &["price"])];
+
+/// What DMM gives as bytes, what it knows no form of: how an item is used, from where that depends on its kind. (Pack
+/// Leader's 20 are the game's own but for the key of the drop.)
+const RAW: (&str, &str) = ("ItemUseInfo", "_variant_tail_b64");
+
+fn is_raw(field: &Field) -> bool {
+    field.class == RAW.0 && field.name == "_itemUseInfoData"
+}
+
+/// `text` as the bytes it stands for.
+fn decoded(text: &str) -> Result<Vec<u8>, Why> {
+    base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("its bytes: {e}"))
+}
+
+/// The bytes a condition was given as (`{"kind": "raw", "raw_b64": …}`), as the game has them: it says first that there is
+/// one. (Collector's Second Chance's have the codes and places the game's own conditions of the same words have.)
+/// Whether they fit is seen when the record is read with them, as what comes after them moves.
+fn condition(values: &Map<String, Value>, field: Option<&Field>) -> Option<Result<Vec<u8>, Why>> {
+    let text = values.get("raw_b64")?.as_str()?;
+    let is_one = field.is_some_and(|f| f.name == "_gameCondition") && values["kind"] == "raw" && values.len() == 2;
+    is_one.then(|| decoded(text).map(|bytes| [&[1][..], &bytes].concat()))
+}
+
+/// Whether `name` only says that another value of `given` is there (`has_game_condition` beside `game_condition`).
+pub fn says_there(name: &str, value: &Value, given: &Map<String, Value>) -> bool {
+    let other = name.strip_prefix("has_").and_then(|other| given.get(other));
+    other.is_some_and(|other| value.as_u64() == Some(u64::from(!other.is_null() && other.as_u64() != Some(0))))
+}
+
+/// What DMM calls the only value without a name among a class's fields.
+const UNNAMED: ByClass<&str> = &[("PriceFloor", &["key"]), ("DropInfoData", &["lookup", "body"])];
 
 /// What the names mean in mods DMM's newer builder made, which calls a character's charts and skeleton differently;
 /// the first two, the older one doesn't have.
@@ -114,8 +220,20 @@ const DOUBTFUL: &[&str] = &[
     "uiiconpath",
 ];
 
-/// What DMM calls values the game has no names for, in the order the game has them.
-const NAMELESS: &[&[&str]] = &[&["category", "index", "default"], &["skill", "value"], &["key"], &["body"]];
+/// What DMM calls values the game has no names for, in the order the game has them. "" isn't given: it stays as it is
+/// (whether the three times are there).
+const NAMELESS: &[&[&str]] = &[
+    &["category", "index", "default"],
+    &["skill", "value"],
+    &["skill", "level"],
+    &["buff", "level"],
+    &["stat", "change_mb"],
+    &["key"],
+    &["body"],
+    &["lookup"],
+    &["a", "b", "c"],
+    &["", "a", "b", "c"],
+];
 
 /// A name in the form names are compared in: DMM writes `prefab_data_list` for the game's `_prefabDataList`.
 fn plain(name: &str) -> String {
@@ -279,6 +397,14 @@ fn list<'a>(shape: &'a [Part], record: &[u8]) -> Option<List<'a>> {
     list(inner, record).filter(|l| !l.optional).map(|l| List { optional: true, ..l })
 }
 
+/// What is in `shape` when it is a group that may be missing, and is there: a byte says so.
+fn optional<'a>(shape: &'a [Part], record: &[u8]) -> Option<&'a [Part]> {
+    match shape {
+        [there, group] if there.number(1, record) == Some(1) && !group.single() => Some(&group.parts),
+        _ => None,
+    }
+}
+
 /// Whether something is in `shape`, so that an empty one can take its form from it.
 pub fn filled(shape: &[Part], record: &[u8]) -> bool {
     list(shape, record).map_or(shape.len() > 1, |list| !list.items.is_empty())
@@ -290,6 +416,9 @@ pub fn filled(shape: &[Part], record: &[u8]) -> bool {
 /// It doesn't fit that form.
 pub fn write(value: &Value, shape: &[Part], record: &[u8], field: Option<&Field>, like: Like) -> Result<Vec<u8>, Why> {
     if let [only] = shape {
+        if let Some(bytes) = value.as_object().and_then(|values| condition(values, field)) {
+            return bytes;
+        }
         if !only.single() {
             return write(value, &only.parts, record, only.field.as_ref().or(field), like);
         }
@@ -299,6 +428,8 @@ pub fn write(value: &Value, shape: &[Part], record: &[u8], field: Option<&Field>
     let all_single = shape.iter().all(Part::single);
     match value {
         Value::Null if shape.len() < 3 && shape[0].number(1, record).is_some() => Ok(vec![0]),
+        // (what may be missing, a condition say, and is here in the record its form is from)
+        Value::Number(none) if none.as_i64() == Some(0) && optional(shape, record).is_some() => Ok(vec![0]),
         Value::Null if all_single => Ok(vec![0; size]),
         Value::Null => Err(format!("{named} can't be nothing")),
         Value::Bool(on) => write(&Value::from(u8::from(*on)), shape, record, field, like),
@@ -323,7 +454,12 @@ pub fn write(value: &Value, shape: &[Part], record: &[u8], field: Option<&Field>
                 [_, text] => text.single() && len == Some(text.len()),
                 _ => false,
             };
-            if is_text {
+            if field.is_some_and(is_raw) {
+                let bytes = decoded(text)?;
+                // (that they are laid out alike is seen when the record is read with them)
+                let fits = bytes.len() == size;
+                fits.then_some(bytes).ok_or_else(|| format!("{named} has {size} bytes in this version of the game"))
+            } else if is_text {
                 Ok([&count(text.len())?[..], text.as_bytes()].concat())
             } else {
                 Err(format!("{named} isn't a text"))
@@ -338,8 +474,22 @@ pub fn write(value: &Value, shape: &[Part], record: &[u8], field: Option<&Field>
                 .map(|all| all.concat())
                 .ok_or_else(|| format!("{named} takes {size} bytes of numbers"))
         }
+        // (always as many: four names a thing is found by)
+        Value::Array(values)
+            if values.len() == shape.len()
+                && shape.iter().all(|p| p.field.is_none() && p.single() && p.len() == shape[0].len())
+                && list(shape, record).is_none() =>
+        {
+            let all = values.iter().zip(shape);
+            all.map(|(v, p)| write(v, std::slice::from_ref(p), record, field, like))
+                .collect::<Result<Vec<_>, _>>()
+                .map(|all| all.concat())
+        }
         Value::Array(values) => write_list(values, &[], shape, record, field, like),
-        Value::Object(values) => write_object(values, shape, record, field, like),
+        Value::Object(values) => match condition(values, field) {
+            Some(bytes) => bytes,
+            None => write_object(values, shape, record, field, like),
+        },
     }
 }
 
@@ -382,17 +532,18 @@ fn write_list(
     let mut bytes = if own.optional { vec![1] } else { Vec::new() };
     bytes.extend(count(before.len() + values.len())?);
     bytes.extend(before.concat());
-    let mut write_all = |item: &[Part], record: &[u8]| {
-        values.iter().try_for_each(|value| write(value, item, record, field, like).map(|b| bytes.extend(b)))
+    let empty = own.items.is_empty().then(|| field.and_then(like)).flatten();
+    let (items, record) = match &empty {
+        Some((shape, record)) => (list(shape, record).map_or_else(Vec::new, |l| l.items), &record[..]),
+        None => (own.items, record),
     };
-    if let Some(first) = own.items.first() {
-        write_all(first, record)?;
-    } else if !values.is_empty() {
-        let (shape, record) = field
-            .and_then(like)
-            .ok_or_else(|| format!("what an item of {named} is made of isn't known: the game has none"))?;
-        let item = list(&shape, &record).and_then(|l| l.items.first().copied());
-        write_all(item.ok_or_else(|| format!("{named} isn't a list"))?, &record)?;
+    for value in values {
+        // (which form an item has depends on its kind, as a drop's: the first it fits is one of its kind; what is wrong
+        // with it is said for the first of all)
+        let mut tried = items.iter().take(FORMS).map(|item| write(value, item, record, field, like));
+        let first =
+            tried.next().ok_or_else(|| format!("what an item of {named} is made of isn't known: the game has none"))?;
+        bytes.extend(first.or_else(|why| tried.find_map(Result::ok).ok_or(why))?);
     }
     Ok(bytes)
 }
@@ -452,8 +603,12 @@ fn write_object(
         }
         _ => {}
     }
-    let class = shape.iter().find_map(|p| p.field.as_ref()).map_or("", |f| &f.class);
-    let is_for = |part: &Part, name: &str| part.field.as_ref().is_some_and(|f| plain(&f.name) == name);
+    let class = class(shape).unwrap_or_default();
+    // (a place in a group is for the group)
+    let is_for = |part: &Part, name: &str| {
+        let name = name.split(['.', '[']).next().unwrap_or(name);
+        part.field.as_ref().is_some_and(|f| is_plain(&f.name, name))
+    };
     // (what DMM puts in a group the game doesn't have is taken out of it)
     let mut given: Vec<(String, &str, &Value)> = Vec::new();
     let mut open: Vec<(&str, &Value)> = values.iter().map(|(name, value)| (name.as_str(), value)).collect();
@@ -464,8 +619,11 @@ fn write_object(
             Value::Object(inner) if part.is_none_or(Part::single) => {
                 open.extend(inner.iter().map(|(name, value)| (name.as_str(), value)));
             }
-            _ if meant.is_empty() && value.as_str() == Some("Disc0") => {} // (a drop of one item, the only kind known)
-            _ if meant.is_empty() => return Err(format!("{name} {value} isn't known")),
+            // (what a drop has beside that depends on its kind: only one of the same shows its form)
+            _ if meant.is_empty() && kind(value).is_some_and(|kind| Some(kind) == kind_of(shape, record)) => {}
+            _ if meant.is_empty() => {
+                return Err(format!("what {name} {value} has isn't known: the game has none there"))
+            }
             _ => given.push((meant, name, value)),
         }
     }
@@ -481,6 +639,13 @@ fn write_object(
     for part in shape {
         let (what, mut fits): (&str, Vec<&Value>) = if let Some(of) = &part.field {
             let name = plain(&of.name);
+            if given.iter().any(|g| g.0 != name && is_for(part, &g.0)) {
+                if let Some(unknown) = given.iter().find(|g| is_for(part, &g.0) && at(&g.0, shape).is_none()) {
+                    return Err(format!("{named} has no {}", unknown.1));
+                }
+                bytes.extend(write_group(&given, &name, part, record, like)?);
+                continue;
+            }
             (shown(part.field.as_ref()), given.iter().filter(|g| g.0 == name).map(|g| g.2).collect())
         } else {
             let name = next.next().copied().unwrap_or("a value");
@@ -489,9 +654,48 @@ fn write_object(
         fits.dedup();
         match fits[..] {
             [value] => bytes.extend(write(value, part.inside(), record, part.field.as_ref(), like)?),
+            [] if what.is_empty() => bytes.extend(&record[part.start..part.end]),
             [] => return Err(format!("{named} lacks {what}")),
             _ => return Err(format!("{what} of {named} is given twice, differently")),
         }
+    }
+    Ok(bytes)
+}
+
+/// The kind of drop `value` says: `Disc1`, or the number.
+fn kind(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str()?.strip_prefix("Disc")?.parse().ok())
+}
+
+/// The kind the drop laid out as `shape` is.
+fn kind_of(shape: &[Part], record: &[u8]) -> Option<u64> {
+    number_in(at("dropresulttype", shape)?.shape, record)
+}
+
+/// The group `part`, `name` in the game, whose values were `given` one by one, by their places in it.
+fn write_group(
+    given: &[(String, &str, &Value)],
+    name: &str,
+    part: &Part,
+    record: &[u8],
+    like: Like,
+) -> Result<Vec<u8>, Why> {
+    if let Some((.., value)) = given.iter().find(|g| g.0 == name) {
+        return write(value, part.inside(), record, part.field.as_ref(), like);
+    }
+    let within = |sign: char| given.iter().any(|g| g.0.strip_prefix(name).is_some_and(|rest| rest.starts_with(sign)));
+    let (numbered, grouped) = (within('['), within('.'));
+    if !numbered && !grouped {
+        return Err(format!("{} is missing", shown(part.field.as_ref())));
+    }
+    let mut bytes = Vec::new();
+    for (i, inner) in part.parts.iter().enumerate() {
+        let inner_name = match &inner.field {
+            Some(field) if grouped => format!("{name}.{}", plain(&field.name)),
+            None if numbered => format!("{name}[{i}]"),
+            _ => return Err(format!("{} is laid out in another way now", shown(part.field.as_ref()))),
+        };
+        bytes.extend(write_group(given, &inner_name, inner, record, like)?);
     }
     Ok(bytes)
 }
@@ -530,6 +734,16 @@ pub fn number_in(shape: &[Part], record: &[u8]) -> Option<u64> {
     Some(bytes.iter().rev().fold(0, |all, byte| all << 8 | u64::from(*byte)))
 }
 
+/// The fields of a record that `given`, in DMM's names, has no value for: what the game sets itself is left out.
+pub fn missing<'a>(record: &'a [Part], given: &Map<String, Value>) -> Option<&'a str> {
+    let class = class(record)?;
+    let given: Vec<String> = given.keys().map(|name| meant(class, name)).collect();
+    let mut fields = record.iter().filter_map(|part| part.field.as_ref()).filter(|f| f.class == class);
+    let lacks =
+        |field: &&Field| !OWN.contains(&&field.name[..]) && !given.iter().any(|name| is_plain(&field.name, name));
+    fields.find(lacks).map(|field| shown(Some(field)))
+}
+
 /// The only value of `shape`, when it is one.
 fn single(shape: &[Part]) -> Option<&Part> {
     match shape {
@@ -566,9 +780,17 @@ pub fn length(path: &str, record: &[Part], bytes: &[u8]) -> usize {
 /// The record has no such place.
 pub fn find<'a>(path: &str, record: &'a [Part], bytes: &[u8]) -> Result<Place<'a>, Why> {
     let mut place = Place { shape: record, field: None };
-    for step in path.split('.') {
+    let mut steps = path.split('.').peekable();
+    while let Some(step) = steps.next() {
         let (name, numbers) = step.split_once('[').map_or((step, None), |(name, rest)| (name, Some(rest)));
-        place = named(place.shape, name)?;
+        let group = numbers.is_none() && steps.peek().is_some() && {
+            let class = class(fields(place.shape, bytes));
+            class.is_some_and(|class| of_class(GROUPS, class).contains(&name))
+        };
+        if group {
+            continue;
+        }
+        place = named(place.shape, name, bytes)?;
         for number in numbers.into_iter().flat_map(|n| n.trim_end_matches(']').split("][")) {
             let number: usize = number.parse().map_err(|_| format!("{path} isn't a field's name"))?;
             let item = list(place.shape, bytes).and_then(|l| l.items.get(number).copied());
@@ -609,28 +831,65 @@ impl<'a> Finder<'a> {
     }
 }
 
-/// The field DMM calls `name` among `shape`'s.
-fn named<'a>(mut shape: &'a [Part], name: &str) -> Result<Place<'a>, Why> {
-    while let [only] = shape {
-        if only.single() {
-            break;
-        }
-        shape = &only.parts;
+/// The fields in `shape`, out of what is around them.
+fn fields<'a>(mut shape: &'a [Part], bytes: &[u8]) -> &'a [Part] {
+    loop {
+        shape = match shape {
+            [only] if !only.single() => &only.parts,
+            _ => match optional(shape, bytes) {
+                Some(group) => group,
+                None => return shape,
+            },
+        };
     }
-    let Some(class) = shape.iter().find_map(|p| p.field.as_ref()).map(|f| &f.class) else {
+}
+
+/// The class the fields of `shape` are of, when they have names.
+fn class(shape: &[Part]) -> Option<&str> {
+    shape.iter().find_map(|part| part.field.as_ref()).map(|field| &field.class[..])
+}
+
+/// The field DMM calls `name` among `shape`'s.
+fn named<'a>(shape: &'a [Part], name: &str, bytes: &[u8]) -> Result<Place<'a>, Why> {
+    let shape = fields(shape, bytes);
+    let Some(class) = class(shape) else {
         // (`item_name.index`)
         let order = NAMELESS.iter().find(|names| names.len() == shape.len() && names.contains(&name));
         let at = order.and_then(|names| names.iter().position(|one| *one == name));
         let part = at.ok_or_else(|| format!("the game has no field {name} there"))?;
         return Ok(Place { shape: shape[part].inside(), field: None });
     };
-    let mut place = Place { shape, field: None };
-    for step in meant(class, name).split('.') {
-        let part = place.shape.iter().find(|p| p.field.as_ref().is_some_and(|f| is_plain(&f.name, step)));
-        let part = part.ok_or_else(|| format!("{class} has no field {name}"))?;
-        place = Place { shape: part.inside(), field: part.field.as_ref() };
+    if (class, name) == RAW {
+        // (what each use has first is alike in all; the rest is by its kind)
+        let data = shape.iter().find(|p| p.field.as_ref().is_some_and(is_raw));
+        let rest = data.and_then(|data| data.parts.get(1)?.parts.get(1..)).filter(|rest| !rest.is_empty());
+        let shape = rest.ok_or_else(|| format!("{class} has no field {name}"))?;
+        return Ok(Place { shape, field: data.and_then(|data| data.field.as_ref()) });
     }
-    Ok(place)
+    if of_class(UNNAMED, class).contains(&name) {
+        let mut unnamed = shape.iter().filter(|p| p.field.is_none());
+        let (Some(only), None) = (unnamed.next(), unnamed.next()) else {
+            return Err(format!("{class} has no field {name} there"));
+        };
+        return Ok(Place { shape: only.inside(), field: None });
+    }
+    at(&meant(class, name), shape).ok_or_else(|| format!("{class} has no field {name}"))
+}
+
+/// The place `path`, in the game's names, has in `shape`.
+fn at<'a>(path: &str, shape: &'a [Part]) -> Option<Place<'a>> {
+    let mut place = Place { shape, field: None };
+    for step in path.split('.') {
+        let (step, number) = step.split_once('[').map_or((step, None), |(step, number)| (step, Some(number)));
+        let part = place.shape.iter().find(|p| p.field.as_ref().is_some_and(|f| is_plain(&f.name, step)));
+        let one = part.and_then(|part| match number {
+            Some(number) => part.parts.get(number.trim_end_matches(']').parse::<usize>().ok()?),
+            None => Some(part),
+        });
+        let (part, one) = part.zip(one)?;
+        place = Place { shape: one.inside(), field: part.field.as_ref() };
+    }
+    Some(place)
 }
 
 #[cfg(test)]
@@ -762,6 +1021,121 @@ pub(crate) mod tests {
         assert_eq!(more("use_list", &[json!(3)], false), [1, 2, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0]);
         assert_eq!(more("icon_list[0].state_list", &[json!(6)], false), [2, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0]);
         assert!(find("icon_list[1]", &shape, &full).unwrap_err().contains("no number 1"));
+    }
+
+    /// Fields of `class`, each of so many bytes ("" for one without a name).
+    fn fields_of(class: &str, all: &[(&str, usize)], at: &mut usize) -> Vec<Node> {
+        all.iter().map(|(name, len)| one(&format!("{class}.{name}"), at, *len)).map(unnamed).collect()
+    }
+
+    fn unnamed(node: Node) -> Node {
+        Node { field: node.field.filter(|f| !f.name.is_empty()), ..node }
+    }
+
+    #[test]
+    fn a_drop_is_written_in_dmms_names_for_it() {
+        // (a condition that may be missing, there in the first drop; then what only a drop of one item has)
+        let drop = |condition: bool, at: &mut usize| {
+            let mut nodes = fields_of("DropInfoData", &[("_keyRaw", 8), ("_dropResultType", 1)], at);
+            let mut owner = vec![one("", at, 1)];
+            if condition {
+                owner.push(call("", vec![one("", at, 1), one("", at, 4)]));
+            }
+            nodes.push(call("DropInfoData._ownerCondition", owner));
+            nodes.extend(fields_of("DropInfoData", &[("_percent", 8), ("", 4)], at));
+            call("", nodes)
+        };
+        let mut at = 0;
+        let key = one("Set._key", &mut at, 4);
+        let nodes = vec![one("Set._list", &mut at, 4), drop(true, &mut at), drop(false, &mut at)];
+        let nodes = nodes.into_iter().map(|n| Node { field: field("Set._list"), ..n });
+        let nodes: Vec<Node> = std::iter::once(key).chain(nodes).collect();
+        let mut record = vec![0; at];
+        (record[4], record[17]) = (2, 1);
+        let shape = parts(&nodes);
+        let new = |tag: u64, owner: u64| json!({"dispatch_tag": tag, "lookup_4": owner, "raw_16": 5, "raw_at_120": 7, "variant": {"lookup": 7, "tag": tag}});
+        let place = find("list", &shape, &record).unwrap();
+        let put = |value: Value| write(&json!([value]), place.shape, &record, place.field, &|_| None);
+        let whole = vec![1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0];
+        assert_eq!(put(new(0, 0)).unwrap(), whole, "0 is no condition");
+        assert!(put(new(0, 1_000_681)).is_err(), "a condition is no number any more");
+        assert!(put(new(1, 0)).unwrap_err().contains("the game has none there"), "another kind of drop");
+        let mut other = record.clone();
+        other[16] = 1; // (the first drop's kind)
+        let put = |value: Value| write(&json!([value]), place.shape, &other, place.field, &|_| None);
+        assert_eq!(put(new(1, 0)).unwrap()[12], 1, "in the form of one of its kind");
+        assert_eq!(put(new(0, 0)).unwrap()[12], 0);
+        assert!(put(new(2, 0)).is_err());
+        let range = |path: &str| find(path, &shape, &record).map(|place| place.range());
+        assert_eq!(range("list[1].raw_at_120").unwrap(), 35..43);
+        assert_eq!(range("list[1].variant.lookup").unwrap(), 53..57, "the only one without a name");
+        assert!(range("list[1].raw_16.lookup").is_err() && range("variant.list").is_err());
+    }
+
+    #[test]
+    fn what_mods_give_as_bytes_is_taken_as_it_is() {
+        let bytes = base64::engine::general_purpose::STANDARD.encode([3, 70, 0]);
+        let field = field("ConditionInfo._gameCondition");
+        let raw = json!({"kind": "raw", "raw_b64": bytes});
+        let none = parts(&[one("", &mut 0, 1)]);
+        let put = |value: &Value, field| write(value, &none, &[0], field, &|_| None);
+        assert_eq!(put(&raw, field.as_ref()).unwrap(), [1, 3, 70, 0], "also where the record had none");
+        assert!(put(&json!({"kind": "raw", "raw_b64": "?"}), field.as_ref()).is_err());
+        assert!(put(&raw, None).is_err(), "nowhere else");
+        let whole = json!({"game_condition": raw, "other": 0});
+        let says = |name: &str, value: u64| says_there(name, &json!(value), whole.as_object().unwrap());
+        assert!(says("has_game_condition", 1) && says("has_other", 0));
+        assert!(!says("has_game_condition", 0) && !says("has_other", 1) && !says("has_more", 0));
+
+        // (how an item is used: what is alike in all, then what depends on the kind)
+        let mut at = 0;
+        let key = one("ItemUseInfo._key", &mut at, 4);
+        let kind = one("", &mut at, 1);
+        let base = call("", vec![one("", &mut at, 1), one("", &mut at, 2)]);
+        let data = vec![kind, call("", vec![base, one("", &mut at, 1), one("", &mut at, 2)])];
+        let shape = parts(&[key, call("ItemUseInfo._itemUseInfoData", data)]);
+        let record = vec![0; at];
+        let place = find("_variant_tail_b64", &shape, &record).unwrap();
+        assert_eq!(place.range(), 8..11);
+        let put = |value: Value| write(&value, place.shape, &record, place.field, &|_| None);
+        assert_eq!(put(json!(bytes)).unwrap(), [3, 70, 0]);
+        assert!(put(json!("AQI=")).unwrap_err().contains("has 3 bytes"));
+    }
+
+    #[test]
+    fn a_name_can_be_for_a_place_in_a_group() {
+        let mut at = 0;
+        let mut nodes = fields_of("PartSubMeshDyeData", &[("_dyeSlotNo", 1); 3], &mut at);
+        let mut dye = fields_of("PartModelPropertyDyeInfo", &[("_useDyeGrime", 1); 12], &mut at);
+        dye.push(one("PartModelPropertyDyeInfo._modelPropertyIndex", &mut at, 1));
+        nodes.push(call("PartSubMeshDyeData._default", dye));
+        let (shape, record) = (parts(&nodes), vec![0; at]);
+        let mut given =
+            json!({"flag_a": 1, "flag_b": 2, "flag_c": 3, "flag_d": 4, "flag_e": 5, "flag_f": 6, "flag_g_112": 255});
+        for i in 3..12 {
+            given[format!("use_dye_grime_{i}")] = json!(i + 4);
+        }
+        let put = |value: &Value| write(value, &shape, &record, None, &|_| None);
+        assert_eq!(put(&given).unwrap(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255]);
+        assert_eq!(find("use_dye_grime_4", &shape, &record).unwrap().range(), 7..8);
+        given.as_object_mut().unwrap().remove("use_dye_grime_4");
+        assert!(put(&given).is_err(), "each is given");
+    }
+
+    #[test]
+    fn prices_and_times_are_written() {
+        let mut at = 0;
+        let nodes = fields_of("PriceFloor", &[("", 4), ("_price", 8), ("_symNo", 4)], &mut at);
+        let (shape, record) = (parts(&nodes), vec![0; at]);
+        assert_eq!(find("price.price", &shape, &record).unwrap().range(), 4..12);
+        assert_eq!(find("key", &shape, &record).unwrap().range(), 0..4);
+        assert!(find("sym_no.key", &shape, &record).is_err(), "no group of DMM's");
+        // (whether they are there, then three of them)
+        let mut at = 0;
+        let nodes = vec![one("", &mut at, 1), one("", &mut at, 8), one("", &mut at, 8), one("", &mut at, 8)];
+        let times =
+            write(&json!({"a": 1, "b": 2, "c": 3}), &parts(&nodes), &[&[1][..], &[0; 24]].concat(), None, &|_| None);
+        assert_eq!(times.unwrap()[..10], [1, 1, 0, 0, 0, 0, 0, 0, 0, 2]);
     }
 
     #[test]

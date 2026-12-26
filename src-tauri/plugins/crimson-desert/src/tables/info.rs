@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 
 use serde_json::Value;
 
@@ -25,8 +26,12 @@ use crate::exe::Field;
 /// How many of the records read last are kept: one for each part of a table, and one more.
 const KEPT: usize = 4;
 
-/// How many records are looked at for what an item of a list looks like.
-const LOOKED_AT: usize = 500;
+/// How many records a new one, given field by field, is made from a copy of, one after the other, until its values fit;
+/// and how many of those that fitted others are tried first.
+const BASES: usize = 64;
+
+/// How far apart the records are that are looked at first for one that has something in a field.
+const SPREAD: usize = 97;
 
 /// How many records are read side by side when a change is for all that are alike, and on how many threads.
 const AT_ONCE: usize = 256;
@@ -190,6 +195,10 @@ pub struct Editor<'a> {
     parts: Vec<Table>,
     reader: &'a Reader<'a>,
     seen: RefCell<Seen>,
+    /// The keys of the records that had the form of what a new one had, the last first.
+    fitted: Vec<u64>,
+    /// Whether all records were tried for a new one that fits none: the next ones only try some then.
+    searched: bool,
     /// The records read last, the newest first: most are read again for the next change.
     last: RefCell<VecDeque<(Vec<u8>, Vec<Part>)>>,
     /// The records mods added, by key, and the mod.
@@ -213,6 +222,8 @@ impl<'a> Editor<'a> {
             parts,
             reader,
             seen: RefCell::default(),
+            fitted: Vec::new(),
+            searched: false,
             last: RefCell::default(),
             added: HashMap::new(),
             next: None,
@@ -360,34 +371,45 @@ impl<'a> Editor<'a> {
         Some(())
     }
 
-    /// `record` with each field set to its value. As long as the values are as long as those before, the record is read
-    /// once more only, at the end: it must have the same layout then.
+    /// `record` with each field set to its value. Those in places of their own go in together, so that the record is read
+    /// once or twice more only ([`Self::put_in`]), not after each.
     fn set_all(&self, record: &[u8], sets: &[(&str, &Value)]) -> Result<Vec<u8>, Why> {
-        let same = |bytes: &[u8], parts: &[Part]| match self.read(bytes) {
-            Ok(now) if now == parts => Ok(()),
-            Ok(_) => Err("it changes how the record is laid out".to_owned()),
-            Err(why) => Err(format!("the game couldn't read it so ({why})")),
-        };
-        let (mut bytes, mut parts, mut unread) = (record.to_vec(), self.read(record)?, false);
+        let (mut bytes, mut parts) = (record.to_vec(), self.read(record)?);
+        let mut waiting: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
         for (path, value) in sets {
             let like: Like = &|field| self.like(field);
-            let place = record::find(path, &parts, &bytes)?;
-            let new = record::write(value, place.shape, &bytes, place.field, like)?;
-            let range = place.range();
-            if new.len() == range.len() {
-                bytes[range].copy_from_slice(&new);
-                unread = true;
-                continue;
+            let mut place = record::find(path, &parts, &bytes);
+            let touches = |range: &Range<usize>| waiting.iter().any(|w| w.0.start < range.end && range.start < w.0.end);
+            if place.as_ref().map_or(!waiting.is_empty(), |place| touches(&place.range())) {
+                // (it is in what one before it writes)
+                bytes = self.put_in(&bytes, &parts, std::mem::take(&mut waiting))?;
+                parts = self.read(&bytes)?;
+                place = record::find(path, &parts, &bytes);
             }
-            if unread {
-                same(&bytes, &parts)?;
-            }
-            bytes.splice(range, new);
-            parts = self.read(&bytes)?;
-            unread = false;
+            let place = place?;
+            waiting.push((place.range(), record::write(value, place.shape, &bytes, place.field, like)?));
         }
-        if unread {
-            same(&bytes, &parts)?;
+        self.put_in(&bytes, &parts, waiting)
+    }
+
+    /// `record`, laid out as `parts`, with `new` bytes in places that don't touch each other. What is as long as before
+    /// must leave its layout as it was; after the rest, it must be one the game can read.
+    fn put_in(&self, record: &[u8], parts: &[Part], new: Vec<(Range<usize>, Vec<u8>)>) -> Result<Vec<u8>, Why> {
+        let mut bytes = record.to_vec();
+        let (alike, mut other): (Vec<_>, Vec<_>) = new.into_iter().partition(|(range, new)| range.len() == new.len());
+        let read = |bytes: &[u8]| self.read(bytes).map_err(|why| format!("the game couldn't read it so ({why})"));
+        for (range, new) in &alike {
+            bytes[range.clone()].copy_from_slice(new);
+        }
+        if !alike.is_empty() && read(&bytes)? != parts {
+            return Err("it changes how the record is laid out".into());
+        }
+        if !other.is_empty() {
+            other.sort_unstable_by_key(|(range, _)| std::cmp::Reverse(range.start));
+            for (range, new) in other {
+                bytes.splice(range, new);
+            }
+            read(&bytes)?;
         }
         Ok(bytes)
     }
@@ -588,19 +610,28 @@ impl<'a> Editor<'a> {
     /// Adds a record: one of the game's under a new key, with some fields changed.
     fn copy(&mut self, from: &str, change: &Value) -> Result<(), Why> {
         let source = change["source_key"].as_u64().or_else(|| change["template_key"].as_u64());
-        // (a record given field by field: they all go into a copy of any)
         let whole = change["template"].as_object();
-        let any = || self.parts.first()?.records.first().map(|record| record.key).filter(|_| whole.is_some());
-        let source = source.or_else(any).ok_or("it doesn't say which record it is a copy of")?;
         let key = change["new_key"].as_u64().ok_or("it has no new_key")?;
         let own = self.parts.first().map_or(0, |p| p.key);
         if own < 8 && key >> (own * 8) != 0 {
             return Err(format!("{key} is too high for a key"));
         }
-        let copied = self.parts.iter().rev().find_map(|part| Some(&part.records[*part.keys.get(&source)?]));
-        let copied = copied.ok_or_else(|| format!("the game has no {source} to copy"))?;
-        let (mut name, mut bytes) = (copied.name.clone(), copied.bytes.clone());
-        bytes[..own].copy_from_slice(&key.to_le_bytes()[..own]);
+        // (a record given field by field: they all go into a copy of any whose lists have the form of what is in them)
+        let bases: Vec<&Record> = match (source, whole) {
+            (Some(source), _) => {
+                let copied = self.parts.iter().rev().find_map(|part| Some(&part.records[*part.keys.get(&source)?]));
+                vec![copied.ok_or_else(|| format!("the game has no {source} to copy"))?]
+            }
+            (None, Some(_)) => self.bases(),
+            (None, None) => return Err("it doesn't say which record it is a copy of".into()),
+        };
+        let first = bases.first().ok_or("the game has none to copy")?;
+        if let (None, Some(whole)) = (source, whole) {
+            if let Some(field) = record::missing(&self.read(&first.bytes)?, whole) {
+                return Err(format!("{key}: it doesn't say its {field}"));
+            }
+        }
+        let mut name = first.name.clone();
         let mut sets = Vec::new();
         for patch in change["patches"].as_array().into_iter().flatten() {
             let path =
@@ -616,14 +647,29 @@ impl<'a> Editor<'a> {
             match path.as_str() {
                 "key" => {}
                 "string_key" => name = value.as_str().ok_or("its string_key isn't a text")?.into(),
+                path if whole.is_some_and(|whole| record::says_there(path, value, whole)) => {}
                 path => sets.push((path, value)),
             }
         }
-        // (one after the other when they don't go together, for what is wrong with which)
-        bytes = self.set_all(&bytes, &sets).or_else(|_| {
-            let set = |bytes: Vec<u8>, (path, value): &(&str, &Value)| self.changed(&bytes, path, "set", value);
-            sets.iter().try_fold(bytes, set).map_err(|why| format!("{key}: {why}"))
-        })?;
+        let made = |base: &&Record| {
+            let mut bytes = base.bytes.clone();
+            bytes[..own].copy_from_slice(&key.to_le_bytes()[..own]);
+            // (one after the other when they don't go together, for what is wrong with which)
+            self.set_all(&bytes, &sets).or_else(|_| {
+                let set = |bytes: Vec<u8>, (path, value): &(&str, &Value)| self.changed(&bytes, path, "set", value);
+                sets.iter().try_fold(bytes, set).map_err(|why| format!("{key}: {why}"))
+            })
+        };
+        let fits = |why| bases[1..].iter().find_map(|base| Some((made(base).ok()?, base.key))).ok_or(why);
+        let found = made(first).map(|bytes| (bytes, first.key)).or_else(fits);
+        if whole.is_some() && source.is_none() {
+            let fitted = found.as_ref().ok().map(|(_, key)| *key);
+            self.searched |= fitted.is_none();
+            self.fitted.retain(|key| Some(*key) != fitted);
+            self.fitted.splice(0..0, fitted);
+            self.fitted.truncate(BASES);
+        }
+        let (bytes, _) = found?;
         if let Some(other) = self.added.get(&key).filter(|other| *other != from) {
             let there = self.parts.last().and_then(|p| Some(&p.records[*p.keys.get(&key)?]));
             let same = there.is_some_and(|r| r.name == name && r.bytes[own + 4..] == bytes[own + 4..]);
@@ -663,13 +709,28 @@ impl<'a> Editor<'a> {
         last.map_or(Some(0), |last| last.checked_add(1))
     }
 
+    /// The records of the game to make one given field by field from, those that fitted others first: all, until there was
+    /// one that fits none.
+    fn bases(&self) -> Vec<&Record> {
+        let fitted = self
+            .fitted
+            .iter()
+            .filter_map(|key| self.parts.iter().rev().find_map(|part| part.keys.get(key).map(|at| &part.records[*at])));
+        fitted.chain(self.spread().take(if self.searched { BASES } else { usize::MAX })).collect()
+    }
+
+    /// All records: alike ones are beside each other in the game, so some of everywhere first, then those between them.
+    fn spread(&self) -> impl Iterator<Item = &Record> {
+        let every = |from| self.parts.iter().flat_map(move |part| part.records.iter().skip(from).step_by(SPREAD));
+        (0..SPREAD).flat_map(every)
+    }
+
     /// A record that has something in `field`.
     fn like(&self, field: &Field) -> Option<(Vec<Part>, Vec<u8>)> {
         if let Some(seen) = self.seen.borrow().get(field) {
             return seen.clone();
         }
-        let mut records = self.parts.iter().flat_map(|part| part.records.iter().take(LOOKED_AT));
-        let found = records.find_map(|record| {
+        let found = self.spread().find_map(|record| {
             let parts = self.read(&record.bytes).ok()?;
             let part = with(&parts, field, &record.bytes)?;
             Some((part.inside().to_vec(), record.bytes.clone()))
@@ -1011,13 +1072,20 @@ pub(crate) mod tests {
         assert!(after.records[1].bytes.windows(12).any(|w| w == [2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]));
 
         // (a record given whole)
-        let whole = json!({"key": 9, "string_key": "Whole", "is_on": 0, "item_memo": "all", "use_list": [1]});
+        let whole = json!({
+            "key": 9, "string_key": "Whole", "is_on": 0, "item_memo": "all", "icon_list": [], "use_list": [1],
+            "size": [1, 1, 1], "name": {"category": 0, "index": 0, "default": ""},
+        });
+        let mut part = whole.clone();
+        part.as_object_mut().unwrap().remove("size");
         let (made, after) = changed(&[
             json!({"op": "new_record", "new_key": 9, "template": whole}),
             json!({"op": "new_record", "new_key": 10, "template": {"key": 10, "gone": 1}}),
             json!({"op": "new_record", "new_key": 11}),
+            json!({"op": "new_record", "new_key": 12, "template": part}),
         ]);
         assert!(made[0].is_ok() && made[1].is_err() && made[2].is_err(), "{made:?}");
+        assert_eq!(made[3].as_ref().unwrap_err(), "12: it doesn't say its size", "never what another record has there");
         assert_eq!((after.records.len(), &after.records[2].name[..]), (3, &b"Whole"[..]));
         assert!(after.records[2].bytes.starts_with(&[9, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, b'a', b'l', b'l']));
     }

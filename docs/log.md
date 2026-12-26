@@ -9,9 +9,27 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   TESTED before publishing, on test data: the genuine 0.56.0 updated to the real release file, no file lost or changed.
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
 - **#83, unreleased:** Mods Outside Stroma gets the mods ready before the folder DLL goes in (`game_list.rs`, `set_outside`).
-- **Next:** #98 (Crimson Desert item mods' unknown field names, `dropsetinfo` and `iteminfo` first), then open issues that need no decision.
+- **#98, unreleased:** most of Crimson Desert's item mods add their items now (`tables/record.rs`, `tables/info.rs`); what is left is in the issue.
+- **Next:** open issues that need no decision, then 0.58.0 (`/code-review` first; close #83 with it).
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-26, #98
+
+- **How the names were found:** by what mods copy from the game's own records, compared byte by byte. Examples: Useful Loot's 5,756 chances are each
+  exactly 0.3, 0.4 or 0.5 of the game's two fields; Pack Leader's 20 raw item uses are the game's but for the drop's key; Collector's Second
+  Chance's conditions have the codes and places the game's own of the same words have. A drop of another kind is only written in the form of one of that kind.
+- **A record given whole** must say every field, or it is refused: nothing of the record it was made from stays in it.
+- **TESTED:** 159 real mod files, before and after: 83 make more now, none less. Every record of the tables ten of them make reads in the
+  game's own reader, but for 11 conditions which the untouched game's table has too.
+- **Not tried:** in the running game.
+- **Still refused, and why:** Useful Loot's 40 drops name conditions by numbers the game no longer has. Collector's Second Chance's store items name
+  one by its number where the game now has it written out. Boss Gems (`buff_data_list`), Ring of Wonders (`base`), Stormsteel Crystal (`skill`'s
+  `buff_level_list`, on which all its items depend) and Assassin Katana 1.0 use names or forms not known yet.
+- **Time:** Useful Loot takes about 17 s when the mods are made (4 s before, when none of its 12,818 changes to characters were): each changed record is
+  read again. Only when mods change, with progress.
+- Long runs of the maker crash at random on this PC (0xC0000005, 0xC0000374, 0xC0000409), the version before as well; the same run passes when
+  repeated, and the plugin has no `unsafe` code.
 
 ## 2026-12-26, #83
 
