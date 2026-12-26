@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aboutTheSame,
+  movedFiles,
   changesInWords,
   firstFolder,
   opposite,
@@ -78,6 +79,17 @@ describe('conflict rules', () => {
     expect(rulesChanged([], [all])).toBe("Undone: the rule 'Alpha' wins over 'Gamma' (all files) counts again.");
     expect(rulesChanged([all], [one], true)).toMatch(/^Redone: .*a\.dds\) counts again, .*all files\) is gone\.$/);
     expect(rulesChanged([all, one], [])).toBe('Undone: 2 rules are gone.');
+  });
+
+  it('lists files an archive has no names for as one line', () => {
+    const pack = file('a.archive', { decided: 'archives' });
+    const moved = movedFiles([pack, pack, file('b'), file('c', { after: 'Gamma' }), { ...pack, before: 'Beta' }]);
+    expect(moved.map((f) => [f.path, f.before, f.count])).toEqual([
+      ['a.archive', 'Gamma', 2],
+      ['b', 'Gamma', 1],
+      ['a.archive', 'Beta', 1],
+    ]);
+    expect(new Set(moved.map((f) => f.key)).size).toBe(3);
   });
 
   it('says what a rule changes, also when that is nothing', () => {

@@ -13,6 +13,7 @@
     aboutTheSame,
     firstFolder,
     changesInWords,
+    movedFiles,
     opposite,
     ruleFolders,
     ruleWhere,
@@ -119,20 +120,19 @@
   const against = $derived(opposite(rules, rule));
   const known = $derived(rules.some((r) => aboutTheSame(r, rule) && r.winner === winner));
   const rows = $derived<TreeRow[]>(
-    (files ?? [])
-      .filter((f) => f.before !== f.after)
-      .map((f) => {
-        const cut = f.path.lastIndexOf('\\');
-        return {
-          key: f.path,
-          depth: 0,
-          label: baseName(f.path),
-          description: cut > 0 ? f.path.slice(0, cut) : undefined,
-          aside: `${f.before} → ${f.after}`,
-          title: `${f.path}\nNow from '${f.before}', then from '${f.after}'`,
-          foldable: false,
-        };
-      }),
+    movedFiles(files ?? []).map((f) => {
+      const cut = f.path.lastIndexOf('\\');
+      const many = f.count > 1 ? ` (${f.count} files in it)` : '';
+      return {
+        key: f.key,
+        depth: 0,
+        label: `${baseName(f.path)}${many}`,
+        description: cut > 0 ? f.path.slice(0, cut) : undefined,
+        aside: `${f.before} → ${f.after}`,
+        title: `${f.path}${many}\nNow from '${f.before}', then from '${f.after}'`,
+        foldable: false,
+      };
+    }),
   );
 </script>
 

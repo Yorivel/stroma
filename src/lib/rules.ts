@@ -118,3 +118,15 @@ export function changesInWords(rule: Rule, files: RuleFile[]): string {
     return `Nothing changes now: '${rule.winner}' wins there already. The rule keeps it that way when the list's order changes.`;
   return `Nothing changes now: another rule decides there, a more exact one or one about a third mod.`;
 }
+
+/** The files that come from another mod with a rule, one of each. Those inside an archive that doesn't name them go by the
+ *  archive's path: they are one line, which says how many. */
+export function movedFiles(files: RuleFile[]): (RuleFile & { key: string; count: number })[] {
+  const found = new Map<string, RuleFile & { key: string; count: number }>();
+  for (const file of files) {
+    if (file.before === file.after) continue;
+    const key = [file.path, file.before, file.after].join('|');
+    found.set(key, { ...file, key, count: (found.get(key)?.count ?? 0) + 1 });
+  }
+  return [...found.values()];
+}
