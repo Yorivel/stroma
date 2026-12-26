@@ -2,7 +2,7 @@
  * Mods whose files lie where the game doesn't look, though Stroma knows their place now (core: library/put_right.rs): an
  * earlier version installed them before it learned it. Told once for each game opened, with the button that puts them right.
  */
-import { nameLines, plural } from '#lib/format.ts';
+import { plural } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
 import type { GameView } from '#lib/types.ts';
 import type { Target, Workbench } from './context';
@@ -39,8 +39,9 @@ export class PutRight {
     this.#host.notify(
       'warning',
       `${plural(names.length, 'mod')} of ${game} ${names.length === 1 ? 'has' : 'have'} files where the game doesn't look for them. Stroma knows their place now.`,
-      nameLines(names, 'mod'),
+      '',
       { label: 'Put Them in Place', run: () => void this.#put(target, names) },
+      names,
     );
   }
 
@@ -53,7 +54,7 @@ export class PutRight {
       );
       await takeView(view);
       if (done.length)
-        notify('info', `The files of ${plural(done.length, 'mod')} are in place now.`, nameLines(done, 'mod'));
+        notify('info', `The files of ${plural(done.length, 'mod')} are in place now.`, '', undefined, done);
       if (failed.length)
         notify('error', `${plural(failed.length, 'mod')} couldn't be put in place.`, failed.join('\n'), {
           label: 'Try Again',

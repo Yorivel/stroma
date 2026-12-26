@@ -4,7 +4,13 @@ vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 
 import { PutRight, type PutRightHost } from './putright.ts';
 
-type Told = { kind: string; message: string; detail?: string; action?: { label: string; run: () => void } };
+type Told = {
+  kind: string;
+  message: string;
+  detail?: string;
+  action?: { label: string; run: () => void };
+  mods?: string[];
+};
 
 function host(answers: Record<string, unknown>) {
   const told: Told[] = [];
@@ -15,8 +21,8 @@ function host(answers: Record<string, unknown>) {
       if (answers[command] instanceof Error) throw answers[command];
       return answers[command] as T;
     },
-    notify: ((kind: string, message: string, detail?: string, action?: Told['action']) => {
-      told.push({ kind, message, detail, action });
+    notify: ((kind: string, message: string, detail?: string, action?: Told['action'], mods?: string[]) => {
+      told.push({ kind, message, detail, action, mods });
     }) as PutRightHost['notify'],
     takeView: async () => void calls.push('view'),
   };
@@ -40,11 +46,11 @@ describe('PutRight', () => {
     await put.look(target, 'Alba');
     expect(told).toHaveLength(1);
     expect(told[0].message).toMatch(/^2 mods of Alba have files where/);
-    expect(told[0].detail).toContain('Skin');
+    expect(told[0].mods).toEqual(['Fix', 'Skin']);
     told[0].action!.run();
     await vi.waitFor(() => expect(told).toHaveLength(3));
     expect(calls).toEqual(['misplaced_mods', 'put_mods_right', 'view']);
-    expect(told[1]).toMatchObject({ kind: 'info', detail: expect.stringContaining('Fix') });
+    expect(told[1]).toMatchObject({ kind: 'info', mods: ['Fix'] });
     expect(told[2]).toMatchObject({ kind: 'error', detail: 'Skin: it is open' });
   });
 
