@@ -123,29 +123,36 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .map_err(|e| e.to_string())?;
     let Some(choice) = asked else { return Ok(false) };
     // (nothing could take it out later: only the games in Stroma are looked at)
-    let taken_out = tauri::async_runtime::spawn_blocking({
+    let asked = tauri::async_runtime::spawn_blocking({
         let (data, managed) = (data.clone(), managed.clone());
         move || {
             let steam = crate::steam_options::Steam::locate();
             let is_ours = steam.is_some_and(|s| s.state(&data, &managed) == Some(crate::steam_options::State::Ours));
-            !is_ours || crate::uninstall::take_out_of_steam(hwnd, &data, std::slice::from_ref(&managed))
+            let ours = if is_ours { std::slice::from_ref(&managed) } else { &[] };
+            crate::uninstall::ask_about_steam(hwnd, &data, ours, false)
         }
     });
-    if !taken_out.await.map_err(|e| e.to_string())? {
-        return Ok(false);
-    }
+    let Some(from_steam) = asked.await.map_err(|e| e.to_string())? else { return Ok(false) };
     // (it may have been started while the question was open)
     let _going = answer(state.take_away(&managed))?;
     // (its lock file is in the folder: given up first)
     lock(&state.locks).remove(&managed.id.to_string());
+    let app = tauri::Manager::app_handle(&window).clone();
     let removed = tauri::async_runtime::spawn_blocking(move || {
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
-        match removed {
+        let removed = match removed {
             Err(e @ Error::BinRefused { .. }) if asks_game(hwnd, &e) => {
                 managed.remove(&data, choice == 1, &crate::games::delete_for_good)
             }
             removed => removed,
+        };
+        // (last: the game may have stayed)
+        if from_steam && removed.is_ok() {
+            crate::progress::report(&app, "steam-options", "Restarting Steam", None);
+            crate::uninstall::take_out_of_steam(hwnd, &data, std::slice::from_ref(&managed));
+            crate::progress::done(&app, "steam-options");
         }
+        removed
     })
     .await
     .map_err(|e| e.to_string())?;

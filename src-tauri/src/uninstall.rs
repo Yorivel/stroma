@@ -67,8 +67,10 @@ pub fn run(data: Option<&UserData>) -> bool {
         Some(_) => Extra::Nothing,
         None => return false,
     };
-    if !take_out_of_steam(0, data, &in_steam) {
-        return false;
+    match ask_about_steam(0, data, &in_steam, true) {
+        Some(true) => take_out_of_steam(0, data, &in_steam),
+        Some(false) => {}
+        None => return false,
     }
     remove_folder_dlls(data);
     if extra == Extra::SettingsAndLibraries {
@@ -82,17 +84,16 @@ pub fn run(data: Option<&UserData>) -> bool {
     true
 }
 
-/// Offers to take what Stroma put into the Launch Options of `games` out of Steam, as they leave Stroma or it goes; false when
-/// the user cancelled. `hwnd`: the window it asks over.
-pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) -> bool {
+/// Asks whether to take what Stroma put into the Launch Options of `games` out of Steam ([`take_out_of_steam`]), as they leave
+/// Stroma or it goes (`all_goes`); None when the user cancelled. `hwnd`: the window it asks over.
+pub fn ask_about_steam(hwnd: isize, data: &UserData, games: &[ManagedGame], all_goes: bool) -> Option<bool> {
     if games.is_empty() {
-        return true;
+        return Some(false);
     }
-    let names = games.iter().map(|g| g.name.to_string()).collect::<Vec<_>>().join(" and ");
-    let with_line = if games.iter().any(ManagedGame::is_through_steam) {
-        " With Stroma's line in there, Steam can't start a game once Stroma is gone."
-    } else {
-        ""
+    let left_in = match (games.iter().any(ManagedGame::is_through_steam), all_goes) {
+        (false, _) => "",
+        (true, true) => " With Stroma's line left in there, Steam can't start a game once Stroma is gone.",
+        (true, false) => " With Stroma's line left in there, Steam starts it through Stroma, without mods.",
     };
     // (what exactly changes; one whose file can't be read now says so when it is tried)
     let changes: String = games
@@ -106,24 +107,23 @@ pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) ->
         hwnd,
         DialogKind::Info,
         "Take Stroma out of Steam too?",
-        &format!("Stroma has set Launch Options in Steam.{with_line}\n\n{changes}Steam restarts for this."),
+        &format!("Stroma has set Launch Options in Steam.{left_in}\n\n{changes}Steam restarts for this."),
         &["&Take It Out", "&Leave It"],
         0,
     );
-    match chosen {
-        Some(0) => {
-            if let Err(e) = crate::steam_options::change(data, games, crate::steam_options::Change::TakeOut) {
-                desktop::tell(
-                    hwnd,
-                    DialogKind::Warning,
-                    "Stroma is still in Steam's Launch Options.",
-                    &format!("{e}.\n\nTake it out by hand: in Steam, right-click {names}, Properties, General."),
-                );
-            }
-            true
-        }
-        Some(_) => true,
-        None => false,
+    chosen.map(|button| button == 0)
+}
+
+/// Takes what Stroma put into the Launch Options of `games` out of Steam; says so when it can't.
+pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) {
+    if let Err(e) = crate::steam_options::change(data, games, crate::steam_options::Change::TakeOut) {
+        let names = games.iter().map(|g| g.name.to_string()).collect::<Vec<_>>().join(" and ");
+        desktop::tell(
+            hwnd,
+            DialogKind::Warning,
+            "Stroma is still in Steam's Launch Options.",
+            &format!("{e}.\n\nTake it out by hand: in Steam, right-click {names}, Properties, General."),
+        );
     }
 }
 
