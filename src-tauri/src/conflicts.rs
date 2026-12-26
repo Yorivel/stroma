@@ -422,7 +422,7 @@ mod tests {
         struct Packs(stroma_game_api::PluginFiles);
         impl GamePlugin for Packs {
             fn game(&self) -> &stroma_game_api::Game {
-                unreachable!()
+                &stroma_crimson_desert::GAME
             }
             fn plugin_files(&self) -> Option<&stroma_game_api::PluginFiles> {
                 Some(&self.0)
@@ -490,7 +490,7 @@ mod tests {
         struct Packs(usize);
         impl GamePlugin for Packs {
             fn game(&self) -> &stroma_game_api::Game {
-                unreachable!()
+                &stroma_crimson_desert::GAME
             }
             fn packed(&self, _: &Path, files: &[stroma_game_api::ModFile], _: &[String]) -> Vec<Packed> {
                 let holder = |f: &stroma_game_api::ModFile| Holder {

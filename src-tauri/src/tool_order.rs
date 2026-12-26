@@ -197,7 +197,7 @@ mod tests {
     struct Paks;
     impl GamePlugin for Paks {
         fn game(&self) -> &stroma_game_api::Game {
-            unreachable!()
+            &stroma_crimson_desert::GAME
         }
         fn packed_order(&self) -> Option<String> {
             Some("paks\\order.txt".into())
