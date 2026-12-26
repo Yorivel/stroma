@@ -179,11 +179,14 @@ export class OtherManagers {
 
   #tell(setup: OtherSetup, game: Game, done: ImportDone, again: () => void) {
     const host = this.#host;
+    const toFix = done.toFix.length
+      ? `${plural(done.toFix.length, 'mod')} ${done.toFix.length === 1 ? 'needs' : 'need'} fixing: Filter Mods > Needs Fixing shows them.`
+      : '';
     if (done.stopped)
       return host.notify(
         'info',
         `The import into ${game.name} was stopped. ${done.mods.length ? `${plural(done.mods.length, 'mod')} came in and ${done.mods.length === 1 ? 'is' : 'are'} in the mod list, off.` : 'Nothing came in.'}`,
-        'Importing again goes on from there.',
+        ['Importing again goes on from there.', toFix].filter(Boolean).join(' '),
         { label: 'Import Again', run: again },
       );
     const profile = done.main ?? done.profiles[0];
@@ -197,9 +200,7 @@ export class OtherManagers {
       none
         ? `${profiles} of ${setup.manager} came into ${game.name}. ${done.already ? 'The mods were in already.' : 'There were no mods to copy.'}`
         : `${plural(done.mods.length, 'mod')} and ${profiles} of ${setup.manager} came into ${game.name}.`,
-      done.toFix.length
-        ? `${plural(done.toFix.length, 'mod')} ${done.toFix.length === 1 ? 'needs' : 'need'} fixing: Filter Mods > Needs Fixing shows them.`
-        : '',
+      toFix,
       open,
     );
     if (done.failed.length) {
