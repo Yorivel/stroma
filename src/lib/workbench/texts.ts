@@ -7,8 +7,14 @@ import { choose, confirm } from '#lib/tauri.ts';
 /** The button of every question before files go to the Recycle Bin (fileActions.ts); "Delete" is for what is gone for
  *  good. */
 export const TO_BIN = '&Move to Recycle Bin';
-/** Its question's last sentence, for `count` things. */
-export const fromBin = (count: number) => `You can restore ${count === 1 ? 'it' : 'them'} from the Recycle Bin.`;
+/** Whether what the bin doesn't take is asked about once more (the setting `confirm-permanent-delete`). */
+let asksForGood = true;
+/** Follows that setting. */
+export const askForGood = (on: boolean) => (asksForGood = on);
+/** Its question's last sentence, for `count` things; `saves` are asked about once more whatever the setting is. */
+export const fromBin = (count: number, saves = false) =>
+  `You can restore ${count === 1 ? 'it' : 'them'} from the Recycle Bin.` +
+  (asksForGood || saves ? '' : " What it doesn't take (it is turned off, or too small) is deleted for good.");
 
 /** Saves with `save(stamp)` (the core's answer: the new stamp; null: the file changed on the disk since `stamp`, and
  *  wasn't saved); changed meanwhile, only if the user says to overwrite it. The new stamp; null: not saved. A failure

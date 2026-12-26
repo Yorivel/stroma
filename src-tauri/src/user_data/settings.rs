@@ -44,6 +44,8 @@ pub struct Settings {
     pub auto_save_mod_lists: bool,
     /// A mod just installed is on in the profile it was installed in.
     pub enable_new_mods: bool,
+    /// What the Recycle Bin doesn't take is asked about before it is deleted for good (`files::allow_for_good`).
+    pub confirm_permanent_delete: bool,
     /// The window is locked while a game runs (`GameRunning.svelte`).
     pub lock_while_running: bool,
     /// A notice on the screen while a game started outside Stroma plays its mods (`notice.rs`).
@@ -71,6 +73,7 @@ impl Default for Settings {
             notifications_position: NotificationsPosition::default(),
             auto_save_mod_lists: false,
             enable_new_mods: true,
+            confirm_permanent_delete: true,
             lock_while_running: true,
             game_notice: true,
             log_level: LogLevel::default(),
@@ -423,6 +426,16 @@ pub const LIST: &[SettingInfo] = &[
         description: "Enables a mod you install in the profile you install it in. In the others it starts off.",
         kind: Kind::Bool,
         set_by: "",
+    },
+    SettingInfo {
+        key: "confirm-permanent-delete",
+        category: "Files",
+        title: "Confirm Permanent Delete",
+        description:
+            "Asks before something the Recycle Bin doesn't take (it is turned off, or too small) is deleted for good. \
+                      When off, it is deleted without this second question. Saves and whole games are always asked about.",
+        kind: Kind::Bool,
+        set_by: "\"Do not ask me again\" on that question turns it off.",
     },
     SettingInfo {
         key: "lock-while-running",

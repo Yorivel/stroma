@@ -19,11 +19,12 @@ Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset S
 
 ## Mods and Games
 
-| Setting                       | What it does                                                         |
-| ----------------------------- | -------------------------------------------------------------------- |
-| **Mods: Enable New**          | A mod you install is on right away, in the profile you install it in |
-| **Games: Lock While Running** | Stroma locks itself while a game runs                                |
-| **Games: Notice**             | The small notice when a game starts from Steam with mods             |
+| Setting                             | What it does                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------- |
+| **Mods: Enable New**                | A mod you install is on right away, in the profile you install it in               |
+| **Files: Confirm Permanent Delete** | Stroma asks a second time before it deletes something the Recycle Bin doesn't take |
+| **Games: Lock While Running**       | Stroma locks itself while a game runs                                              |
+| **Games: Notice**                   | The small notice when a game starts from Steam with mods                           |
 
 ## Windows
 

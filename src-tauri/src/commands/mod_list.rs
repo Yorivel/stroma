@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::library::load_order::EntryRef;
+use tauri::Manager;
 
 /// A profile, for the side bar.
 #[derive(Debug, Serialize)]
@@ -861,37 +862,53 @@ pub fn output_to_mod(
 }
 
 /// After a command failed with `message`: when the Recycle Bin refused something, whether to delete it for good is asked,
-/// as VS Code does. Whether the command is to be tried again.
+/// as VS Code does. Whether the command is to be tried again. `saves`: they may be among it ([`sure_for_good`]).
 #[tauri::command]
-pub async fn delete_for_good(window: tauri::WebviewWindow, message: String) -> Answer<bool> {
+pub async fn delete_for_good(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    message: String,
+    saves: bool,
+) -> Answer<bool> {
     if !crate::files::is_bin_refusal(&message) {
         return Ok(false);
     }
+    let sure = sure_for_good(&window, &state, message.clone(), saves).await?;
+    if sure {
+        crate::files::allow_for_good(&message);
+    }
+    Ok(sure)
+}
+
+/// Whether what the Recycle Bin refused (`error`) is to be deleted for good: asked, unless the user chose "Do not ask me
+/// again" (`confirm-permanent-delete`). Where `saves` may be among it that doesn't count and isn't offered: nothing
+/// brings a save back.
+async fn sure_for_good(window: &tauri::WebviewWindow, state: &AppState, error: String, saves: bool) -> Answer<bool> {
+    use crate::desktop::ForGood;
+    if !saves && !state.settings().confirm_permanent_delete {
+        log::info!("deleted for good, unasked: {error}");
+        return Ok(true);
+    }
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || {
-        let sure = crate::desktop::ask_for_good(hwnd, &message);
-        if sure {
-            crate::files::allow_for_good(&message);
-        }
-        sure
-    })
-    .await
-    .map_err(|e| e.to_string())
+    let asked = tauri::async_runtime::spawn_blocking(move || crate::desktop::ask_for_good(hwnd, &error, !saves));
+    let answered = asked.await.map_err(|e| e.to_string())?;
+    if answered == ForGood::Always {
+        answer(super::data::stop_asking_for_good(window.app_handle(), state))?;
+    }
+    Ok(answered != ForGood::No)
 }
 
 /// After something was replaced: asks whether to delete for good the old versions the Recycle Bin refused (none: nothing
-/// to ask).
+/// to ask). `saves`: they may be among it ([`sure_for_good`]).
 #[tauri::command]
-pub async fn settle_replaced(window: tauri::WebviewWindow) -> Answer<()> {
+pub async fn settle_replaced(window: tauri::WebviewWindow, state: State<'_>, saves: bool) -> Answer<()> {
     let left = crate::files::left_over();
     if left.is_empty() {
         return Ok(());
     }
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let settled = tauri::async_runtime::spawn_blocking(move || {
-        let error = format!("The old version of what was replaced is still there: {}", left.join(", "));
-        crate::files::settle_left_over(crate::desktop::ask_for_good(hwnd, &error))
-    });
+    let error = format!("The old version of what was replaced is still there: {}", left.join(", "));
+    let sure = sure_for_good(&window, &state, error, saves).await?;
+    let settled = tauri::async_runtime::spawn_blocking(move || crate::files::settle_left_over(sure));
     answer(settled.await.map_err(|e| e.to_string())?)
 }
 

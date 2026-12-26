@@ -102,7 +102,7 @@
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
   import { ModLists } from '#lib/workbench/modlists.ts';
-  import { joined, leaveTexts } from '#lib/workbench/texts.ts';
+  import { askForGood, joined, leaveTexts } from '#lib/workbench/texts.ts';
   import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
@@ -329,11 +329,14 @@
     try {
       const answer = await invoke<T>(command, args);
       // (an old version that stays is told, but the work is done all the same)
-      if (REPLACING.has(command)) await invoke('settle_replaced').catch((e) => notify('error', String(e)));
+      if (REPLACING.has(command))
+        await invoke('settle_replaced', { saves: SAVES.has(command) }).catch((e) => notify('error', String(e)));
       return answer;
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
-      if (await invoke<boolean>('delete_for_good', { message: String(e) }).catch(() => false))
+      if (
+        await invoke<boolean>('delete_for_good', { message: String(e), saves: SAVES.has(command) }).catch(() => false)
+      )
         return core<T>(command, args);
       throw e;
     }
@@ -349,6 +352,9 @@
     'save_action',
     'set_own_folders',
   ]);
+
+  /** The commands that may delete or replace saves: those are asked about before they go for good, each time. */
+  const SAVES = new Set(['copy_saves', 'save_action', 'set_own_folders', 'delete_profile']);
 
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;
@@ -368,6 +374,7 @@
     'notifications-position': 'bottom-right',
     'auto-save-mod-lists': false,
     'enable-new-mods': true,
+    'confirm-permanent-delete': true,
     'lock-while-running': true,
     'game-notice': true,
     'log-level': 'info',
@@ -392,6 +399,7 @@
   /** The settings as the core has them now. */
   function takeSettings(view: SettingsView) {
     settings = view.values;
+    askForGood(settings['confirm-permanent-delete']);
     settingsSet = view.set;
   }
 

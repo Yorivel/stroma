@@ -1089,6 +1089,7 @@ export interface SettingValues {
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
   'auto-save-mod-lists': boolean;
   'enable-new-mods': boolean;
+  'confirm-permanent-delete': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';

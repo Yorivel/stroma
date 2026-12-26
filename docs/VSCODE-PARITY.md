@@ -1560,7 +1560,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   copied saves, Game Output's files moved into a mod. What was there goes to the Recycle Bin, once the new is in place
   (`files.rs` `replace_dir`, `copy_in_place_of`), and what the bin refuses is asked about as VS Code asks ("Failed to
   delete using the Recycle Bin. Do you want to permanently delete instead?", fileActions.ts), in one place, `call`
-  in Workbench.svelte. (VS Code renames an unpacked extension into place the same way, trying
+  in Workbench.svelte. That question has the checkbox VS Code's other questions have ("Do not ask me again", kept only with
+  a yes: fileActions.ts `confirmDelete`); VS Code has none here. Asked for by the user on 2026-12-26, whose Recycle Bin is off: it
+  came with every deletion. The setting `confirm-permanent-delete` brings it back; saves and whole games are asked about
+  each time, without the box, and the first question then says that what the bin doesn't take goes for good. (VS Code renames an unpacked extension into place the same way, trying
   again while something holds it: extensionManagementService.ts).
 - The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
   Collections alike.

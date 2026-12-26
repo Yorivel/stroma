@@ -206,6 +206,16 @@ fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsVi
     Ok(SettingsView::of(&state.settings()))
 }
 
+/// "Do not ask me again" on the question before a deletion for good: remembered in Settings.toml, and the interface told.
+pub(super) fn stop_asking_for_good(app: &tauri::AppHandle, state: &AppState) -> Result<()> {
+    use tauri::Emitter;
+    let view = set_one(state, "confirm-permanent-delete", false.into())?;
+    if let Err(e) = app.emit("settings-changed", view) {
+        log::warn!("settings-changed: {e}");
+    }
+    Ok(())
+}
+
 /// Help > About, in Windows' own dialog as VS Code's: Stroma's version and its release's `date`, the `WebView2` that
 /// draws it and Windows. The text when its Copy was chosen, for a report.
 #[tauri::command]

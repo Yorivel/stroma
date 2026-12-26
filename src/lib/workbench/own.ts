@@ -165,7 +165,7 @@ async function off(host: OwnHost, target: Target | null, name: string, kind: Own
   const { word } = WORDS[kind];
   if (
     how === 'delete' &&
-    !(await host.confirm(`Are you sure you want to delete ${name}'s own ${word}?`, fromBin(2), TO_BIN))
+    !(await host.confirm(`Are you sure you want to delete ${name}'s own ${word}?`, fromBin(2, true), TO_BIN))
   )
     return;
   if (how === 'merge' && !(await mayReplace(host, target, kind, name, null))) return;
@@ -266,7 +266,7 @@ export async function deleteSaves(host: OwnHost, rows: SaveRow[]) {
   const one = files.length === 1;
   const where = [
     ...(files.some((f) => f.kind === 'settings') ? ["The game writes its settings' defaults anew."] : []),
-    fromBin(files.length),
+    fromBin(files.length, true),
   ].join(' ');
   const names = files.map((f) => f.item.name);
   const sure = await host.confirm(

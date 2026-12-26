@@ -138,7 +138,7 @@ fn ask_library(library: &Library) {
     let Some(chosen) = desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) else { return };
     let keep = chosen == 1;
     let Err(e) = delete(library, keep, &crate::files::recycle) else { return };
-    if !desktop::ask_for_good(0, &e.to_string()) {
+    if desktop::ask_for_good(0, &e.to_string(), false) == desktop::ForGood::No {
         return;
     }
     if let Err(e) = delete(library, keep, &crate::games::delete_for_good) {

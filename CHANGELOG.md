@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The question before something is deleted for good because the Recycle Bin doesn't take it has **Do not ask me again**. The setting Files: Confirm Permanent Delete brings it back. Saves and whole games are still asked about every time
+
 ## [0.51.0] - 2026-12-26
 
 ### Added

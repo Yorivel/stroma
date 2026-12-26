@@ -16,6 +16,8 @@ It goes to Windows' Recycle Bin, so you can restore it there.
 
 {% hint style="warning" %}
 **Is your Recycle Bin turned off?** Then deleting is for good. Stroma asks a second time before it does that.
+
+Tick **Do not ask me again** there to skip that second question from then on. The setting **Files: Confirm Permanent Delete** brings it back. Saves and whole games are always asked about.
 {% endhint %}
 
 ## Clean Up Unused Mods
