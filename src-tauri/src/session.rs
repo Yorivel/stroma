@@ -270,9 +270,10 @@ pub fn mods_of(layers: &[Layer]) -> Vec<usize> {
     layers.iter().enumerate().map(|(at, layer)| *first.entry(owner(layer)).or_insert(at)).collect()
 }
 
-/// `rules` over the mods of `layers` ([`mods_of`]).
+/// `rules` over the mods of `layers` ([`mods_of`]). Game Output is no mod: a rule can't hide what the game wrote from it.
 pub fn rules_over(rules: &[Rule], layers: &[Layer], mods: &[usize]) -> Rules {
-    Rules::over(rules, |name| layers.iter().position(|layer| same_name(owner(layer), name)).map(|at| mods[at]))
+    let layer_of = |name: &str| layers.iter().position(|layer| same_name(owner(layer), name));
+    Rules::over(rules, |name| layer_of(name).filter(|_| !same_name(name, OUTPUT)).map(|at| mods[at]))
 }
 
 /// The mod a layer is of.

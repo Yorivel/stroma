@@ -595,6 +595,8 @@ mod tests {
         assert_eq!(of("Gamma").loses, [Contest::new("b.dds", None, vec!["Game Output".into()]), lost]);
         order.rules = vec![rule(crate::library::rules::Scope::Mod)];
         assert_eq!(winners(&order), ["Alpha > Blue", "Game Output"], "nothing wins over what the game wrote");
+        order.rules[0].loser = session::OUTPUT.into();
+        assert_eq!(winners(&order)[1], "Game Output", "not by a rule that names it either");
         order.set_enabled("Gamma", false).unwrap();
         assert_eq!(winners(&order), ["Beta", "Game Output"], "a rule over a mod that is off says nothing");
         order.set_enabled("Gamma", true).unwrap();
