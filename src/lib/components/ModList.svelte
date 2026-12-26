@@ -1482,7 +1482,7 @@
   }
   .flags {
     display: grid;
-    grid-template-columns: repeat(5, 20px);
+    grid-template-columns: repeat(6, 20px);
     color: var(--fg-description);
   }
   .flags > * {
@@ -1502,11 +1502,14 @@
     color: inherit;
     cursor: pointer;
   }
-  .flags .codicon-eye {
+  .flags .codicon-law {
     grid-column: 4;
   }
-  .flags .codicon-thumbsup {
+  .flags .codicon-eye {
     grid-column: 5;
+  }
+  .flags .codicon-thumbsup {
+    grid-column: 6;
   }
   /* Conflicts (#57): a mod that wins in the Explorer's green, one that loses in red, both in yellow. */
   .codicon.wins {

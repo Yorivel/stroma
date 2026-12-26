@@ -60,7 +60,6 @@
     folderOf,
     pathIn,
     shownPath,
-    movedBetween,
     withoutIgnored,
     type ConflictRow,
   } from '#lib/tree.ts';
@@ -1257,24 +1256,29 @@
   }
 
   /** The rules as they last stood, in the profile whose tab is `of`. */
-  let rulesStood: { of: string; states: RuleState[]; entries: Entry[] } | null = null;
-  const RULES_NOTICE = 'conflict-rules';
+  let rulesStood: { of: string; states: RuleState[] } | null = null;
+  /** The mods the user just moved, in the profile whose tab is `of`. */
+  let justMoved: { of: string; names: string[] } | null = null;
+  /** The notification about rules that shows (each has an id of its own: its time to hide starts anew). */
+  let ruleNotice = '';
   /** Says what became of the rules with a change (#89): those that stopped working because a mod or its files are gone, and
    *  those that hold against a move in the list, which would look as if it did nothing. */
   function checkRules(of: string) {
     const all = valueOf(conflictsRead);
     if (!all || !current || profileTabId(current.game.id, current.game.profile) !== of) return;
     const before = rulesStood?.of === of ? rulesStood : null;
-    const { entries } = current;
-    const states = ruleStates(current.rules ?? [], all, entries);
-    rulesStood = { of, states, entries };
+    const states = ruleStates(current.rules ?? [], all, current.entries);
+    rulesStood = { of, states };
+    const moved = justMoved?.of === of ? justMoved.names : [];
+    justMoved = null;
     if (!before) return;
     const lost = rulesLost(before.states, states);
-    const against = lost.length ? [] : rulesAgainst(states, movedBetween(before.entries, entries));
+    const against = lost.length ? [] : rulesAgainst(states, moved);
     if (!lost.length && !against.length) return;
-    notifications.clear(RULES_NOTICE);
+    notifications.clear(ruleNotice);
+    ruleNotice = `ui-${++noticeCount}`;
     notifications.add({
-      id: RULES_NOTICE,
+      id: ruleNotice,
       severity: lost.length ? 'warning' : 'info',
       message: lost.length ? lostInWords(lost) : againstInWords(against),
       suggestion: '',
@@ -1906,6 +1910,10 @@
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     notifications.clear(UNDO_NOTICE);
+    if (command === 'move_entries') {
+      const entries = args.entries as { name: string; separator: boolean }[];
+      justMoved = { of: tab, names: entries.filter((e) => !e.separator).map((e) => e.name) };
+    }
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
