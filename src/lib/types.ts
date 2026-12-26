@@ -1455,3 +1455,9 @@ export interface CollectionPlan {
   /** The curator advises a profile of its own. */
   newProfile: boolean;
 }
+
+/** A game's Launch Options in Steam as they are, and as Stroma would leave them (core: steam_options.rs `Preview`). */
+export interface LaunchOptions {
+  now: string;
+  then: string;
+}

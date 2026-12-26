@@ -403,6 +403,46 @@ pub fn by_hand(game: &ManagedGame) -> Result<String> {
     })
 }
 
+/// A game's Launch Options as they are, and as a [`change`] would leave them (the same: nothing to do).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Preview {
+    now: String,
+    then: String,
+}
+
+impl std::fmt::Display for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let shown = |options: &str| if options.is_empty() { "(empty)".to_owned() } else { options.to_owned() };
+        write!(f, "Now: {}\nAfter this: {}", shown(&self.now), shown(&self.then))
+    }
+}
+
+/// What [`change`] would do to `game`'s Launch Options, to show before it is agreed to.
+///
+/// # Errors
+/// Steam isn't there, or its file is unreadable or not as expected.
+pub fn preview(data: &UserData, game: &ManagedGame, change: Change) -> Result<Preview> {
+    let steam = Steam::locate().ok_or_else(|| Error::not_found("Steam account", "on this PC"))?;
+    let app_id = game.steam_app_id().ok_or_else(|| Error::not_found("Steam game", game.id.to_string()))?;
+    let file = steam.config();
+    let text = std::fs::read_to_string(&file).map_err(io("read", &file))?;
+    preview_of(&text, steam.account, app_id, Needs::of(game)?, change, &mut Added::read_to_change(&Added::file(data))?)
+}
+
+fn preview_of(
+    text: &str,
+    account: u32,
+    app_id: u32,
+    needs: Needs,
+    change: Change,
+    added: &mut Added,
+) -> Result<Preview> {
+    let new = changed(text, account, &[(app_id, needs)], change, added)?;
+    let now = Steam::options(text, app_id).unwrap_or_default();
+    let then = new.map_or_else(|| now.clone(), |new| Steam::options(&new, app_id).unwrap_or_default());
+    Ok(Preview { now, then })
+}
+
 /// The games with something of Stroma's in their Launch Options.
 pub fn ours(data: &UserData) -> Vec<ManagedGame> {
     let Some(steam) = Steam::locate() else { return Vec::new() };
@@ -533,6 +573,25 @@ mod tests {
         assert_eq!(without_line(r"D:\Old\Stroma.exe --launch %command% -x"), "-x");
         assert_eq!(without_line(r#""D:\Other.exe" --launch %command%"#), r#""D:\Other.exe" --launch %command%"#);
         assert!(!has_working_line(LINE), "no such Stroma");
+    }
+
+    #[test]
+    fn a_preview_shows_what_a_change_would_leave() {
+        let text = |options: &str| {
+            let app = format!("\"7\"\n{{\n\"LaunchOptions\"\t\t\"{options}\"\n}}\n");
+            let open = APPS.map(|key| format!("\"{key}\"\n{{\n")).concat();
+            open + &app + &"}\n".repeat(APPS.len())
+        };
+        let mut added = Added::default();
+        let mut show = |options: &str, change| {
+            let needs = Needs::Arguments(words(&["-modded"]));
+            let shown = preview_of(&text(options), 1, 7, needs, change, &mut added).unwrap();
+            (shown.now, shown.then)
+        };
+        let pair = |now: &str, then: &str| (now.to_owned(), then.to_owned());
+        assert_eq!(show("-modded -x", Change::SetUp), pair("-modded -x", "-modded -x"), "nothing to do");
+        assert_eq!(show("-x", Change::SetUp), pair("-x", "-x -modded"));
+        assert_eq!(show("-x -modded", Change::TakeOut), pair("-x -modded", "-x"));
     }
 
     #[test]

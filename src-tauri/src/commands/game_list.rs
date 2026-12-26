@@ -116,6 +116,14 @@ pub fn open_steam_launch_options(state: State, game: String) -> Answer<()> {
     Ok(())
 }
 
+/// The game's Launch Options in Steam as they are, and as [`set_steam_options`] would leave them: shown before it is agreed to.
+#[tauri::command(async)]
+pub fn preview_steam_options(state: State, game: String, on: bool) -> Answer<crate::steam_options::Preview> {
+    use crate::steam_options::{preview, Change};
+    let change = if on { Change::SetUp } else { Change::TakeOut };
+    answer(state.user_data().and_then(|data| preview(data, &ManagedGame::open(data, &game)?, change)))
+}
+
 /// Puts what the game's mods need into its Launch Options in Steam (`on`), or takes out what Stroma put there; Steam
 /// restarts for it unless nothing has to be changed. The game as it is then.
 #[tauri::command]

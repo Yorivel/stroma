@@ -94,14 +94,19 @@ pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) ->
     } else {
         ""
     };
+    // (what exactly changes; one whose file can't be read now says so when it is tried)
+    let changes: String = games
+        .iter()
+        .filter_map(|game| {
+            let shown = crate::steam_options::preview(data, game, crate::steam_options::Change::TakeOut).ok()?;
+            Some(format!("{}\n{shown}\n\n", game.name))
+        })
+        .collect();
     let chosen = desktop::ask(
         hwnd,
         DialogKind::Info,
         "Take Stroma out of Steam too?",
-        &format!(
-            "Stroma has set the Launch Options of {names} in Steam.{with_line} What you put in there yourself stays. Steam \
-             restarts for this."
-        ),
+        &format!("Stroma has set Launch Options in Steam.{with_line}\n\n{changes}Steam restarts for this."),
         &["&Take It Out", "&Leave It"],
         0,
     );

@@ -34,7 +34,8 @@ export interface StorageHost extends Workbench {
   /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
   /** ('steam': on, and set up in Steam as well) */
   confirmOutside(game: Game): Promise<boolean | 'steam' | null>;
-  /** Asks before Steam restarts, to put what `game` needs into its Launch Options (`on`) or take it out. */
+  /** Asks before Steam restarts, to put what `game` needs into its Launch Options (`on`) or take it out: shows them as they
+   * are and as they will be. */
   confirmSteam(game: Game, on: boolean): Promise<boolean>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   readonly operations: Operations;

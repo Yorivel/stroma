@@ -189,6 +189,7 @@
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    LaunchOptions,
     CleanedUp,
     CleanUpKind,
     ActivityBadge,
@@ -2540,28 +2541,40 @@
     refresh,
     gameCommands: ofGame,
     confirmOutside: (game) => confirmOutside(game),
-    confirmSteam: (game, on) =>
-      confirm(
+    confirmSteam: async (game, on) => {
+      const change = await call<LaunchOptions>('preview_steam_options', { game: game.id, on });
+      if (!change) return false;
+      if (change.now === change.then) return true; // (nothing to do: Steam isn't touched)
+      return confirm(
         on ? `Set up ${game.name} in Steam?` : `Take Stroma out of ${game.name}'s Launch Options?`,
-        `Steam restarts for this. ${on ? 'What your mods need is added to its Launch Options, and w' : 'W'}hat you put in there yourself stays.`,
+        `Its Launch Options in Steam\nNow: ${change.now || '(empty)'}\nAfter this: ${change.then || '(empty)'}\n\nSteam restarts for this.`,
         '&Restart Steam',
-      ),
+      );
+    },
     operations,
   });
 
   // --- Mods Outside Stroma (#75): the card that asks before it goes on, with its warning about online games; for a
   // game added (or added before Stroma asked) it is the question itself, Turn On or Keep It Off.
   const OUTSIDE_NOTICE = 'mods-outside-stroma';
-  let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | 'steam' | null) => void } | null>(null);
+  let outsideAsk = $state<{
+    game: Game;
+    adding: boolean;
+    /** What Set Up in Steam would do, for one that needs it (null: it can't be told). */
+    options: LaunchOptions | null;
+    answer: (on: boolean | 'steam' | null) => void;
+  } | null>(null);
   let outsideNoAsk = $state(false);
   /** Whether the question comes by itself. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
   const asksOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
   /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
-  function confirmOutside(game: Game, adding = false): Promise<boolean | 'steam' | null> {
-    if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE))
-      return Promise.resolve(true);
+  async function confirmOutside(game: Game, adding = false): Promise<boolean | 'steam' | null> {
+    if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return true;
+    const options = game.throughSteam
+      ? await invoke<LaunchOptions>('preview_steam_options', { game: game.id, on: true }).catch(() => null)
+      : null;
     outsideNoAsk = false;
-    return new Promise((answer) => (outsideAsk = { game, adding, answer }));
+    return new Promise((answer) => (outsideAsk = { game, adding, options, answer }));
   }
   function answerOutside(on: boolean | 'steam' | null) {
     const ask = outsideAsk;
@@ -5410,7 +5423,12 @@
       Steam then starts it through Stroma, with its main profile. This needs one line in its Launch Options in Steam,
       once.<br /><br />
       <strong>Set Up in Steam</strong> does it for you: Steam restarts, and what you have in there stays. Close your
-      games first.<br /><br />
+      games first.
+      {#if outsideAsk.options}
+        Its Launch Options are then:<br />
+        <code>{outsideAsk.options.then}</code>
+      {/if}
+      <br /><br />
       <strong>Do It by Hand</strong> copies the line and opens Steam: paste it into Launch Options under General. Is
       something in there already? Put it after the line.<br /><br />
       You can turn this off here at any time and leave the line in.

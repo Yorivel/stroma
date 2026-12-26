@@ -178,6 +178,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_mods_outside,
         commands::steam_launch_line,
         commands::open_steam_launch_options,
+        commands::preview_steam_options,
         commands::set_steam_options,
         commands::game_place,
         commands::pick_own_folder,
