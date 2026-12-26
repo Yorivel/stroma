@@ -4,10 +4,9 @@ description: What we know about and are working on
 
 # Known Issues
 
-| What happens                                                                              | Until it's fixed                                       |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A mod you restore from the Recycle Bin comes back switched off, at the bottom of the list | Drag it to its place and tick it                       |
-| A download that a crash cut off isn't shown                                               | Start the download again: it goes on from where it was |
+| What happens                                                                              | Until it's fixed                 |
+| ----------------------------------------------------------------------------------------- | -------------------------------- |
+| A mod you restore from the Recycle Bin comes back switched off, at the bottom of the list | Drag it to its place and tick it |
 
 {% hint style="warning" %}
 **Still on Stroma 0.50.0, with Crimson Desert?** Don't choose **Move Them into the Shared Saves** there: that version can delete those saves for good. Update Stroma first, or use **Keep Them Aside**.

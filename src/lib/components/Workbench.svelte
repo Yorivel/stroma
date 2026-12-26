@@ -313,12 +313,21 @@
 
   /** How many calls failed so far (closing stays for a failure's message: {@link editsEnded}). */
   let callsFailed = 0;
+  /** The user said no to deleting for good what the Recycle Bin refused: nothing is left to tell (fileActions.ts). */
+  class Declined {
+    #why: string;
+    constructor(why: string) {
+      this.#why = why;
+    }
+    toString = () => this.#why;
+  }
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     if (AFTER_EDITS.has(command)) await edits();
     try {
       return await core<T>(command, args);
     } catch (e) {
+      if (e instanceof Declined) return null;
       callsFailed++;
       // (the core logs what fails, with more of why)
       notify('error', String(e), '', { label: 'Show Output', run: () => void openView('output') });
@@ -335,11 +344,12 @@
       return answer;
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
-      if (
-        await invoke<boolean>('delete_for_good', { message: String(e), saves: SAVES.has(command) }).catch(() => false)
-      )
-        return core<T>(command, args);
-      throw e;
+      const sure = await invoke<boolean | null>('delete_for_good', {
+        message: String(e),
+        saves: SAVES.has(command),
+      }).catch(() => null);
+      if (sure) return core<T>(command, args);
+      throw sure === false ? new Declined(String(e)) : e;
     }
   }
   /** The commands that use what the edits leave: they wait for those at work ({@link edits}). */

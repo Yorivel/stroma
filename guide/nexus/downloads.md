@@ -30,7 +30,7 @@ The **Downloads** view has every file you downloaded, with its picture and autho
 
 ## Pause and Resume
 
-Use the buttons on the download's notification. A paused download goes on from where it stopped. Is the notification gone? Choose **Resume Paused Downloads** in the view's menu.
+Use the buttons on the download's notification. A paused download goes on from where it stopped, also after Stroma was closed or the PC went down: it is there again at the next start. Is the notification gone? Choose **Resume Paused Downloads** in the view's menu.
 
 ## Another Folder
 

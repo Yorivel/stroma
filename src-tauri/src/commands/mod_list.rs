@@ -899,22 +899,23 @@ pub fn output_to_mod(
 }
 
 /// After a command failed with `message`: when the Recycle Bin refused something, whether to delete it for good is asked,
-/// as VS Code does. Whether the command is to be tried again. `saves`: they may be among it ([`sure_for_good`]).
+/// as VS Code does. Whether the command is to be tried again; None: it failed for another reason. `saves`: they may be among
+/// it ([`sure_for_good`]).
 #[tauri::command]
 pub async fn delete_for_good(
     window: tauri::WebviewWindow,
     state: State<'_>,
     message: String,
     saves: bool,
-) -> Answer<bool> {
+) -> Answer<Option<bool>> {
     if !crate::files::is_bin_refusal(&message) {
-        return Ok(false);
+        return Ok(None);
     }
     let sure = sure_for_good(&window, &state, message.clone(), saves).await?;
     if sure {
         crate::files::allow_for_good(&message);
     }
-    Ok(sure)
+    Ok(Some(sure))
 }
 
 /// Whether what the Recycle Bin refused (`error`) is to be deleted for good: asked, unless the user chose "Do not ask me

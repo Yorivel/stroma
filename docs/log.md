@@ -5,6 +5,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
+- **`fix/small-findings`** (pushed, waits for the user's word before `main`, as do `feat/save-installs`, `feat/conflict-rules`,
+  `feat/json-variants` and `fix/update-swap`): the small faults the live tests had left open; see 2026-12-26.
 - **0.52.0** comes from `feat/more-mod-forms` (the user, 12-26: may go into `main` once tested): #50, prebuilt packs and the table changes
   real mods use; #92, several archives in one.
 - **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
@@ -21,18 +23,24 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Gaps, both in the guide, neither blocks:** Cyberpunk's REDmods aren't loaded (#95); Crimson Desert's loose JSON alternatives all count (#96).
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
-- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
-  closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
+- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
-- **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
-  nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
+- **Known and left so:** contrast and a close button inside a tab are as VS Code has them (`docs/VSCODE-PARITY.md`); a mod restored from
+  the Recycle Bin comes back at the bottom of the list and off (in the guide: remembering every profile's place of a deleted mod is more
+  machinery than it is worth).
 - **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
   slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
 - **Left as it was found:** "Mods Outside Stroma" is on for The Witcher 1, Cyberpunk 2077 and Crimson Desert. No test copy is running.
 
 ## 2026-12-26
 
+- **Small findings, TESTED in the window** on test data: the plugin list changed while Stroma was closed (`Launch Plugins given.toml` beside
+  the list keeps what the run was given), a cut-off download back as paused with Resume and Cancel (`<name>.part.meta`), an archive whose
+  notes name another game, Mark as Tool > Nowhere bringing back the archive's own folders, the roles (UX checker: gone).
+  **By tests only:** readmes of one name, the stopped import's count. **Not tried:** Resume with a real account, a real LOOT run with Stroma
+  closed in between, Narrator by ear, the four parity checks whose status bar selector changed.
+- A tool still running when Stroma starts again: what it wrote so far is taken over then, the rest at the start after.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being
