@@ -437,25 +437,31 @@ impl Given {
         }
     }
 
-    /// What the run changed in the list so far; None: nothing. The run may still go on (a tool's, with Stroma closed in
-    /// between): from here on only what changes after this counts.
+    /// What the run changed in the list so far; None: nothing.
     ///
     /// # Errors
     /// It can't be read, or no plugin is left in it: a list cut short is no order.
-    pub fn rewritten(&mut self) -> Result<Option<Rewritten>> {
+    pub fn rewritten(&self) -> Result<Option<Rewritten>> {
         let after = order_in(&std::fs::read(&self.at).map_err(io("read", &self.at))?);
         if after.is_empty() && !self.plugins.is_empty() {
             return Err(Error::refused("Plugin list", self.at.display().to_string(), "no plugin is left in it"));
         }
-        let changed = changes(&self.plugins, &after);
-        if changed.is_some() {
-            self.plugins = after;
-            self.keep();
-        }
-        Ok(changed)
+        Ok(changes(&self.plugins, &after))
     }
 
-    /// The run is over and its changes are known.
+    /// `changed` is in the profile now. The run may still go on (a tool's, with Stroma closed in between): from here on only
+    /// what changes after this counts. With more changed meanwhile all of it is still to be taken over.
+    pub fn taken_over(&mut self, changed: &Rewritten) {
+        if self.rewritten().ok().flatten().as_ref() != Some(changed) {
+            return;
+        }
+        if let Ok(text) = std::fs::read(&self.at) {
+            self.plugins = order_in(&text);
+            self.keep();
+        }
+    }
+
+    /// The run is over and changed nothing.
     pub fn done(self) {
         Self::forget(&self.at);
     }
@@ -859,10 +865,15 @@ pub(crate) mod tests {
             Given::note(&index, "Default").unwrap();
             std::fs::write(file_for(&index), after).unwrap();
             // (Stroma was closed and started again meanwhile)
-            let mut given = Given::left(&index).unwrap();
+            let given = Given::left(&index).unwrap();
             assert_eq!(given.profile, "Default");
             let changed = given.rewritten();
-            if changed.is_ok() {
+            if let Ok(Some(changed)) = &changed {
+                let mut given = Given::left(&index).unwrap();
+                assert_eq!(given.rewritten().unwrap().as_ref(), Some(changed), "until it is taken over");
+                given.taken_over(&Rewritten { moved: 99, ..changed.clone() });
+                assert_eq!(given.rewritten().unwrap().as_ref(), Some(changed), "(there is more by now)");
+                given.taken_over(changed);
                 assert_eq!(Given::left(&index).unwrap().rewritten().unwrap(), None, "taken over once");
             }
             given.done();

@@ -583,10 +583,13 @@ fn ended(
     };
     // (none: it was started by an earlier run of Stroma)
     let given = given.or_else(|| over.as_ref().and_then(|_| given_before(&managed)));
-    let plugins = given.and_then(|mut given| {
-        let changed = plugins_changed(game, &mut given);
-        given.done();
-        changed
+    // (what it was given stays noted until its changes are in the profile: `plugins_taken_over`)
+    let plugins = given.and_then(|given| match given.rewritten() {
+        Ok(None) => {
+            given.done();
+            None
+        }
+        _ => plugins_changed(game, &given),
     });
     play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
@@ -638,12 +641,19 @@ fn given_before(managed: &ManagedGame) -> Option<Given> {
     Given::left(&managed.setup.generated_dir().join(folder_dll::LAUNCH_INDEX))
 }
 
-fn plugins_changed(game: &str, given: &mut Given) -> Option<RunPlugins> {
+fn plugins_changed(game: &str, given: &Given) -> Option<RunPlugins> {
     let changed = given.rewritten().unwrap_or_else(|e| {
         log::warn!("{game}: what the run changed in the plugin list isn't taken over: {e}");
         None
     });
     changed.map(|changed| RunPlugins { profile: given.profile.clone(), changed })
+}
+
+/// What a run `changed` in the plugin list is in `profile` now.
+pub fn plugins_taken_over(managed: &ManagedGame, profile: &str, changed: &crate::plugin_files::Rewritten) {
+    if let Some(mut given) = given_before(managed).filter(|given| crate::files::same_name(&given.profile, profile)) {
+        given.taken_over(changed);
+    }
 }
 
 /// What runs that ended while Stroma was closed changed in their games' plugin lists, by the game's id. A game that still
@@ -652,7 +662,7 @@ pub fn plugins_left(data: &UserData) -> Vec<(String, RunPlugins)> {
     let mut left = Vec::new();
     for game in crate::games::all(data) {
         let id = game.id.to_string();
-        let Some(mut given) = given_before(&game) else { continue };
+        let Some(given) = given_before(&game) else { continue };
         let runs = is_running(&id)
             || game.steam_app_id().and_then(|app| exe_of(&game, app)).is_some_and(|exe| crate::desktop::exe_runs(&exe));
         let there =
@@ -660,7 +670,7 @@ pub fn plugins_left(data: &UserData) -> Vec<(String, RunPlugins)> {
         if runs || !there {
             continue;
         }
-        if let Some(changed) = plugins_changed(&id, &mut given) {
+        if let Some(changed) = plugins_changed(&id, &given) {
             log::info!("{id}: its plugin list was changed while Stroma was closed");
             left.push((id, changed));
         }

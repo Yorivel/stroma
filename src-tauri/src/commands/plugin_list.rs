@@ -178,10 +178,14 @@ pub fn take_over_plugins(
 ) -> Answer<GameView> {
     let (on, off) = (changed.on.join(", "), changed.off.join(", "));
     let what = format!("plugin list changed during a run: {} moved; on: {on}; off: {off}", changed.moved);
-    edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| {
+    let view = edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| {
         core::take_over(plugins, &changed);
         Ok(())
-    })
+    })?;
+    let managed = answer(state.game(&game))?;
+    let profile = profile.unwrap_or_else(|| managed.profile().to_string());
+    crate::running::plugins_taken_over(&managed, &profile, &changed);
+    Ok(view)
 }
 
 /// Moves plugins right before the plugin `above` (none: to the end). Master files stay before the others.
