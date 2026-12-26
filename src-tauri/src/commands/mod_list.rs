@@ -3,6 +3,7 @@
 use super::*;
 use crate::library::load_order::EntryRef;
 use crate::library::rules::Rule;
+use crate::library::GameSetup;
 use tauri::Manager;
 
 /// A profile, for the side bar.
@@ -1508,6 +1509,8 @@ pub struct PendingView {
     fomod: Option<fomod::Question>,
     /// The installed mod it replaces, when that is known.
     replaces: Option<String>,
+    /// That one has parts too: each profile chose among them already.
+    had_parts: bool,
 }
 
 /// An archive's files and how they are laid out, for the user to sort.
@@ -1539,7 +1542,13 @@ pub struct PendingInstalls {
 
 impl PendingInstalls {
     /// Keeps an archive until it is answered; `sort`: its files are to be sorted first.
-    pub(super) fn add(&self, staged: Staged, replaces: Option<FolderName>, sort: bool) -> Result<PendingView> {
+    pub(super) fn add(
+        &self,
+        setup: &GameSetup,
+        staged: Staged,
+        replaces: Option<FolderName>,
+        sort: bool,
+    ) -> Result<PendingView> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let sort = sort
             .then(|| {
@@ -1561,6 +1570,7 @@ impl PendingInstalls {
             fomod: staged.question(),
             sort,
             replaces: replaces.as_ref().map(ToString::to_string),
+            had_parts: replaces.as_ref().is_some_and(|name| setup.mod_info(name).parts().is_some()),
         };
         lock(&self.staged).insert(id, (staged, replaces));
         Ok(view)

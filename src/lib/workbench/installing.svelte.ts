@@ -531,9 +531,9 @@ export class Installing {
       if (sorted.tool) return { choice: null, asTool: true };
       parts = sorted.parts;
     }
-    // (a mod that is replaced keeps its profiles' choices)
-    if (!parts || replaces) return { choice: null };
-    const choice = await this.#ask({ ...pending, parts, verb: 'Install', nexus: 'busy' });
+    // (a mod that is replaced keeps its profiles' choices, when it had parts to choose from)
+    if (!parts || pending.hadParts) return { choice: null };
+    const choice = await this.#ask({ ...pending, parts, verb: 'Install', ...(!replaces && { nexus: 'busy' }) });
     return choice && { choice };
   }
 

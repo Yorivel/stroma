@@ -306,6 +306,26 @@ describe('Installing', () => {
     }
   });
 
+  it('asks for the parts of an update only when the mod had none before', async () => {
+    for (const hadParts of [false, true]) {
+      const pending = { id: 'p3', title: 'M', archive: 'D:\\m.zip', parts, replaces: 'M', hadParts };
+      const { h, calls } = host({
+        install_mods: report([], [pending as unknown as PendingInstall]),
+        finish_install: report(['M']),
+      });
+      const installing = new Installing(h);
+      const done = installing.install(['m.zip'], { replace: 'M' });
+      if (!hadParts) {
+        while (!installing.dialog) await tick();
+        expect(installing.dialog.nexus).toBeUndefined();
+        installing.dialog.answer({ chosen: [1] } as never);
+      }
+      await done;
+      const finished = calls.find(([c]) => c === 'finish_install')?.[1];
+      expect(finished).toMatchObject({ choice: hadParts ? null : { chosen: [1] } });
+    }
+  });
+
   it("gives a FOMOD installer's answers to finish_install", async () => {
     const pending = {
       id: 'p2',

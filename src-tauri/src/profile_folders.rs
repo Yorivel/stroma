@@ -240,6 +240,19 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
     Ok(())
 }
 
+/// Undoes a [`turn_on`] with `start` that was for something which then failed: the kept ones are kept again, the copies just
+/// made go.
+pub fn take_back(profile: &Path, kind: Kind, start: Start) -> Result<()> {
+    let (dir, kept) = (profile.join(kind.dir()), profile.join(kind.kept_dir()));
+    if start == Start::Kept && !kept.exists() {
+        return std::fs::rename(&dir, &kept).map_err(io("rename", &dir));
+    }
+    // (off at once by its name, then removed)
+    let new = profile.join(format!("{}.new", kind.dir()));
+    files::rename(&dir, &new).map_err(io("rename", &dir))?;
+    std::fs::remove_dir_all(&new).map_err(io("remove", &new))
+}
+
 /// Copies the shared `kind` into the folder `new`, as the profile's own are laid out.
 fn copy_shared(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, new: &Path) -> Result<()> {
     for Pair { real, own, file } in pairs(plugin, kind, profile) {

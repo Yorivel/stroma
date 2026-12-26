@@ -80,6 +80,8 @@ pub struct Staged {
     fomod: Option<Installer>,
     answered: bool,
     kept: Vec<fomod::Answer>,
+    /// Files of the installed mod it replaces that go along, each with its path in this one ([`Staged::made_tool`]).
+    along: Vec<(PathBuf, String)>,
 }
 
 impl Staged {
@@ -107,10 +109,10 @@ impl Staged {
         self.staging.join(ALL)
     }
 
-    /// The saved games it holds, when the game gets nothing else from it (`form`: what the game's saves look like).
+    /// The saved games it holds, when there is nothing else in it but documents (`form`: what the game's saves look like).
     pub fn saves(&self, form: Option<stroma_game_api::SaveForm>) -> Result<Vec<downloaded_saves::Found>> {
         match form.filter(|_| self.look.trouble.is_some() && self.archive.is_file()) {
-            Some(form) => Ok(downloaded_saves::among(form, &self.files()?)),
+            Some(form) => Ok(downloaded_saves::only(form, &self.files()?)),
             None => Ok(Vec::new()),
         }
     }
@@ -169,18 +171,41 @@ impl Staged {
     }
 
     /// The installed mod `name` as a tool that runs from its own folder, with its files as its archive has them; None when
-    /// they are so already, its archive is gone, or an installer chose them. `known`: the game's tools.
+    /// they are so already, its archive is gone, or an installer chose them. What the tool wrote into its folder or changed
+    /// there goes along. `known`: the game's tools.
     pub fn made_tool(mut self, setup: &GameSetup, name: &FolderName, known: &[KnownTool]) -> Result<Option<Self>> {
-        if self.question().is_some() || self.info.source.is_none() {
+        let info = setup.mod_info(name);
+        if self.question().is_some() || self.info.source.is_none() || !info.fomod.is_empty() {
             return Ok(None);
         }
+        let laid = |me: &Self| -> Result<Vec<String>> {
+            let files = mod_files::list(&me.root(), &[mod_info::FILE.to_owned()])?;
+            Ok(files.into_iter().filter(|f| !f.dir).map(|f| f.path).collect())
+        };
+        let for_the_game = laid(&self)?;
         let top = super::tools::own_folder(known, &self.files()?);
         self.keep_as_tool(top)?;
-        let paths = |files: Vec<FileView>| -> std::collections::BTreeSet<String> {
-            files.into_iter().filter(|f| !f.dir).map(|f| crate::files::name_key(&f.path)).collect()
+        let own = laid(&self)?;
+        let installed: Vec<FileView> = setup.mod_files(name)?.into_iter().filter(|f| !f.dir).collect();
+        let there: BTreeSet<String> =
+            installed.iter().map(|f| files::name_key(&mod_files::shown_path(&f.path))).collect();
+        // (what the user moved or deleted themselves is no reason)
+        let users = |path: &str| {
+            let (path, mut moved) = (files::name_key(path), info.moved.iter().map(|m| files::name_key(&m.from)));
+            moved.any(|from| path.strip_prefix(&*from).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\')))
         };
-        let same = paths(mod_files::list(&self.root(), &[mod_info::FILE.to_owned()])?) == paths(setup.mod_files(name)?);
-        Ok((!same).then_some(self))
+        if own.iter().all(|path| there.contains(&files::name_key(path)) || users(path)) {
+            return Ok(None);
+        }
+        let dir = setup.mods_dir().join(name);
+        // (what is recorded as the user's own change is kept with the record)
+        for file in installed.iter().filter(|f| f.change.is_none()) {
+            let (from, to) = (dir.join(&file.path), own_place(&mod_files::shown_path(&file.path), &for_the_game, &own));
+            if !files::same_file(&from, &self.root().join(&to)) {
+                self.along.push((from, to));
+            }
+        }
+        Ok(Some(self))
     }
 
     /// Has the game's plugin do its part on the mod as it is laid out (`again` lays it out anew, when the plugin
@@ -916,6 +941,7 @@ impl GameSetup {
             fomod: None,
             answered: false,
             kept: Vec::new(),
+            along: Vec::new(),
         };
         files::create_dirs([staged.all()])?;
         Ok(staged)
@@ -936,6 +962,13 @@ impl GameSetup {
         } else {
             Default::default()
         };
+        for (from, to) in &staged.along {
+            let to = root.join(mod_files::inside(to)?);
+            files::create_dirs(to.parent())?;
+            // (the one there is the archive's own file by another name: never written into)
+            files::missing_ok(std::fs::remove_file(&to)).map_err(io("replace", &to))?;
+            std::fs::copy(from, &to).map_err(io("copy", from))?;
+        }
         // (its requirements too, until its page is read again: the same page lists the same, mostly)
         let kept = ModInfo {
             updates: old.updates,
@@ -959,6 +992,37 @@ impl GameSetup {
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
         moved.map(|()| gone)
     }
+}
+
+/// Where the file at `path` of an installed tool goes when its files, laid out `for_the_game` so far, are where the tool has
+/// its `own`: to the one it is, else along with those beside it (its settings stay beside the program).
+fn own_place(path: &str, for_the_game: &[String], own: &[String]) -> String {
+    let is = |other: &&String| files::same_name(other, path);
+    if let Some(same) = own.iter().find(is) {
+        return same.clone();
+    }
+    let split = |path: &str| path.rsplit_once('\\').map_or_else(Default::default, |(dir, _)| dir.to_owned());
+    let name = |path: &str| path.rsplit('\\').next().unwrap_or_default().to_lowercase();
+    // (of several with its name the one whose folders are most like its own)
+    let alike = |a: &str, b: &str| {
+        let (a, b) = (a.to_lowercase(), b.to_lowercase());
+        a.rsplit('\\').zip(b.rsplit('\\')).take_while(|(a, b)| a == b).count()
+    };
+    let now = |of: &str| own.iter().filter(|o| name(o) == name(of)).max_by_key(|o| alike(o, of));
+    if let Some(now) = for_the_game.iter().find(is).and_then(|of| now(of)) {
+        return now.clone();
+    }
+    let dirs = path.match_indices('\\').map(|(at, _)| &path[..at]).rev().chain([""]);
+    for dir in dirs {
+        let beside = for_the_game.iter().filter(|of| files::same_name(&split(of), dir));
+        let to: BTreeSet<String> = beside.filter_map(|of| now(of)).map(|now| split(now)).collect();
+        if let (Some(to), 1) = (to.first(), to.len()) {
+            let rest = path[dir.len()..].trim_start_matches('\\');
+            let to = if to.is_empty() { rest.to_owned() } else { format!("{to}\\{rest}") };
+            return if own.iter().any(|o| files::same_name(o, &to)) { path.to_owned() } else { to };
+        }
+    }
+    path.to_owned()
 }
 
 /// Unpacks an archive into `into`, by its type. (Both crates and 7-Zip keep every entry inside `into`: names that
@@ -1436,8 +1500,60 @@ mod tests {
         lib.finish(staged, &name, false).unwrap();
         assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
         assert!(again().is_none(), "nothing left to do");
+        let dir = lib.mods_dir().join(&name);
+        crate::testing::files(&dir, &[("Tool.ini", "written by it")]);
+        assert!(again().is_none(), "what the tool wrote is no reason");
         std::fs::remove_file(&archive).unwrap();
         assert!(again().is_none(), "(its archive is gone)");
+    }
+
+    #[test]
+    fn what_a_tool_wrote_goes_along_when_it_gets_its_own_folders() {
+        let (tmp, lib) = library();
+        let night_city = Judge { plugin: crate::plugins::for_steam(1_091_500), game: None };
+        let archive = tmp.path().join("Tool.zip");
+        zip_with(&archive, &[("Tool.exe", "exe"), ("Tool.ini", "as it came"), ("sample.archive", "s")]);
+        let name = FolderName::new("Tool").unwrap();
+        let staged = lib.stage(&archive, night_city, Unpacker::default(), None).unwrap();
+        lib.finish(staged, &name, false).unwrap();
+        let dir = lib.mods_dir().join(&name);
+        crate::testing::files(&dir, &[("Tool.ini", "as I like it"), ("Output\\made.txt", "made")]);
+        crate::testing::files(&dir, &[(r"archive\pc\mod\sample.archive", "changed")]);
+
+        let staged = lib.stage_again(&name, night_city, Unpacker::default()).unwrap();
+        let mut staged = staged.made_tool(&lib, &name, &[]).unwrap().unwrap();
+        staged.keep_as_tool(None).unwrap(); // (as the install does once more)
+        lib.finish(staged, &name, true).unwrap();
+        let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
+        assert_eq!((read("Tool.ini"), read("Output\\made.txt")), ("as I like it".into(), "made".into()));
+        assert_eq!((read("sample.archive"), read("Tool.exe")), ("changed".into(), "exe".into()));
+        assert!(!dir.join("archive").exists());
+    }
+
+    #[test]
+    fn a_tools_file_goes_where_those_beside_it_go() {
+        let all = |paths: &[&str]| paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let game = all(&[r"bin\Tool\T.exe", r"bin\Tool\d\a.ini", r"data\x.pak", "r.txt"]);
+        let own = all(&["T.exe", r"d\a.ini", "x.pak", "r.txt"]);
+        let place = |path: &str| own_place(path, &game, &own);
+        assert_eq!(place(r"BIN\tool\T.exe"), "T.exe");
+        assert_eq!(place(r"bin\Tool\T.ini"), "T.ini", "beside the program");
+        assert_eq!(place(r"bin\Tool\d\new\b.ini"), r"d\new\b.ini");
+        assert_eq!(place(r"bin\Tool\r.txt"), r"bin\Tool\r.txt", "never over another file");
+        assert_eq!(place(r"logs\l.txt"), r"logs\l.txt");
+    }
+
+    #[test]
+    fn what_an_installer_chose_isnt_taken_from_a_tool() {
+        let (tmp, lib) = library();
+        let name = FolderName::new("Tool").unwrap();
+        let mut staged =
+            stage(&lib, tmp.path(), "f.zip", &[("fomod/ModuleConfig.xml", FOMOD), ("00/T.exe", ""), ("01/T.exe", "")]);
+        staged.fomod_ready(|_| FileState::Missing, CRIMSON).unwrap();
+        staged.info.fomod = vec![fomod::Answer { step: "s".into(), group: "g".into(), chosen: vec!["c".into()] }];
+        lib.finish(staged, &name, false).unwrap();
+        let again = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
+        assert!(again.made_tool(&lib, &name, &[]).unwrap().is_none());
     }
 
     #[test]

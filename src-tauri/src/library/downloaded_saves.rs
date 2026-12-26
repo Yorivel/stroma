@@ -62,6 +62,25 @@ pub fn among(form: SaveForm, files: &[FileView]) -> Vec<Found> {
     }
 }
 
+/// The saved games among an archive's `files` when there is nothing else but documents and what goes along with a save (a
+/// copy the game made of it): else none, as it is a mod too.
+pub fn only(form: SaveForm, files: &[FileView]) -> Vec<Found> {
+    let found = among(form, files);
+    let of_a_save = |path: &str| {
+        let path = path.to_lowercase();
+        found.iter().flat_map(|save| &save.paths).any(|save| {
+            let rest = path.strip_prefix(&*save.to_lowercase());
+            rest.is_some_and(|rest| save.is_empty() || rest.is_empty() || rest.starts_with(['\\', '.']))
+        })
+    };
+    let known = |path: &str| stroma_game_api::is_document(path) || of_a_save(path);
+    if files.iter().filter(|f| !f.dir).all(|f| known(&f.path)) {
+        found
+    } else {
+        Vec::new()
+    }
+}
+
 /// What came of adding saves: the names they have in the profile, and those it has already just so.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Added {
@@ -97,8 +116,9 @@ pub fn add(plugin: &dyn GamePlugin, profile: &Path, from: &Path, found: &[Found]
     added
 }
 
-/// The folder of the profile's own saves a new one goes to: with several accounts, the one played last.
-fn place(plugin: &dyn GamePlugin, profile: &Path) -> Option<PathBuf> {
+/// The folder of the profile's own saves a new one goes to: with several accounts, the one played last. None: the game
+/// hasn't made its folder for them yet.
+pub fn place(plugin: &dyn GamePlugin, profile: &Path) -> Option<PathBuf> {
     let pairs = profile_folders::pairs(plugin, Kind::Saves, profile).into_iter().filter(|pair| !pair.file);
     let played = |dir: &Path| {
         let saves = std::fs::read_dir(dir).into_iter().flatten().flatten();
@@ -225,6 +245,20 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_with_more_than_saves_is_a_mod_too() {
+        let only = |form, files: &[(&str, &str)]| {
+            let dir = tempfile::tempdir().unwrap();
+            crate::testing::files(dir.path(), files);
+            only(form, &view(dir.path())).len()
+        };
+        assert_eq!(only(SLOTS, &[("slot1\\save.save", ""), ("slot1\\old\\save.bak", ""), ("Read me.txt", "")]), 1);
+        assert_eq!(only(SLOTS, &[("slot1\\save.save", ""), ("Mod\\x.asi", "")]), 0);
+        assert_eq!(only(SLOTS, &[("slot1\\save.save", ""), ("slot10\\x.asi", "")]), 0);
+        assert_eq!(only(FILES, &[("a.ess", ""), ("a.skse", ""), ("a.ess.bak", ""), ("a.jpg", "")]), 1);
+        assert_eq!(only(FILES, &[("a.ess", ""), ("a.esp", "")]), 0);
+    }
+
+    #[test]
     fn the_next_name_counts_on() {
         assert_eq!((&*next("slot100", true), &*next("ManualSave-09", true)), ("slot101", "ManualSave-10"));
         assert_eq!(
@@ -267,7 +301,16 @@ mod tests {
         assert!(add(&game, &profile, &archive, &found).is_err(), "no account's folder yet");
         crate::testing::files(&shared, &[("7\\slot100\\save.save", "mine")]);
         profile_folders::turn_off(&game, &profile, Kind::Saves, profile_folders::Off::Keep).unwrap();
-        profile_folders::turn_on(&game, &profile, Kind::Saves, profile_folders::Start::Copy).unwrap();
+        let (copy, was_kept) = (profile_folders::Start::Copy, profile_folders::Start::Kept);
+        profile_folders::turn_on(&game, &profile, Kind::Saves, was_kept).unwrap();
+        profile_folders::take_back(&profile, Kind::Saves, was_kept).unwrap();
+        let state = || (profile_folders::has(&profile, Kind::Saves), profile_folders::kept(&profile, Kind::Saves));
+        assert_eq!(state(), (false, true), "kept as before");
+        profile_folders::turn_on(&game, &profile, Kind::Saves, copy).unwrap();
+        profile_folders::take_back(&profile, Kind::Saves, copy).unwrap();
+        assert_eq!(state(), (false, true), "the copies are gone, those kept aren't");
+        assert_eq!(std::fs::read_to_string(shared.join("7\\slot100\\save.save")).unwrap(), "mine");
+        profile_folders::turn_on(&game, &profile, Kind::Saves, copy).unwrap();
 
         let added = |new: &[&str], there: &[&str]| Added {
             new: new.iter().map(|n| (*n).to_owned()).collect(),

@@ -537,6 +537,8 @@ export interface PendingInstall {
   sort: { files: FileView[]; layout: Partial<Layout>; look: Look } | null;
   /** The installed mod it replaces, when that is known. */
   replaces: string | null;
+  /** That one has parts too: each profile chose among them already. */
+  hadParts: boolean;
 }
 
 /** The options chosen in one group of a FOMOD installer (core: library::fomod::Answer). */

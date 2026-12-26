@@ -602,7 +602,7 @@ pub async fn install_mods(
                 };
                 let unpacker = Unpacker { seven_zip, stop: Some(&task.1), told: Some(&told) };
                 let outcome = (|| {
-                    let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
+                    let mut old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
                     let mut staged = stage_one(g, &apps, archive, unpacker, old.as_ref(), given)?;
                     let page = g.nexus_domain().zip(staged.info.nexus_id);
                     let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
@@ -613,14 +613,17 @@ pub async fn install_mods(
                     if old.is_none() && !tool && !saves.is_empty() {
                         put_saves(hwnd, g, &staged, &saves, &mut changes)?;
                     } else if staged.question().is_some() {
-                        pending.push(waiting.add(staged, old, false)?);
+                        pending.push(waiting.add(&g.setup, staged, old, false)?);
                     } else if staged.look().trouble.is_some() && !tool {
-                        pending.push(waiting.add(staged, old, true)?);
-                    } else if let Some(name) = old {
+                        pending.push(waiting.add(&g.setup, staged, old, true)?);
+                    } else if let Some(name) =
+                        old.take_if(|name| staged.info.parts().is_none() || g.setup.mod_info(name).parts().is_some())
+                    {
                         // (an update: it takes the mod's place, its parts as each profile chose them)
                         put(hwnd, g, staged, &name, None, &mut changes)?;
                     } else if staged.info.parts().is_some() {
-                        pending.push(waiting.add(staged, None, false)?);
+                        // (new, or the first version of an installed one that has any: nobody chose yet)
+                        pending.push(waiting.add(&g.setup, staged, old, false)?);
                     } else {
                         put_new(hwnd, g, staged, None, &mut changes)?;
                     }
@@ -756,7 +759,7 @@ pub async fn sort_files(
                 }
                 None => staged,
             };
-            waiting.add(staged, name, !as_tool).map(Some)
+            waiting.add(&managed.setup, staged, name, !as_tool).map(Some)
         })())
     })
     .await
@@ -950,7 +953,7 @@ pub async fn change_options(
             if !staged.ask_again() {
                 return Err(Error::refused("Mod", name.as_str(), "its archive has no installer that asks anything"));
             }
-            app.state::<PendingInstalls>().add(staged, Some(name), false)
+            app.state::<PendingInstalls>().add(&managed.setup, staged, Some(name), false)
         })())
     })
     .await
@@ -1180,13 +1183,19 @@ fn put_saves(
     found: &[crate::library::downloaded_saves::Found],
     changes: &mut Changes,
 ) -> Result<()> {
-    use crate::profile_folders::{has, kept, turn_on, Kind, Start};
+    use crate::library::downloaded_saves::place;
+    use crate::profile_folders::{has, kept, take_back, turn_on, Kind, Start};
     let Some(plugin) = game.plugin() else { return Ok(()) };
     if crate::running::is_running(&game.id.to_string()) {
         return Err(Error::refused("Game", game.name.to_string(), "it is running: close it first"));
     }
     let profile = game.setup.profile_dir(game.profile());
+    let mut started = None;
     if !has(&profile, Kind::Saves) {
+        if place(plugin, &profile).is_none() && !kept(&profile, Kind::Saves) {
+            let reason = "it hasn't made the folder for its saves yet: start it once, up to its menu";
+            return Err(Error::refused("Game", game.name.to_string(), reason));
+        }
         let (it, holds) = if found.len() == 1 { ("it", "a saved game") } else { ("them", "saved games") };
         let mut starts = vec![(Start::Copy, "&Copy My Saves Too"), (Start::Empty, "&Start with Only the Downloaded")];
         if kept(&profile, Kind::Saves) {
@@ -1206,9 +1215,15 @@ fn put_saves(
         let Some((start, _)) = chosen.and_then(|i| starts.get(i)) else { return Ok(()) };
         let _alone = alone(&game.id.to_string());
         turn_on(plugin, &profile, Kind::Saves, *start)?;
+        started = Some(*start);
     }
     let _alone = alone(&game.id.to_string());
-    let added = staged.add_saves(plugin, &profile, found)?;
+    let added = staged.add_saves(plugin, &profile, found).inspect_err(|_| {
+        // (they were turned on for these only)
+        if let Some(Err(e)) = started.map(|start| take_back(&profile, Kind::Saves, start)) {
+            log::warn!("{}, {}: own saves stay on: {e}", game.name, game.profile());
+        }
+    })?;
     log::info!("{}, {}: saves added: {:?}, there already: {:?}", game.name, game.profile(), added.new, added.there);
     changes.saves.extend(added.new);
     changes.saves_there.extend(added.there);
