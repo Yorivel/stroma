@@ -38,6 +38,40 @@ describe('the Conflicts tab', () => {
     mod('C', [lost('data\\a.dds', 'A', byRule), lost('Data\\b.dds', 'A', byRule), lost('other\\c.dds', 'B')]),
   ];
 
+  it('shows what merging leaves to one mod under its file, and no rule is for it', () => {
+    const values = [
+      { at: 'Helm: count', gets: '9', instead: '5' },
+      { at: 'Boots: count', gets: '2', instead: '1' },
+    ];
+    const table: Contest = {
+      ...{ path: 'a.json', gameFile: 'iteminfo.pabgb', elsewhere: [['B', 'b.json']], values },
+      ...{ mods: ['B'], decided: { by: 'merging' } },
+    };
+    const merged = [
+      mod('A', [table]),
+      mod('B', [], [{ ...table, path: 'b.json', elsewhere: [['A', 'a.json']], mods: ['A'] }]),
+    ];
+    const page = conflictPage(merged, [], { ...all, folds: { 'p:B|A': false } });
+    expect(shown(page.rows)).toEqual([
+      'B over A 1',
+      " The game's data tables 1",
+      '  iteminfo.pabgb 2',
+      '   Helm: count',
+      '   Boots: count',
+    ]);
+    expect(page.rows[2]).toMatchObject({ aside: 'merged first', path: 'a.json', losesTo: undefined, merged: true });
+    expect(page.rows[2].conflict?.file).toBe('iteminfo.pabgb');
+    expect(page.rows[3].description).toBe('9, not 5');
+    expect(new Set(page.rows.map((r) => r.key)).size).toBe(page.rows.length);
+    const folded = conflictPage(merged, [], { ...all, folds: { 'p:B|A': false, [page.rows[2].key]: true } });
+    expect(folded.rows).toHaveLength(3);
+    expect(conflictPage(merged, [], { ...all, search: 'boots' }).files).toBe(1);
+    const [state] = ruleStates([rule('A', 'B')], merged, list('A', 'B'));
+    expect(state.says).toBe('not needed now: no file in common');
+    const won = modPairs(pairsOf(merged), 'B', {});
+    expect(won.map((r) => r.description)).toEqual([undefined, undefined, '9 instead of 5', '2 instead of 1']);
+  });
+
   it('puts the two mods with the most files first, and their files in folders', () => {
     expect(pairsOf(conflicts).map((p) => `${p.winner} ${p.loser}`)).toEqual(['A C', 'B A', 'B C']);
     const folds = { 'p:A|C': false, 'p:B|A': false };

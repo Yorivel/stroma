@@ -238,6 +238,28 @@ fn properties(body: &str) -> Vec<(&str, &str)> {
     all.map(|(name, value)| (name.trim(), value.trim())).filter(|(name, _)| !name.is_empty()).collect()
 }
 
+/// What [`css_doc`] calls a rule.
+pub const RULE: &str = "rule";
+
+/// The style sheet as a document, to compare: an element per rule, named by its selector, with the rule's properties. A
+/// block with rules in it (`@media`) is one, with its text.
+pub fn css_doc(sheet: &str) -> Doc {
+    let mut doc = Doc::default();
+    for (_, rule) in pieces(sheet).into_iter().filter(|(_, rule)| !rule.head.is_empty()) {
+        let block = rule.body.contains('{') || rule.selector.starts_with('@');
+        let mut all = vec![("Name".to_owned(), rule.selector)];
+        for (name, value) in properties(&rule.body).into_iter().filter(|_| !block) {
+            match all[1..].iter_mut().find(|(known, _)| known == name) {
+                Some((_, known)) => value.clone_into(known),
+                None => all.push((name.to_owned(), value.to_owned())),
+            }
+        }
+        let text = if block { rule.body.split_whitespace().collect::<Vec<_>>().join(" ") } else { String::new() };
+        doc.push(TOP, RULE, all, text);
+    }
+    doc
+}
+
 /// Puts the rules of `changes` into the style sheet `target`; `patch`: its comments say how.
 pub fn change_css(target: &str, changes: &str, patch: bool) -> String {
     let mut rules: Vec<Option<(&str, Piece)>> = pieces(target).into_iter().map(Some).collect();
@@ -375,15 +397,30 @@ pub fn changed(json: &Value) -> Option<Changed> {
     (edits || patches.is_array()).then(|| Changed { bytes: each(patches, "game_file"), tables })
 }
 
-/// Makes the byte changes `json` has for `game_file` in `target`. A change whose original bytes aren't at its offset
-/// (the file changed since the mod was made) goes where they are, when they are there once and the mod doesn't forbid
-/// it (`autorelocate_disable`).
-pub fn patch_bytes(target: &mut Vec<u8>, json: &Value, game_file: &str, notes: &mut Vec<String>) {
+/// One of a JSON file's byte patches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hunk {
+    /// Where in the game's own file.
+    pub offset: i64,
+    original: Vec<u8>,
+    patched: Vec<u8>,
+    /// What its author calls it.
+    pub label: Option<String>,
+}
+
+impl Hunk {
+    /// Whether both change some of the same bytes.
+    pub fn meets(&self, other: &Self) -> bool {
+        let end = |hunk: &Self| hunk.offset + i64::try_from(hunk.original.len()).unwrap_or(0).max(1);
+        self.offset < end(other) && other.offset < end(self)
+    }
+}
+
+/// The patches `json` has for `game_file`, in the order they are made in, and how many it lists (some can't be read).
+pub fn hunks(json: &Value, game_file: &str) -> (Vec<Hunk>, usize) {
     let patches = json["patches"].as_array().into_iter().flatten();
-    let for_it = patches.filter(|p| p["game_file"].as_str() == Some(game_file));
-    let fixed = json["autorelocate_disable"].as_bool() == Some(true);
-    let (mut all, mut failed, mut grown) = (0, 0, 0_i64);
-    for patch in for_it {
+    let (mut found, mut all) = (Vec::new(), 0);
+    for patch in patches.filter(|p| p["game_file"].as_str() == Some(game_file)) {
         let read = |change: &Value| {
             let offset = match &change["offset"] {
                 Value::String(text) => match text.trim().to_ascii_lowercase().strip_prefix("0x") {
@@ -392,36 +429,53 @@ pub fn patch_bytes(target: &mut Vec<u8>, json: &Value, game_file: &str, notes: &
                 },
                 number => number.as_i64()?,
             };
-            Some((offset, hex(change["original"].as_str()?)?, hex(change["patched"].as_str()?)?))
+            let label = change["label"].as_str().or_else(|| change["name"].as_str()).map(str::to_owned);
+            let bytes = |name: &str| hex(change[name].as_str()?);
+            Some(Hunk { offset, original: bytes("original")?, patched: bytes("patched")?, label })
         };
         let changes = patch["changes"].as_array().map_or(&[][..], Vec::as_slice);
         all += changes.len();
-        let mut readable: Vec<_> = changes.iter().filter_map(read).collect();
-        failed += changes.len() - readable.len();
-        readable.sort_by_key(|c| c.0);
-        for (offset, original, patched) in readable {
-            let at = usize::try_from(offset + grown).ok().filter(|&at| at <= target.len());
-            let has = |bytes: &[u8]| at.is_some_and(|at| target[at..].starts_with(bytes));
-            let only = || {
-                let mut places = memchr::memmem::find_iter(target, &original);
-                let place = places.next().filter(|_| !fixed && !original.is_empty())?;
-                places.next().is_none().then_some(place)
-            };
-            let place = if has(&original) {
-                at
-            } else if has(&patched) {
-                continue; // (made already)
-            } else {
-                only()
-            };
-            let Some(place) = place else {
-                failed += 1;
-                continue;
-            };
-            grown += i64::try_from(patched.len()).unwrap_or(0) - i64::try_from(original.len()).unwrap_or(0);
-            target.splice(place..place + original.len(), patched);
-        }
+        let mut readable: Vec<Hunk> = changes.iter().filter_map(read).collect();
+        readable.sort_by_key(|c| c.offset);
+        found.extend(readable);
     }
+    (found, all)
+}
+
+/// Makes `hunks` in `target`, and says which (by their place among them) don't fit it. `fixed`: only where they say.
+pub fn patch(target: &mut Vec<u8>, hunks: &[Hunk], fixed: bool) -> Vec<usize> {
+    let (mut failed, mut grown) = (Vec::new(), 0_i64);
+    for (i, Hunk { offset, original, patched, .. }) in hunks.iter().enumerate() {
+        let at = usize::try_from(offset + grown).ok().filter(|&at| at <= target.len());
+        let has = |bytes: &[u8]| at.is_some_and(|at| target[at..].starts_with(bytes));
+        let only = || {
+            let mut places = memchr::memmem::find_iter(target, original);
+            let place = places.next().filter(|_| !fixed && !original.is_empty())?;
+            places.next().is_none().then_some(place)
+        };
+        let place = if has(original) {
+            at
+        } else if has(patched) {
+            continue; // (made already)
+        } else {
+            only()
+        };
+        let Some(place) = place else {
+            failed.push(i);
+            continue;
+        };
+        grown += i64::try_from(patched.len()).unwrap_or(0) - i64::try_from(original.len()).unwrap_or(0);
+        target.splice(place..place + original.len(), patched.iter().copied());
+    }
+    failed
+}
+
+/// Makes the byte changes `json` has for `game_file` in `target`. A change whose original bytes aren't at its offset
+/// (the file changed since the mod was made) goes where they are, when they are there once and the mod doesn't forbid
+/// it (`autorelocate_disable`).
+pub fn patch_bytes(target: &mut Vec<u8>, json: &Value, game_file: &str, notes: &mut Vec<String>) {
+    let (hunks, all) = hunks(json, game_file);
+    let failed = all - hunks.len() + patch(target, &hunks, json["autorelocate_disable"] == true).len();
     if failed > 0 {
         notes.push(format!("{failed} of its {all} changes to {game_file} don't fit the game's file"));
     }

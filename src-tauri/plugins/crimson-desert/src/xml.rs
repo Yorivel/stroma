@@ -23,6 +23,12 @@ pub struct Doc {
     elements: Vec<Element>,
 }
 
+impl Default for Doc {
+    fn default() -> Self {
+        Self { elements: vec![Element::default()] }
+    }
+}
+
 /// The document itself: its children are the elements at the top.
 pub const TOP: Id = 0;
 
@@ -35,7 +41,7 @@ impl Doc {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "it isn't UTF-8 text")?;
         let mut rest = text.trim_start_matches('\u{feff}');
-        let mut doc = Self { elements: vec![Element::default()] };
+        let mut doc = Self::default();
         let (mut open, mut depth) = (TOP, 0_usize);
         while let Some(at) = rest.find('<') {
             doc.add_text(open, &rest[..at]);
@@ -78,6 +84,13 @@ impl Doc {
     fn add(&mut self, element: Element) -> Id {
         self.elements.push(element);
         self.elements.len() - 1
+    }
+
+    /// Puts a new element at the end of `parent`'s.
+    pub fn push(&mut self, parent: Id, name: &str, attributes: Vec<(String, String)>, text: String) {
+        let id =
+            self.add(Element { name: name.to_owned(), attributes, text, children: Vec::new(), parent: Some(parent) });
+        self.elements[parent].children.push(id);
     }
 
     fn add_text(&mut self, to: Id, text: &str) {

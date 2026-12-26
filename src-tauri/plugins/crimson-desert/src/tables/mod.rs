@@ -36,6 +36,8 @@ const ALL_TEXTS: &str = "*.paloc";
 
 /// The changes one mod's file has for one of the game's.
 pub struct Change<'a> {
+    /// The mod's place in the load order.
+    pub order: usize,
     /// The mod.
     pub from: &'a str,
     /// Its file.
@@ -47,7 +49,8 @@ pub struct Change<'a> {
 }
 
 impl Change<'_> {
-    fn each(&self) -> impl Iterator<Item = &Value> {
+    /// Its changes to the target.
+    pub fn each(&self) -> impl Iterator<Item = &Value> {
         let targets = self.json["targets"].as_array().into_iter().flatten();
         let own = targets.filter(|t| t["file"].as_str() == Some(&self.target));
         own.flat_map(|t| t["intents"].as_array().into_iter().flatten())
@@ -563,7 +566,8 @@ mod tests {
             {"op": "list_append", "key": 3, "field": "rows", "new": {"drops": 5001}},
             {"op": "set", "key": 5000, "field": "count", "new": 7},
             {"op": "set", "key": 3, "field": "count", "new": 7, "label": "beside 5000"}]}]});
-        let change = |from| Change { from, file: "a.json", target: "shops".into(), json: Rc::new(json.clone()) };
+        let change =
+            |from| Change { order: 0, from, file: "a.json", target: "shops".into(), json: Rc::new(json.clone()) };
         let (one, two, missing) = (change("One"), change("Two"), Missing::default());
         let changes = Changes { of: vec![&one, &two], name: "shops".into(), missing: &missing };
         let clone = |key: u64| serde_json::json!({"op": "clone_record", "new_key": key});
@@ -591,7 +595,7 @@ mod tests {
         let json = serde_json::json!({"targets": [{"file": "items", "intents": [
             clone(1), {"op": "set", "key": 3, "field": "gives", "new": 5000}, clone(2),
             {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
-        let change = Change { from: "One", file: "a.json", target: "items".into(), json: Rc::new(json) };
+        let change = Change { order: 0, from: "One", file: "a.json", target: "items".into(), json: Rc::new(json) };
         let missing = Missing::default();
         let changes = Changes { of: vec![&change], name: "items".into(), missing: &missing };
         for _again in 0..2 {

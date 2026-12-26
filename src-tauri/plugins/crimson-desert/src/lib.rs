@@ -6,11 +6,12 @@
 use std::path::Path;
 
 use stroma_game_api::{
-    is_leftover, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress,
-    Result, SaveForm, Use,
+    is_leftover, Clash, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders,
+    Progress, Result, SaveForm, Use,
 };
 
 mod alternatives;
+mod clashes;
 pub mod dmm;
 pub mod exe;
 pub mod make;
@@ -92,6 +93,12 @@ impl GamePlugin for CrimsonDesert {
     /// XML, partial files and JSON changes are merged; readmes are nothing to the game.
     fn shares(&self, path: &str) -> bool {
         is_leftover(path) || make::shares(path)
+    }
+
+    /// The values that merging leaves to one mod, and files at different paths that are the same one to the game
+    /// ([`clashes`]).
+    fn clashes(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
+        clashes::find(game, files)
     }
 
     /// `bin64\`, the folders of the packs, and what becomes a packed file ([`mod@uses`]).

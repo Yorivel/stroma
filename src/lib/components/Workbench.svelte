@@ -1082,15 +1082,18 @@
     const places = [
       ...(output ? [] : showEntries(row.mod)),
       ...otherEntries(row),
-      ...(path && row.conflict?.file === path ? compareEntries(path, row.mod, row.others ?? []) : []),
+      ...(path && row.conflict?.file === path && !row.apart ? compareEntries(path, row.mod, row.others ?? []) : []),
     ];
     const entries: MenuEntry[] = [
       ...(places.length ? [...places, 'separator' as const] : []),
-      ...ruleEntries(
-        row.mod,
-        path ? (row.others ?? []) : rivalsOf(row.mod, allConflicts, OUTPUT),
-        row.conflict?.file === path ? { file: path } : {},
-      ),
+      // (in a merged file a rule changes nothing)
+      ...(row.merged
+        ? []
+        : ruleEntries(
+            row.mod,
+            path ? (row.others ?? []) : rivalsOf(row.mod, allConflicts, OUTPUT),
+            row.conflict?.file === path ? { file: path } : {},
+          )),
       ...ignoreEntries(row),
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
@@ -1247,7 +1250,7 @@
           ]
         : []),
       'separator',
-      ...(winner !== OUTPUT && loser !== OUTPUT
+      ...(winner !== OUTPUT && loser !== OUTPUT && !each.every((f) => f.merged)
         ? [
             rule(loser, winner, `Let '${loser}' Always Win Here...`),
             rule(winner, loser, `Keep '${winner}' Winning Here...`),
@@ -1275,6 +1278,7 @@
       target &&
       row.path &&
       row.conflict?.file === row.path &&
+      !row.apart &&
       ![row.mod, winner].includes(OUTPUT) &&
       isTextFile(row.path)
     )

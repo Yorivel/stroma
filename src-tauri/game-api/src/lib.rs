@@ -94,6 +94,18 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// Where the mods' files still contradict each other once they are what [`make`](Self::make) makes of them: a value in a
+    /// merged file that two mods change, or files at different paths that are one to the game. `game` and `files` as
+    /// `make` gets them. The Conflicts view shows them beside the files that several mods have at one path. None by
+    /// default.
+    ///
+    /// # Errors
+    /// The game's or the mods' files can't be read.
+    fn clashes(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
+        let _ = (game, files);
+        Ok(Vec::new())
+    }
+
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
     /// what it knows of their format and order, with the user's choices ([`ModCopy::over`]) in. `game` is the game's
     /// folder, `files` as [`make`](Self::make) gets them, `plugins` the game's plugins that are on, in their order
@@ -493,6 +505,33 @@ pub struct ModCopy<'a> {
     /// The mods (their [`order`](Self::order)s) the user's rules let this one win over with all their files, or inside
     /// packed files. For copies at one path the rules are in [`ModFile::copies`]' order already.
     pub over: &'a [usize],
+}
+
+/// What one mod's file says and the game doesn't get, as another's says otherwise ([`GamePlugin::clashes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash {
+    /// The game's file it is about.
+    pub file: String,
+    /// The place in it, in words for the user. None: the whole file. Then every mod's copy of that file is told, also
+    /// those at one path.
+    pub at: Option<String>,
+    /// What the game gets there, in words for the user.
+    pub gets: String,
+    /// What the losing mod's file says.
+    pub instead: String,
+    /// The mod's file that loses.
+    pub lost: ClashSide,
+    /// The one the game gets it from.
+    pub won: ClashSide,
+}
+
+/// A mod's file in a [`Clash`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClashSide {
+    /// The mod's place in the load order, as in [`ModCopy::order`].
+    pub order: usize,
+    /// The file's path ([`ModFile::path`]).
+    pub path: String,
 }
 
 /// What a plugin made of the mods' files.

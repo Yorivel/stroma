@@ -7,12 +7,12 @@
 //! The files inside packed files (a game's archives) are the plugin's to read
 //! ([`packed`](stroma_game_api::GamePlugin::packed)), in the game's own order for them, or by its plugins.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_game_api::packed::By;
-use stroma_game_api::GamePlugin;
+use stroma_game_api::{Clash, ClashSide, GamePlugin};
 
 use crate::error::Result;
 use crate::library::load_order::LoadOrder;
@@ -36,6 +36,13 @@ pub struct Contest {
     /// over the name then, not over the path.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<(String, String)>,
+    /// The game's file this one becomes, where that has another path (Crimson Desert's packed files).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_file: Option<String>,
+    /// The mods' files are merged into one, and these are the places in it that only one of them can have (#103). Empty:
+    /// it is about the whole file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Clashing>,
     /// Losing where neither the mod list's order nor the archives' says who wins: what does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
@@ -44,14 +51,37 @@ pub struct Contest {
     pub ignored: Vec<String>,
 }
 
+/// A place in a merged file that two mods change, each in its way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Clashing {
+    /// Where, in words for the user.
+    pub at: String,
+    /// What the game gets there: the winner's.
+    pub gets: String,
+    /// What the loser's file says.
+    pub instead: String,
+}
+
 impl Contest {
     fn new(path: &str, inside: Option<Inside>, mods: Vec<String>) -> Self {
-        Self { path: path.to_owned(), inside, mods, elsewhere: Vec::new(), decided: None, ignored: Vec::new() }
+        Self {
+            path: path.to_owned(),
+            inside,
+            mods,
+            elsewhere: Vec::new(),
+            game_file: None,
+            values: Vec::new(),
+            decided: None,
+            ignored: Vec::new(),
+        }
     }
 
     /// What names the file: its path, the one inside its archive, or its name where only that counts. None: the archive
     /// has none for it.
     fn file(&self) -> Option<&str> {
+        if let Some(file) = &self.game_file {
+            return Some(file);
+        }
         if !self.elsewhere.is_empty() {
             return self.path.rsplit('\\').next();
         }
@@ -74,6 +104,8 @@ pub enum Decided {
     },
     /// The other's lies loose in the folder.
     Loose,
+    /// How the mods' changes are merged: the one further up the list wins there (of two that add the same, the first).
+    Merging,
     /// One of the user's rules says so (#89).
     Rule { rule: Rule },
 }
@@ -115,8 +147,8 @@ pub struct ModConflicts {
 }
 
 /// The conflicts among the enabled mods of `order` over the game in `folder`: every mod in one, in load order, with
-/// its files in the game's folder's order. Files the game's `plugin` merges are none
-/// ([`shares`](GamePlugin::shares)). `names`: the game's list of its own paths (its file, and the list in it) for the
+/// its files in the game's folder's order. Files the game's `plugin` merges ([`shares`](GamePlugin::shares)) are none, but
+/// for what merging leaves to one mod ([`clashes`](GamePlugin::clashes)). `names`: the game's list of its own paths (its file, and the list in it) for the
 /// packed files no archive names ([`packed_names`](GamePlugin::packed_names)).
 pub fn find(
     setup: &GameSetup,
@@ -133,30 +165,9 @@ pub fn find(
     for (at, _) in layers.iter().enumerate() {
         first_layer.entry(owner(at)).or_insert(at);
     }
-    // (an archive's files without names are counted together, when they are between the same mods)
-    let add = |side: &mut Vec<Contest>, contest: Contest| {
-        let unnamed = |c: &Contest| c.inside.as_ref().is_some_and(|i| i.name.is_none());
-        // (a loose file that wins over other loose ones and over archives is one file)
-        let by_name = |c: &Contest| !c.elsewhere.is_empty();
-        let loose = side.iter_mut().find(|c| {
-            c.inside.is_none() && contest.inside.is_none() && c.path == contest.path && by_name(c) == by_name(&contest)
-        });
-        if let Some(known) = loose {
-            let before = known.mods.clone();
-            known.mods.extend(contest.mods.into_iter().filter(|m| !before.contains(m)));
-            return;
-        }
-        match side
-            .iter_mut()
-            .find(|c| unnamed(c) && unnamed(&contest) && c.path == contest.path && c.mods == contest.mods)
-        {
-            Some(Contest { inside: Some(inside), .. }) => inside.files += 1,
-            _ => side.push(contest),
-        }
-    };
     let mut entry = |name: &str, side: fn(&mut ModConflicts) -> &mut Vec<Contest>, contest: Contest| {
         let mods = found.entry(first_layer[name]);
-        add(side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })), contest);
+        put(side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })), contest);
     };
     let mods = session::mods_of(&layers);
     let rules = session::rules_over(&order.rules, &layers, &mods);
@@ -164,7 +175,21 @@ pub fn find(
         let at = rules.deciding(mods[winner], mods[loser], copies)?;
         Some(Decided::Rule { rule: order.rules[at].clone() })
     };
-    for provided in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
+    let over = session::wins_over(order, &layers);
+    let files = session::mod_files(&index, &layers, &over);
+    // (the game's files unreadable: starting it says so too, and the other conflicts are as true without them)
+    let clashes = plugin.map_or(Ok(Vec::new()), |p| p.clashes(folder, &files));
+    let clashes = clashes
+        .inspect_err(|why| log::warn!("conflicts: what is left after merging can't be told: {why}"))
+        .unwrap_or_default();
+    // (files told with those at other paths that are the same one to the game: not once more by their path)
+    let whole: HashSet<String> = clashes
+        .iter()
+        .filter(|c| c.at.is_none())
+        .flat_map(|c| [&c.lost, &c.won].map(|side| side.path.to_lowercase()))
+        .collect();
+    let contested = |path: &str| !plugin.is_some_and(|p| p.shares(path)) && !whole.contains(&path.to_lowercase());
+    for provided in index.conflicts().filter(|f| contested(&f.path)) {
         let own = provided.losers.iter().chain([&provided.winner]).map(|&at| (mods[at], provided.path.as_str()));
         let copies: Vec<(usize, &str)> =
             own.chain(provided.named.iter().map(|(at, path)| (mods[*at], path.as_str()))).collect();
@@ -174,6 +199,19 @@ pub fn find(
             }
             entry(&name, if won { |m| &mut m.wins } else { |m| &mut m.loses }, contest);
         }
+    }
+    let lost: HashSet<(usize, String)> =
+        clashes.iter().filter(|c| c.at.is_none()).map(|c| (c.lost.order, c.lost.path.to_lowercase())).collect();
+    for clash in clashes.iter().filter(|c| mods[c.lost.order] != mods[c.won.order]) {
+        let mut loses = clash_contest(clash, &clash.lost, &clash.won, &owner);
+        // (in a merged file a rule changes nothing)
+        loses.decided = (clash.lost.order > clash.won.order).then_some(Decided::Merging);
+        if clash.at.is_none() {
+            let copies = [&clash.lost, &clash.won].map(|side| (mods[side.order], side.path.as_str()));
+            loses.decided = by_rule(clash.won.order, clash.lost.order, Some(&copies));
+        }
+        entry(&owner(clash.lost.order), |m| &mut m.loses, loses);
+        entry(&owner(clash.won.order), |m| &mut m.wins, clash_contest(clash, &clash.won, &clash.lost, &owner));
     }
     let (packed, plugins) = packed_contests((&index, &layers), order, folder, plugin, names)?;
     for contest in packed.clone() {
@@ -196,9 +234,9 @@ pub fn find(
             entry(&winner, |m| &mut m.wins, Contest::new(&first.path, inside, losers));
         }
     }
-    let over = session::wins_over(order, &layers);
-    let files = session::mod_files(&index, &layers, &over);
-    let mut kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
+    let shared = |path: &str| plugin.is_some_and(|p| p.shares(path));
+    let mut kept =
+        kept_files(&files, &packed, owner, shared, |layer, path| lost.contains(&(layer, path.to_lowercase())));
     // (a mod whose every file lost by its name is in none of the index's paths)
     for (layer, _) in index.files().flat_map(|f| &f.named) {
         kept.entry(owner(*layer)).or_default();
@@ -213,6 +251,50 @@ pub fn find(
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
     Ok(found.into_values().collect())
+}
+
+/// Puts `contest` with those of a mod's side. An archive's files without names are counted together, when they are between the
+/// same mods.
+fn put(side: &mut Vec<Contest>, contest: Contest) {
+    let unnamed = |c: &Contest| c.inside.as_ref().is_some_and(|i| i.name.is_none());
+    // (a loose file that wins over other loose ones and over archives is one file)
+    let by_name = |c: &Contest| !c.elsewhere.is_empty();
+    let loose = side.iter_mut().find(|c| {
+        let whole = [c, &contest].iter().all(|c| c.inside.is_none() && c.values.is_empty());
+        whole && c.path == contest.path && by_name(c) == by_name(&contest)
+    });
+    if let Some(known) = loose {
+        let before = known.mods.clone();
+        known.mods.extend(contest.mods.into_iter().filter(|m| !before.contains(m)));
+        known.elsewhere.extend(contest.elsewhere);
+        return;
+    }
+    let same_file = |c: &Contest| {
+        let of = |c: &Contest| (c.path.clone(), c.mods.clone(), c.elsewhere.clone(), c.game_file.clone());
+        !c.values.is_empty() && !contest.values.is_empty() && of(c) == of(&contest) && c.decided == contest.decided
+    };
+    if let Some(known) = side.iter_mut().rev().find(|c| same_file(c)) {
+        known.values.extend(contest.values);
+        return;
+    }
+    match side.iter_mut().find(|c| unnamed(c) && unnamed(&contest) && c.path == contest.path && c.mods == contest.mods)
+    {
+        Some(Contest { inside: Some(inside), .. }) => inside.files += 1,
+        _ => side.push(contest),
+    }
+}
+
+/// What `clash` is to the mod of `own`, one of its sides.
+fn clash_contest(clash: &Clash, own: &ClashSide, other: &ClashSide, owner: &impl Fn(usize) -> String) -> Contest {
+    let mut contest = Contest::new(&own.path, None, vec![owner(other.order)]);
+    let apart = [own, other].iter().any(|side| !clash.file.eq_ignore_ascii_case(&side.path));
+    contest.game_file = apart.then(|| clash.file.clone());
+    if !other.path.eq_ignore_ascii_case(&own.path) {
+        contest.elsewhere = vec![(owner(other.order), other.path.clone())];
+    }
+    let (gets, instead) = (clash.gets.clone(), clash.instead.clone());
+    contest.values.extend(clash.at.clone().map(|at| Clashing { at, gets, instead }));
+    contest
 }
 
 /// The files inside the mods' packed files that several have, in the order the game takes them, and the game's plugins that
@@ -280,12 +362,13 @@ fn loose_contests(file: &stroma_vfs::Provided, owner: &impl Fn(usize) -> String)
 
 /// Whether each mod (`owner` of a copy's layer) keeps any file the game gets: a loose file it wins, or an archive
 /// that isn't every packed file a loser (`packed`). Files `shared` (merged, or not read) are left out: a mod with
-/// none else isn't named.
+/// none else isn't named. `lost_whole`: a layer's file that another one at another path wins.
 fn kept_files(
     files: &[stroma_game_api::ModFile],
     packed: &[stroma_game_api::packed::Contest],
     owner: impl Fn(usize) -> String,
     shared: impl Fn(&str) -> bool,
+    lost_whole: impl Fn(usize, &str) -> bool,
 ) -> BTreeMap<String, bool> {
     // (each archive's packed files that lose, and how many it holds)
     let mut lost: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
@@ -297,7 +380,7 @@ fn kept_files(
         let winner = file.copies.len() - 1;
         for (at, copy) in file.copies.iter().enumerate() {
             let all_lost = lost.get(file.path).is_some_and(|&(lost, of)| lost >= of && of > 0);
-            let keeps = at == winner && !all_lost;
+            let keeps = at == winner && !all_lost && !lost_whole(copy.order, file.path);
             *kept.entry(owner(copy.order)).or_default() |= keeps;
         }
     }
@@ -371,10 +454,54 @@ mod tests {
         assert_eq!((&a.loses[0].ignored, &a.loses[1].ignored), (&vec![], &vec!["C".to_owned()]), "that file only");
         assert_eq!(b.loses[1].ignored, [""; 0], "still a conflict with B");
         assert_eq!((&c.wins[0].mods, &c.wins[0].ignored), (&vec!["A".into(), "B".into()], &vec!["A".to_owned()]));
+    }
 
-        let merging =
-            find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
-        assert!(merging.iter().all(|m| m.name != "C"), "the XML is merged: {merging:?}");
+    #[test]
+    fn a_merged_file_shows_only_what_one_mod_takes_from_another() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let put = |name: &str, path: &str, text: &str| {
+            let file = setup.mods_dir().join(name).join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        let item = |v: u8| format!("<L><i Name='a' v='{v}'/><i Name='b' w='{v}'/></L>");
+        put("A", "gamedata\\items.xml", &item(1));
+        put("B", "gamedata\\items.xml", &item(2));
+        put("C", "gamedata\\items.xml", &item(2));
+        let set = |v: u8| {
+            format!(
+                r#"{{"format":3,"targets":[{{"file":"iteminfo.pabgb","intents":[{{"entry":"Helm","field":"n","new":{v}}}]}}]}}"#
+            )
+        };
+        put("A", "a.json", &set(1));
+        put("B", "b.json", &set(5));
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["A", "B", "C"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let conflicts = |order: &LoadOrder| {
+            find(&setup, order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN), None).unwrap()
+        };
+        let found = conflicts(&order);
+        let [a, b, c] = found.as_slice() else { panic!("{found:?}") };
+        let at =
+            |c: &Contest| c.values.iter().map(|v| format!("{} {}/{}", v.at, v.gets, v.instead)).collect::<Vec<_>>();
+        assert_eq!((a.loses.len(), b.loses.len(), c.loses.len()), (2, 0, 0), "B and C say the same: {found:?}");
+        assert_eq!(at(&a.loses[0]), [r#"i a: v "2"/"1""#, r#"i b: w "2"/"1""#]);
+        assert_eq!((a.loses[0].mods.as_slice(), a.loses[0].game_file.as_deref()), (&["C".to_owned()][..], None));
+        assert_eq!(at(&c.wins[0]), at(&a.loses[0]));
+        assert_eq!(at(&a.loses[1]), ["Helm: n 5/1"]);
+        assert_eq!(a.loses[1].game_file.as_deref(), Some("iteminfo.pabgb"));
+        assert_eq!(a.loses[1].elsewhere, [("B".to_owned(), "b.json".to_owned())]);
+        assert!(!a.overridden);
+
+        // (ignored by the game's file, on both sides)
+        order.ignore_conflict("iteminfo.pabgb", "B", &["A".into()], true);
+        let found = conflicts(&order);
+        assert_eq!(found[0].loses[1].ignored, ["B"]);
+        assert_eq!(found[1].wins[0].ignored, ["A"]);
     }
 
     #[test]
@@ -662,6 +789,12 @@ mod tests {
         for m in &found {
             let gone = if m.overridden { " (nothing left)" } else { "" };
             println!("{}: wins {}, loses {}{gone}", m.name, m.wins.len(), m.loses.len());
+            for c in m.loses.iter().filter(|c| !c.values.is_empty() || c.game_file.is_some()) {
+                println!("    {} ({:?}) to {:?}: {} values", c.path, c.game_file, c.mods, c.values.len());
+                for v in c.values.iter().take(6) {
+                    println!("        {} = {}, not {}", v.at, v.gets, v.instead);
+                }
+            }
         }
     }
 

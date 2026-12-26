@@ -70,6 +70,12 @@ Your rules are at the top, each with what it does now. A yellow one does nothing
 
 The **...** menu takes rules over from another profile, or clears them all.
 
+## Files That Are Merged
+
+In some games, Crimson Desert for one, Stroma puts several mods' changes to one file together. Then you get what all of them change, and that is no conflict.
+
+Only when two mods change the **same thing** in it can the game not have both. The **Conflicts** view shows exactly those places under the file: what the game gets, and what the other mod says. Move the mod you prefer below the other one, as with any file.
+
 ## Files Inside Archives
 
 Some games pack mods' files into archives of their own, and there the game's own rules decide, not your list. The **Conflicts** view shows these conflicts too, and for some games a rule for all files settles them. How it works for your game is in its guide: see [Choose Your Game](../games/README.md).

@@ -4,7 +4,7 @@
  * conflicts (conflicts.rs) and of the profile's rules.
  */
 import { aboutTheSame, ruleInWords, ruleWhere, scopeOf } from './rules';
-import { contestRow, fileCount, type ConflictRow } from './tree';
+import { contestRow, fileCount, withValues, type ConflictRow } from './tree';
 import type { Contest, Entry, ModConflicts, Rule } from './types';
 
 /** What of it shows: everything, only what rules decide, or only the rules that do nothing as they are. */
@@ -33,6 +33,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** Whether `contest` is one of the files `rule` is for. */
 function covers(rule: Rule, contest: Contest): boolean {
+  if (contest.values) return false;
   const scope = scopeOf(rule);
   if (contest.inside) return (scope === 'mod' || scope === 'archives') && (contest.decided?.by ?? 'rule') === 'rule';
   if (scope === 'mod') return true;
@@ -117,7 +118,7 @@ export function lostInWords(states: RuleState[]): string {
 }
 
 export const ruleKey = (r: Rule) => [r.winner, r.loser, scopeOf(r), ruleWhere(r)].join('|').toLowerCase();
-const contestKey = (c: Contest) => (c.inside ? `in ${c.inside.name}` : c.path).toLowerCase();
+const contestKey = (c: Contest) => (c.inside ? `in ${c.inside.name}` : (c.gameFile ?? c.path)).toLowerCase();
 
 /** A row of the tab: a file's is that of the mod that loses it (the Conflicts view's, with its menu). */
 export interface ConflictPageRow extends ConflictRow {
@@ -157,6 +158,7 @@ function decidedBy({ decided, inside }: Contest): string {
   if (decided?.by === 'rule') return `by a rule (${ruleWhere(decided.rule)})`;
   if (decided?.by === 'plugins') return 'by plugin order';
   if (decided?.by === 'loose') return 'outside an archive';
+  if (decided?.by === 'merging') return 'merged first';
   return inside ? "by the archives' order" : BY_LIST;
 }
 
@@ -200,7 +202,7 @@ export function modPairs(pairs: Pair[], name: string, folded: Record<string, boo
       files,
       foldable: true,
     });
-    if (!folded[key]) rows.push(...files());
+    if (!folded[key]) files().forEach((row, i) => rows.push(...withValues(row, contests[i], !wins, folded)));
   }
   return rows;
 }
@@ -253,7 +255,7 @@ export function conflictPage(
     const contests = pair.contests.filter(
       (c) =>
         (show === 'all' || c.decided?.by === 'rule') &&
-        (all || found(c.inside?.name ?? c.path, ...(c.inside ? [c.path] : []))),
+        (all || found(c.inside?.name ?? c.gameFile ?? c.path, c.path, ...(c.values ?? []).map((v) => v.at))),
     );
     if (!contests.length) continue;
     page.pairs++;
@@ -263,7 +265,7 @@ export function conflictPage(
     const key = `p:${winner}|${loser}`;
     const folders = new Map<string, { path: string; contests: Contest[] }>();
     for (const c of contests) {
-      const path = c.inside ? (c.inside.name ?? c.path) : c.path;
+      const path = c.inside ? (c.inside.name ?? c.path) : (c.gameFile ?? c.path);
       const folder = path.slice(0, Math.max(path.lastIndexOf('\\'), 0));
       const known = folders.get(folder.toLowerCase());
       if (known) known.contests.push(c);
@@ -294,17 +296,21 @@ export function conflictPage(
       page.rows.push({
         key: under,
         depth: 1,
-        label: path || "The game's folder",
+        label: path || (inIt.every((c) => c.gameFile) ? "The game's data tables" : "The game's folder"),
         icon: 'folder',
         badge: fileCount(inIt),
         mod: loser,
         others: [winner],
         // (inside archives a rule for a folder would do nothing)
-        pair: { winner, loser, folder: path && inIt.every((c) => !c.inside) ? path : undefined },
+        pair: { winner, loser, folder: path && inIt.every((c) => !c.inside && !c.values) ? path : undefined },
         files: () => rows,
         foldable: true,
       });
-      if (!fold(under, false)) page.rows.push(...rows);
+      if (!fold(under, false))
+        rows.forEach((row, i) => {
+          if (inIt[i].values) fold(row.key, false);
+          page.rows.push(...withValues(row, inIt[i], true, page.folded));
+        });
     }
   }
   page.files = files.size + unnamed;

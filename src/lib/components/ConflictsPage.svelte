@@ -185,7 +185,7 @@
         multiple
         {place}
         {menu}
-        onopen={(row) => (row.pair || !row.foldable) && onopen(row)}
+        onopen={(row) => (row.pair || !!row.path || !row.foldable) && onopen(row)}
         {onactive}
         {onkey}
       />

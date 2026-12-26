@@ -692,10 +692,17 @@ export interface Contest {
   mods: string[];
   /** Where the game finds files by name: the others' copies at other paths, each with its mod. */
   elsewhere?: [mod: string, path: string][];
+  /** The game's file this one becomes, where that, or the other mod's, has another path. */
+  gameFile?: string;
+  /** The mods' files are merged, and these places in them are what only one can have (#103). Missing: the whole file. */
+  values?: { at: string; gets: string; instead: string }[];
   /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
-   *  `own` would have to load after `winner`, and why it can't. */
+   *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there. */
   decided?:
-    { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' } | { by: 'rule'; rule: Rule };
+    | { by: 'plugins'; own: string; winner: string; cannot?: string }
+    | { by: 'loose' }
+    | { by: 'merging' }
+    | { by: 'rule'; rule: Rule };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
 }

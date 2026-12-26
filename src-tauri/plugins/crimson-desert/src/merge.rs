@@ -17,7 +17,7 @@ use crate::xml::{Doc, Id, TOP};
 const NAMING: [&str; 9] = ["Name", "File", "Key", "StringKey", "ID", "Id", "Index", "Path", "Type"];
 
 /// What an element is known by among its siblings: tag, naming attribute and its value, which one of those.
-type Key = (String, Option<(&'static str, String)>, usize);
+pub(crate) type Key = (String, Option<(&'static str, String)>, usize);
 
 /// `game` with the changes of each of `mods` (whole copies of it, lowest in the load order first).
 pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
@@ -28,7 +28,8 @@ pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
     merged
 }
 
-fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
+/// What each of `children` is known by.
+pub(crate) fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
     let mut seen = HashMap::new();
     let key = |&id: &Id| {
         let naming = NAMING.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())));
@@ -37,6 +38,13 @@ fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
         (doc.name(id).to_owned(), naming, *count)
     };
     children.iter().map(key).collect()
+}
+
+/// Whether the elements a mod has (`its`) can't be told from the game's one by one: some have no name, and they are more,
+/// fewer or of other tags.
+pub(crate) fn is_other_list(game: &[Key], its: &[Key]) -> bool {
+    let nameless = game.iter().chain(its).any(|k| k.1.is_none());
+    nameless && !game.iter().map(|k| &k.0).eq(its.iter().map(|k| &k.0))
 }
 
 /// Makes the changes from the game's element `g` to the mod's `m` in `merged`'s `r`.
@@ -56,9 +64,7 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
     }
     let (game_list, mod_list) = (game.children(g), copy.children(m));
     let (game_keys, mod_keys) = (keys(game, game_list), keys(copy, mod_list));
-    let tags = |keys: &[Key]| keys.iter().map(|k| k.0.clone()).collect::<Vec<_>>();
-    let nameless = game_keys.iter().chain(&mod_keys).any(|k| k.1.is_none());
-    if nameless && tags(&game_keys) != tags(&mod_keys) {
+    if is_other_list(&game_keys, &mod_keys) {
         for child in merged.children(r).to_vec() {
             merged.remove(child);
         }

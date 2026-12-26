@@ -38,11 +38,11 @@ const DMM_LIST: &str = r"bin64\dmm\manifest.tsv";
 /// How much of the work is done once the files are looked up in the packs, and once each is made, for the progress.
 const LOOKED: f32 = 0.4;
 const PLACED: f32 = 0.7;
-const BOM: &[u8] = b"\xEF\xBB\xBF";
+pub(crate) const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// What a mod's file does to a packed file.
 #[derive(Debug, Clone)]
-enum Does {
+pub(crate) enum Does {
     /// It is a whole copy of it.
     Replace,
     /// DMM's `.merge`.
@@ -55,11 +55,11 @@ enum Does {
 
 /// What the mods do to one packed file.
 #[derive(Debug, Default)]
-struct Target<'a> {
+pub(crate) struct Target<'a> {
     /// Its path in the packs, as first spelt.
-    path: String,
+    pub path: String,
     /// The mods' files for it and what each does, in the order of the mod list.
-    files: Vec<(&'a ModCopy<'a>, &'a str, Does)>,
+    pub files: Vec<(&'a ModCopy<'a>, &'a str, Does)>,
 }
 
 impl Target<'_> {
@@ -78,7 +78,7 @@ impl Target<'_> {
     /// Puts the mods' files in the order of the mod list, and whole ones, where the last is the game's, in that of the
     /// user's rules: as they stand among one path's, or as their mods do among those of different paths. (`key`: its path; an
     /// XML file is merged from all of them.)
-    fn arrange(&mut self, key: &str) {
+    pub fn arrange(&mut self, key: &str) {
         let mut files: Vec<_> = self.files.drain(..).enumerate().collect();
         files.sort_by_key(|(_, f)| f.0.order);
         let order = arrange(files.len(), |a, b| {
@@ -101,18 +101,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let (given, changes) = given(files, &mut making)?;
     let places =
         Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
-    let mut targets: BTreeMap<String, Target> = BTreeMap::new();
-    for (copy, path, target, does) in given {
-        let (target, does) = places.of(&target, does);
-        if !target.contains('\\') && place::of(&target) != Place::Packed {
-            making.unready.push(path.to_owned()); // (a file at the mod's top the game has none or several of)
-            continue;
-        }
-        let entry =
-            targets.entry(target.to_ascii_lowercase()).or_insert_with(|| Target { path: target, files: vec![] });
-        entry.files.push((copy, path, does));
-    }
-    making.unready.dedup();
+    let mut targets = targets(given, &places, &mut making);
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
@@ -138,6 +127,23 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
         making.made.push(dmm_list(&targets, &making.made, into));
     }
     Ok(making)
+}
+
+/// The packed files that `given` are for, by path, lower case; the files the game has no place for go into `making`.
+pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut Making) -> BTreeMap<String, Target<'a>> {
+    let mut targets: BTreeMap<String, Target> = BTreeMap::new();
+    for (copy, path, target, does) in given {
+        let (target, does) = places.of(&target, does);
+        if !target.contains('\\') && place::of(&target) != Place::Packed {
+            making.unready.push(path.to_owned()); // (a file at the mod's top the game has none or several of)
+            continue;
+        }
+        let entry =
+            targets.entry(target.to_ascii_lowercase()).or_insert_with(|| Target { path: target, files: vec![] });
+        entry.files.push((copy, path, does));
+    }
+    making.unready.dedup();
+    targets
 }
 
 /// The tables the mods change, with their changes, go into `making`.
@@ -182,11 +188,11 @@ pub(crate) fn shares(path: &str) -> bool {
 }
 
 /// A mod's file, its path, the packed file it is for (as the mod names it) and what it does to that.
-type Given<'a> = (&'a ModCopy<'a>, &'a str, String, Does);
+pub(crate) type Given<'a> = (&'a ModCopy<'a>, &'a str, String, Does);
 
 /// The mods' files that are or change packed data, and the changes they have for the game's tables, in the order of
 /// the mod list; the ones Stroma can't use yet go into `making`.
-fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given<'a>>, Vec<Change<'a>>)> {
+pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given<'a>>, Vec<Change<'a>>)> {
     let (mut given, mut changes) = (Vec::new(), Vec::new());
     for file in files {
         let mut each = |does: Does, target: &str| {
@@ -216,8 +222,12 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given
                             let does = Does::Bytes(json.clone(), target.clone());
                             (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
                         }));
-                        changes.extend(tables.into_iter().map(|target| {
-                            (copy.order, Change { from: copy.from, file: file.path, target, json: json.clone() })
+                        changes.extend(tables.into_iter().map(|target| Change {
+                            order: copy.order,
+                            from: copy.from,
+                            file: file.path,
+                            target,
+                            json: json.clone(),
                         }));
                     }
                 } else if top && end != "merge" && end != "patch" {
@@ -229,8 +239,8 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given
             (Place::Unready, None) => making.unready.push(file.path.to_owned()),
         }
     }
-    changes.sort_by_key(|c| c.0);
-    Ok((given, changes.into_iter().map(|c| c.1).collect()))
+    changes.sort_by_key(|c| c.order);
+    Ok((given, changes))
 }
 
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
@@ -259,11 +269,12 @@ fn name_of(path: &str) -> &str {
 type Named = HashMap<String, Vec<Packed>>;
 
 /// The packed files the mods' files could be for: their places in the game.
-struct Places(Named);
+#[derive(Default)]
+pub(crate) struct Places(Named);
 
 impl Places {
     /// Looks them up in the packs of `game`.
-    fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
+    pub fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
         let names = given.iter().flat_map(|(_, _, target, _)| spellings(target));
         Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
     }
@@ -285,7 +296,7 @@ impl Places {
     }
 
     /// The game's own file at `path`.
-    fn own(&self, path: &str) -> Option<&Packed> {
+    pub fn own(&self, path: &str) -> Option<&Packed> {
         let path = path.to_ascii_lowercase();
         self.0.get(name_of(&path))?.iter().find(|p| p.path == path)
     }
@@ -347,7 +358,7 @@ fn untagged(name: &str) -> Option<String> {
 
 /// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
 /// is right as it is. `own`: the game's.
-fn content(
+pub(crate) fn content(
     key: &str,
     target: &Target,
     own: Option<&Packed>,
@@ -440,7 +451,7 @@ fn content(
 }
 
 /// `text` (the packed file `key`) with a partial file's changes; why it can't have any.
-fn changed_text(
+pub(crate) fn changed_text(
     key: &str,
     text: &[u8],
     change: &[u8],

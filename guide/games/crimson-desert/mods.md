@@ -16,7 +16,7 @@ description: What works, and several mods in one file
 
 ## Several Mods, One File
 
-Two mods that change different parts of the same file can both work: Stroma puts JSON changes and `.merge` and `.patch` files together. Only when they change the same thing does the lower mod win.
+Two mods that change different parts of the same file can both work: Stroma puts JSON changes and `.merge` and `.patch` files together. Only when they change the same thing does the lower mod win, and the **Conflicts** view shows you where.
 
 <details>
 <summary>Example</summary>

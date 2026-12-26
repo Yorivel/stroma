@@ -409,6 +409,10 @@
   .aside {
     padding-left: 8px;
   }
+  /* (a count goes to the end with what is after it) */
+  .count-badge + .aside {
+    margin-left: 0;
+  }
   /* (iconlabel.css: the icon 16 px, 6 px before the label) */
   .icon {
     flex-shrink: 0;
