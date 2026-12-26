@@ -5,14 +5,22 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, evening)
 
-- **0.56.0 is released** (`main`, tag v0.56.0): #100, the Nexus Mods tab in pages, and the Mod view's tabs in the window's order. TESTED before
-  publishing, on test data: the genuine 0.55.0 updated to the real release file, no file lost or changed.
+- **0.57.0 is released** (`main`, tag v0.57.0): #99, mods that don't fit Skyrim's version, and #103, Crimson Desert's conflicts after merging.
+  TESTED before publishing, on test data: the genuine 0.56.0 updated to the real release file, no file lost or changed.
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
-- **#103 is done, unreleased:** Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`).
-- **#99 is done, unreleased:** mods that don't fit Skyrim's version (`game-api/src/skse.rs`, `games/fits.rs`).
-- **Next: release 0.57.0** (its `/code-review`: 7 findings, all fixed, with tests), then #98, #83.
+- **#83, unreleased:** Mods Outside Stroma gets the mods ready before the folder DLL goes in (`game_list.rs`, `set_outside`).
+- **Next:** #98 (Crimson Desert item mods' unknown field names, `dropsetinfo` and `iteminfo` first), then open issues that need no decision.
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-26, #83
+
+- **Cause, CODE-INSPECTED:** the folder DLL went in first, and the mods were made ready after it in the background. While the switch is off nothing
+  keeps the index up to date, so a start in between read the list of an earlier time, or refused it after a game update. That this is what was seen
+  then can't be proven: that run's log is gone.
+- **TESTED** on test data with a stand-in for the game and Steam: the DLL comes after the index; a start the moment it is there has all 6000 files; Play
+  Vanilla and a launch begun meanwhile wait, and the default profile is back after them.
+- **Not tried:** a real game; the same order when a backup is imported (it uses the same function).
 
 ## 2026-12-26, #99
 
