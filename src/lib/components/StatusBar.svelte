@@ -201,7 +201,7 @@
 
 <!-- (a live region as VS Code's: what changes in it is read out) -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<footer
+<div
   class="status"
   role="status"
   tabindex="0"
@@ -214,7 +214,7 @@
   {#if message}<span class="item message">{message}</span>{/if}
   <span class="spacer"></span>
   {#each right.filter((it) => !hidden.includes(it.id)) as it (it.id)}{@render item(it)}{/each}
-</footer>
+</div>
 
 <style>
   /* The focus rings in the status bar's own colours (statusbarpart.css: statusBar.focusBorder, statusBarItem.focusBorder). */

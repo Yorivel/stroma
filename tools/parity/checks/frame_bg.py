@@ -13,7 +13,7 @@ from parity import DEVTOOLS_PORT, CodeSandbox, Page  # noqa: E402
 
 SEL = {
     'stroma': dict(title='header.titlebar', activity='nav.activity', sidebar='aside.sidebar', editor='main.editor',
-                   status='footer.status', shell='.app'),
+                   status='.status[data-part]', shell='.app'),
     'code': dict(title='.part.titlebar', activity='.part.activitybar', sidebar='.part.sidebar', editor='.part.editor',
                  status='.part.statusbar', shell='.monaco-workbench'),
 }

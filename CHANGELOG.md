@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Screen readers: the tabs are read as a list of tabs, a list's column names as its header row, and the status bar no longer as an announcement
+
 ## [0.52.0] - 2026-12-26
 
 ### Added

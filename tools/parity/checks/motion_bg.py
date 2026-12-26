@@ -49,7 +49,7 @@ TAKE = r"""(() => { const out = (window.__motion || []).splice(0);
 
 SEL = {
     'stroma': dict(menu='nav.menubar .menu', section='aside.sidebar .pane-header', activity='nav.activity .items button',
-                   tab='.tabs-container .tab', status='footer.status .item', sash='.sash',
+                   tab='.tabs-container .tab', status='.status[data-part] .item', sash='.sash',
                    title_button='header.titlebar .icon-button[aria-label="Hide the side bar"]'),
     'code': dict(menu='.menubar-menu-button', section='.part.sidebar .pane-header', activity='.part.activitybar .action-item',
                  tab='.tabs-container .tab', status='.part.statusbar .statusbar-item',

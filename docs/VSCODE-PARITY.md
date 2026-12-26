@@ -1119,6 +1119,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Already in place: reduced motion (every transition and animation off with `prefers-reduced-motion`, as
   `.monaco-reduce-motion`), reduced transparency (frosted glass solid), the High Contrast themes (#28), VS Code's focus
   ring (`focusBorder`, 1px inside).
+- Left as VS Code has it, though automatic checkers name it: the contrast of the search label, breadcrumbs and dimmed
+  descriptions (the theme's own colours), a close button inside a tab, and rows spoken with more than they show.
 - Not here: VS Code's screen reader optimised mode and accessible views / signals (Stroma has no text editor and no
   sounds), Tab trapping toggled by Ctrl+M (no editor to type Tab into).
 
