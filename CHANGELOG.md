@@ -5,8 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Installing a collection asks about its optional mods in one list with ticks, not one after the other
+
 ### Fixed
 
+- A mod whose files are put together from several folders keeps every readme; one of the same name was lost
 - Screen readers: the tabs are read as a list of tabs, a list's column names as its header row, and the status bar no longer as an announcement
 
 ## [0.52.0] - 2026-12-26
