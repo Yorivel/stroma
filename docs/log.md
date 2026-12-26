@@ -5,12 +5,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
-- **Now: branch `feat/more-mod-forms`**, for the release after 0.51.1 (the user, 12-26: may go into `main` once tested). Done on it: #50, prebuilt packs
-  and the table changes real mods use; #92, several archives in one.
-- **Left of #50:** time `Trust100` (276 changes to all records that match, over 2 minutes a launch before the rework), compare the 214 real
-  mods with the build before, the ignored tests with the installed game, prebuilt packs in the running game. Still not made: field names
-  only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Then:** #91 (a save goes only into a profile's own saves, the user, 12-26), #89 (approved), #95, #96, #94.
+- **0.52.0** comes from `feat/more-mod-forms` (the user, 12-26: may go into `main` once tested): #50, prebuilt packs and the table changes
+  real mods use; #92, several archives in one.
+- **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
+  not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
+- **Next:** #91 on `feat/save-installs` (a downloaded save goes only into a profile's own saves, the user, 12-26), then #89 (approved),
+  #95, #96, #94. Those branches wait for the user's word before `main`.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -33,6 +33,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
+  most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
+- **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being
+  rewritten, and simple changes are made and checked on the threads that read (`simply` in `tables/info.rs`), the rest as before.
+- **An import** from another mod manager leaves archives side by side in a mod as they are: nobody could pick one there.
 - **#97, decided by the user and built:** the mod lower in the list wins a name, whatever folder it is in (`by-name`, docs/VFS.md).
   Tested with a stand-in game that writes down what it reads: started from Stroma and from outside, it got only the lower mod's
   copy, and the other one's after Move Below. On a copy of a real setup no name is brought by two mods any more; a large pack at its
