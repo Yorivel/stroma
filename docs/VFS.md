@@ -270,6 +270,10 @@ game's folder, which the game loads itself, and the mods reach the game however 
   A tool may write one too (#56; the Archive Conflict Checker at every start): it is taken out as the tool ends
   (`tool_order.rs`), and only if it changes who wins is the user asked. Use This Order makes it `wins-over` picks, so
   one place says who wins; picks go between whole mods, so files whose winner they can't give are counted and said.
+- **Files found by name alone** (`by-name` in a game's `[mods]`; The Witcher's `Data`, #97): two mods' files of one name in
+  different folders are one file to the game, and which it takes isn't documented. `Index::one_of_each_name` leaves only
+  the last mod's in the list and the listings, so the mod list decides. A mod's own doubles stay, and so do the game's own
+  files, except where a copy left out had replaced one: the winner's stands in there. Tested with starts from and outside Stroma.
 - **After a game update** (`folder::Known`, `Generated\Game Version.toml`: the exe's version, Steam's build and the
   files every update writes anew, as they were when the mods were last played) a start outside Stroma is held: the DLL
   starts `Stroma.exe --game-updated <pid>` and waits. The notice's pill asks (`notice::ask`), makes the default profile's

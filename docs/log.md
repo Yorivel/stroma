@@ -5,9 +5,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
-- **Now:** branch `feat/confirm-permanent-delete` (pushed): "Do not ask me again" on the question before a permanent delete, and
-  mods an earlier version misplaced are put in place (`library/put_right.rs`). To be 0.51.1 once the user agrees to the merge into `main`.
-- **Waits for the user, too:** #97, whether the mod list decides The Witcher's clashes of one name in different folders.
+- **Now, both pushed, not in `main`:** `feat/confirm-permanent-delete` ("Do not ask me again" on the question before a permanent delete;
+  mods an earlier version misplaced are put in place, `library/put_right.rs`) and, on top of it, `feat/witcher-names` (#97: the mod
+  list decides The Witcher's clashes of one name in different folders). To be 0.51.1; the merge into `main` waits for the user.
+- **Before that release:** update the real 0.51.0 to the release file on a test copy.
 - **0.51.0 is released** (`main` at 8b5f702, #93 closed): the UX update, Skyrim, saved mod lists, the import, the guide. The branch
   `claude/kind-hopper-9t1a1w` is in `main`. This log entry is on the branch only.
 - **Before publishing:** the genuine 0.50.0 updated to the real release file on a test copy, nothing lost.
@@ -30,6 +31,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **#97, decided by the user and built:** the mod lower in the list wins a name, whatever folder it is in (`by-name`, docs/VFS.md).
+  Tested with a stand-in game that writes down what it reads: started from Stroma and from outside, it got only the lower mod's
+  copy, and the other one's after Move Below. On a copy of a real setup no name is brought by two mods any more; a large pack at its
+  bottom then beats about 20 single mods whole, so the changelog and guide say to put packs above them. Not tried in the real game.
 - **The Witcher's mods, from the user's setup:** seven mods lay where the game doesn't look. Six were installed before 0.51.0 knew their
   places; the seventh (`Scripts` with `.luc` files) had no rule yet. All seven are put right on a copy of the library (files' names, not
   their contents), a second look finds none. What each of 46 archives comes to was read with `check.rs` `real_mods`. A mod whose readme
