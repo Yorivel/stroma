@@ -15,8 +15,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Left out of it:** dragging rows in its short piece of the list; the view isn't open again after a restart.
 - **Also on `main`, not released:** Collapse All turns into Expand All in the Conflicts, Saves & Settings and Explorer views too
   (`FoldButton.svelte`; the Explorer's reads every folder at once, `game_folders`). TESTED with 6,800 rows. In no list without the button before.
-- **Waits for the user:** their OK to the plan for #102 (the active tab decides what the window shows), in the issue, with a clickable preview.
-- **Next step:** build #102 once they agree. Then `/code-review` and the update test before a release.
+- **Also on `main`, not released: #102**, the open tab decides what the window shows (the user: both ways, hidden and with a message). `here` in
+  `Workbench.svelte` is the open tab's game, `current` the last one (engine, running work). On Home and the like the side bars close, kept apart
+  from game tabs (`without-game` in `State.toml`); opened there they say to open a game, with a button to it.
+  TESTED live: every view, keyboard and focus, Alt+Left, Ctrl+P, menus, maximized card, restart on Home, light and high contrast.
+  **Not tried of it:** Stroma without any game; dropping an archive on Home; a message's button from Home while a mod installs.
+- **Next step:** `/code-review` over all since 0.54.0, then the update test, then a release.
 - **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
