@@ -17,6 +17,7 @@
 //! - [`settings`] reads and writes `User\Settings.toml`.
 //! - [`ui_state`] reads and writes `User\State.toml` and `User\Window.toml` (how the app was left).
 
+pub mod backups;
 pub mod keybindings;
 pub mod placement;
 pub mod settings;
@@ -121,6 +122,11 @@ impl UserData {
     /// `User\Builds\<app id>.toml`: the files of a Steam game's build seen last (`crate::games::update::Seen`).
     pub fn build_file(&self, app_id: u32) -> PathBuf {
         self.user().join("Builds").join(format!("{app_id}.toml"))
+    }
+
+    /// `User\Backups.toml`: where the backups made went ([`backups::Backups`]).
+    pub fn backups_file(&self) -> PathBuf {
+        self.user().join("Backups.toml")
     }
 
     /// Creates the folders that are missing.

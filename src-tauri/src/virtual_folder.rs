@@ -107,7 +107,9 @@ impl Compiled {
                 let shared = self.plugin.is_some_and(|p| p.shares(&path));
                 let from = provided.map(|p| self.owners[p.winner].clone());
                 let mut beats: Vec<String> = Vec::new();
-                for &l in provided.filter(|_| !shared).map_or_default(|p| p.losers.as_slice()) {
+                let beaten = provided.filter(|_| !shared);
+                let beaten = beaten.map(|p| p.losers.iter().chain(p.named.iter().map(|(at, _)| at)));
+                for &l in beaten.into_iter().flatten() {
                     let name = &self.owners[l];
                     if Some(name) != from.as_ref() && !beats.contains(name) {
                         beats.push(name.clone());

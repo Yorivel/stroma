@@ -142,6 +142,12 @@ export class ShortcutDispatcher {
   /** `status`: shows a status bar message ('' clears it), for `ms` when given. */
   constructor(private status: (message: string, ms?: number) => void) {}
 
+  /** Whether a chord waits for its second press: that is the chord's, whatever has the focus (keybindingService: a list's
+   *  type to jump doesn't get it). */
+  get waiting(): boolean {
+    return this.first !== null;
+  }
+
   /** Handles a key press; answers whether it was a shortcut (or a chord's first or second press). */
   dispatch(e: KeyboardEvent, commands: Command[], bindings: Binding[], inModal = false): boolean {
     if (e.defaultPrevented) return false;

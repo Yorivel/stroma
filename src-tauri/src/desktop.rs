@@ -266,12 +266,67 @@ pub enum DialogKind {
     Warning,
 }
 
+/// A dialog's parts, as VS Code's native ones ([`ask`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Question<'a> {
+    /// Its icon.
+    pub kind: DialogKind,
+    /// The question.
+    pub message: &'a str,
+    /// What is under it.
+    pub detail: &'a str,
+    /// Its buttons, with their `&` mnemonics.
+    pub buttons: &'a [&'a str],
+    /// The one Enter picks.
+    pub default: usize,
+    /// Cancel after them; without it, OK.
+    pub cancel: bool,
+    /// The box under them to tick ("Do not ask me again").
+    pub checkbox: Option<&'a str>,
+}
+
+/// The answer to [`ask_for_good`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForGood {
+    /// It stays.
+    No,
+    /// Delete it for good.
+    Yes,
+    /// Delete it, and from now on without asking.
+    Always,
+}
+
 /// VS Code's question when the Recycle Bin refuses something, with the error (fileActions.ts): whether to delete it for
-/// good.
-pub fn ask_for_good(hwnd: isize, error: &str) -> bool {
-    let message = "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?";
+/// good. `may_stop`: with "Do not ask me again", as VS Code's other questions have it; it counts only with a yes, as there.
+pub fn ask_for_good(hwnd: isize, error: &str, may_stop: bool) -> ForGood {
     let detail = format!("{error}\n\nThis action is irreversible!");
-    ask(hwnd, DialogKind::Warning, message, &detail, &["&Delete Permanently"], 0).is_some()
+    let question = Question {
+        kind: DialogKind::Warning,
+        message: "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?",
+        detail: &detail,
+        buttons: &["&Delete Permanently"],
+        default: 0,
+        cancel: true,
+        checkbox: may_stop.then_some("Do not ask me again"),
+    };
+    match show(hwnd, &question) {
+        (None, _) => ForGood::No,
+        (Some(_), false) => ForGood::Yes,
+        (Some(_), true) => ForGood::Always,
+    }
+}
+
+/// Shows `question`: the button chosen (None: Cancel, OK, Escape or the close box), and whether its box was ticked.
+fn show(hwnd: isize, question: &Question) -> (Option<usize>, bool) {
+    #[cfg(windows)]
+    {
+        win32::task_dialog(hwnd, question)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (hwnd, question);
+        (None, false)
+    }
 }
 
 /// Asks `message` (with `detail` under it) in Windows' task dialog owned by `hwnd` (0: no window yet, at the first run:
@@ -286,36 +341,20 @@ pub fn ask(
     buttons: &[&str],
     default: usize,
 ) -> Option<usize> {
-    #[cfg(windows)]
-    {
-        win32::task_dialog(hwnd, kind, message, detail, buttons, default, true)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (hwnd, kind, message, detail, buttons, default);
-        None
-    }
+    show(hwnd, &Question { kind, message, detail, buttons, default, cancel: true, checkbox: None }).0
 }
 
 /// Tells `message` (with `detail`) in the task dialog with only OK, owned by `hwnd` (0: before there is a window).
 pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
-    #[cfg(windows)]
-    win32::task_dialog(hwnd, kind, message, detail, &[], 0, false);
-    #[cfg(not(windows))]
-    let _ = (hwnd, kind, message, detail);
+    show(hwnd, &Question { kind, message, detail, buttons: &[], default: 0, cancel: false, checkbox: None });
 }
 
 /// [`tell`] with a Copy before OK, as VS Code's About; whether Copy was chosen.
 pub fn tell_to_copy(hwnd: isize, message: &str, detail: &str) -> bool {
-    #[cfg(windows)]
-    {
-        win32::task_dialog(hwnd, DialogKind::Info, message, detail, &["&Copy"], 0, false).is_some()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (hwnd, message, detail);
-        false
-    }
+    let kind = DialogKind::Info;
+    show(hwnd, &Question { kind, message, detail, buttons: &["&Copy"], default: 0, cancel: false, checkbox: None })
+        .0
+        .is_some()
 }
 
 /// Windows' name and build, as its own About names them ("Windows 11 24H2 (26100.2033)"); None when it can't be read.
@@ -482,6 +521,25 @@ pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
         let _ = (key, args);
         false
     }
+}
+
+/// Gives `args` to the Stroma running with `key`, waiting up to `wait` for one that is starting; whether it took them.
+/// Unlike [`hand_to_running`], the caller doesn't become the running one.
+pub fn send_to_running(key: &str, args: &[String], wait: std::time::Duration) -> bool {
+    #[cfg(windows)]
+    {
+        win32::send_to_running(key, args, wait)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (key, args, wait);
+        false
+    }
+}
+
+/// The key of the Stroma that works with `data` ([`hand_to_running`]).
+pub fn instance_key(data: Option<&crate::user_data::UserData>) -> String {
+    short_key(&data.map_or_default(|d| d.dir.to_string_lossy().into_owned()))
 }
 
 /// Receives the arguments of later starts ([`hand_to_running`]) for this run, handing each set to `on_start` (on a
@@ -995,19 +1053,11 @@ mod win32 {
         s.encode_wide().chain([0]).collect()
     }
 
-    /// See [`super::ask`] and [`super::tell`] (`cancel` false: only OK, answering None). (`hwnd` as a number: the
+    /// See [`super::show`]. (`hwnd` as a number: the
     /// handle crosses to the thread this runs on.) The task dialog is in Common Controls 6 only, which the app's
     /// manifest asks for (Tauri's); it is looked up at run time, so a process without it (the tests) still starts, and
     /// asks with a message box instead (OK as the first button).
-    pub fn task_dialog(
-        hwnd: isize,
-        kind: super::DialogKind,
-        message: &str,
-        detail: &str,
-        buttons: &[&str],
-        default: usize,
-        cancel: bool,
-    ) -> Option<usize> {
+    pub fn task_dialog(hwnd: isize, question: &super::Question) -> (Option<usize>, bool) {
         use windows::core::{s, w, HRESULT, PCWSTR};
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -1023,9 +1073,11 @@ mod win32 {
         /// The first button's id (custom buttons start above the common ones' ids).
         const FIRST: i32 = 100;
 
+        let super::Question { kind, message, detail, buttons, default, cancel, checkbox } = *question;
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
         let text = |s: &str| -> Vec<u16> { wide(OsStr::new(s)) };
         let (title, main, content) = (text("Stroma"), text(message), text(detail));
+        let checkbox = checkbox.map(text);
         let labels: Vec<Vec<u16>> = buttons.iter().map(|b| text(b)).collect();
         let id = |i: usize| FIRST + i32::try_from(i).unwrap_or(0);
         // SAFETY: every string is NUL-terminated UTF-16 that outlives the calls; the config and buttons are fully
@@ -1059,12 +1111,14 @@ mod win32 {
                     cButtons: u32::try_from(buttons.len()).unwrap_or(0),
                     pButtons: buttons.as_ptr(),
                     nDefaultButton: if buttons.is_empty() { 0 } else { id(default) },
+                    pszVerificationText: checkbox.as_ref().map_or(PCWSTR::null(), |label| PCWSTR(label.as_ptr())),
                     ..Default::default()
                 };
                 let mut chosen = 0;
+                let mut ticked = windows::core::BOOL::default();
                 let shown =
-                    task_dialog(&raw const config, &raw mut chosen, std::ptr::null_mut(), std::ptr::null_mut()).is_ok();
-                return (0..buttons.len()).find(|&i| shown && chosen == id(i));
+                    task_dialog(&raw const config, &raw mut chosen, std::ptr::null_mut(), &raw mut ticked).is_ok();
+                return ((0..buttons.len()).find(|&i| shown && chosen == id(i)), shown && ticked.as_bool());
             }
             log::warn!("no task dialog (Common Controls 6): asking with a message box");
             let body = text(&format!("{message}\n\n{detail}"));
@@ -1074,7 +1128,7 @@ mod win32 {
             };
             let style = if cancel && !buttons.is_empty() { MB_OKCANCEL } else { MB_OK };
             let ok = MessageBoxW(Some(hwnd), PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), style | icon) == IDOK;
-            (ok && cancel && !buttons.is_empty()).then_some(0)
+            ((ok && cancel && !buttons.is_empty()).then_some(0), false)
         }
     }
 
@@ -1480,12 +1534,8 @@ mod win32 {
     /// window yet, so this waits for it a few seconds.
     pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
         use windows::core::PCWSTR;
-        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
+        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
         use windows::Win32::System::Threading::CreateMutexW;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, SendMessageTimeoutW, HWND_MESSAGE,
-            SMTO_ABORTIFHUNG,
-        };
         let name: Vec<u16> = format!("Local\\Stroma.Instance.{key}").encode_utf16().chain([0]).collect();
         // SAFETY: `name` is NUL-terminated and outlives the call. The handle is kept for the process's life on
         // purpose (it marks this Stroma), so it is never closed.
@@ -1494,7 +1544,18 @@ mod win32 {
         if mutex.is_err() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
             return false;
         }
-        let Some(args) = args else { return false };
+        // (one that never gets its window up: this one runs)
+        args.is_some_and(|args| send_to_running(key, args, std::time::Duration::from_secs(5)))
+    }
+
+    /// See [`super::send_to_running`].
+    pub fn send_to_running(key: &str, args: &[String], wait: std::time::Duration) -> bool {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, SendMessageTimeoutW, HWND_MESSAGE,
+            SMTO_ABORTIFHUNG,
+        };
         let class = instance_class(key);
         let started = std::time::Instant::now();
         let target = loop {
@@ -1503,8 +1564,8 @@ mod win32 {
             {
                 break hwnd;
             }
-            if started.elapsed() > std::time::Duration::from_secs(5) {
-                return false; // (the other one never got its window up: this one runs)
+            if started.elapsed() >= wait {
+                return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         };

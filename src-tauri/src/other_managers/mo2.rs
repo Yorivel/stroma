@@ -1,0 +1,133 @@
+//! Mod Organizer 2's instances. One is a folder with a `ModOrganizer.ini`: beside the program (portable), or in
+//! `%LOCALAPPDATA%\ModOrganizer\<name>\`.
+//!
+//! - `ModOrganizer.ini`: `[General] gameName`, `gamePath`, `selected_profile`; `[Settings] base_directory` and the
+//!   folders in it (`mod_directory`, `profiles_directory`, `overwrite_directory`, with `%BASE_DIR%`), when they aren't the
+//!   usual `mods`, `profiles`, `overwrite`.
+//! - `profiles\<name>\modlist.txt`: a line per mod, the one that wins first: `+` on, `-` off, `*` the game's own. A name
+//!   that ends in `_separator` is a heading.
+//! - `profiles\<name>\plugins.txt`: the order of a game's plugin files, as the game reads it.
+//! - `mods\<name>\`: the files, with a `meta.ini` ([`crate::library::meta_ini`]).
+//! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
+
+use std::path::{Path, PathBuf};
+
+use super::{Line, Manager, OtherMod, OtherProfile, Setup, SetupRef};
+use crate::error::{Error, Result};
+use crate::files;
+use crate::library::meta_ini::{self, Ini};
+use crate::library::mod_info::ModInfo;
+
+/// An instance's settings.
+pub const FILE: &str = "ModOrganizer.ini";
+/// What a heading's name ends in.
+const SEPARATOR: &str = "_separator";
+/// What is in the overwrite folder, as a mod: its id, which no mod's folder can have.
+const OVERWRITE: &str = "*overwrite";
+
+/// The instances found: the global ones, and portable ones in the likely places (`X:\MO2`, `X:\Modding\MO2`).
+pub fn instances() -> Vec<PathBuf> {
+    let global = dirs::data_local_dir().map(|dir| dir.join("ModOrganizer")).into_iter();
+    let drives = crate::desktop::fixed_drives().into_iter().map(PathBuf::from).chain(dirs::home_dir());
+    let likely = |name: &String| {
+        let name = name.to_lowercase();
+        name.contains("mod") || name.contains("mo2") || name.contains("games")
+    };
+    let inside = |dir: PathBuf| {
+        let names = files::subfolders(&dir).unwrap_or_default();
+        names.into_iter().map(move |name| (name.clone(), dir.join(name)))
+    };
+    let tops = drives.flat_map(inside).filter(|(name, _)| likely(name)).map(|(_, dir)| dir);
+    let mut found: Vec<PathBuf> = Vec::new();
+    for dir in global.chain(tops) {
+        for at in std::iter::once(dir.clone()).chain(inside(dir).map(|(_, dir)| dir)) {
+            if at.join(FILE).is_file() && !found.iter().any(|f| crate::libraries::same_dir(f, &at)) {
+                found.push(at);
+            }
+        }
+    }
+    found
+}
+
+/// The instance in `dir`.
+pub fn read(dir: &Path) -> Result<Setup> {
+    let file = dir.join(FILE);
+    let text = std::fs::read(&file).map_err(crate::error::io("read", &file))?;
+    let ini = Ini::parse(&String::from_utf8_lossy(&text));
+    let game = ini.get("General", "gameName").ok_or_else(|| Error::not_found("Game", file.display().to_string()))?;
+    let base = ini.get("Settings", "base_directory").map_or_else(|| dir.to_owned(), PathBuf::from);
+    let folder = |key: &str, usual: &str| match ini.get("Settings", key) {
+        Some(path) => PathBuf::from(path.replace("%BASE_DIR%", &base.display().to_string()).replace('/', "\\")),
+        None => base.join(usual),
+    };
+    let (mods_dir, profiles_dir) = (folder("mod_directory", "mods"), folder("profiles_directory", "profiles"));
+    let overwrite = folder("overwrite_directory", "overwrite");
+    let folders = files::subfolders(&mods_dir)?;
+    let mut mods: Vec<OtherMod> = Vec::new();
+    let mut profiles = Vec::new();
+    for name in files::subfolders(&profiles_dir)? {
+        let list = profiles_dir.join(&name).join("modlist.txt");
+        let Some(text) = files::missing_ok(std::fs::read(&list)).map_err(crate::error::io("read", &list))? else {
+            continue;
+        };
+        let mut lines = Vec::new();
+        for (on, listed) in lines_of(&String::from_utf8_lossy(&text)) {
+            if let Some(label) = listed.strip_suffix(SEPARATOR) {
+                lines.push(Line::Separator(label.to_owned()));
+                continue;
+            }
+            // (one that is listed and gone has nothing to bring)
+            let Some(folder) = folders.iter().find(|f| files::same_name(f, listed)) else { continue };
+            if !mods.iter().any(|m| m.id == *folder) {
+                let dir = mods_dir.join(folder);
+                let info = known(&dir);
+                mods.push(OtherMod { id: folder.clone(), name: folder.clone(), dir, info });
+            }
+            lines.push(Line::Mod(folder.clone(), on));
+        }
+        let plugin_list = Some(profiles_dir.join(&name).join("plugins.txt"));
+        profiles.push(OtherProfile { name, lines, plugin_list });
+    }
+    if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
+        let name = "Overwrite (Mod Organizer 2)".to_owned();
+        mods.push(OtherMod { id: OVERWRITE.into(), name, dir: overwrite, info: ModInfo::default() });
+        for profile in &mut profiles {
+            profile.lines.push(Line::Mod(OVERWRITE.into(), true));
+        }
+    }
+    let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+    Ok(Setup {
+        at: SetupRef { manager: Manager::Mo2, dir: dir.to_owned(), game },
+        name,
+        game_folder: ini.get("General", "gamePath").map(PathBuf::from),
+        mods,
+        profiles,
+        main: ini.get("General", "selected_profile"),
+    })
+}
+
+/// A profile's lines in Stroma's order (the last wins): whether each is on, and its name.
+fn lines_of(text: &str) -> Vec<(bool, &str)> {
+    let line = |line: &'_ str| -> Option<(bool, usize)> {
+        match line.as_bytes().first()? {
+            b'+' => Some((true, 1)),
+            b'-' => Some((false, 1)),
+            _ => None, // (a comment, or `*`: the game's own)
+        }
+    };
+    let lines = text.trim_start_matches('\u{feff}').lines().map(str::trim_end);
+    let mut lines: Vec<_> = lines.filter_map(|l| line(l).map(|(on, at)| (on, &l[at..]))).collect();
+    lines.reverse();
+    lines
+}
+
+/// What the mod folder's `meta.ini` says of it: its page, the archive it came from, the user's comment.
+fn known(dir: &Path) -> ModInfo {
+    let mut info = meta_ini::read(dir).unwrap_or_default();
+    if let Some(ini) = meta_ini::file(dir) {
+        info.notes = ini.get("General", "comments");
+        let archive = ini.get("General", "installationFile").map(|f| f.replace('/', "\\"));
+        info.source = archive.filter(|f| Path::new(f).is_absolute() && Path::new(f).is_file());
+    }
+    info
+}

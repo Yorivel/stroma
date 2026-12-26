@@ -21,6 +21,7 @@ describe('the Home page', () => {
     const game = { id: 'lib/Alba', name: 'Alba', install: 'D:\\Alba', supported: true };
     expect(launchProblem(game, [])).toBeUndefined();
     expect(launchProblem(game, ['lib/Alba'])).toBe('Alba is running');
+    expect(launchProblem(game, ['lib/Alba'], ['lib/Alba'])).toMatch('Steam is starting Alba.');
     expect(launchProblem({ ...game, install: null }, [])).toMatch("isn't installed");
     expect(launchProblem({ ...game, supported: false }, [])).toMatch("doesn't know how to start Alba");
   });

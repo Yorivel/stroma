@@ -19,6 +19,7 @@
 //! - [`undo`] takes back the last changes to a profile's load order.
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
+//! - [`found`] lists what clean-ups took out of the game's folder, and puts it back.
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`meta_ini`] reads what Mod Organizer 2 says about a mod folder that came from there.
 //! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
@@ -31,6 +32,7 @@ pub mod check;
 pub mod collections;
 pub mod downloads;
 pub mod fomod;
+pub mod found;
 pub mod install;
 pub mod layout;
 pub mod load_order;
@@ -40,6 +42,8 @@ pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
+pub mod put_right;
+pub mod saved_order;
 pub mod tools;
 pub mod undo;
 
@@ -255,6 +259,16 @@ impl GameSetup {
             }
             return Err(e);
         }
+        for (profile, _) in &orders {
+            // (the saved lists go along: only giving up changes hangs on them, so the renaming isn't undone for one)
+            let renamed = self.change_saved(profile, |order| {
+                order.rename_mod(&old, &new);
+                Ok(())
+            });
+            if let Err(e) = renamed {
+                log::warn!("profile {profile}: {e}");
+            }
+        }
         log::info!("mod renamed: {old} -> {new}");
         Ok(new)
     }
@@ -305,7 +319,10 @@ impl GameSetup {
     pub fn unused_mods(&self) -> Result<Vec<FolderName>> {
         let mut on = Vec::new();
         for profile in self.profile_names()? {
-            for entry in LoadOrder::load(&self.profile_dir(&profile))?.entries {
+            let order = LoadOrder::load(&self.profile_dir(&profile))?;
+            // (on in the saved list counts too: that may be gone back to)
+            let saved = self.saved_beside(&profile, &order).unwrap_or_default();
+            for entry in order.entries.into_iter().chain(saved.entries) {
                 if let load_order::Entry::Mod { name, enabled: true, .. } = entry {
                     on.push(name);
                 }
@@ -366,6 +383,9 @@ impl GameSetup {
         for entry in fs::read_dir(&src).map_err(io("read", &src))? {
             let entry = entry.map_err(io("read", &src))?;
             let (path, to) = (entry.path(), part.join(entry.file_name()));
+            if entry.file_name() == saved_order::FILE {
+                continue; // (the copy starts as the list is now)
+            }
             if !path.is_dir() {
                 fs::copy(&path, &to).map_err(io("copy", &path))?;
             } else if !aside.iter().any(|a| entry.file_name().eq_ignore_ascii_case(a)) {
@@ -480,7 +500,21 @@ impl GameSetup {
             order.set_choice(name.as_str(), choice.clone())?;
             orders.push((p, order));
         }
-        orders.iter().try_for_each(|(p, order)| self.save_load_order(p, order))
+        orders.iter().try_for_each(|(p, order)| self.save_load_order(p, order))?;
+        if profile.is_none() {
+            // (an install's choice is no change to the list)
+            for p in &profiles {
+                self.change_saved(p, |order| {
+                    let listed = order.entries.iter().any(|e| e.separator().is_none() && same_name(e.name(), name));
+                    if listed {
+                        order.set_choice(name.as_str(), choice.clone())
+                    } else {
+                        Ok(())
+                    }
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// A profile's folder, which must be there (a profile deleted outside Stroma isn't made again by saving).

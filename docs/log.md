@@ -3,17 +3,77 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-25)
+## Where things stand (2026-12-26, night)
 
-- **This branch, `feat/more-mod-forms`, waits for a later release** (the user, #93): 0.51.0 comes from `claude/kind-hopper-9t1a1w` first.
-  It holds `feat/skyrim` up to `6cb8361`.
-- **Done here:** #50, prebuilt packs and the table changes real mods use; #92, several archives in one (the entry below).
-- **Left of #50:** the speed of changes to all records that match was reworked last, and its longest case (`Trust100`, 276 such changes,
-  over 2 minutes a launch) wasn't timed again. The new build has to be compared with the old one over the 214 real mods once more, the
-  ignored tests with the installed game run, and prebuilt packs tried in the running game. What still isn't made: field names only DMM
-  guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Then:** #91 (a save as a mod), after it #89, which the user approved with an addition (its last comment).
-- **Merge the release into this branch before going on:** mod lists are documents there.
+- **Now: branch `feat/more-mod-forms`**, for the release after 0.51.1 (the user, 12-26: may go into `main` once tested). Done on it: #50, prebuilt packs
+  and the table changes real mods use; #92, several archives in one.
+- **Left of #50:** time `Trust100` (276 changes to all records that match, over 2 minutes a launch before the rework), compare the 214 real
+  mods with the build before, the ignored tests with the installed game, prebuilt packs in the running game. Still not made: field names
+  only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
+- **Then:** #91 (a save goes only into a profile's own saves, the user, 12-26), #89 (approved), #95, #96, #94.
+- **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
+  misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
+  `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
+- **Before publishing:** the genuine 0.51.0 updated to the real release file on a test copy: no file lost or changed.
+- **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
+- **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+- **Released without a test:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
+- **Gaps, both in the guide, neither blocks:** Cyberpunk's REDmods aren't loaded (#95); Crimson Desert's loose JSON alternatives all count (#96).
+- **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
+  ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
+- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
+  closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
+- **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
+  `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
+- **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
+  nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
+- **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
+  slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
+- **Left as it was found:** "Mods Outside Stroma" is on for The Witcher 1, Cyberpunk 2077 and Crimson Desert. No test copy is running.
+
+## 2026-12-26
+
+- **#97, decided by the user and built:** the mod lower in the list wins a name, whatever folder it is in (`by-name`, docs/VFS.md).
+  Tested with a stand-in game that writes down what it reads: started from Stroma and from outside, it got only the lower mod's
+  copy, and the other one's after Move Below. On a copy of a real setup no name is brought by two mods any more; a large pack at its
+  bottom then beats about 20 single mods whole, so the changelog and guide say to put packs above them. Not tried in the real game.
+- **The Witcher's mods, from the user's setup:** seven mods lay where the game doesn't look. Six were installed before 0.51.0 knew their
+  places; the seventh (`Scripts` with `.luc` files) had no rule yet. All seven are put right on a copy of the library (files' names, not
+  their contents), a second look finds none. What each of 46 archives comes to was read with `check.rs` `real_mods`. A mod whose readme
+  says to unpack a save and replace a quest file in it can't be placed by Stroma: it goes into Override, where only a new game reads it.
+- **Seen, not changed:** after Found Files deletes a day, one read of the deleted folder fails and is logged; the list is right after it.
+- **Updating from 0.50.0, passed:** a library made by the released 0.50.0 (three games, 21 mods, three profiles each, own saves) updated to
+  a build of this branch. Cut and altered downloads are refused; ending Stroma while the update is ready, and at nine moments of
+  the update, leaves a Stroma that starts and all data as it was. Going back to 0.50.0 on the same data works too. The update key was
+  one made for the test, not the real one.
+- **Pictures:** 17 taken with the release build and a throwaway library (GUIDE-MEDIA.md).
+- **Fixed, found on the way:** undoing the move of mods that stood apart selected everything between them; a Nexus Mods file named
+  "....zip" made a mod with ".zip" in its name.
+- **Also fixed:** "Game version 2.51" in a file's name lost its number; the guide's search put "Skyrim's Tools" before "Tools".
+- **Skyrim's name:** it was added as "TESV - Skyrim" (its exe's name); its definition names it now (`called`). A game folder already
+  added keeps its name.
+- **The import's offer when a game is added, passed:** a made-up Mod Organizer 2 instance was offered, and Import... opened with it. An
+  instance without the game's path was missed because of that name; the fix is tested by the name only, not yet through the window.
+- **Moving a plugin, release build:** the dot after about 0.1 s, the row after 0.2 s.
+- **Collections, passed:** into a new profile (11 mods), 20 optional mods asked one by one, cancelled, continued, finished without the rest.
+  Not tried: the website's button, a newer revision. To think about: 20 questions one after the other could be one list with ticks.
+- **Read against the app:** all names in `setup/settings.md` are right. Corrected: "Duplicate Profile...", and that profiles can be seen side
+  by side (there is one group of tabs); the live Nexus page says so too and changes with the release.
+- **The Command Palette's order** is VS Code's (checked in its code): the ones used last first, the others by name.
+- **A stand-in game, for what moves or deletes files:** a test-only build reads a made-up Steam folder and opens no `steam://` link (two lines, never
+  committed); a tiny program plays The Witcher's exe. Passed with it: Clean Up (all three choices, Found Files, Put Back, Make a Mod), Play
+  Anyway with another program's DLL in the way, the lock, Play Vanilla, tools, own saves, backup, removing a game and importing it again
+  without a difference, a start outside Stroma with its notice.
+- **Fixed, found with it:** a clean-up's and a backup's name had UTC's day; with the lock off, a start cancelled in Steam left the game as running
+  until Stroma was closed (Stop Waiting is in the menus now); "default profile" where all else says main profile.
+- **Fixed:** Add Game's question named the drive's `StromaLibrary` when another library was made its drive's default; the mods went into the default.
+- **More with the stand-in game, passed:** the "Was Updated" card, a tool's file into its output mod, Get Started step by step from fresh data,
+  unsaved changes (a start outside plays the saved list, Launch saves first), Show in Game Log, loose files into `Data\Override`.
+- **On test copies, passed:** Own Settings, Copy Saves To, Let This Mod Win and back. A test covers two JSON mods changing the same text.
+- **Release build of d34b567:** four games, seven views each, no script error.
+- **Not a fault:** Escape in a right-click menu inside a window closes the window too, as VS Code's does.
+- **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
+  in the Nexus Mods tab have the guide's words.
 
 ## The user's decisions on the UX audit (2026-12-23), all built
 
@@ -38,6 +98,21 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   wasn't before. 31,277 changes: 84 s before, 19 s after. The rework for `match` after it passes the tests of the plugin only.
 - **#92:** each archive becomes a folder, the plugin finds variants or modules in them; a rar inside a zip fetches 7-Zip, as a rar does.
   TESTED through the window with five real ones: two of Crimson Desert, three of The Witcher.
+
+### Release 0.51.0, tests in the real app
+
+- **Saved mod lists, TESTED** (hidden desktop): the dot, Ctrl+S, Undo back to clean, Save, Don't Save and Cancel for a tab and for closing
+  Stroma, Revert File, Save All; ended by force, the changes are back with the dot; a mod installed, renamed or deleted meanwhile stays so.
+- **Plugins, TESTED:** a moved plugin gives the dot, Don't Save brings the order back; LOOT's 41 moves are taken over with the dot (saved at
+  once without a tab), Undo works.
+- **Import from Mod Organizer 2 2.5.2, TESTED** with a setup made for it: two profiles, a separator, the overwrite folder; the same order and
+  the same ones on, of mods and plugins.
+- **Import from Vortex 2.12.0, TESTED** with a setup made for it (6 mods, 3 profiles, a game folder of its own): the profile in use, one not in
+  use, one never opened there (named as unsorted), and after Purge Mods, also with the game's own list emptied. All as in Vortex.
+- **The import through the window, TESTED:** Choose Folder..., the copy's size, Cancel halfway, Import Again (only what was missing), a second import
+  into a game that has mods (its profiles get names of their own), Open, Filter Mods. Repaired: importing again said "0 mods came into".
+- **Not tested:** the user has no Skyrim setup in either manager, so no long-used one was imported. Order rules between Vortex's mods only
+  have their unit tests.
 
 ### After the release issue: three faults found by the work on #50 and #92
 

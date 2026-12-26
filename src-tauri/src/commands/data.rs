@@ -13,12 +13,16 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     // (the archive menu's `--install "<archive>"`, shell.rs)
     let archives: Vec<String> =
         args.windows(2).filter(|w| w[0] == crate::shell::INSTALL_ARG).map(|w| w[1].clone()).collect();
-    if !links.is_empty() || !archives.is_empty() {
+    // (Steam started a game through Stroma, steam_start.rs)
+    let games: Vec<String> =
+        args.windows(2).filter(|w| w[0] == crate::steam_start::PLAY_ARG).map(|w| w[1].clone()).collect();
+    if !links.is_empty() || !archives.is_empty() || !games.is_empty() {
         let state = app.state::<AppState>();
         {
             let mut given = lock(&state.given);
             given.links.extend(links);
             given.archives.extend(archives);
+            given.games.extend(games);
         }
         let _ = app.emit("given", ());
     }
@@ -200,6 +204,16 @@ fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsVi
     }
     log::info!("setting changed: {key}");
     Ok(SettingsView::of(&state.settings()))
+}
+
+/// "Do not ask me again" on the question before a deletion for good: remembered in Settings.toml, and the interface told.
+pub(super) fn stop_asking_for_good(app: &tauri::AppHandle, state: &AppState) -> Result<()> {
+    use tauri::Emitter;
+    let view = set_one(state, "confirm-permanent-delete", false.into())?;
+    if let Err(e) = app.emit("settings-changed", view) {
+        log::warn!("settings-changed: {e}");
+    }
+    Ok(())
 }
 
 /// Help > About, in Windows' own dialog as VS Code's: Stroma's version and its release's `date`, the `WebView2` that

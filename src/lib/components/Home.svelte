@@ -50,6 +50,7 @@
     view,
     order,
     running,
+    starting,
     updates,
     shortcuts,
     keyOf,
@@ -75,6 +76,8 @@
     order: Order;
     /** The ids of the games running or starting. */
     running: string[];
+    /** Those of them Steam hasn't started yet. */
+    starting: string[];
     /** How many mod updates each game has, by id, where known. */
     updates: Record<string, number>;
     /** The commands at the foot, those with a key (as VS Code's watermark lists them). */
@@ -318,9 +321,9 @@
 
 {#snippet launch(g: HomeGame)}
   <SplitButton
-    label={isRunning(g) ? 'Running' : 'Launch'}
+    label={starting.includes(g.game.id) ? 'Starting' : isRunning(g) ? 'Running' : 'Launch'}
     icon="play"
-    tip={launchProblem(g.game, running) ?? `Launch ${g.game.name} with ${g.game.profile}`}
+    tip={launchProblem(g.game, running, starting) ?? `Launch ${g.game.name} with ${g.game.profile}`}
     disabled={!!launchProblem(g.game, running)}
     tabindex={tab(g)}
     onclick={() => onlaunch(g)}

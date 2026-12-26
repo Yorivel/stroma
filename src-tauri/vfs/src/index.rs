@@ -32,6 +32,9 @@ pub struct Provided {
     pub winner: usize,
     /// The layers it beat, lowest priority first.
     pub losers: Vec<usize>,
+    /// The copies it beat that lie at other paths, where only a file's name counts ([`Index::one_of_each_name`]): each
+    /// one's layer and path. The game doesn't get those.
+    pub named: Vec<(usize, String)>,
     /// Whether it replaces one of the game's own files.
     pub over_game: bool,
 }
@@ -159,7 +162,56 @@ impl Index {
 
     /// The paths more than one layer provides: the conflicts.
     pub fn conflicts(&self) -> impl Iterator<Item = &Provided> {
-        self.files.values().filter(|p| !p.losers.is_empty())
+        self.files.values().filter(|p| !p.losers.is_empty() || !p.named.is_empty())
+    }
+
+    /// For a game that finds files by their names, whatever folder they are in: of the files with one name, only the
+    /// copies of the mod that comes last stay (all of them: a mod's own are its author's choice). `counts` says for which
+    /// paths that is so, `mod_of` which mod a layer is of (a number of its own for each). Where a copy that goes stood in
+    /// for one of the game's files, the winner's does now: the game's own would come back otherwise.
+    pub fn one_of_each_name(&mut self, counts: impl Fn(&str) -> bool, mod_of: impl Fn(usize) -> usize) {
+        let mut named: HashMap<Vec<u16>, Vec<Vec<u16>>> = HashMap::new();
+        for (key, file) in self.files.iter().filter(|(_, file)| counts(&file.path)) {
+            named.entry(name::key(name::split(&file.path).1)).or_default().push(key.clone());
+        }
+        let mut gone: HashSet<Vec<u16>> = HashSet::new();
+        for keys in named.into_values().filter(|keys| keys.len() > 1) {
+            let Some(best) = keys.iter().max_by_key(|&key| (self.files[key].winner, std::cmp::Reverse(key))).cloned()
+            else {
+                continue;
+            };
+            let (winner, source) = (self.files[&best].winner, self.files[&best].source.clone());
+            let mut beaten = Vec::new();
+            for key in keys {
+                let Some(file) = self.files.get_mut(&key) else { continue };
+                if mod_of(file.winner) == mod_of(winner) {
+                    continue;
+                }
+                let copies = file.losers.drain(..).chain([file.winner]).filter(|&at| mod_of(at) != mod_of(winner));
+                beaten.extend(copies.map(|at| (at, file.path.clone())));
+                if file.over_game {
+                    file.winner = winner;
+                    source.clone_into(&mut file.source);
+                } else {
+                    self.files.remove(&key);
+                    gone.insert(key);
+                }
+            }
+            if let Some(best) = self.files.get_mut(&best) {
+                best.named = beaten;
+            }
+        }
+        let folders: HashSet<Vec<u16>> = gone
+            .iter()
+            .map(|key| {
+                key.iter().rposition(|&unit| unit == u16::from(b'\\')).map_or(Vec::new(), |at| key[..at].to_vec())
+            })
+            .collect();
+        for folder in folders {
+            if let Some(Dir { path, children, .. }) = self.dirs.get_mut(&folder) {
+                children.retain(|child| child.dir || !gone.contains(&name::key(&name::join(path, &child.name))));
+            }
+        }
     }
 
     /// Records that `path` (a folder when `dir`, in a mod at `source`) exists in the virtual tree: in its folder's
@@ -199,6 +251,7 @@ impl Index {
                 source: source.to_path_buf(),
                 winner: at,
                 losers: Vec::new(),
+                named: Vec::new(),
                 over_game: game.join(path).is_file(),
             });
     }
@@ -344,6 +397,44 @@ pub(crate) mod tests {
         assert!(index.file("textures\\grass.dds").is_none(), "(vanilla only: the real folder answers)");
         assert_eq!(index.conflicts().count(), 1);
         assert_eq!(index.file("bin64\\loader.asi").map(|p| p.winner), Some(2), "(a layer with a target)");
+    }
+
+    #[test]
+    fn where_only_the_name_counts_the_last_mods_copies_are_all_the_game_gets() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["Data\\own\\sky.dds"]);
+        files(&root.join("A"), &["Data\\Override\\face.dds", "Data\\Override\\only.dds", "Data\\own\\sky.dds"]);
+        files(&root.join("B"), &["Data\\Override\\FACE.dds", "Docs\\face.dds"]);
+        files(&root.join("C"), &["Data\\z_c\\face.dds", "Data\\z_c\\old\\face.dds", "Data\\z_c\\sky.dds"]);
+        let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "")];
+        let compiled = |layers: &[Layer], mod_of: fn(usize) -> usize| {
+            let mut index = Index::compile(&root.join("game"), layers).expect("(it compiles)");
+            index.one_of_each_name(|path| path.to_lowercase().starts_with("data\\"), mod_of);
+            index
+        };
+        let index = compiled(&layers, |at| at);
+        let face = index.file("data\\z_c\\face.dds").expect("(the last mod's)");
+        // (both of C's stay; A's and B's go, from the listing too)
+        assert_eq!((face.winner, &face.losers), (2, &Vec::new()));
+        let path = "Data\\Override\\face.dds".to_owned();
+        assert_eq!(face.named, [(0, path.clone()), (1, path)]);
+        assert!(index.file("Data\\z_c\\old\\face.dds").is_some());
+        assert!(index.file("Data\\Override\\face.dds").is_none());
+        let names: Vec<_> = index.list("Data\\Override").expect("(listed)").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["only.dds"]);
+        // (elsewhere the path counts)
+        assert!(index.file("Docs\\face.dds").is_some());
+        // (the game's own doesn't come back where the beaten copy stood in for it)
+        let own = index.file("Data\\own\\sky.dds").expect("(still replaced)");
+        assert_eq!((own.winner, own.source.clone()), (2, root.join("C").join("Data\\z_c\\sky.dds")));
+
+        // (A last: its copies win; and two parts of one mod keep theirs)
+        let index = compiled(&[layers[2].clone(), layers[0].clone()], |at| at);
+        assert!(index.file("Data\\z_c\\face.dds").is_none());
+        assert_eq!(index.file("Data\\Override\\face.dds").map(|f| f.named.len()), Some(2));
+        let index = compiled(&[layers[2].clone(), layers[0].clone()], |_| 0);
+        assert!(index.file("Data\\z_c\\face.dds").is_some() && index.file("Data\\Override\\face.dds").is_some());
     }
 
     #[test]

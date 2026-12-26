@@ -1,0 +1,52 @@
+---
+description: What works, and several mods in one file
+---
+
+# Mods for Crimson Desert
+
+## What Works
+
+| Kind of mod                                  |                                         |
+| -------------------------------------------- | --------------------------------------- |
+| Replaced files, like textures and models     | Yes                                     |
+| JSON data changes                            | Yes                                     |
+| `.merge` and `.patch` files, for XML and CSS | Yes                                     |
+| ASI plugins (`bin64`)                        | Yes                                     |
+| Prebuilt packs (`.paz`, `.pamt`)             | No. Look for another version of the mod |
+
+## Several Mods, One File
+
+Two mods that change different parts of the same file can both work: Stroma puts JSON changes and `.merge` and `.patch` files together. Only when they change the same thing does the lower mod win.
+
+<details>
+<summary>Example</summary>
+
+Your list, from top to bottom: **Bigger Bags**, **Cheaper Shops**
+
+Both change the same data with JSON.
+
+- One changes the bags, the other the prices → you get both
+- Both change the price of the same item → **Cheaper Shops** wins, because it is lower
+
+</details>
+
+## Modules and Variants
+
+One archive often has several parts:
+
+- **Modules** can be on together. Tick the ones you want
+- Of **variants** you pick one, like a colour or a strength
+
+Press the gear beside the mod's name to change them later. You don't have to install it again.
+
+{% hint style="info" %}
+**Several `.json` files side by side, like `cost_25pct` and `cost_50pct`?** Stroma doesn't ask here: all of them count. Open the mod and choose **Hide from the Game** on the ones you don't want.
+{% endhint %}
+
+{% content-ref url="../../mods/install.md" %}
+[Install Mods](../../mods/install.md)
+{% endcontent-ref %}
+
+{% content-ref url="../../mods/conflicts.md" %}
+[Conflicts](../../mods/conflicts.md)
+{% endcontent-ref %}

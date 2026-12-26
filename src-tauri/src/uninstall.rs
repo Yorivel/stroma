@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::desktop::{self, DialogKind};
 use crate::error::{io, Result};
+use crate::games::{ManagedGame, Outside};
 use crate::libraries::{self, Library};
 use crate::library::GameSetup;
 use crate::user_data::{UserData, OVERRIDE_VAR};
@@ -46,6 +47,7 @@ pub fn run(data: Option<&UserData>) -> bool {
             own.trim_start()
         )
     };
+    let through = through_stroma(data);
     let chosen = desktop::ask(
         0,
         DialogKind::Info,
@@ -53,7 +55,7 @@ pub fn run(data: Option<&UserData>) -> bool {
         &format!(
             "Your settings, your Nexus Mods sign-in and your libraries (the games' mods, profiles and downloads) stay \
              on this PC unless you remove them here, so installing Stroma again finds them. The games themselves are \
-             never touched.{own}"
+             never touched.{own}{through}"
         ),
         &["&Keep Them", "Remove &Settings and Sign-In", "Remove Settings, Sign-In and &Libraries..."],
         0,
@@ -74,6 +76,28 @@ pub fn run(data: Option<&UserData>) -> bool {
         remove_settings(data);
     }
     true
+}
+
+/// The games Steam starts through Stroma (`steam_start.rs`): without it, it can't start them until the user takes the line out.
+fn through_stroma(data: &UserData) -> String {
+    let steam = crate::games::steam::steam_folder();
+    let has_line = |game: &ManagedGame| {
+        let options = steam.as_deref().zip(game.steam_app_id());
+        let options = options.map_or_default(|(steam, id)| crate::games::steam::launch_options(steam, id));
+        // (switched on: Steam may not have written the line down yet)
+        game.is_through_steam()
+            && (game.outside() == Outside::On || options.iter().any(|o| crate::steam_start::is_through_stroma(o)))
+    };
+    let names: Vec<String> =
+        crate::games::all(data).iter().filter(|g| has_line(g)).map(|g| g.name.to_string()).collect();
+    if names.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nIn Steam, take Stroma's line out of the Launch Options of {} (right-click it, Properties, General): with it, \
+         Steam can't start it once Stroma is gone.",
+        names.join(" and ")
+    )
 }
 
 /// Takes Stroma's folder DLL out of every game's folder that has one (#44): without Stroma, the games start as
@@ -114,7 +138,7 @@ fn ask_library(library: &Library) {
     let Some(chosen) = desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) else { return };
     let keep = chosen == 1;
     let Err(e) = delete(library, keep, &crate::files::recycle) else { return };
-    if !desktop::ask_for_good(0, &e.to_string()) {
+    if desktop::ask_for_good(0, &e.to_string(), false) == desktop::ForGood::No {
         return;
     }
     if let Err(e) = delete(library, keep, &crate::games::delete_for_good) {

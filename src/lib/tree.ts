@@ -3,7 +3,7 @@
  * virtual, as VS Code's listView), and where a dragged mod lands. Pure functions, tested without a window
  * (tree.test.ts).
  */
-import { bytes } from './format';
+import { bytes, nameLines } from './format';
 import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place, Arriving, ListPlace } from './types';
 
 /** A row's height (list.css:34-39). */
@@ -104,6 +104,9 @@ export interface ConflictRow extends TreeRow {
   mod: string;
   /** A file's whole path. */
   path?: string;
+  /** The path the game gets the file at, when that is another mod's (it finds files by name): the row's own isn't in the
+   *  game's folder. */
+  shownAt?: string;
   /** The mods the file is shared with. */
   others?: string[];
   /** The mod that wins a loose file, where the mod list's order says who does. */
@@ -153,6 +156,15 @@ function whyItLoses({ mods, decided }: Contest): string {
   return `\n${winner} loads after ${own}${cannot ? `, which can't be changed: ${cannot}` : ''}`;
 }
 
+/** For the tooltip of a file the game finds by its name: where the others have theirs. */
+const whereElse = ({ elsewhere = [] }: Contest): string =>
+  elsewhere.length
+    ? `\nThe game finds it by its name, whatever folder it is in:\n${nameLines(
+        elsewhere.map(([mod, path]) => `${mod}: ${path}`),
+        'file',
+      )}`
+    : '';
+
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
  *  files; under a key in `folded`, nothing. */
 export function conflictRows(mods: ModConflicts[], folded: Record<string, boolean>): ConflictRow[] {
@@ -185,24 +197,25 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
         const cut = path.lastIndexOf('\\');
         const ignored = f.mods.every((name) => f.ignored?.includes(name));
         out.push({
-          key: `${group}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}`,
+          key: `${group}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.elsewhere ? '/by name' : ''}`,
           depth: 2,
           label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
           description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,
           aside: `${word} ${f.mods.join(', ')}`,
           mod: m.name,
           path: f.path,
+          shownAt: label === 'Losing' ? f.elsewhere?.[0][1] : undefined,
           others: f.mods,
           losesTo: label === 'Losing' && !f.inside ? f.mods[0] : undefined,
           winners: label === 'Losing' ? packedWinners([f]) : [],
           loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
-          conflict: unnamed ? undefined : { file: path, others: f.mods, ignored },
+          conflict: unnamed ? undefined : { file: f.elsewhere ? path.slice(cut + 1) : path, others: f.mods, ignored },
           dim: ignored,
           title: unnamed
             ? `${f.path}\nThe archive doesn't say what its files are called`
             : f.inside
               ? `${path}\ninside ${f.path}${whyItLoses(f)}`
-              : f.path,
+              : f.path + whereElse(f),
           foldable: false,
         });
       }
@@ -482,20 +495,30 @@ export function indexAt(entries: Entry[], { above, group }: ListPlace): number {
   return entries.some((e) => e.isSeparator && e.name === group) ? groupEnd(entries, group) : entries.length;
 }
 
-/** The entries that are new in `after`, moved there or switched on or off: what an undo changed. Of a block that moved past
- *  others, the shorter of the two. */
+/** The entries that are new in `after`, moved there or switched on or off: what an undo changed. Moved are the fewest
+ *  that explain the new order: all but the longest run of entries still in their old order (mods picked apart and
+ *  dragged together go back to places apart). Of two blocks as long, the one now above. */
 export function changedBetween(before: Entry[], after: Entry[]): Entry[] {
-  const was = new Map(before.map((e) => [keyOf(e), e]));
-  const is = new Set(after.map(keyOf));
+  const was = new Map(before.map((e, at) => [keyOf(e), { at, enabled: e.enabled }]));
   const other = after.filter((e) => was.get(keyOf(e))?.enabled !== e.enabled || !was.has(keyOf(e)));
   if (other.length) return other;
-  const old = before.map(keyOf).filter((key) => is.has(key));
-  const now = after.map(keyOf);
-  const from = now.findIndex((key, i) => key !== old[i]);
-  if (from < 0) return [];
-  const to = now.findLastIndex((key, i) => key !== old[i]) + 1;
-  const at = now.indexOf(old[from], from);
-  return at - from <= to - at ? after.slice(from, at) : after.slice(at, to);
+  const old = after.map((e) => was.get(keyOf(e))!.at);
+  // (patience sorting: `ends[n]` is where the best run of n + 1 ends, `previous` the entry before each in its run)
+  const ends: number[] = [];
+  const previous: (number | undefined)[] = [];
+  for (const [i, at] of old.entries()) {
+    let [low, high] = [0, ends.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (old[ends[middle]] < at) low = middle + 1;
+      else high = middle;
+    }
+    previous[i] = ends[low - 1];
+    ends[low] = i;
+  }
+  const kept = new Set<number>();
+  for (let i = ends.at(-1); i !== undefined; i = previous[i]) kept.add(i);
+  return after.filter((_, i) => !kept.has(i));
 }
 
 /** The place at `to` in the load order, by its neighbours. */

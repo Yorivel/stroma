@@ -163,3 +163,16 @@ export function matchesFuzzy(word: string, against: string): Match[] | null {
   if (match) return [{ start: match.index, end: match.index + match[0].length }];
   return fuzzyContiguousFilter(word, against);
 }
+
+/** The `items` whose label matches what is typed, an earlier match first (a request that finds its rows itself orders
+ *  them as the quick pick does its own). */
+export const bestFirst = <T extends { label: string }>(typed: string, items: T[]): T[] =>
+  items
+    .flatMap(
+      (item) =>
+        matchesFuzzy(typed, item.label)
+          ?.map(({ start }) => ({ item, start }))
+          .slice(0, 1) ?? [],
+    )
+    .sort((a, b) => a.start - b.start)
+    .map((m) => m.item);

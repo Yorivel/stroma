@@ -68,7 +68,9 @@ describe('shortcuts', () => {
     expect(dispatcher.dispatch(press('KeyK', { ctrlKey: true }), commands, bindings)).toBe(true);
     expect(status).toHaveBeenLastCalledWith('(Ctrl+K) was pressed. Waiting for second key of chord...');
     expect(dispatcher.dispatch(press('ControlLeft', { ctrlKey: true }), commands, bindings)).toBe(false);
+    expect(dispatcher.waiting).toBe(true);
     dispatcher.dispatch(press('KeyS', { ctrlKey: true }), commands, bindings);
+    expect(dispatcher.waiting).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
     dispatcher.dispatch(press('KeyK', { ctrlKey: true }), commands, bindings);
     expect(dispatcher.dispatch(press('KeyX'), commands, bindings)).toBe(true);

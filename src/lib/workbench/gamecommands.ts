@@ -3,21 +3,27 @@
  * the palette, Home, the Storage page, the Profiles list and a profile's tab all take theirs from here (lib/commands.ts
  * `TargetCommand`).
  */
-import type { TargetCommand } from '#lib/commands.ts';
-import type { Game } from '#lib/types.ts';
+import { entryOf, type TargetCommand } from '#lib/commands.ts';
+import type { Game, MenuEntry } from '#lib/types.ts';
 
 export interface GameCommandsHost {
   /** The ids of the games running now. */
   readonly running: string[];
+  /** Those of them Steam was asked to start and hasn't yet. */
+  readonly starting: string[];
   launchGame(game: Game): void;
   playVanilla(game: Game): void;
   checkGameFiles(game: Game): void;
+  stopWaiting(game: Game): void;
 }
 
 export interface GameCommands {
   /** Launches its profile (`game.profile`). */
   launch: TargetCommand<Game>;
   playVanilla: TargetCommand<Game>;
+  /** Its start was cancelled in Steam, which never says so: it can be launched again. The lock's card has it too, but
+   *  not everyone keeps the lock on. */
+  stopWaiting: TargetCommand<Game>;
   checkFiles: TargetCommand<Game>;
 }
 
@@ -30,6 +36,11 @@ export function gameCommands(host: GameCommandsHost): GameCommands {
       run: (game) => host.launchGame(game),
     },
     playVanilla: { label: 'Play Vanilla', enabled: canPlay, run: (game) => host.playVanilla(game) },
+    stopWaiting: {
+      label: 'Stop Waiting',
+      enabled: (game) => host.starting.includes(game.id),
+      run: (game) => host.stopWaiting(game),
+    },
     checkFiles: {
       label: 'Check Game Files',
       enabled: (game) => !!game.install,
@@ -37,6 +48,19 @@ export function gameCommands(host: GameCommandsHost): GameCommands {
     },
   };
 }
+
+/** What plays a game, for every menu of it: Launch (`key`: its shortcut there), Play Vanilla, and while Steam is starting
+ *  it, a way to stop waiting. */
+export const playEntries = (c: GameCommands, game: Game, key?: string): MenuEntry[] => [
+  entryOf(c.launch, game, key),
+  ...vanillaEntries(c, game),
+];
+
+/** {@link playEntries} for a menu that has its own Launch. */
+export const vanillaEntries = (c: GameCommands, game: Game): MenuEntry[] => [
+  entryOf(c.playVanilla, game),
+  ...(c.stopWaiting.enabled?.(game) ? [entryOf(c.stopWaiting, game)] : []),
+];
 
 /** A profile, with what its commands ask of it. */
 export interface ProfileTarget {

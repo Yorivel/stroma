@@ -1,0 +1,566 @@
+//! Setups of other mod managers, brought into Stroma: their mods, the mods' order and their profiles.
+//!
+//! - [`mo2`] reads Mod Organizer 2's instances, [`vortex`] Vortex's games. Both answer with a [`Setup`]; only from their
+//!   own files, which are never written to.
+//! - [`bring_in`] copies a setup's mods into a game of Stroma's, through the same steps as an install
+//!   (`GameSetup::stage_folder`), and makes its profiles. A mod knows where it came from (`ModInfo::imported_from`), so a
+//!   second import copies only what isn't there yet: one that was stopped or failed half way is simply done again.
+
+pub mod mo2;
+pub mod vortex;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::MutexGuard;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::files::{self, name_key, same_name, FolderName};
+use crate::library::check::Judge;
+use crate::library::load_order::{Entry, LoadOrder, PluginEntry};
+use crate::library::mod_info::ModInfo;
+use crate::library::GameSetup;
+
+/// The managers whose setups Stroma reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Manager {
+    /// Mod Organizer 2.
+    Mo2,
+    /// Vortex.
+    Vortex,
+}
+
+impl Manager {
+    /// Its name.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mo2 => "Mod Organizer 2",
+            Self::Vortex => "Vortex",
+        }
+    }
+}
+
+/// Which setup is meant, as the interface passes it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupRef {
+    /// Whose it is.
+    pub manager: Manager,
+    /// The folder it is in: an instance of MO2's, Vortex's own folder.
+    pub dir: PathBuf,
+    /// The game, by the manager's own name for it.
+    pub game: String,
+}
+
+/// A mod of a setup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherMod {
+    /// What the manager knows it by.
+    pub id: String,
+    /// The name it gets.
+    pub name: String,
+    /// Its files.
+    pub dir: PathBuf,
+    /// What is known of it.
+    pub info: ModInfo,
+}
+
+/// A line of a profile, the mods that win further down (Stroma's order).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// A heading.
+    Separator(String),
+    /// A mod ([`OtherMod::id`]), and whether it is on.
+    Mod(String, bool),
+}
+
+/// A profile of a setup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherProfile {
+    /// Its name.
+    pub name: String,
+    /// Its mods.
+    pub lines: Vec<Line>,
+    /// Where the manager keeps its order of the game's plugin files ([`stroma_game_api::PluginFiles`]); it may not be there.
+    pub plugin_list: Option<PathBuf>,
+}
+
+/// A manager's setup of one game.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    /// Which one it is.
+    pub at: SetupRef,
+    /// The instance's name (MO2 has several).
+    pub name: String,
+    /// The folder the game is in.
+    pub game_folder: Option<PathBuf>,
+    /// The mods its profiles list.
+    pub mods: Vec<OtherMod>,
+    /// The profiles.
+    pub profiles: Vec<OtherProfile>,
+    /// The profile in use.
+    pub main: Option<String>,
+}
+
+/// The setups on this PC. One that can't be read is logged and left out.
+pub fn find() -> Vec<Setup> {
+    let mut found = Vec::new();
+    for dir in mo2::instances() {
+        found.push(mo2::read(&dir));
+    }
+    for base in vortex::folders() {
+        match vortex::read_all(&base) {
+            Ok(games) => found.extend(games.into_iter().map(Ok)),
+            Err(e) => found.push(Err(e)),
+        }
+    }
+    let read = found.into_iter().filter_map(|setup| {
+        setup.inspect_err(|e| log::warn!("another mod manager's setup couldn't be read: {e}")).ok()
+    });
+    read.filter(|setup| !setup.mods.is_empty()).collect()
+}
+
+/// The setup `at`, read now.
+pub fn read(at: &SetupRef) -> Result<Setup> {
+    match at.manager {
+        Manager::Mo2 => mo2::read(&at.dir),
+        Manager::Vortex => {
+            let games = vortex::read_all(&at.dir)?;
+            games.into_iter().find(|s| s.at.game == at.game).ok_or_else(|| Error::not_found("Vortex setup", &at.game))
+        }
+    }
+}
+
+/// What an import did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    /// The mods copied in now, by the names they have.
+    pub mods: Vec<String>,
+    /// How many were in the game already.
+    pub already: usize,
+    /// Those the game gets nothing from as they are (Fix Files sorts them).
+    pub to_fix: Vec<String>,
+    /// Those that couldn't be copied, and why.
+    pub failed: Vec<(String, String)>,
+    /// The profiles made.
+    pub profiles: Vec<String>,
+    /// Those of them whose order of plugins wasn't there to bring, though their mods have plugins.
+    pub unsorted: Vec<String>,
+    /// The one of them that was in use there.
+    pub main: Option<String>,
+    /// The user stopped it: the mods copied so far stay, the profiles weren't made.
+    pub stopped: bool,
+}
+
+/// A setup's mods against what a game has.
+pub struct Compared<'a> {
+    /// Those it doesn't have yet, and what they take in bytes.
+    pub copy: Vec<(&'a OtherMod, u64)>,
+    /// The names of those it has, by their ids.
+    pub there: HashMap<&'a str, FolderName>,
+}
+
+/// Which of the setup's mods an earlier import brought into `game`.
+pub fn compare<'a>(setup: &'a Setup, game: &GameSetup) -> Result<Compared<'a>> {
+    let mut from = HashMap::new();
+    for name in game.mod_names()? {
+        if let Some(dir) = game.mod_info(&name).imported_from {
+            from.insert(name_key(&dir), name);
+        }
+    }
+    let (mut copy, mut there) = (Vec::new(), HashMap::new());
+    for m in &setup.mods {
+        match from.get(&name_key(&m.dir.display().to_string())) {
+            Some(name) => drop(there.insert(m.id.as_str(), name.clone())),
+            None => copy.push((m, files::size_of(&m.dir))),
+        }
+    }
+    Ok(Compared { copy, there })
+}
+
+/// Where [`bring_in`] puts a setup, and how.
+pub struct Target<'a> {
+    /// The game's setup in Stroma.
+    pub game: &'a GameSetup,
+    /// What the game does with a file.
+    pub judge: Judge<'a>,
+    /// The game's own list of plugins on this PC, when it has one.
+    pub plugin_list: Vec<PathBuf>,
+    /// Set to stop it.
+    pub stop: &'a AtomicBool,
+    /// Takes the game's turn, held while its mods or profiles change.
+    pub turn: &'a dyn Fn() -> MutexGuard<'static, ()>,
+}
+
+/// Copies the mods of `setup` into the game and makes the profiles named in `profiles`. The setup's own files stay as
+/// they are. A mod that can't be copied is named, and the others go on; `told`: the bytes copied and to copy.
+pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dyn FnMut(u64, u64)) -> Result<Imported> {
+    let game = into.game;
+    let was_empty = game.mod_names()?.is_empty();
+    let Compared { copy, there: mut names } = compare(setup, game)?;
+    let total: u64 = copy.iter().map(|(_, size)| size).sum();
+    if let Some(space) = crate::desktop::disk_space(&game.dir) {
+        if space.free < total {
+            let (needs, free) = (total.div_ceil(1 << 30), space.free >> 30);
+            let reason = format!("its mods take {needs} GB, and the drive has {free} GB free");
+            return Err(Error::refused("Setup", &setup.name, reason));
+        }
+    }
+    let mut done = Imported { already: names.len(), ..Imported::default() };
+    let mut before = 0;
+    for (m, size) in copy {
+        let copied = copy_mod(m, into, &mut |bytes| told((before + bytes).min(total), total));
+        match copied {
+            Ok((name, fix)) => {
+                if fix {
+                    done.to_fix.push(name.to_string());
+                }
+                done.mods.push(name.to_string());
+                names.insert(m.id.as_str(), name);
+            }
+            Err(Error::Stopped) => {
+                done.stopped = true;
+                return Ok(done);
+            }
+            Err(e) => {
+                log::warn!("import: {}: {e}", m.name);
+                done.failed.push((m.name.clone(), e.to_string()));
+            }
+        }
+        before += size;
+        told(before.min(total), total);
+    }
+    for profile in setup.profiles.iter().filter(|p| profiles.contains(&p.name)) {
+        let mut order = order_of(profile, &names);
+        match plugins_of(setup, profile, into) {
+            Some(plugins) => order.plugins = plugins,
+            None => done.unsorted.push(profile.name.clone()),
+        }
+        let _turn = (into.turn)();
+        let made = make_profile(game, &profile.name, setup.at.manager, was_empty, &order)?.to_string();
+        if setup.main.as_ref() == Some(&profile.name) {
+            done.main = Some(made.clone());
+        }
+        done.profiles.push(made);
+    }
+    Ok(done)
+}
+
+/// Copies one mod in: its name in the game, and whether the game gets nothing from it.
+fn copy_mod(m: &OtherMod, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
+    let known = ModInfo { imported_from: Some(m.dir.display().to_string()), ..m.info.clone() };
+    let staged = into.game.stage_folder(&m.dir, known, into.judge, into.stop, copied)?;
+    let fix = staged.look().trouble.is_some();
+    let _turn = (into.turn)();
+    let name = into.game.free_mod_name(&files::to_folder_name(&m.name, "Mod"))?;
+    into.game.finish(staged, &name, false)?;
+    Ok((name, fix))
+}
+
+/// The profile's order of the game's plugin files, by the first list that names one its mods bring; None: no list does.
+/// Vortex keeps that of the profile in use in the game's own list, and in the profile's only what it was when another one
+/// was last switched to; its Purge Mods may empty the former.
+fn plugins_of(setup: &Setup, profile: &OtherProfile, into: &Target) -> Option<Vec<PluginEntry>> {
+    let Some(files) = into.judge.plugin.and_then(|p| p.plugin_files()) else { return Some(Vec::new()) };
+    let on = |m: &&OtherMod| profile.lines.iter().any(|l| matches!(l, Line::Mod(id, true) if *id == m.id));
+    let brought: HashSet<String> = setup
+        .mods
+        .iter()
+        .filter(on)
+        .flat_map(|m| files::files_in(&m.dir).unwrap_or_default())
+        .filter_map(|(file, _)| file.file_name().map(|name| name_key(&name.to_string_lossy())))
+        .filter(|name| files.endings.iter().any(|ending| name.ends_with(&name_key(ending))))
+        .collect();
+    if brought.is_empty() {
+        return Some(Vec::new());
+    }
+    let is_in_use = setup.at.manager == Manager::Vortex && setup.main.as_ref() == Some(&profile.name);
+    let lists = into.plugin_list.iter().filter(|_| is_in_use).chain(&profile.plugin_list);
+    let read = |list: &PathBuf| match files::missing_ok(std::fs::read(list)) {
+        Ok(text) => text.map(|text| crate::plugin_files::order_in(&text)),
+        Err(e) => {
+            log::warn!("import: {}: {e}", list.display());
+            None
+        }
+    };
+    lists.filter_map(read).find(|order| order.iter().any(|p| brought.contains(&name_key(&p.name))))
+}
+
+/// The profile's order with the names the mods have in Stroma; a mod that isn't there is left out.
+fn order_of(profile: &OtherProfile, names: &HashMap<&str, FolderName>) -> LoadOrder {
+    let entry = |line: &Line| match line {
+        Line::Separator(label) => files::label(label).ok().map(|label| Entry::Separator { label }),
+        Line::Mod(id, enabled) => names.get(id.as_str()).map(|name| Entry::Mod {
+            name: name.clone(),
+            enabled: *enabled,
+            choice: None,
+            wins_over: Vec::new(),
+        }),
+    };
+    LoadOrder { entries: profile.lines.iter().filter_map(entry).collect(), ..LoadOrder::default() }
+}
+
+/// Makes the profile `name` with `order`. One of that name that is there keeps its own list and the new one says where it
+/// is from, unless the game had no mods at all (`fresh`): that is only the empty one a new game starts with.
+fn make_profile(game: &GameSetup, name: &str, from: Manager, fresh: bool, order: &LoadOrder) -> Result<FolderName> {
+    let wanted = files::to_folder_name(name, "Imported");
+    let there = game.profile_names()?;
+    let taken = |n: &FolderName| there.iter().any(|p| same_name(p, n));
+    let made = if !taken(&wanted) {
+        game.create_profile(&wanted)?
+    } else if fresh && game.saved_load_order(&wanted)?.enabled_count() == 0 {
+        game.existing_profile(&wanted)?
+    } else {
+        let named = FolderName::new(&format!("{wanted} ({})", from.name()))?;
+        let mut free = named.clone();
+        for n in 2.. {
+            if !taken(&free) {
+                break;
+            }
+            free = FolderName::new(&format!("{named} ({n})"))?;
+        }
+        game.create_profile(&free)?
+    };
+    game.save_load_order(&made, order)?;
+    game.load_order(&made)?; // (the game's other mods join it, off)
+    Ok(made)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::testing::files;
+
+    /// A game in Stroma, as Cyberpunk 2077 has its mods.
+    fn game(tmp: &tempfile::TempDir) -> GameSetup {
+        let game = GameSetup::at(tmp.path().join("Library").join("Game"));
+        game.create_folders().unwrap();
+        game
+    }
+
+    fn import(setup: &Setup, game: &GameSetup, profiles: &[&str], stop: &AtomicBool) -> Imported {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let judge = Judge { plugin: crate::games::plugin_for(1_091_500), game: None };
+        let target = Target { game, judge, plugin_list: Vec::new(), stop, turn: &|| TURN.lock().unwrap() };
+        let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_owned()).collect();
+        bring_in(setup, &target, &profiles, &mut |done, total| assert!(done <= total)).unwrap()
+    }
+
+    /// A profile's order as text: `# Heading`, `+On`, `-Off`.
+    fn order(game: &GameSetup, profile: &str) -> Vec<String> {
+        let order = game.saved_load_order(&FolderName::new(profile).unwrap()).unwrap();
+        let line = |e: &Entry| match e {
+            Entry::Separator { label } => format!("# {label}"),
+            Entry::Mod { name, enabled, .. } => format!("{}{name}", if *enabled { '+' } else { '-' }),
+        };
+        order.entries.iter().map(line).collect()
+    }
+
+    fn organizer(tmp: &tempfile::TempDir) -> PathBuf {
+        let dir = tmp.path().join("MO2");
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\r\ngameName=Cyberpunk 2077\r\ngamePath=@ByteArray(C:\\\\Games\\\\Night City)\r\nselected_profile=@ByteArray(Main)\r\n\r\n[Settings]\r\nmod_directory=%BASE_DIR%/my mods\r\n"),
+                ("my mods/Roads/archive/pc/mod/roads.archive", "roads"),
+                ("my mods/Roads/meta.ini", "[General]\nmodid=107\nversion=1.2\ncomments=my \\\"note\\\"\n[installedFiles]\n1\\modid=107\n1\\fileid=55\n"),
+                ("my mods/Rain/loose.archive", "rain"),
+                ("my mods/Rain/r6/tweaks/rain.yaml.mohidden", "hidden"),
+                ("my mods/Papers/readme.txt", "nothing for the game"),
+                ("my mods/Looks_separator/meta.ini", ""),
+                ("overwrite/r6/cache/made.txt", "by a tool"),
+                ("profiles/Main/modlist.txt", "# This file was automatically generated\r\n+Rain\r\n-Papers\r\n-Looks_separator\r\n+Roads\r\n+Gone\r\n*DLC: Phantom\r\n"),
+                ("profiles/Default/modlist.txt", "-Rain\n+Roads\n"),
+            ],
+        );
+        dir
+    }
+
+    #[test]
+    fn an_mo2_instance_comes_in_whole_and_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (organizer(&tmp), game(&tmp));
+        let before = crate::files::files_in(&dir).unwrap().len();
+        let setup = mo2::read(&dir).unwrap();
+        assert_eq!(setup.game_folder.as_deref(), Some(Path::new(r"C:\Games\Night City")));
+        assert_eq!((setup.mods.len(), setup.main.as_deref()), (4, Some("Main")));
+
+        let go = AtomicBool::new(false);
+        let done = import(&setup, &game, &["Main", "Default"], &go);
+        assert_eq!((done.mods.len(), done.already, done.failed.len()), (4, 0, 0));
+        assert_eq!(done.to_fix, ["Papers"]);
+        assert_eq!(done.main.as_deref(), Some("Main"));
+        let over = "+Overwrite (Mod Organizer 2)";
+        assert_eq!(order(&game, "Main"), ["+Roads", "# Looks", "-Papers", "+Rain", over], "the winner last");
+        assert_eq!(order(&game, "Default"), ["+Roads", "-Rain", over, "-Papers"], "the new game's empty one is used");
+        let roads = game.mod_info(&FolderName::new("Roads").unwrap());
+        assert_eq!(
+            (roads.nexus_id, roads.nexus_file_id, roads.notes.as_deref()),
+            (Some(107), Some(55), Some("my \"note\""))
+        );
+        let mods = game.mods_dir();
+        assert!(mods.join(r"Roads\archive\pc\mod\roads.archive").is_file() && !mods.join(r"Roads\meta.ini").exists());
+        assert!(mods.join(r"Rain\archive\pc\mod\loose.archive").is_file(), "laid out as an install's");
+        assert!(mods.join(r"Rain\r6\tweaks\rain.yaml.mohidden").is_file(), "hidden still");
+        assert_eq!(crate::files::files_in(&dir).unwrap().len(), before, "the instance is as it was");
+
+        let again = import(&setup, &game, &["Main"], &go);
+        assert_eq!((again.mods.len(), again.already), (0, 4), "nothing twice");
+        // (nor one that was updated in Stroma since)
+        let newer =
+            game.stage_folder(&dir.join("my mods/Rain"), ModInfo::default(), Judge::default(), &go, &mut |_| {});
+        game.finish(newer.unwrap(), &FolderName::new("Rain").unwrap(), false).unwrap();
+        assert_eq!(import(&setup, &game, &[], &go).already, 4);
+        assert_eq!(again.profiles, ["Main (Mod Organizer 2)"], "the first keeps its own list");
+    }
+
+    #[test]
+    fn a_stopped_import_goes_on_where_it_was() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (organizer(&tmp), game(&tmp));
+        let setup = mo2::read(&dir).unwrap();
+        let done = import(&setup, &game, &["Main"], &AtomicBool::new(true));
+        assert!(done.stopped && done.mods.is_empty() && done.profiles.is_empty());
+        assert_eq!(game.profile_names().unwrap().len(), 1, "no half profile");
+        // (a mod of the user's own of the same name stays as it is)
+        files(&game.mods_dir(), &[("Rain/archive/pc/mod/own.archive", "mine")]);
+        let done = import(&setup, &game, &["Main"], &AtomicBool::new(false));
+        assert!(done.mods.contains(&"Rain (2)".to_owned()) && !done.stopped);
+        assert!(game.mods_dir().join(r"Rain\archive\pc\mod\own.archive").is_file());
+        assert!(order(&game, "Main").contains(&"-Rain".to_owned()), "the game's other mods join it, off");
+    }
+
+    #[test]
+    fn vortex_comes_in_by_its_rules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (base, game) = (tmp.path().join("Vortex"), game(&tmp));
+        vortex::tests::write_state(&base, &tmp.path().join("Staging"));
+        let mut all = vortex::read_all(&base).unwrap();
+        assert_eq!(all.len(), 1, "a game without mods isn't listed");
+        let setup = all.remove(0);
+        assert_eq!(setup.game_folder.as_deref(), Some(Path::new(r"C:\Games\Night City")));
+        let its = |list: &str| Some(base.join("cyberpunk2077").join("profiles").join(list).join("plugins.txt"));
+        assert!(setup.profiles.iter().any(|p| p.plugin_list == its("bbb")));
+        let done = import(&setup, &game, &["Default", "Default (2)"], &AtomicBool::new(false));
+        assert_eq!((done.mods.len(), done.failed.len(), done.main.as_deref()), (3, 0, Some("Default (2)")));
+        assert_eq!(order(&game, "Default"), ["-Cool Rain", "+My Roads", "+Patch"], "Rain before Roads, by its rule");
+        assert_eq!(order(&game, "Default (2)"), ["+Cool Rain", "-My Roads", "-Patch"]);
+        let roads = game.mod_info(&FolderName::new("My Roads").unwrap());
+        assert_eq!((roads.nexus_id, roads.version.as_deref()), (Some(107), Some("1.2")));
+        assert!(!game.mods_dir().join(r"My Roads\__folder_managed_by_vortex").exists());
+        assert!(base.join("state.v2").is_dir() && vortex::read_all(&base).is_ok(), "its own is left alone");
+    }
+
+    /// The profile's plugins as text: `*On.esp`, `Off.esp`.
+    fn plugins(game: &GameSetup, profile: &str) -> Vec<String> {
+        let order = game.saved_load_order(&FolderName::new(profile).unwrap()).unwrap();
+        order.plugins.iter().map(|p| format!("{}{}", if p.enabled { "*" } else { "" }, p.name)).collect()
+    }
+
+    fn import_skyrim(setup: &Setup, game: &GameSetup, profiles: &[&str], list: &Path) -> Imported {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let judge = Judge { plugin: crate::games::plugin_for(489_830), game: None };
+        let (stop, plugin_list) = (AtomicBool::new(false), vec![list.to_owned()]);
+        let target = Target { game, judge, plugin_list, stop: &stop, turn: &|| TURN.lock().unwrap() };
+        let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_owned()).collect();
+        bring_in(setup, &target, &profiles, &mut |_, _| {}).unwrap()
+    }
+
+    #[test]
+    fn skyrims_plugins_keep_their_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n"),
+                ("mods/Homes/Homes.esp", "x"),
+                ("mods/Homes/Patch.esp", "x"),
+                ("mods/Weather/Weather.esp", "x"),
+                ("mods/Music/music/a.xwm", "x"),
+                ("profiles/Main/modlist.txt", "+Weather\n+Homes\n+Music\n"),
+                ("profiles/Main/plugins.txt", "# made by a tool\r\n*Weather.esp\r\nPatch.esp\r\n*Homes.esp\r\n"),
+                ("profiles/New/modlist.txt", "+Weather\n-Homes\n"),
+                ("profiles/Quiet/modlist.txt", "-Weather\n-Homes\n+Music\n"),
+            ],
+        );
+        let setup = mo2::read(&dir).unwrap();
+        // (the game's own list isn't Mod Organizer 2's)
+        let own = tmp.path().join("Plugins.txt");
+        std::fs::write(&own, "*Homes.esp\r\n*Weather.esp\r\n").unwrap();
+        let done = import_skyrim(&setup, &game, &["Main", "New", "Quiet"], &own);
+        assert_eq!((done.mods.len(), done.failed.len(), done.to_fix.len()), (3, 0, 0));
+        assert_eq!(plugins(&game, "Main"), ["*Weather.esp", "Patch.esp", "*Homes.esp"]);
+        assert!(plugins(&game, "New").is_empty() && plugins(&game, "Quiet").is_empty());
+        assert_eq!(done.unsorted, ["New"], "one without plugins has nothing to sort");
+    }
+
+    #[test]
+    fn vortex_has_the_order_in_use_in_the_games_own_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (base, own) = (tmp.path().join("Vortex"), tmp.path().join("Plugins.txt"));
+        files(
+            &base,
+            &[
+                ("skyrimse/mods/A/a.esp", "x"),
+                ("skyrimse/mods/B/b.esp", "x"),
+                ("skyrimse/profiles/one/plugins.txt", "*a.esp\n*b.esp\n"),
+                ("skyrimse/profiles/two/plugins.txt", "*b.esp\na.esp\n"),
+            ],
+        );
+        let of = |id: &str| OtherMod {
+            id: id.into(),
+            name: id.into(),
+            dir: base.join("skyrimse/mods").join(id),
+            info: ModInfo::default(),
+        };
+        let profile = |id: &str| OtherProfile {
+            name: id.into(),
+            lines: vec![Line::Mod("A".into(), true), Line::Mod("B".into(), true)],
+            plugin_list: Some(base.join("skyrimse/profiles").join(id).join("plugins.txt")),
+        };
+        let setup = Setup {
+            at: SetupRef { manager: Manager::Vortex, dir: base.clone(), game: "skyrimse".into() },
+            name: "Vortex".into(),
+            game_folder: None,
+            mods: vec![of("A"), of("B")],
+            profiles: vec![profile("one"), profile("two")],
+            main: Some("one".into()),
+        };
+        std::fs::write(&own, "b.esp\n*a.esp\n").unwrap();
+        let first = game(&tmp);
+        assert_eq!(import_skyrim(&setup, &first, &["one", "two"], &own).unsorted.len(), 0);
+        assert_eq!(plugins(&first, "one"), ["b.esp", "*a.esp"], "the one in use: the game's list");
+        assert_eq!(plugins(&first, "two"), ["*b.esp", "a.esp"], "another: its own");
+        // (after Purge Mods in Vortex the game's list names none of them)
+        std::fs::write(&own, "*ccSomething.esl\n").unwrap();
+        let second = GameSetup::at(tmp.path().join("Library").join("Again"));
+        second.create_folders().unwrap();
+        import_skyrim(&setup, &second, &["one"], &own);
+        assert_eq!(plugins(&second, "one"), ["*a.esp", "*b.esp"]);
+    }
+
+    /// The setups on this PC, or the Vortex folder `STROMA_VORTEX` names: read only (`cargo test real_setups -- --ignored
+    /// --nocapture`).
+    #[test]
+    #[ignore = "reads the setups of this PC"]
+    fn real_setups() {
+        let named = std::env::var("STROMA_VORTEX").ok().map(|dir| vortex::read_all(Path::new(&dir)).unwrap());
+        for setup in named.unwrap_or_else(find) {
+            println!("{} {:?}: {} mods, main {:?}", setup.at.manager.name(), setup.at, setup.mods.len(), setup.main);
+            for profile in setup.profiles {
+                println!(
+                    "  {}: {} lines, {:?}",
+                    profile.name,
+                    profile.lines.len(),
+                    profile.lines.iter().take(4).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+}

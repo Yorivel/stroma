@@ -8,7 +8,7 @@ import { copyText } from '#lib/dom.ts';
 import { baseName, isAt, movedPath, shownPath } from '#lib/tree.ts';
 import type { Game, MenuEntry, Tab, TextView } from '#lib/types.ts';
 import type { Target, Workbench } from './context';
-import { leaveTexts, saveText, type UnsavedTexts } from './texts';
+import { saveText, type UnsavedTexts } from './texts';
 
 /** What the workbench gives the file tabs besides the shared context. */
 export interface FileTabsHost extends Workbench {
@@ -110,6 +110,8 @@ function describe(
 /** A file tab's editor, as far as leaving it goes (FileEditor.svelte). */
 interface Editor {
   save(): Promise<boolean>;
+  /** Reads the file again, what was typed given up. */
+  revert(): Promise<void>;
 }
 
 export class FileTabs {
@@ -266,9 +268,6 @@ export class FileTabs {
       },
     };
   }
-
-  /** Before tabs close: their changes saved or given up, as the user says. */
-  canClose = (ids: string[]): Promise<boolean> => leaveTexts(this.unsavedTexts(ids));
 
   /** The open files go by other names (`to`: a file's new one, or itself): each keeps its editor and what was typed. */
   follow(to: (file: EditorFile) => EditorFile) {

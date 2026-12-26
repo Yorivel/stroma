@@ -28,7 +28,9 @@ export interface Game {
   nexusDomain: string | null;
   /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
   outside: 'unsupported' | 'unasked' | 'on' | 'off';
-  /** The clean-ups' folders in "Found in Game Folder" (what Check Game Files moved out), the newest first. */
+  /** That goes through a line in its Launch Options in Steam (core: steam_start.rs). */
+  throughSteam: boolean;
+  /** The Found Files' folders, one per clean-up (what Check Game Files took out), the newest first. */
   found: string[];
 }
 
@@ -64,6 +66,62 @@ export interface VanillaReport {
   extra: string[];
   /** How many files Steam installed. */
   checked: number;
+  /** Those of `extra` and `changed` that Vortex put there. */
+  vortex: string[];
+  /** Those of `extra` that do nothing by themselves (logs, settings). */
+  idle: string[];
+  /** Those of `extra` that look like saves: never deleted. */
+  saves: string[];
+}
+
+/** What Clean Up does with the files: into Found Files, there and into Game Output, or deleted for good. */
+export type CleanUpKind = 'keep' | 'use' | 'delete';
+
+/** A clean-up's files (core: library::found::FoundFolder). */
+export interface FoundFolder {
+  /** Its folder's name: the day. */
+  folder: string;
+  /** Its files by path, and whether each is one of Steam's that was changed. */
+  files: { path: string; size: number; steam: boolean }[];
+}
+
+/** What Put Back did (core: commands::PutBackDone). */
+export interface PutBackDone {
+  /** The files back in the game's folder. */
+  files: string[];
+  /** Those that couldn't be put back, and why. */
+  failed: [string, string][];
+  /** Those Game Output has a version of its own of. */
+  kept: string[];
+  /** How many stayed when the user was asked. */
+  skipped: number;
+}
+
+/** A backup made on this PC (core: commands::BackupView). */
+export interface BackupView {
+  file: string;
+  /** The game's name. */
+  game: string;
+  /** The id of the library the game was in. */
+  library: string;
+  /** Seconds since 1970. */
+  made: number;
+  /** Null: the file isn't there any more. */
+  size: number | null;
+}
+
+/** What a clean-up did (core: commands::CleanedUp). */
+export interface CleanedUp {
+  /** How many files are out of the game's folder. */
+  files: number;
+  /** Those that couldn't be taken out, and why. */
+  failed: [string, string][];
+  /** How many of them went into Game Output. */
+  used: number;
+  /** Those Game Output had already. */
+  kept: string[];
+  /** Steam was asked to restore its own files. */
+  repairing: boolean;
 }
 
 /** A game's update since its mods were last played (core: games::version::Updated). */
@@ -77,7 +135,7 @@ export interface VersionUpdate {
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
 export interface GameCheckState {
   game: Game;
-  /** A launch waits for it (the game starts once its folder is as Steam installed it). */
+  /** A launch waits for it (a folder that isn't as Steam installed it is asked about first, once). */
   launch: boolean;
   /** Every file read, not just the ones changed since the last check. */
   full: boolean;
@@ -94,8 +152,10 @@ export interface GameCheckState {
   update?: VersionUpdate;
   /** What the check found (the result). */
   report?: VanillaReport;
-  /** How many files Clean Up moved. */
-  moved?: number;
+  /** Another program's file where Stroma's own goes: Play Anyway moves it out (a launch). */
+  inTheWay?: string | null;
+  /** What Clean Up did, and which kind it was. */
+  cleaned?: CleanedUp & { how: CleanUpKind };
 }
 
 /** A game starting or running now (core: running::RunningGame). */
@@ -596,6 +656,8 @@ export interface GameView {
   /** Whether the profile's last change can be undone, and one that was made again. */
   canUndo: boolean;
   canRedo: boolean;
+  /** Whether the profile's mod list has changes that aren't saved. */
+  unsaved: boolean;
 }
 
 /** A game on the Home page (core: commands::HomeGame). */
@@ -618,6 +680,8 @@ export interface Contest {
   inside?: { name: string | null; files: number };
   /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
   mods: string[];
+  /** Where the game finds files by name: the others' copies at other paths, each with its mod. */
+  elsewhere?: [mod: string, path: string][];
   /** Losing inside an archive where neither the archives' order nor the mod list's says who wins: what does. By plugins:
    *  `own` would have to load after `winner`, and why it can't. */
   decided?: { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' };
@@ -747,7 +811,8 @@ export interface UiState {
   'hidden-sections': string[];
   /** What the Downloads view is sorted by. */
   'downloads-sort'?: DownloadsSort;
-  /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma). */
+  /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
+   *  `launch`: a game ran with its mods, Get Started's last step). */
   explained?: string[];
   /** The status bar: shown, and its items hidden by id (its context menu). */
   'status-bar': { visible: boolean; 'hidden-items': string[] };
@@ -869,6 +934,8 @@ export interface Crumb {
   icon?: string;
   /** What its picker shows (Breadcrumbs' `picker` draws it); none: the item opens nothing. */
   picker?: string;
+  /** What a click does instead (the guide's: that page). */
+  run?: () => void;
 }
 
 /** A choice in the quick pick. */
@@ -1022,7 +1089,9 @@ export interface SettingValues {
   'update-title-bar': boolean;
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
+  'auto-save-mod-lists': boolean;
   'enable-new-mods': boolean;
+  'confirm-permanent-delete': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';

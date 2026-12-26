@@ -30,7 +30,15 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     shown: true,
     refresh: async () => {},
     moved: async () => {},
-    gameCommands: gameCommands({ running, launchGame: () => {}, playVanilla: () => {}, checkGameFiles: () => {} }),
+    gameCommands: gameCommands({
+      running,
+      starting: [],
+      launchGame: () => {},
+      playVanilla: () => {},
+      checkGameFiles: () => {},
+      stopWaiting: () => {},
+    }),
+    showFound: () => {},
     confirmOutside: async () => true,
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),

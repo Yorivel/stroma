@@ -418,6 +418,11 @@ impl Given {
     }
 }
 
+/// The order another program's list (`text`, as the game reads it) has the plugins in.
+pub fn order_in(text: &[u8]) -> Vec<PluginEntry> {
+    listed(text).into_iter().map(|(name, enabled)| PluginEntry { name, enabled }).collect()
+}
+
 /// The plugins a list names, each once, with whether it is on.
 fn listed(text: &[u8]) -> Vec<(String, bool)> {
     let mut seen = HashSet::new();

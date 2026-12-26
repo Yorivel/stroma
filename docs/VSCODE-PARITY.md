@@ -395,6 +395,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The libraries and Stroma's folders it showed before: the breadcrumb's game picker still lists them; each game's
   menus (its tab, its Home card, the Storage page) have Open Folder (Game Folder, Mods, Downloads, Profiles, Game
   Output, Logs).
+- The Found Files pane (`FoundTree.svelte`, the user's request 2026-12-25) is at its bottom, folded at first, where VS
+  Code has the Timeline with a file's older copies and Restore Contents (`timelinePane.ts`, Local History). It holds
+  what Clean Up took out of the game's folder, by clean-up; Put Back is each row's button (codicon discard, as Git's
+  Discard Changes), with Make a Mod, Reveal in File Explorer and Delete in the menu. Differs: the pane is there only
+  while the game has some, since most never do; Restore Contents doesn't ask, Put Back does when it would replace a
+  file or bring back one of the game's own from an older version.
 
 ## A mod's files (the mod window's Files tab)
 
@@ -1011,6 +1017,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   menu and the palette) ask the same question once, then Windows' folder picker (`pick_folder`, as VS Code's Open
   Folder), one `<game> <date>.zip` each. A folder of the game's name that holds only the downloads kept when it was removed is
   taken over, as Add a Game does: they stay, the backup's beside them.
+- Backups (Stroma's own, the user's request 2026-12-25): under the games, the `.zip` files Back Up... made on this PC, as
+  a table like theirs. Import..., Reveal in File Explorer, Copy Path and Remove from List (which leaves the file; VS
+  Code's Recently Opened has the same). One moved or deleted since says Not found.
 - Make Default for This Drive (a library's menu) is a checked item, as VS Code's toggles in context menus; the drive's
   own StromaLibrary shows it checked and disabled while no other library holds it (nothing to turn off).
 - Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled
@@ -1211,6 +1220,24 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
   0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
 
+## Import from Another Mod Manager
+
+- VS Code brings a profile in from File > Preferences > Profiles (Import Profile...: a source picked, then what of it, with
+  its parts ticked). Stroma's is in File beside Import Backup..., as a pick of the setups found (Mod Organizer 2, Vortex)
+  and Choose Folder..., then a multi-select pick of the profiles, all ticked; the copy is a progress notification.
+- Differs: it copies files, so the second pick's title says how many mods and how much, and the end names what needs
+  fixing or couldn't be copied. A game just added is asked about when one of them has mods for it.
+- Left out, as Stroma has nothing they could go into: Vortex's single files that another mod should win, and
+  Mod Organizer 2's saves per profile.
+
+## A game whose files were changed
+
+- VS Code checks its own files at start and, when they were changed, says so and goes on ("Your Code installation
+  appears to be corrupt", with Don't Show Again: `integrityService`). Stroma does the same with a game's folder: a launch
+  goes on, and only what is new there is told, with Check Game Files.
+- Differs: the first launch of such a game asks (Play Anyway, Clean Up...), as the files belong to a game, not to
+  Stroma, and one of them may have to move for Stroma's own.
+
 ## Behaviour audit (#17)
 
 - Every part's pointers, hovers, clicks, keys, drags and focus are checked live by the checks in `tools/parity/checks/`
@@ -1275,12 +1302,38 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
+- Mod lists as documents (the user's wish, 2026-12-25; `library/saved_order.rs`, `workbench/modlists.ts`): VS Code's text files. What
+  Undo covers is a change (order, on and off, separators, parts, winners, ignored conflicts): the tab's dot, Save (Ctrl+S), Save All
+  (Ctrl+K S), Revert File, the question before the tab closes; undone back to the saved list it is clean again. Launching saves first
+  (`debug.saveBeforeStart`). Stroma's differences:
+  - Closing Stroma asks too, where VS Code's hot exit brings the changes back without a word (`files.hotExit`): a game started from Steam
+    meanwhile would play another list than the one last seen. After a crash they do come back, with the dot.
+  - What does something to the disk is done at once and is in the saved list too, as VS Code's Explorer: installing (a collection's order
+    included), renaming, deleting.
+  - A list changed from another view while no tab has it open is saved at once: there is no tab for a dot.
+  - Auto Save is for mod lists alone (`auto-save-mod-lists`), off as `files.autoSave` is.
+- Get Started (`GetStarted.svelte`, `workbench/getstarted.svelte.ts`; the user's choice of two mockups, `docs/mockups/get-started.html`,
+  2026-12-25): VS Code's walkthrough page (`contrib/welcomeGettingStarted`): steps at the left, one open at a time, a circle that
+  becomes a tick, the open step's picture at the right. Opened after the onboarding on a first start without games, and by Help > Get
+  Started. Stroma's differences: three steps and no list of walkthroughs (a newcomer isn't to be flooded); a step is ticked by what is
+  there, not by its button having been pressed; a game added from the page leaves the page in front, with the next step; another
+  manager's setup turns the second step into the import.
+- The guide (`src/lib/guide.ts`, `GuidePage.svelte`): Help > Guide is VS Code's Help > Documentation, in a tab instead of the browser (the
+  user's wish: nobody is sent away, it needs no network, and it is this version's). The tab is VS Code's Markdown preview: its styles
+  (`Markdown.svelte`, shared with the release notes), links to pages turn the same tab, Ctrl+F. Stroma's own: breadcrumbs to the
+  chapter, and Go Back / Go Forward through the pages read.
+- Stroma's own too: Search Guide..., and guide rows in the Command Palette, in a group under the matching commands as VS Code's "similar
+  commands" are. VS Code's palette doesn't search its documentation; a mod manager's user doesn't know the words yet. At most three
+  rows, from three letters on, never above a command, and only pages called so (else the one that says most of it), so that the palette
+  stays a list of commands.
 - The game-file check's card (`GameCheck.svelte`, the user's request 2026-12-15; Stroma's own, VS Code has no such
   check): the onboarding's card (`OnboardingCard.svelte`, shared with the onboarding) and its sign-in step's layout,
   a large codicon where the logo is. It locks the window while a check or a clean-up runs (no close button, Escape
   and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
-  check) or the files found with Clean Up... and Not Now, where the sign-in step turns into the account.
+  check) or the files found with Clean Up and Not Now, where the sign-in step turns into the account. The files have
+  ticks by folder with one for all on top (VS Code's quick pick, `canPickMany`), and under them a choice of three: move
+  to Found Files, to Game Output (a copy stays in Found Files), or delete. Only deleting asks again, in VS Code's words for a permanent delete.
 - The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
   thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:
@@ -1507,7 +1560,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   copied saves, Game Output's files moved into a mod. What was there goes to the Recycle Bin, once the new is in place
   (`files.rs` `replace_dir`, `copy_in_place_of`), and what the bin refuses is asked about as VS Code asks ("Failed to
   delete using the Recycle Bin. Do you want to permanently delete instead?", fileActions.ts), in one place, `call`
-  in Workbench.svelte. (VS Code renames an unpacked extension into place the same way, trying
+  in Workbench.svelte. That question has the checkbox VS Code's other questions have ("Do not ask me again", kept only with
+  a yes: fileActions.ts `confirmDelete`); VS Code has none here. Asked for by the user on 2026-12-26, whose Recycle Bin is off: it
+  came with every deletion. The setting `confirm-permanent-delete` brings it back; saves and whole games are asked about
+  each time, without the box, and the first question then says that what the bin doesn't take goes for good. (VS Code renames an unpacked extension into place the same way, trying
   again while something holds it: extensionManagementService.ts).
 - The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
   Collections alike.

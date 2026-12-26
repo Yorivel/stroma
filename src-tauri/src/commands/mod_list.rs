@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::library::load_order::EntryRef;
+use tauri::Manager;
 
 /// A profile, for the side bar.
 #[derive(Debug, Serialize)]
@@ -189,6 +190,8 @@ pub struct GameView {
     /// Whether the profile's last change can be undone, and whether one that was can be made again.
     can_undo: bool,
     can_redo: bool,
+    /// Whether the profile's mod list has changes that aren't saved.
+    unsaved: bool,
 }
 
 /// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
@@ -331,6 +334,7 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
         output,
         can_undo,
         can_redo,
+        unsaved: game.setup.has_changes(game.profile(), &order)?,
     })
 }
 
@@ -428,15 +432,22 @@ fn history_of(game: &ManagedGame) -> (String, String) {
     (game.id.to_string(), game.profile().to_string())
 }
 
-/// Lets `change` change the active profile's load order; it can be undone.
+/// Lets `change` change the active profile's load order; it can be undone, and is unsaved until the user saves it (with the
+/// `auto-save-mod-lists` setting it is saved at once, and what wasn't with it).
 pub(super) fn undoable(
     state: &AppState,
     game: &ManagedGame,
     change: impl FnOnce(&ManagedGame) -> Result<()>,
 ) -> Result<()> {
     let (before, _) = game.load_order()?;
+    if !state.settings().auto_save_mod_lists {
+        game.setup.before_change(game.profile(), &before)?;
+    }
     change(game)?;
     let (after, _) = game.load_order()?;
+    if state.settings().auto_save_mod_lists {
+        game.save_mod_list()?;
+    }
     lock(&state.histories).entry(history_of(game)).or_default().changed(before, after);
     Ok(())
 }
@@ -460,9 +471,61 @@ pub fn undo(state: State, game: String, profile: Option<String>, redo: bool) -> 
         let mut histories = lock(&state.histories);
         let Some(history) = histories.get_mut(&history_of(g)) else { return Ok(()) };
         let Some(order) = history.back(&now, redo) else { return Ok(()) };
+        if state.settings().auto_save_mod_lists {
+            g.save_mod_list()?;
+        } else {
+            g.setup.before_change(g.profile(), &now)?;
+        }
         g.save_load_order(&order)?;
         history.went(redo);
         log::info!("{}, {}: last change {}", g.name, g.profile(), if redo { "made again" } else { "undone" });
+        Ok(())
+    })
+}
+
+/// Saves the changes to the profile's mod list.
+#[tauri::command(async)]
+pub fn save_mod_list(state: State, game: String, profile: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.save_mod_list()?;
+        log::info!("{}, {}: mod list saved", g.name, g.profile());
+        Ok(())
+    })
+}
+
+/// Gives up the changes to the profile's mod list that aren't saved: it is as it was last saved, with the mods there are now.
+/// It can be undone.
+#[tauri::command(async)]
+pub fn revert_mod_list(state: State, game: String, profile: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let (now, _) = g.load_order()?;
+        let Some(saved) = g.setup.saved_beside(g.profile(), &now) else { return Ok(()) };
+        g.save_load_order(&saved)?;
+        g.save_mod_list()?;
+        lock(&state.histories).entry(history_of(g)).or_default().changed(now, saved);
+        log::info!("{}, {}: mod list as it was saved", g.name, g.profile());
+        Ok(())
+    })
+}
+
+/// [`edit_order`] for what belongs to an install (a collection's): the user has nothing to save because of it.
+fn settle_order(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    what: &str,
+    edit: impl Fn(&mut LoadOrder) -> Result<()>,
+) -> Answer<GameView> {
+    change_game(state, name, profile, |game| {
+        // (its mods are in the saved list as well: the view brought it in step)
+        let (mut order, _) = game.load_order()?;
+        game.setup.has_changes(game.profile(), &order)?;
+        let before = order.clone();
+        edit(&mut order)?;
+        game.save_load_order(&order)?;
+        game.setup.change_saved(game.profile(), &edit)?;
+        lock(&state.histories).entry(history_of(game)).or_default().changed(before, order);
+        log::info!("{}, {}: {what}", game.name, game.profile());
         Ok(())
     })
 }
@@ -506,6 +569,19 @@ pub fn set_mod_enabled(
     edit_order(&state, &game, profile.as_deref(), &what, |_, o| {
         names.iter().try_for_each(|n| o.set_enabled(n, enabled))
     })
+}
+
+/// A collection's mods, as its revision has them: on, and those it no longer uses off.
+#[tauri::command(async)]
+pub fn settle_mods(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    names: Vec<String>,
+    enabled: bool,
+) -> Answer<GameView> {
+    let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
+    settle_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
 }
 
 /// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
@@ -636,6 +712,43 @@ fn change_files(
         crate::games::index_is_current();
         change(g)
     })
+}
+
+/// The mods whose files lie where the game doesn't look though Stroma knows their place now (`library/put_right.rs`):
+/// the interface offers to put them right.
+#[tauri::command(async)]
+pub fn misplaced_mods(state: State, game: String) -> Answer<Vec<String>> {
+    let game = answer(state.game(&game))?;
+    let apps = state.steam_apps(false);
+    answer(game.setup.misplaced(judge(&apps, &game)))
+}
+
+/// What [`put_mods_right`] did.
+#[derive(Serialize)]
+pub struct PutRight {
+    view: GameView,
+    /// Those that lie right now.
+    done: Vec<String>,
+    /// Those that couldn't be moved, with why.
+    failed: Vec<String>,
+}
+
+/// Puts these mods' files where the game looks for them.
+#[tauri::command(async)]
+pub fn put_mods_right(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<PutRight> {
+    let apps = state.steam_apps(false);
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let view = change_files(&state, &game, profile.as_deref(), |g| {
+        for name in names {
+            match g.setup.put_right(&name, judge(&apps, g)) {
+                Ok(true) => done.push(name),
+                Ok(false) => {}
+                Err(e) => failed.push(format!("{name}: {e}")),
+            }
+        }
+        Ok(())
+    })?;
+    Ok(PutRight { view, done, failed })
 }
 
 /// Hides files or folders of a mod from the game, or shows them again (the mod window's eyes).
@@ -786,37 +899,53 @@ pub fn output_to_mod(
 }
 
 /// After a command failed with `message`: when the Recycle Bin refused something, whether to delete it for good is asked,
-/// as VS Code does. Whether the command is to be tried again.
+/// as VS Code does. Whether the command is to be tried again. `saves`: they may be among it ([`sure_for_good`]).
 #[tauri::command]
-pub async fn delete_for_good(window: tauri::WebviewWindow, message: String) -> Answer<bool> {
+pub async fn delete_for_good(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    message: String,
+    saves: bool,
+) -> Answer<bool> {
     if !crate::files::is_bin_refusal(&message) {
         return Ok(false);
     }
+    let sure = sure_for_good(&window, &state, message.clone(), saves).await?;
+    if sure {
+        crate::files::allow_for_good(&message);
+    }
+    Ok(sure)
+}
+
+/// Whether what the Recycle Bin refused (`error`) is to be deleted for good: asked, unless the user chose "Do not ask me
+/// again" (`confirm-permanent-delete`). Where `saves` may be among it that doesn't count and isn't offered: nothing
+/// brings a save back.
+async fn sure_for_good(window: &tauri::WebviewWindow, state: &AppState, error: String, saves: bool) -> Answer<bool> {
+    use crate::desktop::ForGood;
+    if !saves && !state.settings().confirm_permanent_delete {
+        log::info!("deleted for good, unasked: {error}");
+        return Ok(true);
+    }
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || {
-        let sure = crate::desktop::ask_for_good(hwnd, &message);
-        if sure {
-            crate::files::allow_for_good(&message);
-        }
-        sure
-    })
-    .await
-    .map_err(|e| e.to_string())
+    let asked = tauri::async_runtime::spawn_blocking(move || crate::desktop::ask_for_good(hwnd, &error, !saves));
+    let answered = asked.await.map_err(|e| e.to_string())?;
+    if answered == ForGood::Always {
+        answer(super::data::stop_asking_for_good(window.app_handle(), state))?;
+    }
+    Ok(answered != ForGood::No)
 }
 
 /// After something was replaced: asks whether to delete for good the old versions the Recycle Bin refused (none: nothing
-/// to ask).
+/// to ask). `saves`: they may be among it ([`sure_for_good`]).
 #[tauri::command]
-pub async fn settle_replaced(window: tauri::WebviewWindow) -> Answer<()> {
+pub async fn settle_replaced(window: tauri::WebviewWindow, state: State<'_>, saves: bool) -> Answer<()> {
     let left = crate::files::left_over();
     if left.is_empty() {
         return Ok(());
     }
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let settled = tauri::async_runtime::spawn_blocking(move || {
-        let error = format!("The old version of what was replaced is still there: {}", left.join(", "));
-        crate::files::settle_left_over(crate::desktop::ask_for_good(hwnd, &error))
-    });
+    let error = format!("The old version of what was replaced is still there: {}", left.join(", "));
+    let sure = sure_for_good(&window, &state, error, saves).await?;
+    let settled = tauri::async_runtime::spawn_blocking(move || crate::files::settle_left_over(sure));
     answer(settled.await.map_err(|e| e.to_string())?)
 }
 
@@ -970,7 +1099,7 @@ pub fn put_mods_before(
     pairs: Vec<(String, String)>,
 ) -> Answer<GameView> {
     let what = format!("{} mod(s) ordered as a collection asks", pairs.len());
-    edit_order(&state, &game, profile.as_deref(), &what, |_, o| {
+    settle_order(&state, &game, profile.as_deref(), &what, |o| {
         o.put_before(&pairs);
         Ok(())
     })

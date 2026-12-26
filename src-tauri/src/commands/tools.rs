@@ -217,6 +217,7 @@ pub async fn run_program(
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         // (no edit at work: the order as the last one left it, and its files stay until they are listed)
         let turn = alone(&managed.id.to_string());
+        managed.save_mod_list()?;
         let (order, _) = managed.load_order()?;
         let profile_dir = managed.setup.profiles_dir().join(managed.profile());
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;

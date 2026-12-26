@@ -560,7 +560,13 @@ pub fn mod_name(archive: &Path, page: Option<&str>) -> Result<FolderName> {
     let stem = archive.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
     let found = crate::nexus::lookup::offline(archive);
     let (own, version) = found.map_or((None, None), |f| (f.file_name, f.file_version));
-    let name = without_version(own.as_deref().unwrap_or(&stem), version.as_deref());
+    // Some authors name the file on its page with the ending too ("mod_settings_v0.2.21.zip").
+    let own = own.as_deref().unwrap_or(&stem);
+    let own = own
+        .rsplit_once('.')
+        .filter(|(_, e)| ARCHIVES.iter().any(|a| a.eq_ignore_ascii_case(e)))
+        .map_or(own, |(n, _)| n);
+    let name = without_version(own, version.as_deref());
     let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     page.filter(|page| letters(page) == letters(&name))
         .and_then(|page| FolderName::new(page).ok())
@@ -568,7 +574,7 @@ pub fn mod_name(archive: &Path, page: Option<&str>) -> Result<FolderName> {
 }
 
 /// `name` without its file's `version`, wherever it stands, or a version at its end ("Cool Mod-1.0", "Cool Mod v1.2";
-/// "for 6.00.01" is the game's, and stays).
+/// "for 6.00.01" and "Game version 2.51" are the game's, and stay).
 fn without_version(name: &str, version: Option<&str>) -> String {
     fn number(word: &str) -> Option<&str> {
         let n = word.trim_start_matches(['v', 'V']);
@@ -579,7 +585,7 @@ fn without_version(name: &str, version: Option<&str>) -> String {
     let mut words: Vec<&str> =
         name.split_whitespace().filter(|w| number(w).is_none_or(|n| Some(n) != version)).collect();
     if let [.., before, last] = words[..] {
-        if number(last).is_some() && !before.eq_ignore_ascii_case("for") {
+        if number(last).is_some() && !["for", "version"].iter().any(|w| before.eq_ignore_ascii_case(w)) {
             words.pop();
         }
     }
@@ -786,6 +792,32 @@ impl GameSetup {
         Ok(staged)
     }
 
+    /// Copies the files of a mod another mod manager has in `dir`, and lays the mod out: as they are, as they are where
+    /// that game gets them from, or else as an archive's. `known`: what is known of it; `copied` is told the bytes.
+    pub fn stage_folder(
+        &self,
+        dir: &Path,
+        known: ModInfo,
+        judge: Judge,
+        stop: &AtomicBool,
+        copied: &mut dyn FnMut(u64),
+    ) -> Result<Staged> {
+        let mut staged = self.staging_for(dir, known)?;
+        if !files::copy_dir_with(dir, &staged.all(), stop, copied)? {
+            return Err(Error::Stopped);
+        }
+        for own in super::meta_ini::OF_MANAGERS {
+            let own = staged.all().join(own);
+            files::missing_ok(std::fs::remove_file(&own)).map_err(io("remove", &own))?;
+        }
+        staged.lay_out(&Layout::default(), judge)?;
+        if staged.look.trouble.is_some() {
+            // (archives side by side stay as they are: an import asks nothing, so nobody could pick one)
+            staged.lay_out_itself(judge, Unpacker { stop: Some(stop), ..Unpacker::default() }, false)?;
+        }
+        Ok(staged)
+    }
+
     /// The installed mod `name`, ready to have its files sorted again: those of its archive, or its own where that is
     /// gone.
     pub fn stage_again(&self, name: &FolderName, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
@@ -873,7 +905,8 @@ impl GameSetup {
         // (its requirements too, until its page is read again: the same page lists the same, mostly)
         let kept = ModInfo {
             updates: old.updates,
-            notes: old.notes,
+            notes: old.notes.or_else(|| staged.info.notes.clone()),
+            imported_from: old.imported_from.or_else(|| staged.info.imported_from.clone()),
             tool: staged.info.tool.or(old.tool),
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
@@ -1250,8 +1283,10 @@ mod tests {
             ),
             ("True Double Jump 1.0 4162 1 2026-11-08T22-00Z QnWuyN2Sq.zip", "True Double Jump"),
             ("Auto Mount for 6.00.01 4553 1.0.5 2026-12-01T11-24Z yz2XUgZbq.zip", "Auto Mount for 6.00.01"),
+            ("CET 1.39.2 - Game version 2.51 107 1.39.2 2026-12-17T01-49Z ebPkbzBXl.zip", "CET - Game version 2.51"),
             ("Clean Death-495-1-4-1779441223.zip", "Clean Death"),
             ("Cool_Mod_v1.2b.zip", "Cool_Mod"),
+            ("mod_settings_v0.2.21.zip-4885-0-2-21-1752938049.zip", "mod_settings"),
             ("Witcher 3.zip", "Witcher 3"),
             ("1.0.zip", "1.0"),
         ] {

@@ -154,9 +154,9 @@ describe('Collections', () => {
     const at = 'Alba|Night City (2)';
     expect(log).toEqual([
       'new profile Night City (2)',
-      `${at} set_mod_enabled {"names":["One"],"enabled":true}`,
+      `${at} settle_mods {"names":["One"],"enabled":true}`,
       `${at} install D:\\dl\\20.zip`,
-      `${at} set_mod_enabled {"names":["F20"],"enabled":true}`,
+      `${at} settle_mods {"names":["F20"],"enabled":true}`,
       'info: 1 mod of Night City to download from Nexus Mods.',
     ]);
     // (not the whole revision yet: it isn't recorded as installed)
@@ -176,7 +176,7 @@ describe('Collections', () => {
     expect(await collections.arrived(alba, 40, 'D:\\dl\\40.zip')).toBe(true);
     expect(log).toEqual([
       'Alba|Default install D:\\dl\\40.zip with its choices',
-      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["F40"],"enabled":true}',
       'Alba|Default put_mods_before {"pairs":[["F40","One"]]}',
       'info: All of Night City is installed.',
     ]);
@@ -220,9 +220,9 @@ describe('Collections', () => {
     await collections.install('Alba', details(2, [member(4, 40), member(5, 50)]));
     expect(log).toEqual([
       'Alba|Default get 4/40',
-      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["F40"],"enabled":true}',
       'Alba|Default get 5/50',
-      'Alba|Default set_mod_enabled {"names":["F50"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["F50"],"enabled":true}',
       'info: All of Night City is installed.',
     ]);
   });
@@ -256,8 +256,8 @@ describe('Collections', () => {
     await collections.update('Alba', latest);
     expect(log.splice(0)).toEqual([
       'Alba|Default get 3/30',
-      'Alba|Default set_mod_enabled {"names":["F30"],"enabled":true}',
-      'Alba|Default set_mod_enabled {"names":["Three"],"enabled":false}',
+      'Alba|Default settle_mods {"names":["F30"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["Three"],"enabled":false}',
       'Alba|Default get 4/40',
       "warning: 1 mod of Night City couldn't be installed. Mod 4: no connection",
     ]);
@@ -267,8 +267,8 @@ describe('Collections', () => {
     await collections.continue('Alba', 'abc');
     expect(log).toEqual([
       'Alba|Default get 4/40',
-      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
-      'Alba|Default set_mod_enabled {"names":["Three","One"],"enabled":false}',
+      'Alba|Default settle_mods {"names":["F40"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["Three","One"],"enabled":false}',
       'info: All of Night City is installed.',
       'Alba|Default clean Three,One',
     ]);

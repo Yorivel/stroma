@@ -4,6 +4,7 @@
 //! ```toml
 //! [game]                                  # which game it is ([`Game`])
 //! name = "Cyberpunk 2077"
+//! called = "Cyberpunk"                    # left out: the name in its exe; what Stroma calls it, when that is no good
 //! steam-app-id = 1091500
 //! exe = 'bin\x64\Cyberpunk2077.exe'
 //! nexus-mods = "cyberpunk2077"            # its name in Nexus Mods' addresses, and its number there
@@ -181,6 +182,7 @@ struct ProfileFoldersTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct GameTable {
     name: String,
+    called: Option<String>,
     steam_app_id: u32,
     exe: String,
     nexus_mods: String,
@@ -201,6 +203,8 @@ struct StartTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct ModsTable {
     folders: Vec<String>,
+    #[serde(default)]
+    by_name: Vec<String>,
     inside: Option<String>,
     #[serde(default)]
     top_files: Vec<String>,
@@ -233,6 +237,7 @@ struct RebuiltTable {
 pub struct Described {
     /// The game's name, for people.
     pub name: String,
+    called: Option<String>,
     game: Game,
     arguments: Vec<&'static str>,
     through: Vec<&'static str>,
@@ -240,6 +245,8 @@ pub struct Described {
     folders: Vec<&'static str>,
     /// What a mod's content can start with: `folders`, and the top folders' names.
     content: Vec<&'static str>,
+    /// The folders in which the game finds loose files by their names alone.
+    by_name: Vec<String>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
     /// The folder most archives start in.
@@ -353,6 +360,7 @@ impl Described {
     pub fn read(text: &str) -> std::result::Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
+        let paths = paths.chain(&file.mods.by_name);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| std::iter::once(&p.folder).chain(&p.order));
         let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
@@ -417,6 +425,7 @@ impl Described {
         };
         Ok(Self {
             name: file.game.name,
+            called: file.game.called,
             game: Game {
                 steam_app_id: file.game.steam_app_id,
                 exe: keep(file.game.exe),
@@ -428,6 +437,7 @@ impl Described {
             folder_dll: file.start.folder_dll.map(keep),
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
+            by_name: file.mods.by_name,
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
             other_folders,
             inside: file.mods.inside,
@@ -564,13 +574,28 @@ impl Described {
         self.other_folders.iter().find(|(start, _)| name.starts_with(start))
     }
 
+    /// The folder that the files in `name` belong in, when that is one of its name (`Scripts` with compiled scripts: the
+    /// game's `System\Scripts`).
+    fn folder_of_its_kind(&self, root: &Path, name: &str) -> Option<&String> {
+        let named = |place: &&String| {
+            place.rsplit_once('\\').is_some_and(|(_, last)| last.eq_ignore_ascii_case(name))
+                && !place.eq_ignore_ascii_case(name)
+        };
+        let here = names(&root.join(name)).ok()?;
+        here.iter().filter(|(_, dir)| !dir).filter_map(|(file, _)| self.loose_place(file)).find(named)
+    }
+
     /// Whether `dir`, a folder the game doesn't know, holds files that go into its other folders, and isn't a tool's.
     fn has_known_files(&self, dir: &Path) -> bool {
         let known = |name: &String| {
             self.loose_place(name).is_some_and(|place| self.other_folders.iter().any(|(_, folder)| folder == place))
         };
         let Ok(files) = files_in(dir) else { return false };
-        files.iter().any(known) && !files.iter().any(|f| f.to_ascii_lowercase().ends_with(".exe"))
+        let name = dir.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        // (what the mod's scripts were made from, for those who want to change them)
+        let sources =
+            ["source", "sources", "src"].iter().any(|end| name.split([' ', '_', '-']).next_back() == Some(end));
+        !sources && files.iter().any(known) && !files.iter().any(|f| f.to_ascii_lowercase().ends_with(".exe"))
     }
 
     /// Where a mod's files start in `dir`: there, or in the one folder it holds, and on inwards. None: nowhere.
@@ -672,6 +697,10 @@ impl Described {
             std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
         }
         for (name, dir) in names(root)? {
+            if let Some(place) = self.folder_of_its_kind(root, &name).filter(|_| dir) {
+                merge_into(&root.join(&name), &root.join(place))?;
+                continue;
+            }
             let Some((_, place)) =
                 self.other_place(&name).filter(|_| dir && !self.folders.iter().any(|f| f.eq_ignore_ascii_case(&name)))
             else {
@@ -688,6 +717,10 @@ impl Described {
 impl GamePlugin for Described {
     fn game(&self) -> &Game {
         &self.game
+    }
+
+    fn called(&self) -> Option<&str> {
+        self.called.as_deref()
     }
 
     fn start(&self) -> Start<'_> {
@@ -743,6 +776,21 @@ impl GamePlugin for Described {
     fn make(&self, game: &Path, files: &[ModFile], _: &Path, _: Progress) -> Result<Making> {
         let made = self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)).into_iter().collect();
         Ok(Making { made, ..Making::default() })
+    }
+
+    fn by_name(&self, path: &str) -> bool {
+        let is_in = |path: &str, folder: &String| {
+            path.get(..folder.len()).is_some_and(|start| start.eq_ignore_ascii_case(folder))
+                && matches!(path.as_bytes().get(folder.len()), None | Some(b'\\'))
+        };
+        self.by_name.iter().any(|folder| {
+            is_in(path, folder)
+                && path.rsplit_once('\\').and_then(|(_, name)| self.loose_place(name)).is_some_and(|p| is_in(p, folder))
+        })
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.loose_place(name).is_some()
     }
 
     fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {

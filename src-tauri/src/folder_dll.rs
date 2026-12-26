@@ -350,6 +350,20 @@ pub fn is_ours(path: &Path) -> bool {
     path.parent().and_then(Note::read).is_some()
 }
 
+/// Whether another program's file is where the folder DLL goes ([`install`] refuses to replace it): another loader, put
+/// there before Stroma or over its DLL. Not when another Stroma keeps the game.
+pub fn in_the_way(setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<bool> {
+    let at = folder.join(dll.path);
+    let Ok(there) = std::fs::read(&at) else { return Ok(false) };
+    let note = at.parent().and_then(Note::read);
+    let ours = match Record::read(&setup.generated_dir().join(RECORD))? {
+        Some(record) => record.sha256 == sha256(&there),
+        None => note.is_some(),
+    };
+    let current = built_as(dll, machine_of(folder, dll)) == Some(there.as_slice());
+    Ok(!ours && !current && !note.is_some_and(|note| kept_by_another(&note)))
+}
+
 /// The folder DLL's and its note's game paths, when they are Stroma's: the vanilla check leaves them out.
 pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
     let at = folder.join(dll.path);
@@ -662,9 +676,13 @@ mod tests {
         std::fs::write(game.join(DLL_AT.path), b"an ASI loader").expect("(written)");
         assert!(install(&data, &setup, &game, DLL_AT, Plays::Default).is_err());
         assert!(game_paths(&game, DLL_AT).is_empty(), "the vanilla check still sees it");
+        assert!(in_the_way(&setup, &game, DLL_AT).expect("reads"));
         std::fs::remove_file(game.join(DLL_AT.path)).expect("(removed)");
+        assert!(!in_the_way(&setup, &game, DLL_AT).expect("reads"), "nothing there");
         install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        assert!(!in_the_way(&setup, &game, DLL_AT).expect("reads"), "Stroma's own");
         std::fs::write(game.join(DLL_AT.path), b"put back by hand").expect("(written)");
+        assert!(in_the_way(&setup, &game, DLL_AT).expect("reads"), "over Stroma's, its note still beside it");
         assert!(remove(&setup).expect("removes the note"));
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(kept)"), b"put back by hand");
     }

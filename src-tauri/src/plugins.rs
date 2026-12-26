@@ -51,6 +51,22 @@ mod tests {
     }
 
     #[test]
+    fn a_witcher_mods_scripts_go_beside_the_games_and_their_sources_stay_out() {
+        let mod_dir = tempfile::tempdir().unwrap();
+        let files = ["SaveCounter.dll", r"Scripts\gui.luc", r"Scripts source\gui.lua", r"Extra\a.lua"];
+        crate::testing::touch(mod_dir.path(), &files);
+        for_steam(20_900).unwrap().prepare(mod_dir.path()).unwrap();
+        for file in [
+            r"System\SaveCounter.dll",
+            r"System\Scripts\gui.luc",
+            r"Scripts source\gui.lua",
+            r"Data\Override\Extra\a.lua",
+        ] {
+            assert!(mod_dir.path().join(file).is_file(), "{file}");
+        }
+    }
+
+    #[test]
     fn a_skyrim_mods_files_go_where_the_game_looks() {
         let mod_dir = tempfile::tempdir().unwrap();
         let sorted = [

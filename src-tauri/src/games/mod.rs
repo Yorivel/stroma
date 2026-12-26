@@ -236,6 +236,8 @@ pub struct Game {
     pub nexus_domain: Option<String>,
     /// Whether a start outside Stroma plays its mods (#75).
     pub outside: Outside,
+    /// Whether that goes through its Launch Options in Steam ([`ManagedGame::is_through_steam`]).
+    pub through_steam: bool,
     /// The clean-ups' folders in `Found in Game Folder`, the newest first.
     pub found: Vec<String>,
 }
@@ -244,7 +246,7 @@ pub struct Game {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Outside {
-    /// Its plugin has no folder DLL for it.
+    /// Its plugin has no folder DLL for it, and Stroma doesn't start its exe either.
     Unsupported,
     /// It could; the player hasn't been asked yet.
     Unasked,
@@ -270,12 +272,14 @@ pub struct Candidate {
     pub anti_cheat: Option<String>,
 }
 
-/// The folder name a Steam game gets: the exe's own name for a supported game, else Steam's (`The Witcher 3: Wild
-/// Hunt` becomes `The Witcher 3 - Wild Hunt`).
+/// The folder name a Steam game gets: for a supported game its plugin's or its exe's own name, else Steam's (`The
+/// Witcher 3: Wild Hunt` becomes `The Witcher 3 - Wild Hunt`).
 pub fn name_for(app: &SteamApp) -> FolderName {
-    let from_exe =
-        plugin_for(app.app_id).and_then(|p| crate::desktop::exe_product_name(&app.folder.join(p.game().exe)));
-    let name = from_exe.unwrap_or_else(|| app.name.clone());
+    let own = plugin_for(app.app_id).and_then(|p| {
+        let called = p.called().map(str::to_owned);
+        called.or_else(|| crate::desktop::exe_product_name(&app.folder.join(p.game().exe)))
+    });
+    let name = own.unwrap_or_else(|| app.name.clone());
     files::to_folder_name(&name, &format!("Steam app {}", app.app_id))
 }
 
@@ -435,7 +439,11 @@ impl ManagedGame {
             }
             let Ok(profile) = setup.existing_profile(&profile) else { return };
             match setup.load_order(&profile) {
-                Ok((order, _)) => crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin),
+                Ok((now, _)) => {
+                    // (a start outside Stroma plays the list as it was saved)
+                    let order = setup.saved_beside(&profile, &now).unwrap_or(now);
+                    crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin);
+                }
                 Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
             }
         });
@@ -461,14 +469,22 @@ impl ManagedGame {
             supported: plugin_for(self.file.app_id).is_some(),
             nexus_domain: self.nexus_domain().map(str::to_owned),
             outside: self.outside(),
+            through_steam: self.is_through_steam(),
             found: self.setup.found_folders(),
         }
+    }
+
+    /// Whether its mods play from Steam only when Steam starts it through Stroma (`steam_start.rs`): a game Stroma starts
+    /// itself, without a folder DLL for the other starts (Skyrim, which SKSE's loader starts).
+    pub fn is_through_steam(&self) -> bool {
+        self.plugin()
+            .is_some_and(|p| p.folder_dll().is_none() && matches!(p.start(), stroma_game_api::Start::Exe { .. }))
     }
 
     /// Whether a start outside Stroma plays the mods (#75). A game with Stroma's DLL in place from before it was asked
     /// (a launch of an earlier version put it there) does.
     pub fn outside(&self) -> Outside {
-        if self.plugin().and_then(GamePlugin::folder_dll).is_none() {
+        if self.plugin().and_then(GamePlugin::folder_dll).is_none() && !self.is_through_steam() {
             return Outside::Unsupported;
         }
         match self.file.mods_outside_stroma {
@@ -534,6 +550,11 @@ impl ManagedGame {
     /// Saves the active profile's load order.
     pub fn save_load_order(&self, order: &LoadOrder) -> Result<()> {
         self.setup.save_load_order(&self.profile, order)
+    }
+
+    /// Saves the changes to the active profile's mod list.
+    pub fn save_mod_list(&self) -> Result<()> {
+        self.setup.save_changes(&self.profile)
     }
 
     /// Works on `profile` (it must exist) without making it the one in use: a tab showing another profile than
@@ -870,6 +891,14 @@ pub(crate) mod tests {
             depots: Vec::new(),
             last_played: None,
         }
+    }
+
+    #[test]
+    fn a_games_plugin_can_name_it() {
+        let (tmp, _, _) = setup();
+        let name = |id, steam| name_for(&steam_app(&tmp, id, steam)).to_string();
+        assert_eq!(name(489_830, "The Elder Scrolls V: Skyrim Special Edition"), "Skyrim Special Edition");
+        assert_eq!(name(1, "A Game: The Sequel"), "A Game - The Sequel", "Steam's, for a game without a plugin");
     }
 
     fn game_file(library: &Library, game: &str) -> GameFile {

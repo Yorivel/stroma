@@ -42,6 +42,11 @@ pub trait GamePlugin: Sync {
     /// Which game it is for.
     fn game(&self) -> &Game;
 
+    /// What Stroma calls the game when its exe names it otherwise ("TESV: Skyrim"). None: the exe's own name.
+    fn called(&self) -> Option<&str> {
+        None
+    }
+
     /// Whether a mod's content can start with a folder of this name: alone in an archive it is kept, not taken for a
     /// wrapping folder around the mod (Crimson Desert's `bin64\`). None by default.
     fn is_content(&self, folder: &str) -> bool {
@@ -107,6 +112,18 @@ pub trait GamePlugin: Sync {
     /// ([`packed::NameList`]): Stroma fetches it once. None by default.
     fn packed_names(&self) -> Option<&packed::NameList> {
         None
+    }
+
+    /// Whether the game finds the file at `path` by its name alone, whatever folder it lies in: two mods' files of one name
+    /// are the same file to it then, and it gets the one of the mod further down the list. The default: never.
+    fn by_name(&self, _path: &str) -> bool {
+        false
+    }
+
+    /// Whether the plugin has a place for files named `name`, wherever they lie: a mod with one the game doesn't look for
+    /// where it is may have been installed before the plugin learned that. The default: none.
+    fn knows(&self, _name: &str) -> bool {
+        false
     }
 
     /// What the game does with a mod's file at `path`: `file` is the file (look into it only when its name says too

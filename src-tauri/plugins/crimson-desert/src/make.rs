@@ -829,12 +829,20 @@ mod tests {
                 {"file":"iteminfo.pabgb","intents":[{"entry":"Full","field":"is_on","new":1}]}"#,
             ),
         );
+        // (a lower mod that changes one of the same texts: it wins that one, the others stay)
+        mods.file(
+            2,
+            "Two.json",
+            targets(
+                r#"{"file":"localizationstring_eng.paloc","intents":[{"op":"set","entry":"5","key":7,"field":"value","new":"Sabre"}]}"#,
+            ),
+        );
         // (a mod's own copy of a text file: what the changes are made in)
         mods.file(0, r"gamedata\stringtable\binary__\eng\item.paloc", texts::file(7, &[("5", "Sword"), ("6", "Own")]));
         let making = mods.make().unwrap();
         let of = |name: &str| bytes(making.made.iter().find(|m| m.path.ends_with(name)).unwrap());
         let pair = |n: &str, t: &str| (n.to_owned(), t.to_owned());
-        assert_eq!(texts::list(of(r"eng\item.paloc")), [pair("5", "Blade"), pair("6", "Own"), pair("7", "Shield")]);
+        assert_eq!(texts::list(of(r"eng\item.paloc")), [pair("5", "Sabre"), pair("6", "Own"), pair("7", "Shield")]);
         assert_eq!(texts::list(of(r"ger\item.paloc")), [pair("5", "Klinge")]);
         assert!(of("parts.pappt").starts_with(&[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, b'h']));
         assert_eq!(making.made.len(), 3, "{:?}", making.made);

@@ -105,12 +105,31 @@ pub async fn check_game_files(
     answer(checked?)
 }
 
+/// Another program's file where the game's folder DLL goes, as a path in the game's folder; it is among the report's
+/// extra files then (the check leaves that place out).
+pub(super) fn in_the_way(
+    managed: &ManagedGame,
+    steam_app: &SteamApp,
+    report: &mut crate::games::vanilla::Report,
+) -> Result<Option<&'static str>> {
+    let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) else { return Ok(None) };
+    if !crate::folder_dll::in_the_way(&managed.setup, &steam_app.folder, dll)? {
+        return Ok(None);
+    }
+    if !report.extra.iter().any(|p| crate::files::same_name(p, dll.path)) {
+        report.extra.insert(0, dll.path.to_owned());
+    }
+    Ok(Some(dll.path))
+}
+
 /// What Stroma was started with (or a second start handed over) for the interface to do: "Mod Manager Download"
-/// links to download, archives to install ("Install with Stroma").
+/// links to download, archives to install ("Install with Stroma"), games Steam starts through it.
 #[derive(Debug, Default, Serialize)]
 pub struct Given {
     pub(super) links: Vec<String>,
     pub(super) archives: Vec<String>,
+    /// The ids of games to launch.
+    pub(super) games: Vec<String>,
 }
 
 /// What Stroma was given and the interface hasn't taken yet (the `given` event says there is some).
@@ -243,10 +262,7 @@ pub(super) fn check_files(
     let task = Cancellable::start(VANILLA_TASK.to_owned());
     let expected = vanilla::expected(steam, steam_app)?;
     let record = data.verified_file(steam_app.app_id);
-    let mut verified = Verified::read_or_default(&record);
-    if verified.build != steam_app.build_id {
-        verified = Verified { build: steam_app.build_id.clone(), ..Verified::default() };
-    }
+    let mut verified = Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
     let mode = if full { Mode::Full } else { Mode::Quick };
     let (mut shown, mut sent) = (None, None);
     let checked = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, &task.1, |done, total| {
@@ -277,6 +293,7 @@ pub(super) fn check_files(
         let ours = crate::folder_dll::game_paths(&steam_app.folder, dll);
         report.extra.retain(|p| !ours.iter().any(|o| crate::files::name_key(o) == crate::files::name_key(p)));
     }
+    report.sort_out(&steam_app.folder);
     log::info!(
         "vanilla check, {name}: {} files, {} changed, {} missing, {} extra",
         report.checked,

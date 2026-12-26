@@ -2,6 +2,8 @@
 
 [game]
 name = "The Elder Scrolls V: Skyrim Special Edition"
+# (its exe says "TESV: Skyrim")
+called = "Skyrim Special Edition"
 steam-app-id = 489830
 exe = 'SkyrimSE.exe'
 nexus-mods = "skyrimspecialedition"

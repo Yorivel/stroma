@@ -106,8 +106,8 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         match (managed.setup.output_files().map_or(0, |files| files.len()), managed.setup.found_folders().len()) {
             (0, 0) => "",
             (_, 0) => " The files in Game Output go too.",
-            (0, _) => " The files Check Game Files moved out of the game's folder go too.",
-            _ => " The files in Game Output and those Check Game Files moved out of the game's folder go too.",
+            (0, _) => " Its Found Files go too.",
+            _ => " The files in Game Output and its Found Files go too.",
         },
     );
     let buttons: &[&str] =
@@ -129,7 +129,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let removed = tauri::async_runtime::spawn_blocking(move || {
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
         match removed {
-            Err(e @ Error::BinRefused { .. }) if crate::desktop::ask_for_good(hwnd, &e.to_string()) => {
+            Err(e @ Error::BinRefused { .. }) if asks_game(hwnd, &e) => {
                 managed.remove(&data, choice == 1, &crate::games::delete_for_good)
             }
             removed => removed,
@@ -139,6 +139,11 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .map_err(|e| e.to_string())?;
     answer(removed)?;
     Ok(true)
+}
+
+/// Whether a whole game the Recycle Bin refused (`e`) is deleted for good: asked every time, as own saves go with it.
+fn asks_game(hwnd: isize, e: &Error) -> bool {
+    crate::desktop::ask_for_good(hwnd, &e.to_string(), false) != crate::desktop::ForGood::No
 }
 
 /// Opens a library's folder (or the folder of its game `game`) in Explorer.

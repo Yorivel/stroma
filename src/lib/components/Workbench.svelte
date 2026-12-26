@@ -71,7 +71,8 @@
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
-  import { matchesFuzzy } from '#lib/filters.ts';
+  import { bestFirst } from '#lib/filters.ts';
+  import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
@@ -87,15 +88,22 @@
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
+  import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
+  import { Found } from '#lib/workbench/found.svelte.ts';
   import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
   import { FileTabs } from '#lib/workbench/filetabs.svelte.ts';
+  import FoundTree from '#lib/components/FoundTree.svelte';
   import GameFolderTree from '#lib/components/GameFolderTree.svelte';
+  import { sash } from '#lib/sash.ts';
+  import SideSection from '#lib/components/SideSection.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
-  import { leaveTexts } from '#lib/workbench/texts.ts';
+  import { ModLists } from '#lib/workbench/modlists.ts';
+  import { PutRight } from '#lib/workbench/putright.ts';
+  import { askForGood, joined, leaveTexts } from '#lib/workbench/texts.ts';
   import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
@@ -112,7 +120,10 @@
   import SideBar from '#lib/components/SideBar.svelte';
   import StatusBar from '#lib/components/StatusBar.svelte';
   import TitleBar from '#lib/components/TitleBar.svelte';
+  import GetStartedPage from '#lib/components/GetStarted.svelte';
+  import GuidePage from '#lib/components/GuidePage.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
+  import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
@@ -144,7 +155,13 @@
     shownKey,
     type Command,
   } from '#lib/commands.ts';
-  import { gameCommands, profileCommands, type ProfileTarget } from '#lib/workbench/gamecommands.ts';
+  import {
+    gameCommands,
+    playEntries,
+    profileCommands,
+    vanillaEntries,
+    type ProfileTarget,
+  } from '#lib/workbench/gamecommands.ts';
   import { findHistory, TabHistory } from '#lib/history.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
@@ -158,6 +175,8 @@
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    CleanedUp,
+    CleanUpKind,
     ActivityBadge,
     ListPlace,
     SavesView,
@@ -311,11 +330,14 @@
     try {
       const answer = await invoke<T>(command, args);
       // (an old version that stays is told, but the work is done all the same)
-      if (REPLACING.has(command)) await invoke('settle_replaced').catch((e) => notify('error', String(e)));
+      if (REPLACING.has(command))
+        await invoke('settle_replaced', { saves: SAVES.has(command) }).catch((e) => notify('error', String(e)));
       return answer;
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
-      if (await invoke<boolean>('delete_for_good', { message: String(e) }).catch(() => false))
+      if (
+        await invoke<boolean>('delete_for_good', { message: String(e), saves: SAVES.has(command) }).catch(() => false)
+      )
         return core<T>(command, args);
       throw e;
     }
@@ -323,7 +345,17 @@
   /** The commands that use what the edits leave: they wait for those at work ({@link edits}). */
   const AFTER_EDITS = new Set(['launch_game', 'play_vanilla', 'run_tool', 'run_program', 'restart_to_update']);
   /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
-  const REPLACING = new Set(['install_mods', 'finish_install', 'copy_saves', 'save_action', 'set_own_folders']);
+  const REPLACING = new Set([
+    'install_mods',
+    'put_back_found',
+    'finish_install',
+    'copy_saves',
+    'save_action',
+    'set_own_folders',
+  ]);
+
+  /** The commands that may delete or replace saves: those are asked about before they go for good, each time. */
+  const SAVES = new Set(['copy_saves', 'save_action', 'set_own_folders', 'delete_profile']);
 
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;
@@ -341,7 +373,9 @@
     'update-title-bar': true,
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
+    'auto-save-mod-lists': false,
     'enable-new-mods': true,
+    'confirm-permanent-delete': true,
     'lock-while-running': true,
     'game-notice': true,
     'log-level': 'info',
@@ -366,6 +400,7 @@
   /** The settings as the core has them now. */
   function takeSettings(view: SettingsView) {
     settings = view.values;
+    askForGood(settings['confirm-permanent-delete']);
     settingsSet = view.set;
   }
 
@@ -705,10 +740,12 @@
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
         // (one question for all of them: a Cancel leaves everything as it is)
-        const texts = [await modWindow.unsavedTexts(), fileTabs.unsavedTexts()];
-        const names = texts.flatMap((t) => t.names);
-        const save = async () => (await texts[0].save()) && (await texts[1].save());
-        if (!(await leaveTexts({ names, save }))) return e.preventDefault();
+        const texts = [
+          await modWindow.unsavedTexts(),
+          fileTabs.unsavedTexts(),
+          modLists.unsavedTexts(Object.keys(views)),
+        ];
+        if (!(await leaveTexts(joined(texts)))) return e.preventDefault();
         if (!(await leaveRunning(operations.all))) return e.preventDefault();
         if (!(await editsEnded())) return e.preventDefault();
         await saveUi();
@@ -835,15 +872,7 @@
       noMatches: 'No matching mods or files',
       find: (typed) => {
         if (!typed) return [...first, ...(modes ? headed(mods, 'mods') : mods)];
-        const found = mods
-          .flatMap(
-            (item) =>
-              matchesFuzzy(typed, item.label)
-                ?.map(({ start }) => ({ item, start }))
-                .slice(0, 1) ?? [],
-          )
-          .sort((a, b) => a.start - b.start)
-          .map((m) => m.item);
+        const found = bestFirst(typed, mods);
         const files = gameFolder.found(typed).map(({ path, mod }): PickItem => ({
           id: `file:${path}`,
           label: baseName(path),
@@ -887,7 +916,7 @@
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
         : []),
-      ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(path) }] : []),
+      ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(row.shownAt ?? path) }] : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
     ];
     return entries.length ? entries : null;
@@ -1471,6 +1500,7 @@
     get collections(): Collections {
       return collections;
     },
+    launch: (game) => launchFromHome(game),
     takeLinks: () => void changeSetting('windows-nexus-links', true, true),
   });
 
@@ -1642,6 +1672,8 @@
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
+    // (no tab has it open, none can show the dot: saved at once)
+    if (view?.unsaved && !isOpen(tab)) void modLists.save([tab]);
     if (view && tab !== profileTab) await takeView(view);
     if (view) followMods(command, args, target.game);
     // (some may be gone, or have moved, before the one that couldn't)
@@ -1652,6 +1684,35 @@
     }
     return view;
   }
+
+  // --- Mods an earlier version of Stroma put where the game doesn't look (lib/workbench/putright.ts): asked once for each
+  // game opened, while it isn't running
+  const putRight = new PutRight({ core, notify, takeView });
+  $effect(() => {
+    const target = targetOf(current);
+    if (target && !isRunning) untrack(() => void putRight.look(target, current!.game.name));
+  });
+
+  // --- The mod lists as documents (lib/workbench/modlists.ts): a dot while there are changes, Save, the question at closing
+  const modLists = new ModLists({
+    get views() {
+      return views;
+    },
+    change: (command, target) => edit(command, {}, target),
+  });
+  $effect(() => {
+    void Object.values(views).map((v) => v.unsaved);
+    void tabs;
+    untrack(() => {
+      const next = modLists.dotted(tabs);
+      if (next !== tabs) tabs = next;
+    });
+  });
+  // (switched on, it saves what isn't yet: VS Code's Auto Save)
+  const autoSaves = $derived(settings['auto-save-mod-lists']);
+  $effect(() => {
+    if (autoSaves) untrack(() => void modLists.save(Object.keys(views)));
+  });
 
   /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
   function followMods(command: string, args: Record<string, unknown>, game: string) {
@@ -1716,7 +1777,7 @@
    *  other, once a start (one put off is asked at the next); the games are read again when one was answered. */
   async function askOutside() {
     let answered = false;
-    for (const game of games.filter((g) => g.outside === 'unasked' && g.install)) {
+    for (const game of games.filter((g) => asksOutside(g) && g.install)) {
       const on = await confirmOutside(game, true);
       if (on !== null) answered = !!(await call<Game>('set_mods_outside', { game: game.id, on })) || answered;
     }
@@ -1971,28 +2032,26 @@
     gameCheck = report ? { ...gameCheck, phase: 'result', report } : null;
   }
 
-  /** The card's Clean Up...: the core asks first (and checks again); declined, the card shows the result again. */
-  async function cleanUpGameFiles() {
+  /** The card's Clean Up: the files ticked, taken out as `how` says (the core checks again, and asks before it deletes);
+   *  not done after all, the card shows the result again. */
+  async function cleanUpGameFiles(paths: string[], how: CleanUpKind) {
     const check = gameCheck;
     if (!check) return;
     gameCheck = { ...check, phase: 'cleaning' };
-    const moved = await call<number | null>('clean_up_game_files', { game: check.game.id });
-    if (moved === null || moved === undefined) gameCheck = check;
-    else if (moved === 0)
-      // (as Steam installed it by now: the check before the clean-up found nothing)
-      gameCheck = {
-        ...check,
-        launch: false,
-        phase: 'result',
-        report: { changed: [], missing: [], extra: [], checked: check.report?.checked ?? 0 },
-      };
-    else gameCheck = { ...check, launch: false, phase: 'cleaned', moved };
+    const done = await call<CleanedUp | null>('clean_up_game_files', { game: check.game.id, paths, how });
+    if (!done) gameCheck = check;
+    // (none of them is there any more: what is, is read again)
+    else if (!done.files && !done.failed.length && !done.repairing) await checkGameFiles(check.game);
+    else gameCheck = { ...check, launch: false, phase: 'cleaned', cleaned: { ...done, how } };
+    if (done) await refresh(); // (Game Output's row, Found Files)
   }
 
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
   /** The games starting or running now, however they were started (core: running.rs). */
   let runs = $state<RunningGame[]>([]);
   const running = $derived(runs.map((r) => r.game));
+  /** Those Steam was asked to start and hasn't yet (one cancelled there stays so until Stop Waiting). */
+  const starting = $derived(runs.filter((r) => r.phase === 'starting').map((r) => r.game));
   /** The games whose lock was opened (Unlock), for the rest of their run. */
   let unlocked = $state<string[]>([]);
   /** The run that locks the window (GameRunning.svelte). */
@@ -2003,6 +2062,13 @@
   });
   function takeRuns(now: RunningGame[]) {
     for (const r of now) if (!running.includes(r.game)) output.started(r.game);
+    // (Get Started's last step: its mods are in the game)
+    if (!explained.includes('launch') && now.some((r) => r.modded && !r.tool && r.arrived))
+      explained = [...explained, 'launch'];
+    // (launching saved its mod list: read again, since a start outside Stroma didn't)
+    for (const { game, profile } of now)
+      if (profile && modLists.isUnsaved(profileTabId(game, profile)))
+        void call<GameView>('game_view', { game, profile }).then((view) => view && takeView(view));
     runs = now;
     unlocked = unlocked.filter((id) => now.some((r) => r.game === id));
   }
@@ -2084,21 +2150,40 @@
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
    *  the running game's takes its place. A game updated since its mods were last played is asked about first
-   *  (`updated`: the user said to go on). */
-  async function launchGame(game: Game, updated = false) {
+   *     *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`). */
+  async function launchGame(game: Game, { updated = false, anyway = false } = {}) {
     // (its button says it already; the keys and menus come here)
-    const problem = launchProblem(game, running);
+    const problem = launchProblem(game, running, starting);
     if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
-      | { kind: 'started'; notes: string[] }
+      | { kind: 'started'; notes: string[]; folder: { new: string[]; unchecked: boolean } }
       | { kind: 'cancelled' }
       | { kind: 'updated'; update: VersionUpdate }
-      | { kind: 'notVanilla'; report: VanillaReport }
-    >('launch_game', { game: game.id, profile: game.profile, updated });
+      | { kind: 'notVanilla'; report: VanillaReport; inTheWay: string | null }
+    >('launch_game', { game: game.id, profile: game.profile, updated, anyway });
     if (answer?.kind === 'updated') gameCheck = { ...gameCheck, phase: 'updated', update: answer.update };
-    else gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
-    if (answer?.kind === 'started' && answer.notes.length)
+    else if (answer?.kind === 'notVanilla')
+      gameCheck = { ...gameCheck, phase: 'result', report: answer.report, inTheWay: answer.inTheWay };
+    else gameCheck = null;
+    if (answer?.kind !== 'started') return;
+    const { new: found, unchecked } = answer.folder;
+    if (found.length)
+      notify(
+        'info',
+        `${found.length === 1 ? `'${found[0]}'` : plural(found.length, 'file')} in ${game.name}'s folder ${
+          found.length === 1 ? "isn't" : "aren't"
+        } as Steam installed ${found.length === 1 ? 'it' : 'them'}, and ${found.length === 1 ? 'is' : 'are'} new since the last start.`,
+        'The game starts with it as it is.',
+        { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      );
+    if (unchecked)
+      notify(
+        'info',
+        `Steam has no list of ${game.name}'s files on this PC, so Stroma couldn't check its folder.`,
+        "The game starts all the same. Steam's Verify integrity of game files brings the list back.",
+      );
+    if (answer.notes.length)
       notify(
         'warning',
         answer.notes.length === 1
@@ -2111,11 +2196,16 @@
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
   const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
+  const stopWaiting = (game: string) => void call('stop_waiting', { game });
   /** What can be done with a game and with a profile, the same in every menu (lib/workbench/gamecommands.ts). */
   const ofGame = gameCommands({
     get running() {
       return running;
     },
+    get starting() {
+      return starting;
+    },
+    stopWaiting: (game) => stopWaiting(game.id),
     launchGame: (game) => void launchGame(game),
     playVanilla,
     checkGameFiles: (game) => void checkGameFiles(game),
@@ -2157,6 +2247,7 @@
     get running() {
       return running;
     },
+    showFound: (game) => void showFound(game),
     get shown() {
       return modal === 'storage';
     },
@@ -2172,11 +2263,22 @@
   const OUTSIDE_NOTICE = 'mods-outside-stroma';
   let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | null) => void } | null>(null);
   let outsideNoAsk = $state(false);
+  /** Whether the question comes by itself. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
+  const asksOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
   /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
   function confirmOutside(game: Game, adding = false): Promise<boolean | null> {
-    if (!adding && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return Promise.resolve(true);
+    if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE))
+      return Promise.resolve(true);
     outsideNoAsk = false;
     return new Promise((answer) => (outsideAsk = { game, adding, answer }));
+  }
+  /** A game that needs a line in Steam's Launch Options: the line is copied, and Steam opens where it goes. */
+  async function toSteam(game: Game) {
+    const line = await call<string>('steam_launch_line');
+    if (!line) return;
+    await copyText(line);
+    answerOutside(true);
+    await call('open_steam_launch_options', { game: game.id });
   }
   function answerOutside(on: boolean | null) {
     const ask = outsideAsk;
@@ -2231,9 +2333,63 @@
     edit,
   });
   let gameFolderTree = $state<GameFolderTree>();
+  // (its Found Files pane: lib/workbench/found.svelte.ts)
+  const found: Found = new Found({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    refresh,
+    confirm,
+    core,
+    operations,
+    makeMod: (game, folder) => storage.makeModFromFound(game, folder),
+  });
+  const FOUND = 'found-files';
+  let foundTree = $state<FoundTree>();
+  /** Show Found Files: the game opened, the Explorer with the pane unfolded, at the newest clean-up. */
+  async function showFound(game: Game) {
+    if (!(await closeMod())) return;
+    if (modal === 'storage') modal = null;
+    if (current?.game.id !== game.id || activeTab !== profileTab) openFromHome(game);
+    sections = { ...sections, [FOUND]: true };
+    foundAsked = game.id;
+    await showSide('explorer', () => {}); // (the focus goes to the pane, once its files are read)
+  }
+  /** The pane's share of the Explorer's room, the game's folder having 1; until its sash moves it, half (paneview.ts). */
+  let foundShare = $state(1);
+  let explorerPanes = $state<HTMLElement>();
+  const foundSash = () => {
+    let [all, height] = [0, 0];
+    return {
+      onstart: () => {
+        const pane = explorerPanes?.parentElement?.querySelector<HTMLElement>('[data-section="Found Files"]');
+        height = pane?.offsetHeight ?? 0;
+        all = height + (explorerPanes?.offsetHeight ?? 0);
+      },
+      onmove: (_: number, dy: number) => {
+        const next = Math.max(PANE_MIN, Math.min(all - PANE_MIN, height - dy));
+        if (all > 2 * PANE_MIN) foundShare = next / (all - next);
+      },
+      onreset: () => (foundShare = 1),
+      cursor: () => 'ns-resize',
+    };
+  };
+  const PANE_MIN = 148; // (viewPane.ts minimumBodySize 120, and the header)
+  let foundAsked = $state<string | null>(null);
+  $effect(() => {
+    if (!foundAsked || !foundTree || current?.game.id !== foundAsked || !found.has(foundAsked)) return;
+    foundAsked = null;
+    void tick().then(() => foundTree?.focus());
+  });
   // (read when the view opens and, while it shows, again with each change to the game's view: its mods, its profile)
   $effect(() => {
-    if (sidebarVisible && sideShown === 'explorer' && current) untrack(() => void gameFolder.load());
+    if (sidebarVisible && sideShown === 'explorer' && current)
+      untrack(() => {
+        void gameFolder.load();
+        void found.load();
+      });
   });
 
   const showExplorer = () => showSide('explorer');
@@ -2259,8 +2415,7 @@
     const profile = game.profile;
     const target = profileTarget(view);
     return [
-      entryOf(ofGame.launch, game, id === profileTab ? keyOf('launch-game') : undefined),
-      entryOf(ofGame.playVanilla, game),
+      ...playEntries(ofGame, game, id === profileTab ? keyOf('launch-game') : undefined),
       entryOf(ofGame.checkFiles, game),
       browseEntry(game, profile),
       ...storage.outsideEntry(game),
@@ -2326,7 +2481,9 @@
 
   /** Add Game's second question: where the game's mods live, its drive's library (the default) or a folder of the
    *  user's own (core: libraries::own_folder), which another PC has to add by hand (its notice says so once). */
-  async function askPlace(appId: number, name: string) {
+  async function askPlace(appId: number, name: string, then?: (game: Game) => void) {
+    // (added from Get Started: that stays in front, with its next step)
+    const guided = activeTab === GET_STARTED.id;
     const place = await call<GamePlace>('game_place', { appId });
     if (!place) return;
     const free = place.free === null ? '' : ` · ${bytes(place.free)} free`;
@@ -2356,10 +2513,16 @@
         if (view) {
           views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
           openProfile(game.id, view.game.profile);
+          if (guided) {
+            await tick(); // (its game is the one shown)
+            openTab(GET_STARTED);
+          }
         }
+        if (then) then(game);
         // (its folder checked at once: a game modded by other means is told before its first launch)
-        void checkGameFiles(game);
-        askNext = game.outside === 'unasked';
+        // (Get Started has the import as its next step)
+        else void checkGameFiles(game).then(() => (guided ? undefined : offerImport(game)));
+        askNext = asksOutside(game);
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -2367,6 +2530,35 @@
         }
       },
     };
+  }
+
+  // --- Setups of Mod Organizer 2 and Vortex: lib/workbench/othermanagers.ts
+  const otherManagers = new OtherManagers({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get games() {
+      return games;
+    },
+    get operations() {
+      return operations;
+    },
+    addGame: askPlace,
+    refresh: refreshAll,
+    openProfile,
+  });
+  /** Says that another manager has mods for a game that was just added. */
+  async function offerImport(game: Game) {
+    const found = (await call<OtherSetup[]>('other_setups'))?.filter((s) => s.appId === game.appId);
+    if (!found?.length) return;
+    const from = [...new Set(found.map((s) => s.manager))].join(' and ');
+    notify('info', `${from} ${from.includes(' and ') ? 'have' : 'has'} mods for ${game.name}.`, '', {
+      label: 'Import...',
+      run: () => void otherManagers.start(game),
+    });
   }
 
   /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
@@ -2615,13 +2807,23 @@
   }
   const openPalette = () => quickAccess(COMMANDS);
 
+  /** The guide's rows show under the commands that match once this many letters are typed. */
+  const GUIDE_FROM = 3;
+
   function commandPicks(): QuickRequest {
+    const items = paletteItems(commands, bindings, recentCommands);
     return {
       placeholder: 'Type the name of a command to run.',
       prefix: COMMANDS,
       noMatches: 'No matching commands',
-      items: paletteItems(commands, bindings, recentCommands),
+      find: (typed) => {
+        if (!typed) return items;
+        const found = bestFirst(typed, items).map((item) => ({ ...item, separator: undefined }));
+        const guide = typed.length < GUIDE_FROM ? [] : findInGuide(typed, true);
+        return [...found, ...guide.map((row, i) => (i ? row : { ...row, separator: 'guide' }))];
+      },
       onpick: ({ id }) => {
+        if (id.startsWith(GUIDE_ROW)) return openGuide(id.slice(GUIDE_ROW.length));
         recentCommands = [id, ...recentCommands.filter((c) => c !== id)].slice(0, COMMANDS_KEPT);
         command(id).run();
       },
@@ -2629,6 +2831,16 @@
         quick = null;
         openKeyboardShortcuts(id);
       },
+    };
+  }
+
+  /** Search Guide...: the guide's pages, and what is in them as it is typed; the one picked opens in the guide's tab. */
+  function searchGuide() {
+    quick = {
+      placeholder: 'Search the guide',
+      noMatches: 'Nothing in the guide',
+      find: (typed) => findInGuide(typed),
+      onpick: ({ id }) => openGuide(id.slice(GUIDE_ROW.length)),
     };
   }
 
@@ -3129,8 +3341,8 @@
       explained,
       'zoom-level': zoomLevel,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
-      tabs: tabs.map((t) => t.id),
-      'active-tab': activeTab,
+      tabs: tabs.map((t) => shownIn(t.id)),
+      'active-tab': shownIn(activeTab),
       'tab-names': Object.fromEntries(tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
@@ -3202,11 +3414,28 @@
   $effect(() => appUpdate.followState());
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
+  // --- The guide (GuidePage.svelte): one tab that turns to the page asked for, and Go Back / Go Forward through the pages
+  // read. Its place among the tabs (State.toml, the history) says the page: guide:mods/conflicts.md
+  const GUIDE_TAB: Tab = { id: 'guide', label: 'Guide', icon: 'book' };
+  let guide = $state<{ file: string; to: string | null }>({ file: GUIDE_HOME, to: null });
+  /** Opens the guide: at a place in it, or where it was left. */
+  function openGuide(place?: string) {
+    if (place) {
+      const [file, to] = placeParts(place);
+      guide = { file, to };
+    }
+    openTab(GUIDE_TAB);
+  }
+  /** A tab with what it shows. */
+  const shownIn = (id: string) => (id === GUIDE_TAB.id ? GUIDE_ROW + guide.file : id);
+  /** The tab of {@link shownIn}. */
+  const tabOf = (shown: string) => (shown.startsWith(GUIDE_ROW) ? GUIDE_TAB.id : shown);
+
   /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's, the
    *  Welcome page (until 0.9) Home. */
   const savedTabId = (id: string) => {
     if (id === 'modlist' && current) return profileTabId(current.game.id, current.game.profile);
-    return id === 'welcome' ? HOME.id : id;
+    return id === 'welcome' ? HOME.id : tabOf(id);
   };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
@@ -3250,12 +3479,16 @@
         if (isHome(id)) return { ...HOME, id };
         if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
+        if (id === GET_STARTED.id) return GET_STARTED;
+        if (id === GUIDE_TAB.id) return GUIDE_TAB;
         return (
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
       };
+      const read = saved?.tabs.find((id) => id.startsWith(GUIDE_ROW))?.slice(GUIDE_ROW.length);
+      if (read && guidePage(read)) guide = { file: read, to: null };
       tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
       const active = saved && savedTabId(saved.active);
       activeTab = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
@@ -3439,7 +3672,7 @@
   // (read as it shows, and while it does when the games or what runs change)
   $effect(() => {
     void [games, runs.length];
-    if (homeShown) untrack(() => void loadHome());
+    if (homeShown || activeTab === GET_STARTED.id) untrack(() => void loadHome());
   });
 
   /** How many of each game's mods have an update, by game: asked once a run, then as Downloads has the open
@@ -3547,7 +3780,7 @@
           run: () => !p.main && void setMainProfile(game.id, p.name),
         })),
       },
-      entryOf(ofGame.playVanilla, game),
+      ...vanillaEntries(ofGame, game),
       'separator',
       entryOf(ofGame.checkFiles, game),
       browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
@@ -3570,13 +3803,43 @@
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
-  $effect(() => history.visit(activeTab));
-  const canGoBack = $derived(history.can(-1, isOpen));
-  const canGoForward = $derived(history.can(1, isOpen));
+  const isShown = (shown: string) => isOpen(tabOf(shown));
+  $effect(() => history.visit(shownIn(activeTab)));
+  const canGoBack = $derived(history.can(-1, isShown));
+  const canGoForward = $derived(history.can(1, isShown));
   function step(direction: -1 | 1) {
-    const id = history.step(direction, isOpen);
-    if (id) activeTab = id;
+    const shown = history.step(direction, isShown);
+    if (!shown) return;
+    if (shown.startsWith(GUIDE_ROW)) guide = { file: shown.slice(GUIDE_ROW.length), to: null };
+    activeTab = tabOf(shown);
   }
+
+  // --- Get Started (lib/workbench/getstarted.svelte.ts)
+  const getStarted = new GetStarted({
+    get game() {
+      return current?.game ?? null;
+    },
+    get mods() {
+      return mods.length;
+    },
+    get running() {
+      return running;
+    },
+    get launched() {
+      return explained.includes('launch');
+    },
+    setups: () => call<OtherSetup[]>('other_setups'),
+    addGame: () => void addGame(),
+    browse: () => command('browse-nexus').run(),
+    installFile: () => command('install-mod').run(),
+    importMods: (game) => void otherManagers.start(game),
+    launch: () => command('launch-game').run(),
+  });
+  $effect(() => {
+    if (activeTab !== GET_STARTED.id) return;
+    void [current?.game.id, mods.length];
+    untrack(() => void getStarted.look());
+  });
 
   // --- Keyboard shortcuts (#22): the command table's keys with Keybindings.toml's entries over them
   let userKeybindings = $state.raw<UserKeybinding[]>([]);
@@ -3641,6 +3904,11 @@
   });
 
   const clickOnce = oneButton();
+  /** Before what has the focus sees the key. */
+  function chordKey(e: KeyboardEvent) {
+    if (!dispatcher.waiting) return;
+    if (dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)) e.stopPropagation();
+  }
   function windowKey(e: KeyboardEvent) {
     if (dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)) return;
     if (!e.defaultPrevented && pressOf(e) === 'ctrl+a' && selectAllHere()) e.preventDefault();
@@ -3736,6 +4004,12 @@
     { id: 'back-up-all', label: 'Back Up All Games...', icon: 'archive', run: () => void storage.backUpAll() },
     { id: 'import-backup', label: 'Import Backup...', icon: 'archive', run: () => void storage.importBackup() },
     {
+      id: 'import-setup',
+      label: 'Import from Another Mod Manager...',
+      icon: 'cloud-download',
+      run: () => void otherManagers.start(),
+    },
+    {
       // (VS Code's Run Without Debugging, Ctrl+F5)
       id: 'launch-game',
       label: 'Launch Profile',
@@ -3775,6 +4049,12 @@
       label: 'Play Vanilla',
       icon: 'play-circle',
       ...onTarget(ofGame.playVanilla, () => current?.game),
+    },
+    {
+      id: 'stop-waiting',
+      label: 'Stop Waiting',
+      icon: 'debug-stop',
+      ...onTarget(ofGame.stopWaiting, () => current?.game),
     },
     {
       id: 'mods-outside',
@@ -4268,6 +4548,13 @@
       run: () => void showSide('saves'),
     },
     {
+      id: 'found-files',
+      label: 'View: Show Found Files', // (Explorer: Focus on Timeline View)
+      icon: 'files',
+      enabled: () => !!current?.game.found.length,
+      run: () => current && void showFound(current.game),
+    },
+    {
       id: 'tools',
       label: 'View: Show Tools', // (workbench.view.debug, Run and Debug; the View menu's "Run")
       menuLabel: 'Tools',
@@ -4347,6 +4634,40 @@
       enabled: () => modal === 'keybindings' && !!keybindingsEditor?.canAdd(),
       run: () => keybindingsEditor?.addToSelected(),
     },
+    // (fileCommands.ts, fileActions.contribution.ts: a file's tab or a mod list's)
+    {
+      id: 'save',
+      label: 'File: Save',
+      menuLabel: 'Save',
+      keys: ['Ctrl+S'],
+      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([activeTab])),
+    },
+    {
+      id: 'save-all',
+      label: 'File: Save All',
+      menuLabel: 'Save All',
+      keys: ['Ctrl+K S'],
+      enabled: () => tabs.some((t) => t.dirty),
+      run: async () => {
+        const ids = tabs.map((t) => t.id);
+        await joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]).save();
+      },
+    },
+    {
+      id: 'revert',
+      label: 'File: Revert File',
+      menuLabel: 'Revert File',
+      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([activeTab])),
+    },
+    {
+      id: 'auto-save-mod-lists',
+      label: 'File: Toggle Auto Save of Mod Lists', // (workbench.action.toggleAutoSave)
+      menuLabel: 'Auto Save Mod Lists',
+      checked: () => settings['auto-save-mod-lists'],
+      run: () => void changeSetting('auto-save-mod-lists', !settings['auto-save-mod-lists']),
+    },
     {
       id: 'settings-file',
       label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)", in its own editor)
@@ -4377,7 +4698,10 @@
       enabled: () => appUpdate.enabled && (appUpdate.state.state === 'none' || appUpdate.state.state === 'available'),
       run: () => appUpdate.check(),
     },
-    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) }, // (workbench.action.openWalkthrough)
+    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) },
+    { id: 'get-started', label: 'Help: Get Started', menuLabel: 'Get Started', run: () => openTab(GET_STARTED) }, // (workbench.action.openWalkthrough)
+    { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openGuide() }, // (openDocumentationUrl: VS Code's is a web page)
+    { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -4513,7 +4837,15 @@
       'back-up-all',
       'import-backup',
       '-',
+      'import-setup',
+      '-',
+      'save',
+      'save-all',
+      '-',
+      'auto-save-mod-lists',
       submenu('Preferences', preferences),
+      '-',
+      'revert',
       '-',
       'exit',
     ]),
@@ -4591,7 +4923,18 @@
       'check-game-files',
       ...(current ? storage.outsideEntry(current.game) : []),
     ]),
-    menu('Help', ['welcome', '-', 'release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
+    menu('Help', [
+      'welcome',
+      'get-started',
+      '-',
+      'guide',
+      'search-guide',
+      '-',
+      'release-notes',
+      '-',
+      ...(appUpdate.entry ? [appUpdate.entry, '-'] : []),
+      'about',
+    ]),
   ]);
 
   // --- The status bar
@@ -4602,7 +4945,12 @@
   );
 </script>
 
-<svelte:window onclickcapture={clickOnce} onkeydown={windowKey} bind:innerWidth={windowWidth} />
+<svelte:window
+  onclickcapture={clickOnce}
+  onkeydowncapture={chordKey}
+  onkeydown={windowKey}
+  bind:innerWidth={windowWidth}
+/>
 
 <Notifications
   bind:this={notificationsView}
@@ -4636,22 +4984,22 @@
     run={lockedBy}
     onunlock={() => (unlocked = [...unlocked, id])}
     onnever={() => changeSetting('lock-while-running', false)}
-    onstopwaiting={() => void call('stop_waiting', { game: id })}
+    onstopwaiting={() => stopWaiting(id)}
   />
 {/if}
 {#if gameCheck}
   <GameCheck
     check={gameCheck}
     oncancel={() => void call('cancel_task', { id: gameCheck?.prepared == null ? 'vanilla-check' : 'prepare-mods' })}
-    oncleanup={() => void cleanUpGameFiles()}
+    oncleanup={(paths, how) => void cleanUpGameFiles(paths, how)}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
-    onopenfound={() => gameCheck && void call('reveal_location', { place: { kind: 'found', game: gameCheck.game.id } })}
-    onmakemod={() => {
-      if (gameCheck) void storage.makeModFromFound(gameCheck.game);
+    onshowfound={() => {
+      if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && void launchGame(gameCheck.game, true)}
+    onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true })}
+    onanyway={() => gameCheck && void launchGame(gameCheck.game, { updated: true, anyway: true })}
     onvanilla={() => {
       if (gameCheck) playVanilla(gameCheck.game);
       gameCheck = null;
@@ -4672,6 +5020,8 @@
     ondone={() => {
       onboarding = false;
       nexus.keyAsk = null; // (skipped while the key was asked: no dialog takes over)
+      // (the first start: on to the first game, unless a library with games was found)
+      if (!lastVersion && !games.length) openTab(GET_STARTED);
     }}
   />
 {/if}
@@ -4688,7 +5038,25 @@
     <AccountTiers account={nexus.account.account} onlink={openLink} />
   </Dialog>
 {/if}
-{#if outsideAsk}
+{#if outsideAsk?.game.throughSteam}
+  {const asked = $derived(outsideAsk.game)}
+  <Dialog
+    title={`Play ${asked.name}'s mods when it's started from Steam?`}
+    width={520}
+    buttons={[{ label: 'Copy Line and Open Steam', run: () => void toSteam(asked) }]}
+    oncancel={() => answerOutside(null)}
+  >
+    {#snippet icon()}<span class="codicon codicon-plug"></span>{/snippet}
+    <div class="dialog-message-detail">
+      Steam then starts it through Stroma, with its main profile. This needs one line in Steam, once:<br /><br />
+      1. Press Copy Line and Open Steam.<br />
+      2. Under General, paste the line into Launch Options. Is something in there already? Put it after the line.<br
+      /><br />
+      You can turn this off here at any time and leave the line in. Take it out before you uninstall Stroma, or Steam can't
+      start the game.
+    </div>
+  </Dialog>
+{:else if outsideAsk}
   {const name = $derived(outsideAsk?.game.name ?? '')}
   <Dialog
     title={outsideAsk.adding
@@ -4706,9 +5074,9 @@
   >
     {#snippet icon()}<span class="codicon codicon-warning"></span>{/snippet}
     <div class="dialog-message-detail">
-      Started from Steam, a shortcut or a launcher, {name} then plays its default profile's mods, as from Stroma: a small
-      DLL of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn
-      this off (the plug on its picture, or its right-click menu) or use Play Vanilla.
+      Started from Steam, a shortcut or a launcher, {name} then plays its main profile's mods, as from Stroma: a small DLL
+      of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn this
+      off (the plug on its picture, or its right-click menu) or use Play Vanilla.
     </div>
   </Dialog>
 {/if}
@@ -4798,6 +5166,10 @@
       onbackup={(games) => storage.backUp(games)}
       onmove={storage.move}
       refuses={storage.refuses}
+      backups={storage.backups}
+      backupMenu={storage.backupMenu}
+      onrevealbackup={storage.revealBackup}
+      onforgetbackups={(picked) => void storage.forgetBackups(picked)}
       onopen={({ id }) => {
         const game = games.find((g) => g.id === id);
         if (game) openFromStorage(game);
@@ -5093,7 +5465,7 @@
             dropPart="editor"
             {tabActions}
             onnew={newTab}
-            canClose={(ids) => fileTabs.canClose(ids)}
+            canClose={(ids) => leaveTexts(joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]))}
             onclosed={(gone) =>
               (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
           >
@@ -5241,6 +5613,7 @@
             view={settings['home-view']}
             order={settings['home-order']}
             {running}
+            {starting}
             updates={updatesOf}
             shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
             {keyOf}
@@ -5306,6 +5679,18 @@
           <LoadState of={listRead?.id === activeTab ? listRead.read : READING} what="the mod list" />
         {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
           <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
+        {:else if !loading && activeTab === GUIDE_TAB.id}
+          <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
+        {:else if !loading && activeTab === GET_STARTED.id}
+          <GetStartedPage
+            guide={getStarted}
+            game={current?.game ?? null}
+            {mods}
+            {candidates}
+            onadd={(c) => void askPlace(c.appId, c.name)}
+            onlearn={openGuide}
+            onclose={() => closeTab(GET_STARTED.id)}
+          />
         {/if}
       </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->
@@ -5430,7 +5815,7 @@
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
-      {#each [['Refresh Explorer', 'refresh', () => void gameFolder.load()], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
+      {#each [['Refresh Explorer', 'refresh', () => void (gameFolder.load(), found.load())], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
         <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
           <span class="codicon codicon-{icon}"></span>
         </button>
@@ -5480,13 +5865,30 @@
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
     <Guard what="This view" of={c}>
-      {#if c === 'explorer'}<GameFolderTree
-          bind:this={gameFolderTree}
-          folder={gameFolder}
-          place={`explorer|${profileTab}`}
-          onopen={gameFolder.open}
-          onpreview={gameFolder.preview}
-        />{/if}
+      {#if c === 'explorer'}<div class="explorer-folder" bind:this={explorerPanes}>
+          <GameFolderTree
+            bind:this={gameFolderTree}
+            folder={gameFolder}
+            place={`explorer|${profileTab}`}
+            onopen={gameFolder.open}
+            onpreview={gameFolder.preview}
+          />
+        </div>
+        {#if current?.game.found.length}
+          {#if sections[FOUND]}<div class="explorer-sash" {@attach sash(foundSash())}></div>{/if}
+          <SideSection
+            title="Found Files"
+            fill
+            min={PANE_MIN}
+            grow={foundShare}
+            open={sections[FOUND] ?? false}
+            ontoggle={(open) => (sections = { ...sections, [FOUND]: open })}
+            badge={found.folders.reduce((n, f) => n + f.files.length, 0) || undefined}
+          >
+            <FoundTree bind:this={foundTree} {found} game={current.game} place={`found|${current.game.id}`} />
+          </SideSection>
+        {/if}
+      {/if}
       {#if c === 'conflicts'}<ConflictsTree
           bind:this={conflictsTree}
           read={conflictsRead}
@@ -5806,5 +6208,24 @@
     border: 1px solid var(--surface-border);
     border-radius: var(--radius-l);
     overflow: hidden;
+  }
+  /* The Explorer: the game's folder, and Found Files under it with their sash (as ViewPanes'). */
+  .explorer-folder {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .explorer-sash {
+    position: relative;
+    z-index: 5;
+    flex: none;
+    height: 4px;
+    margin: -2px 0;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+  .explorer-sash:global(.hover) {
+    background: var(--focus);
   }
 </style>

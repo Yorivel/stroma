@@ -1,0 +1,62 @@
+---
+description: Views, commands, shortcuts and themes
+---
+
+# The Window
+
+Know VS Code? Then you know this already. If not, here is all you need.
+
+## The Parts
+
+| Part                              | What it's for                                                       |
+| --------------------------------- | ------------------------------------------------------------------- |
+| **Activity bar**, at the far left | Icons for the views: Mods, Explorer, Conflicts, Downloads and so on |
+| **Side bar**, beside it           | The view you picked                                                 |
+| **Tabs**, in the middle           | Your profiles, mods' pages, Nexus Mods                              |
+| **Panel**, at the bottom          | Output: what Stroma and your game did                               |
+
+Drag views to where you want them, or use **Customize Layout**.
+
+![Your own layout](../.gitbook/assets/layout.gif)
+
+## Everything Is a Command
+
+Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like "theme" or "backup". The list shows the shortcut beside each command, and pages of this guide when they fit what you typed.
+
+## Shortcuts Worth Knowing
+
+| Keys               | What they do                                     |
+| ------------------ | ------------------------------------------------ |
+| `Ctrl+Shift+P`     | All commands                                     |
+| `Ctrl+P`           | Go to a mod, or a file of the game               |
+| `Ctrl+F`           | Find in what you're looking at                   |
+| `Ctrl+F5`          | Launch the open profile                          |
+| `Ctrl+Z`, `Ctrl+Y` | Undo and redo a change to the list               |
+| `Ctrl+Shift+N`     | Browse Nexus Mods                                |
+| `Ctrl+Shift+E`     | Explorer: the game's folder with your mods in it |
+| `Ctrl+B`, `Ctrl+J` | Hide or show the side bar, the panel             |
+| `Ctrl+=`, `Ctrl+-` | Bigger, smaller                                  |
+| `Ctrl+,`           | Settings                                         |
+
+To change one, press `Ctrl+K`, then `Ctrl+S`.
+
+## Themes
+
+Press `Ctrl+K`, then `Ctrl+T`, and go through the list with the arrow keys. You see each theme right away.
+
+![Themes](../.gitbook/assets/themes.gif)
+
+<details>
+<summary>Something isn't right</summary>
+
+| What you see                             | What to do                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| A side bar or the panel is gone          | `Ctrl+B` for the side bar, `Ctrl+J` for the panel                       |
+| The menu bar or the activity bar is gone | `Ctrl+Shift+P`, then **Customize Layout**: each part has a switch there |
+| Everything is too big or too small       | `Ctrl+NumPad0` resets the zoom                                          |
+
+</details>
+
+{% content-ref url="settings.md" %}
+[Settings](settings.md)
+{% endcontent-ref %}

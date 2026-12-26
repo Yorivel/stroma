@@ -1,0 +1,180 @@
+//! Bringing in a setup of Mod Organizer 2's or Vortex's (`crate::other_managers`).
+
+use super::*;
+use crate::other_managers::{self as others, Imported, Setup, SetupRef, Target};
+
+/// A setup found, as the interface lists it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherSetup {
+    at: SetupRef,
+    /// "Mod Organizer 2".
+    manager: &'static str,
+    /// The instance's name.
+    name: String,
+    /// The game: its name in Steam, else the manager's.
+    game: String,
+    /// Its Steam app here; none: it isn't installed through Steam, so Stroma can't take it on.
+    app_id: Option<u32>,
+    mods: usize,
+    profiles: usize,
+}
+
+/// What an import would do.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPlan {
+    profiles: Vec<PlannedProfile>,
+    /// The mods to copy, and what they take in bytes.
+    mods: usize,
+    bytes: u64,
+    /// The mods an earlier import brought in.
+    already: usize,
+    /// The room on the drive they go to; none: not known.
+    free: Option<u64>,
+    /// The game's folder in its library.
+    dir: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedProfile {
+    name: String,
+    /// How many mods it has on.
+    enabled: usize,
+    /// It is in use there.
+    main: bool,
+}
+
+/// An import done, and what is left to do in the other manager.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportDone {
+    #[serde(flatten)]
+    imported: Imported,
+    /// Vortex's mods are in the game's folder still.
+    deployed: bool,
+}
+
+fn shown(setup: Setup, apps: &[SteamApp]) -> OtherSetup {
+    let letters = |name: &str| name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let by_folder =
+        |a: &&SteamApp| setup.game_folder.as_ref().is_some_and(|f| crate::libraries::same_dir(f, &a.folder));
+    // (its folder says for sure which one; a game moved since still has its name, Steam's or the short one)
+    let theirs = letters(&setup.at.game);
+    let by_name = |a: &&SteamApp| letters(&a.name) == theirs || letters(&crate::games::name_for(a)) == theirs;
+    let app = apps.iter().find(by_folder).or_else(|| apps.iter().find(by_name));
+    OtherSetup {
+        manager: setup.at.manager.name(),
+        name: setup.name,
+        game: app.map_or_else(|| setup.at.game.clone(), |a| a.name.clone()),
+        app_id: app.map(|a| a.app_id),
+        mods: setup.mods.len(),
+        profiles: setup.profiles.len(),
+        at: setup.at,
+    }
+}
+
+/// The setups of other mod managers on this PC.
+#[tauri::command]
+pub async fn other_setups(state: State<'_>) -> Answer<Vec<OtherSetup>> {
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || others::find().into_iter().map(|s| shown(s, &apps)).collect())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// "Choose Folder...": the Mod Organizer 2 instance in a folder the user picks (or in its profile's or mods' folder);
+/// none when the picker was closed.
+#[tauri::command]
+pub async fn pick_other_setup(window: tauri::WebviewWindow, state: State<'_>) -> Answer<Option<OtherSetup>> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<OtherSetup>> {
+        let start = dirs::home_dir().unwrap_or_default();
+        let Some(dir) = crate::desktop::pick_folder(hwnd, "Mod Organizer 2's Folder", &start) else { return Ok(None) };
+        let Some(at) = dir.ancestors().take(3).find(|d| d.join(others::mo2::FILE).is_file()) else {
+            let reason = "there is no ModOrganizer.ini in it: pick the folder Mod Organizer 2 or its instance is in";
+            return Err(Error::refused("Folder", dir.display().to_string(), reason));
+        };
+        Ok(Some(shown(others::mo2::read(at)?, &apps)))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// What bringing the setup `at` into `game` would do.
+#[tauri::command]
+pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer<ImportPlan> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<ImportPlan> {
+        let managed = ManagedGame::open(&data, &game)?;
+        let setup = others::read(&at)?;
+        let others::Compared { copy, there } = others::compare(&setup, &managed.setup)?;
+        let enabled =
+            |p: &others::OtherProfile| p.lines.iter().filter(|l| matches!(l, others::Line::Mod(_, true))).count();
+        Ok(ImportPlan {
+            mods: copy.len(),
+            bytes: copy.iter().map(|(_, size)| size).sum(),
+            already: there.len(),
+            free: crate::desktop::disk_space(&managed.setup.dir).map(|s| s.free),
+            dir: managed.setup.dir.display().to_string(),
+            profiles: setup
+                .profiles
+                .iter()
+                .map(|p| PlannedProfile {
+                    enabled: enabled(p),
+                    main: setup.main.as_ref() == Some(&p.name),
+                    name: p.name.clone(),
+                })
+                .collect(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Brings the setup `at` into `game` with the profiles named (task id `import-setup:<game>`, its progress on
+/// `progress`). The other manager's files stay as they are.
+#[tauri::command]
+pub async fn import_setup(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    at: SetupRef,
+    profiles: Vec<String>,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<ImportDone> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let task = Cancellable::start(format!("import-setup:{game}"));
+    tauri::async_runtime::spawn_blocking(move || -> Result<ImportDone> {
+        let state: State = tauri::Manager::state(&app);
+        let _at_work = state.work_on(&managed)?;
+        let apps = state.steam_apps(false);
+        let judge = super::mod_list::judge(&apps, &managed);
+        let setup = others::read(&at)?;
+        log::info!("import: {} mods of {} ({})", setup.mods.len(), setup.at.manager.name(), setup.at.dir.display());
+        let id = managed.id.to_string();
+        let own = judge.plugin.and_then(|p| p.plugin_files());
+        let plugin_list = own.map_or_default(|files| crate::profile_folders::real(files.list));
+        let target = Target { game: &managed.setup, judge, plugin_list, stop: &task.1, turn: &|| alone(&id) };
+        let imported = others::bring_in(&setup, &target, &profiles, &mut progress_to(progress))?;
+        log::info!(
+            "import: {} mods copied, {} there already, {} failed, {} profiles",
+            imported.mods.len(),
+            imported.already,
+            imported.failed.len(),
+            imported.profiles.len()
+        );
+        managed.keep_index_current(); // (the default profile's may be one of them)
+        let deployed = judge.game.is_some_and(others::vortex::is_deployed);
+        Ok(ImportDone { imported, deployed })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}

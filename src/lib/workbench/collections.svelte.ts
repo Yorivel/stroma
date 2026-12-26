@@ -535,9 +535,9 @@ export class Collections {
       removed = done ? named(changes.removed.map((m) => m.fileId)) : [];
     }
     const on = named(came);
-    if (on.length && !(await host.edit('set_mod_enabled', { names: on, enabled: true }, target))) return;
+    if (on.length && !(await host.edit('settle_mods', { names: on, enabled: true }, target))) return;
     const off = [...replaced, ...removed];
-    if (off.length && !(await host.edit('set_mod_enabled', { names: off, enabled: false }, target))) return;
+    if (off.length && !(await host.edit('settle_mods', { names: off, enabled: false }, target))) return;
     const before = (await this.#plan(target.game, slug))?.before ?? [];
     const pairs = before
       .filter(([a, b]) => (came.has(a) || came.has(b)) && names.has(a) && names.has(b))

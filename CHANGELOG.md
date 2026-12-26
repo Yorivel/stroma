@@ -10,6 +10,37 @@ All notable changes to Stroma are recorded here. The format follows
 - Crimson Desert: mods that come as prebuilt packs (`0036\0.pamt` with `0.paz`) work (#50). Their files are taken out of the pack when they are installed, so they merge and show in Conflicts like any other mod's; a translation that brings changed copies of the game's packs gives only what it changed. A mod made of tables from before the game's version 2, which the game no longer reads, says so instead of counting as working
 - Crimson Desert: more of the changes to the game's data tables that mods come with are made: adding to a number, several items at once in a list, lists put together, new records written out in full, and changes to every record that is like this or that (items of one type, characters by name)
 - An archive that holds several archives (`Black.zip` and `White.zip`) asks which one to use, as one with a folder for each version does; those that go together become the mod's modules. For every game (#92)
+
+### Fixed
+
+- Crimson Desert: launching with a mod that changes thousands of values in the game's tables is several times faster (a refinement mod with 31,000 changes: 84 seconds before, 19 now)
+
+## [0.51.1] - 2026-12-26
+
+### Added
+
+- The question before something is deleted for good because the Recycle Bin doesn't take it has **Do not ask me again**. The setting Files: Confirm Permanent Delete brings it back. Saves and whole games are still asked about every time
+- Mods that an earlier version put where the game doesn't look are found when you open a game, and **Put Them in Place** moves their files, without installing them again. Mods you sorted or changed yourself are left alone
+- The Witcher: your mod list now decides between files of the same name in different folders. The game finds its files by name alone, so until now it picked one itself and Stroma showed no conflict. It gets the one of the mod further down the list now, and Conflicts shows where the others have theirs. Look through your order once: a large pack at the bottom wins over the single mods above it
+
+### Fixed
+
+- The Witcher: a mod's `Scripts` folder with compiled scripts goes to the game's own (`System\Scripts`), and the sources that come with them stay out of the game
+
+## [0.51.0] - 2026-12-26
+
+### Added
+
+- Clean Up says why Stroma needs a clean game folder, and lets you choose: tick the files, then Move to Found Files, Move to Game Output (the game gets them through Stroma from then on; a copy stays in Found Files), or Delete for Good for a fresh start. Files from Vortex, logs, settings without a mod beside them and what looks like a save start unticked, and saves are never deleted
+- Found Files, at the bottom of the Explorer: what Clean Up took out of the game's folder, by day. Put Back returns a file, or a whole clean-up, to where it was, and asks before it replaces anything there; the copy in Game Output goes unless the game changed it since. Make a Mod and Delete are in the menu. It shows only for a game that has some, and Show Found Files is in the game's menus
+- A mod list is a document now, as a file in VS Code: a change to it (order, on and off, separators, parts, who wins) puts a dot on its tab, **Ctrl+S** saves it, and closing the tab or Stroma asks first. Don't Save brings the list back as it was. Launching the game saves it; a start from Steam plays the list as it was last saved. Installing, renaming and deleting mods isn't undone by it, and after a crash the changes are still there. File > Auto Save Mod Lists saves every change at once, as before
+- Save, Save All (Ctrl+K S) and Revert File in the File menu, for mod lists and files
+- Skyrim's mods also play when it is started from Steam: the plug on its picture (Mods Outside Stroma) copies one line for its Launch Options in Steam and opens them there. Steam then starts it through Stroma, with SKSE and its main profile. Switched off, or for Play Vanilla, the line starts the game as it is
+- Get Started, after the first start's welcome and in the Help menu: three short steps to a first modded game (add it, get a mod or bring your Mod Organizer 2 or Vortex setup, play). A step is ticked when it really happened, and Skip for Now closes the page at any time
+- The user guide inside Stroma (Help > Guide), without internet: its pages open in a tab, links turn the page, and Go Back returns to the one before
+- The guide in the Command Palette: type a word such as "conflicts", and up to three pages of the guide that are about it show under the commands. Help > Search Guide... searches all of it
+- Storage lists the backups made with Back Up... from now on: import one again, show it in File Explorer, or take it off the list
+- Import from Another Mod Manager..., in the File menu: brings in a setup of Mod Organizer 2 or Vortex. Its mods are copied with their versions, Nexus Mods pages and your notes, each profile keeps its order, separators, what is on and the order of its plugins (Skyrim), and Mod Organizer 2's Overwrite folder comes along as a mod. The other manager's files stay as they are. Importing again copies only what is missing. When you add a game one of them has mods for, Stroma says so
 - Skyrim Special Edition: Launch starts it through SKSE when the profile has SKSE as a mod, and follows the game until it ends; without SKSE, the game itself starts. Mods' files go where the game looks for them, those packed without a Data folder too: when an archive starts inside Data, all of it goes there, as in Mod Organizer, while ENB's, ReShade's and other DLLs stay beside the game's exe
 - An archive with a folder for each version of a mod ("Red", "Blue"; "16% Faster", "20% Faster") asks which one to use, for every game: as its variants, which can be changed later without installing it again. Folders that go together are its modules. So far that worked for Crimson Desert only
 - The Witcher: folders of a mod's own (`zzz_DM_Mod`, `Misc Fixes`) go into Data or its Override folder, as their pages say, and more kinds of loose files (quests, cutscenes, voices, adventures) have their place. ReShade's presets and shaders go beside the exe, also for Cyberpunk 2077
@@ -82,6 +113,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- A game whose folder isn't as Steam installed it can be played: Play Anyway, asked once before its first start, puts your mods on top of what is there. From then on a start is never stopped, and only what is new in the folder is told. When another program's file is where Stroma's own goes, Play Anyway moves that one into the game's library folder. Clean Up is still there
+- A game Steam has no list of files for on this PC starts all the same; it was refused
 - Requirements on a mod's page: another mod manager or an ASI loader says that Stroma does its work itself; a mod the page names by an address (SKSE's own site, a Nexus Mods link) is recognised; and many more of the authors' notes are understood as optional ("Pick one", "for VR", "only when...")
 - Go to Mod and Filter Mods are in the Edit menu, beside Find, instead of View
 - Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
@@ -131,7 +164,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- Crimson Desert: launching with a mod that changes thousands of values in the game's tables is several times faster (a refinement mod with 31,000 changes: 84 seconds before, 19 now)
+- Add Game's question names the library the game's mods really go into: with another one made its drive's default (Storage), it still said `StromaLibrary`
+- Skyrim Special Edition is called so when it is added; it was "TESV - Skyrim", the name in its exe. A game that was moved since is recognized in Mod Organizer 2's and Vortex's setups by that name too
+- With the lock turned off, a start cancelled in Steam left the game as running until Stroma was closed: its menu has Stop Waiting now, and Home says Starting
+- What Clean Up takes out, and a backup's name, have your calendar's day; around midnight it could be the day before or after
+- Undoing the move of mods that stood apart selects those mods again, not everything between them
+- The game's version in a file's name stays in the mod's ("... - Game version 2.51")
+- Searching the guide puts the page called just what you typed first
+- A file whose name on Nexus Mods ends with .zip, .7z or .rar gives its mod a name without that ending
 - Crimson Desert: a mod whose archive starts with one of the game's own folders (`character`, `ui`) and nothing beside it lost that folder at the install, and the game got little or nothing of it. Installing it again puts it right
 - Crimson Desert: a mod with a prebuilt pack often brings the game's list of packs as an older version of the game had it (`meta\0.papgt`). Stroma laid it over the game's own list, which could keep the game from finding its files, and counted the mod as working. Neither it nor the packs reach the game now, and the mod says what is wrong with it
 - A file Nexus Mods lists with a size of 0 bytes, though it has more, can be downloaded; Stroma refused it as damaged

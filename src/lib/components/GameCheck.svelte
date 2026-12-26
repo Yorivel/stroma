@@ -6,13 +6,19 @@
    * cancelled; its result stays in the card (a clean folder, or the files found with Clean Up...), as the sign-in step
    * turns into the account. The status bar shows the check too.
    *
-   * At a launch it also asks first when the game was updated since its mods were last played, and after the check it
+   * The files found have ticks (FoundFiles.svelte), and under them is what Clean Up does with the ticked ones: move them to
+   * Found Files (FoundTree.svelte), into Game Output with a copy there, or delete them. It says why the folder should be clean.
+   *
+   * At a launch it asks about a changed folder once: Play Anyway starts the game, and from then on the launch only says
+   * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
    * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
   import { bytes, plural } from '#lib/format.ts';
-  import type { GameCheckState } from '#lib/types.ts';
+  import type { CleanUpKind, GameCheckState } from '#lib/types.ts';
+  import { choiceKeys } from '#lib/keys.ts';
   import CardProgress from './CardProgress.svelte';
+  import FoundFiles from './FoundFiles.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
 
   let {
@@ -21,27 +27,27 @@
     oncleanup,
     onfull,
     oncheckagain,
-    onopenfound,
-    onmakemod,
+    onshowfound,
     onlaunch,
+    onanyway,
     onvanilla,
     onclose,
   }: {
     check: GameCheckState;
     /** Cancel: the check stops (what it read is kept for the next one). */
     oncancel: () => void;
-    /** Clean Up...: the core asks, then moves the files. */
-    oncleanup: () => void;
+    /** Clean Up: what to do with the files at `paths`. */
+    oncleanup: (paths: string[], how: CleanUpKind) => void;
     /** Read Every File: the check again, hashing every file. */
     onfull: () => void;
     /** Check Again, after a clean-up. */
     oncheckagain: () => void;
-    /** Open Folder, after a clean-up: "Found in Game Folder". */
-    onopenfound: () => void;
-    /** Make a Mod, after a clean-up: what it moved out. */
-    onmakemod: () => void;
+    /** Show Found Files, after a clean-up: the Explorer's pane. */
+    onshowfound: () => void;
     /** Launch, though the game was updated. */
     onlaunch: () => void;
+    /** Play Anyway, though the game's folder isn't as Steam installed it. */
+    onanyway: () => void;
     /** Play Vanilla, as the game was updated. */
     onvanilla: () => void;
     onclose: () => void;
@@ -72,6 +78,41 @@
   );
   const clean = $derived(check.phase === 'result' && !found.length);
 
+  const HOW: { id: CleanUpKind; label: string; about: string }[] = [
+    {
+      id: 'keep',
+      label: 'Move to Found Files',
+      about: 'Kept in the Explorer, where you can put them back or make a mod of them.',
+    },
+    {
+      id: 'use',
+      label: 'Move to Game Output',
+      about:
+        'The game gets them through Stroma from now on. A copy stays in Found Files; changed game files go only there.',
+    },
+    {
+      id: 'delete',
+      label: 'Delete for Good',
+      about: 'For a fresh start: no copy is kept. Files that look like saves stay.',
+    },
+  ];
+  let how = $state<CleanUpKind>('keep');
+  /** The files ticked: at first all but Vortex's (it takes its own out), saves, and what does nothing by itself. */
+  let ticked = $state<string[]>([]);
+  // (the check's own, so going back to it after a declined question keeps them)
+  const report = $derived(check.report);
+  $effect.pre(() => {
+    const r = report;
+    if (!r) return;
+    const left = new Set([...r.vortex, ...r.idle, ...r.saves]);
+    ticked = [...r.extra, ...r.changed].filter((path) => !left.has(path));
+  });
+  const saves = $derived(new Set(check.report?.saves));
+  const picked = $derived(how === 'delete' ? ticked.filter((path) => !saves.has(path)) : ticked);
+  /** Clean Up has something to do: files ticked, or Steam's own to bring back. */
+  const canClean = $derived(picked.length > 0 || !!check.report?.missing.length);
+  const cleaned = $derived(check.cleaned);
+
   // Each step's main button takes the focus (the card's footer, as the onboarding's steps).
   $effect(() => {
     void check.phase;
@@ -90,7 +131,7 @@
   bind:card
   {onclose}
 >
-  <div class="onboarding-a-signin game-check">
+  <div class={['onboarding-a-signin game-check', { files: check.phase === 'result' && !clean }]}>
     <div class="onboarding-a-signin-brand">
       <span class="onboarding-a-signin-brand-icon">
         {#if check.phase === 'cleaning' || (check.launch && read)}
@@ -154,16 +195,51 @@
           </div>
         {:else if check.phase === 'cleaning'}
           <h2 class="onboarding-a-signin-title">Cleaning Up {name}'s Folder</h2>
-          <p class="onboarding-a-signin-subtitle wrap">
-            Moving the files that aren't as Steam installed them into the game's library folder...
-          </p>
-        {:else if check.phase === 'cleaned'}
-          <h2 class="onboarding-a-signin-title">Moved {files(check.moved ?? 0)} out of {name}'s Folder</h2>
-          <p class="onboarding-a-signin-subtitle wrap">
-            They're in "Found in Game Folder" in its library folder: Make a Mod turns them into a mod (off at first),
-            and the game's menus offer it later too. If Steam is restoring the game's own files, check again once it has
-            finished.
-          </p>
+          <p class="onboarding-a-signin-subtitle wrap">Taking out the files you picked...</p>
+        {:else if check.phase === 'cleaned' && cleaned}
+          <h2 class="onboarding-a-signin-title">
+            {#if !cleaned.files && !cleaned.failed.length}
+              Steam Is Restoring {name}'s Files
+            {:else}
+              {cleaned.how === 'delete' ? 'Deleted' : 'Moved'}
+              {files(cleaned.files)}
+              {cleaned.how === 'delete' ? 'from' : 'out of'}
+              {name}'s Folder
+            {/if}
+          </h2>
+          {#if cleaned.files && cleaned.how !== 'delete'}
+            <p class="onboarding-a-signin-subtitle wrap">
+              {#if cleaned.how === 'use'}
+                {files(cleaned.used)} went into Game Output, where the game gets {cleaned.used === 1 ? 'it' : 'them'} from
+                Stroma; its row in the mod list shows them. A copy of everything is in Found Files, at the bottom of the Explorer.
+              {:else}
+                {cleaned.files === 1 ? "It's" : "They're"} in Found Files, at the bottom of the Explorer. From there you can
+                put {cleaned.files === 1 ? 'it' : 'them'} back or make a mod.
+              {/if}
+            </p>
+          {/if}
+          {#if cleaned.kept.length}
+            <p class="onboarding-a-signin-subtitle wrap">
+              Game Output had {files(cleaned.kept.length)} of the same name, which {cleaned.kept.length === 1
+                ? 'stays'
+                : 'stay'}; the one from the folder is in Found Files.
+            </p>
+          {/if}
+          {#if cleaned.repairing}
+            <p class="onboarding-a-signin-subtitle wrap">
+              Steam is restoring the game's own files: check again once it has finished.
+            </p>
+          {/if}
+          {#if cleaned.failed.length}
+            <p class="onboarding-a-signin-subtitle wrap">
+              {files(cleaned.failed.length)} couldn't be moved or deleted:
+            </p>
+            <ul class="found" aria-label="Files that couldn't be cleaned up">
+              {#each cleaned.failed as [path, why] (path)}
+                <li><span class="path" title={path}>{path}</span><span class="why" title={why}>{why}</span></li>
+              {/each}
+            </ul>
+          {/if}
         {:else if clean}
           <h2 class="onboarding-a-signin-title">{name}'s Folder Is as Steam Installed It</h2>
           <p class="onboarding-a-signin-subtitle wrap">
@@ -178,16 +254,47 @@
           <p class="onboarding-a-signin-subtitle wrap">
             {check.launch ? 'Its folder has ' : 'It has '}{found
               .map(([kind, paths]) => `${files(paths.length)} ${kind}`)
-              .join(', ')}. Clean Up moves the extra and changed files into its library folder, where you can put them
-            back or make a mod of them; Steam then restores its own.
+              .join(', ')}. Stroma needs a clean folder to work properly: it adds your mods while the game runs, and
+            mods already in the folder load beside it. Two that hook the same part of the game can conflict, crash it,
+            or keep your mods from loading.
+            {#if check.launch}You can play anyway, but clean up first if something doesn't work.{/if}
           </p>
-          <ul class="found" aria-label="Files found">
-            {#each found as [kind, paths] (kind)}
-              {#each paths as path (path)}
-                <li><span class="path">{path}</span><span class="kind">{kind}</span></li>
-              {/each}
+          {#if check.launch && check.inTheWay}
+            <p class="onboarding-a-signin-subtitle wrap">
+              Stroma's own file goes where {check.inTheWay} is, so Play Anyway moves that one to Found Files.
+            </p>
+          {/if}
+          {#if check.launch && check.report?.missing.length}
+            <p class="onboarding-a-signin-subtitle wrap">With files missing, the game may not start.</p>
+          {/if}
+          <FoundFiles report={check.report!} bind:ticked keepsaves={how === 'delete'} />
+          {#if check.report?.vortex.length}
+            <p class="hint">
+              {files(check.report.vortex.length)} came from Vortex. Purge Mods in Vortex takes them out itself.
+            </p>
+          {/if}
+          <!-- svelte-ignore a11y_interactive_supports_focus (its radio buttons have the focus; the arrows go among them) -->
+          <div
+            class="choices"
+            role="radiogroup"
+            aria-label="What to do with the files"
+            onkeydown={(e) => choiceKeys(e, e.currentTarget, true)}
+          >
+            {#each HOW as h (h.id)}
+              <button
+                class="choice"
+                type="button"
+                role="radio"
+                tabindex={how === h.id ? 0 : -1}
+                aria-checked={how === h.id}
+                onclick={() => (how = h.id)}
+              >
+                <span class={['monaco-checkbox radio', { checked: how === h.id }]}></span>
+                <span class="choice-title">{h.label}</span>
+                <span class="choice-description">{h.about}</span>
+              </button>
             {/each}
-          </ul>
+          </div>
         {/if}
       </div>
     </div>
@@ -212,10 +319,11 @@
       {/if}
     {:else if check.phase === 'cleaned'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Close</button>
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onopenfound}>
-        Open Folder
-      </button>
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onmakemod}>Make a Mod</button>
+      {#if cleaned?.files && cleaned.how !== 'delete'}
+        <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onshowfound}>
+          Show Found Files
+        </button>
+      {/if}
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncheckagain}>
         Check Again
       </button>
@@ -224,7 +332,19 @@
         <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Continue</button>
       {:else}
         <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
-        <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncleanup}>Clean Up...</button>
+        {#if check.launch}
+          <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onanyway}>
+            Play Anyway
+          </button>
+        {/if}
+        <button
+          class="onboarding-a-btn onboarding-a-btn-primary"
+          type="button"
+          disabled={!canClean}
+          onclick={() => oncleanup(picked, how)}
+        >
+          {how === 'delete' && picked.length ? 'Delete...' : 'Clean Up'}
+        </button>
       {/if}
     {/if}
   {/snippet}
@@ -234,6 +354,32 @@
   /* (the sign-in step's layout, without the disclaimer's space under it) */
   .game-check {
     padding-bottom: 4px;
+  }
+  /* The files found and what to do with them: wider, the icon smaller; the list gives way, then all of it scrolls. */
+  .files {
+    gap: 24px;
+    grid-template-rows: minmax(0, 100%);
+  }
+  .files .onboarding-a-signin-brand-icon {
+    width: 96px;
+    height: 96px;
+  }
+  .files .big {
+    font-size: 72px;
+  }
+  .files .onboarding-a-signin-content {
+    max-width: 700px;
+    max-height: 100%;
+    overflow: auto;
+  }
+  .files .onboarding-a-signin-content-main {
+    flex: 0 1 auto;
+    min-height: 0;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .files .onboarding-a-signin-subtitle {
+    font-size: 13px;
   }
   .big {
     font-size: 96px;
@@ -281,8 +427,27 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .kind {
-    flex: none;
+  .why {
+    flex: 0 1 auto;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--fg-description);
+  }
+  .files :is(h2, p, .choices) {
+    flex: none;
+  }
+  .hint {
+    margin: 0;
+  }
+  .choices {
+    padding: 0;
+  }
+  .choices .choice {
+    padding: 3px 8px;
+  }
+  .choices .choice-description {
+    font-size: 12px;
   }
 </style>

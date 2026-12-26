@@ -5,7 +5,7 @@ members = [".", "embed", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/cr
 
 [package]
 name = "stroma"
-version = "0.50.0"
+version = "0.51.1"
 description = "Stroma Mod Manager"
 authors = ["Yorivel"]
 edition = "2021"
@@ -68,13 +68,15 @@ futures-util = { version = "0.3", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "lzma", "xz", "ppmd"] }
 # (and from 7z archives: the methods 7-Zip uses, no encryption)
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
+# (Vortex keeps its state in a LevelDB: other_managers/vortex.rs)
+rusty-leveldb = "4"
 # (FOMOD installers: fomod\ModuleConfig.xml, library/fomod.rs)
 roxmltree = "0.21"
 
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 # (what `windows::core::implement` writes names this crate: recycle_bin.rs)
 windows-core = "0.62"
 winreg = "0.55"

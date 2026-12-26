@@ -169,6 +169,7 @@ mod tests {
                 "winmm.dll",
             ]),
             checked: 3,
+            ..Report::default()
         };
         let mut report = found.clone();
         assert_eq!(leave_out(&mut report, &game, &official, &steam, std::slice::from_ref(&app)), 7);
