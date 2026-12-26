@@ -305,17 +305,52 @@ static INDEX_TURNS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// Held while one game's mods are made ready.
 static INDEX_WORK: Mutex<()> = Mutex::new(());
 /// The threads making mods ready.
-static INDEX_WORKS: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+static INDEX_WORKS: Mutex<Vec<(ManagedGame, std::thread::JoinHandle<()>)>> = Mutex::new(Vec::new());
+/// Told when what a game's mods need of its store has changed with them ([`on_needs`]).
+static ON_NEEDS: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Calls `f` from now on when what a start outside Stroma has to give a game has changed (`folder_dll::arguments`), which is
+/// known only once its mods are ready.
+pub fn on_needs(f: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_NEEDS.set(Box::new(f));
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Waits until the mods asked for are ready ([`ManagedGame::keep_index_current`]): before Stroma closes, and before a
-/// mod's folder is moved or removed (its files may be open).
+/// Holds back the work on the mods asked for ([`ManagedGame::keep_index_current`]) while the answer is kept: a mod's folder is
+/// to be moved or removed, and its files may be open. What was cut short is asked for again after.
+#[must_use]
+pub fn hold_index() -> HeldIndex {
+    let works = std::mem::take(&mut *lock(&INDEX_WORKS));
+    let games: Vec<ManagedGame> =
+        works.iter().filter(|(_, work)| !work.is_finished()).map(|(game, _)| game.clone()).collect();
+    for game in &games {
+        *lock(&INDEX_TURNS).entry(game.id.to_string()).or_default() += 1;
+    }
+    for (_, work) in works {
+        let _ = work.join();
+    }
+    HeldIndex(games)
+}
+
+/// See [`hold_index`].
+pub struct HeldIndex(Vec<ManagedGame>);
+
+impl Drop for HeldIndex {
+    fn drop(&mut self) {
+        for game in &self.0 {
+            game.keep_index_current();
+        }
+    }
+}
+
+/// Waits until the mods asked for are ready ([`ManagedGame::keep_index_current`]): before Stroma closes, as a start outside it
+/// plays them, and before a game's folder is moved or removed.
 pub fn index_is_current() {
     let works = std::mem::take(&mut *lock(&INDEX_WORKS));
-    for work in works {
+    for (_, work) in works {
         if work.join().is_err() {
             log::error!("getting the mods ready failed (the panic is above)");
         }
@@ -445,23 +480,27 @@ impl ManagedGame {
                 Ok((now, _)) => {
                     // (a start outside Stroma plays the list as it was saved)
                     let order = setup.saved_beside(&profile, &now).unwrap_or(now);
-                    // (asked for again: what this one makes would be old already)
+                    // (asked for again: what this one makes would be old already; started meanwhile: the game reads them)
                     let wanted = |_: f32, _: &str| {
                         let is_last = lock(&INDEX_TURNS).get(&id) == Some(&turn);
-                        if is_last {
+                        if is_last && !crate::running::is_running(&id) {
                             Ok(())
                         } else {
                             Err(stroma_game_api::Error::Stopped)
                         }
                     };
+                    let before = crate::folder_dll::arguments(&setup);
                     crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin, &wanted);
+                    if let Some(tell) = ON_NEEDS.get().filter(|_| crate::folder_dll::arguments(&setup) != before) {
+                        tell();
+                    }
                 }
                 Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
             }
         });
         let mut works = lock(&INDEX_WORKS);
-        works.retain(|w| !w.is_finished());
-        works.push(work);
+        works.retain(|(_, w)| !w.is_finished());
+        works.push((self.clone(), work));
     }
 
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).

@@ -683,7 +683,7 @@ pub fn use_tool_order(
 #[tauri::command(async)]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
-        crate::games::index_is_current();
+        let _held = crate::games::hold_index();
         let renamed = g.setup.rename_mod(&old, &new)?;
         renamed_in_histories(&state, g, &old, &renamed);
         crate::games::update::rename(&g.setup, &old, renamed.as_str())
@@ -744,7 +744,7 @@ fn change_files(
             let reason = "it is running: close it first".to_owned();
             return Err(Error::Refused { what: "Game", name: g.name.to_string(), reason });
         }
-        crate::games::index_is_current();
+        let _held = crate::games::hold_index();
         change(g)
     })
 }

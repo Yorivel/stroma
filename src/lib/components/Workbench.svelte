@@ -2022,6 +2022,8 @@
     if (!loading) untrack(() => void links.takeGiven());
   });
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
+  // (what a game's mods need in Steam is known once they are ready, after the change that asked for it)
+  $effect(() => unlisten(listen('games-changed', () => void reloadGames())));
 
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   onMount(() => {

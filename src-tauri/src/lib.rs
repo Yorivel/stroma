@@ -398,6 +398,8 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         // (each new line to the Output view; the lines before the window was up it reads with log_lines)
         use tauri::Emitter;
         let handle = app.handle().clone();
+        let needs = app.handle().clone();
+        games::on_needs(move || drop(needs.emit("games-changed", ())));
         logging::on_line(move |line| {
             let _ = handle.emit("log-line", line);
         });

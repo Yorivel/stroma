@@ -607,7 +607,7 @@ pub async fn install_mods(
                     let page = g.nexus_domain().zip(staged.info.nexus_id);
                     let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                     staged.page_name = known.or(staged.page_name.take());
-                    crate::games::index_is_current();
+                    let _held = crate::games::hold_index();
                     let tool = takes_as_tool(g, &mut staged, old.as_ref())?;
                     let saves = staged.saves(g.plugin().and_then(|p| p.profile_folders().save))?;
                     if old.is_none() && !tool && !saves.is_empty() {
@@ -867,7 +867,7 @@ pub async fn finish_install(
                         if crate::running::is_running(&game) {
                             return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
                         }
-                        crate::games::index_is_current();
+                        let _held = crate::games::hold_index();
                         put(hwnd, g, staged, &name, choice, &mut changes)
                     }
                     _ => put_new(hwnd, g, staged, choice, &mut changes),
@@ -1159,7 +1159,7 @@ fn put_new(
             None => return Ok(()),
         }
     }
-    crate::games::index_is_current();
+    let _held = crate::games::hold_index();
     let before = changes.installed.len();
     put(hwnd, game, staged, &name, choice, changes)?;
     let placed = changes.installed.len() > before;
