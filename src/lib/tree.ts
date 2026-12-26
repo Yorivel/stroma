@@ -160,6 +160,43 @@ const whereElse = ({ elsewhere = [] }: Contest): string =>
       )}`
     : '';
 
+/** The row of a file mod `mod` shares, as it wins or loses it, under the row `under`. */
+export function contestRow(
+  mod: string,
+  f: Contest,
+  loses: boolean,
+  under: string,
+  depth: number,
+  word: string,
+): ConflictRow {
+  const archive = baseName(f.path);
+  const unnamed = f.inside && f.inside.name === null;
+  const path = f.inside?.name ?? f.path;
+  const cut = path.lastIndexOf('\\');
+  const ignored = f.mods.every((name) => f.ignored?.includes(name));
+  return {
+    key: `${under}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.elsewhere ? '/by name' : ''}`,
+    depth,
+    label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
+    description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,
+    aside: `${word} ${f.mods.join(', ')}`,
+    mod,
+    path: f.path,
+    shownAt: loses ? f.elsewhere?.[0][1] : undefined,
+    others: f.mods,
+    losesTo: loses && !f.inside && f.decided?.by !== 'rule' ? f.mods[0] : undefined,
+    loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
+    conflict: unnamed ? undefined : { file: f.elsewhere ? path.slice(cut + 1) : path, others: f.mods, ignored },
+    dim: ignored,
+    title: unnamed
+      ? `${f.path}\nThe archive doesn't say what its files are called`
+      : f.inside
+        ? `${path}\ninside ${f.path}${whyItLoses(f)}`
+        : f.path + whereElse(f) + whyItLoses(f),
+    foldable: false,
+  };
+}
+
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
  *  files; under a key in `folded`, nothing. */
 export function conflictRows(mods: ModConflicts[], folded: Record<string, boolean>): ConflictRow[] {
@@ -184,34 +221,7 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
       const group = `${key}/${label}`;
       out.push({ key: group, depth: 1, label, badge: fileCount(files), mod: m.name, foldable: true });
       if (folded[group]) continue;
-      for (const f of files) {
-        const archive = baseName(f.path);
-        const unnamed = f.inside && f.inside.name === null;
-        const path = f.inside?.name ?? f.path;
-        const cut = path.lastIndexOf('\\');
-        const ignored = f.mods.every((name) => f.ignored?.includes(name));
-        out.push({
-          key: `${group}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.elsewhere ? '/by name' : ''}`,
-          depth: 2,
-          label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
-          description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,
-          aside: `${word} ${f.mods.join(', ')}`,
-          mod: m.name,
-          path: f.path,
-          shownAt: label === 'Losing' ? f.elsewhere?.[0][1] : undefined,
-          others: f.mods,
-          losesTo: label === 'Losing' && !f.inside && f.decided?.by !== 'rule' ? f.mods[0] : undefined,
-          loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
-          conflict: unnamed ? undefined : { file: f.elsewhere ? path.slice(cut + 1) : path, others: f.mods, ignored },
-          dim: ignored,
-          title: unnamed
-            ? `${f.path}\nThe archive doesn't say what its files are called`
-            : f.inside
-              ? `${path}\ninside ${f.path}${whyItLoses(f)}`
-              : f.path + whereElse(f) + whyItLoses(f),
-          foldable: false,
-        });
-      }
+      for (const f of files) out.push(contestRow(m.name, f, label === 'Losing', group, 2, word));
     }
   }
   return out;
