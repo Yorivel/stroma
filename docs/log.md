@@ -3,17 +3,16 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, evening)
+## Where things stand (2026-12-27, night)
 
-- **0.57.0 is released** (`main`, tag v0.57.0): #99, mods that don't fit Skyrim's version, and #103, Crimson Desert's conflicts after merging.
-  TESTED before publishing, on test data: the genuine 0.56.0 updated to the real release file, no file lost or changed.
-- **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
-- **#83, unreleased:** Mods Outside Stroma gets the mods ready before the folder DLL goes in (`game_list.rs`, `set_outside`).
-- **#98, unreleased:** most of Crimson Desert's item mods add their items now (`tables/record.rs`, `tables/info.rs`); what is left is in the issue.
-- **#35, unreleased:** the Settings page's table of contents.
-- **Next:** open issues that need no decision, then 0.58.0 (`/code-review` first; close #83 with it).
-- **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
-  need the real screen (`docs/GUIDE-MEDIA.md`).
+- **0.58.0 is released** (`main`, tag v0.58.0): #83 (Mods Outside Stroma ready before it switches on), #35 (table of contents in Settings), most of #98 (Crimson
+  Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
+- **The user wants the work to go on alone** (since 12-26, 15:00). Questions for them become issues.
+- **Closed after a check against the code:** #6 and #11, long built.
+- **#98 stays open** for what is still refused (see its comment).
+- **Next:** the audit #77, a part at a time; then further open issues that need no decision.
+- **Waits for the user:** the issues with `needs-user` (new: #81, which update check is meant; #82, a Steam plugin against the overlay message);
+  publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 
 ## 2026-12-27, the review before 0.58.0
 
