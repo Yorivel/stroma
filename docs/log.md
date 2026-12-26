@@ -3,17 +3,15 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-26, morning)
+## Where things stand (2026-12-26, midday)
 
-- **On `next/small-and-issues`** (pushed, from `main` = 0.52.0): five finished branches merged and checked together, so that one merge brings
-  them all. It waits for the user's word before `main`: #91 `feat/save-installs` (a downloaded save goes into a profile's own saves), #89
-  `feat/conflict-rules`, #96 `feat/json-variants` (alternatives in loose `.json` files), #94 `fix/update-swap`, and `fix/small-findings`
-  (the small faults the live tests had left open).
-- **Not tried of them:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
+- **0.53.0 is released** (`main`, tag v0.53.0), nothing unpushed. In it: #91, a downloaded save goes into a profile's own saves; #89, conflict
+  rules; #96, alternatives in loose `.json` files; #94, the new update swap; and the small faults the live tests had left open. Its
+  branches (`next/small-and-issues` and the five in it) are in `main`.
+- **Before publishing, TESTED** on test data with the real release file: the update from the genuine 0.52.0, and one from a build that has
+  the new swap. No file lost or changed.
+- **Not tried of it:** anything in the real running games (a downloaded save, a conflict rule, the item mods); the uninstaller's two new
   lines and a real power cut; Resume of a download with a real account; a real LOOT run with Stroma closed in between.
-- **Reviewed as a whole** (12-26): ten findings, all fixed, each with a test (below under the day).
-- **Before the next release:** the update from the genuine 0.52.0 on test data, and one update from a build that has the new swap. Both
-  need the release build.
 - **Next:** #95 waits for the user's decision on the plan in it (it changes how Cyberpunk is started). #98: field names only DMM knows keep
   about a dozen item mods from adding their items.
 - **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one. Not
@@ -21,7 +19,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
-- **Before publishing:** the genuine 0.51.0 updated to the real release file on a test copy: no file lost or changed.
+- **#79** has a plan in the issue; its test needs the real game on the screen.
 - **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
 - **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 - **Released without a test:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
