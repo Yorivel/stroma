@@ -35,7 +35,11 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       load: async () => {},
       holding: () => undefined,
     } as unknown as Downloads,
-    installing: { optionsEntries: () => [], renameEntries: () => [] } as unknown as Installing,
+    installing: {
+      optionsEntries: () => [],
+      renameEntries: () => [],
+      asToolFiles: async (name: string) => void log.push(`tool files ${name}`),
+    } as unknown as Installing,
     tools: {
       addModTool: async (name: string) => void log.push(`add tool ${name}`),
       removeModTools: async (name: string) => void log.push(`remove tools ${name}`),
@@ -287,6 +291,11 @@ describe('ModListActions', () => {
     log.length = 0;
     await run('Unmark as Tool');
     expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":null}', 'remove tools Alpha']);
+    // (Nowhere: its files as its archive has them, before its program is looked for)
+    log.length = 0;
+    h.ask = (request) => request.onpick?.(request.items![1]);
+    await run('Mark as Tool...');
+    expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"own"}', 'tool files Alpha', 'add tool Alpha']);
   });
 
   it('offers Undo after a big change only', async () => {

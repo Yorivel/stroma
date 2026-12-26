@@ -708,21 +708,28 @@ async fn seven_zip_for(
 }
 
 /// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
-/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces.
+/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces. `as_tool`: they
+/// aren't sorted but as a tool of its own folder has them; none when the mod's are so already.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
 pub async fn sort_files(
     app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     archive: Option<String>,
     name: Option<String>,
+    as_tool: Option<bool>,
     task: String,
     progress: tauri::ipc::Channel<InstallStep>,
-) -> Answer<PendingView> {
+) -> Answer<Option<PendingView>> {
     use tauri::Manager;
     let managed = answer(state.game(&game))?;
     let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
     let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
+    let as_tool = as_tool == Some(true);
+    if as_tool && !source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file()) {
+        return Ok(None);
+    }
     let task = Cancellable::start(task);
     let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new), Some(&task)).await?;
     let apps = state.steam_apps(false);
@@ -738,7 +745,15 @@ pub async fn sort_files(
                 let archive = std::path::PathBuf::from(archive.unwrap_or_default());
                 stage_one(&managed, &apps, &archive, unpacker, None, None)?
             };
-            waiting.add(staged, name, true)
+            let staged = match name.as_ref().filter(|_| as_tool) {
+                Some(name) => {
+                    let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+                    let Some(staged) = staged.made_tool(&managed.setup, name, known)? else { return Ok(None) };
+                    staged
+                }
+                None => staged,
+            };
+            waiting.add(staged, name, !as_tool).map(Some)
         })())
     })
     .await
