@@ -8,6 +8,11 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - The question before something is deleted for good because the Recycle Bin doesn't take it has **Do not ask me again**. The setting Files: Confirm Permanent Delete brings it back. Saves and whole games are still asked about every time
+- Mods that an earlier version put where the game doesn't look are found when you open a game, and **Put Them in Place** moves their files, without installing them again. Mods you sorted or changed yourself are left alone
+
+### Fixed
+
+- The Witcher: a mod's `Scripts` folder with compiled scripts goes to the game's own (`System\Scripts`), and the sources that come with them stay out of the game
 
 ## [0.51.0] - 2026-12-26
 

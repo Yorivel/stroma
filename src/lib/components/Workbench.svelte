@@ -102,6 +102,7 @@
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
   import { ModLists } from '#lib/workbench/modlists.ts';
+  import { PutRight } from '#lib/workbench/putright.ts';
   import { askForGood, joined, leaveTexts } from '#lib/workbench/texts.ts';
   import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
@@ -1683,6 +1684,14 @@
     }
     return view;
   }
+
+  // --- Mods an earlier version of Stroma put where the game doesn't look (lib/workbench/putright.ts): asked once for each
+  // game opened, while it isn't running
+  const putRight = new PutRight({ core, notify, takeView });
+  $effect(() => {
+    const target = targetOf(current);
+    if (target && !isRunning) untrack(() => void putRight.look(target, current!.game.name));
+  });
 
   // --- The mod lists as documents (lib/workbench/modlists.ts): a dot while there are changes, Save, the question at closing
   const modLists = new ModLists({

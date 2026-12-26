@@ -568,13 +568,28 @@ impl Described {
         self.other_folders.iter().find(|(start, _)| name.starts_with(start))
     }
 
+    /// The folder that the files in `name` belong in, when that is one of its name (`Scripts` with compiled scripts: the
+    /// game's `System\Scripts`).
+    fn folder_of_its_kind(&self, root: &Path, name: &str) -> Option<&String> {
+        let named = |place: &&String| {
+            place.rsplit_once('\\').is_some_and(|(_, last)| last.eq_ignore_ascii_case(name))
+                && !place.eq_ignore_ascii_case(name)
+        };
+        let here = names(&root.join(name)).ok()?;
+        here.iter().filter(|(_, dir)| !dir).filter_map(|(file, _)| self.loose_place(file)).find(named)
+    }
+
     /// Whether `dir`, a folder the game doesn't know, holds files that go into its other folders, and isn't a tool's.
     fn has_known_files(&self, dir: &Path) -> bool {
         let known = |name: &String| {
             self.loose_place(name).is_some_and(|place| self.other_folders.iter().any(|(_, folder)| folder == place))
         };
         let Ok(files) = files_in(dir) else { return false };
-        files.iter().any(known) && !files.iter().any(|f| f.to_ascii_lowercase().ends_with(".exe"))
+        let name = dir.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        // (what the mod's scripts were made from, for those who want to change them)
+        let sources =
+            ["source", "sources", "src"].iter().any(|end| name.split([' ', '_', '-']).next_back() == Some(end));
+        !sources && files.iter().any(known) && !files.iter().any(|f| f.to_ascii_lowercase().ends_with(".exe"))
     }
 
     /// Where a mod's files start in `dir`: there, or in the one folder it holds, and on inwards. None: nowhere.
@@ -676,6 +691,10 @@ impl Described {
             std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
         }
         for (name, dir) in names(root)? {
+            if let Some(place) = self.folder_of_its_kind(root, &name).filter(|_| dir) {
+                merge_into(&root.join(&name), &root.join(place))?;
+                continue;
+            }
             let Some((_, place)) =
                 self.other_place(&name).filter(|_| dir && !self.folders.iter().any(|f| f.eq_ignore_ascii_case(&name)))
             else {
@@ -751,6 +770,10 @@ impl GamePlugin for Described {
     fn make(&self, game: &Path, files: &[ModFile], _: &Path, _: Progress) -> Result<Making> {
         let made = self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)).into_iter().collect();
         Ok(Making { made, ..Making::default() })
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.loose_place(name).is_some()
     }
 
     fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {

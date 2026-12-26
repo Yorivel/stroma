@@ -42,6 +42,7 @@ pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
+pub mod put_right;
 pub mod saved_order;
 pub mod tools;
 pub mod undo;

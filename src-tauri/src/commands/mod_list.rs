@@ -714,6 +714,43 @@ fn change_files(
     })
 }
 
+/// The mods whose files lie where the game doesn't look though Stroma knows their place now (`library/put_right.rs`):
+/// the interface offers to put them right.
+#[tauri::command(async)]
+pub fn misplaced_mods(state: State, game: String) -> Answer<Vec<String>> {
+    let game = answer(state.game(&game))?;
+    let apps = state.steam_apps(false);
+    answer(game.setup.misplaced(judge(&apps, &game)))
+}
+
+/// What [`put_mods_right`] did.
+#[derive(Serialize)]
+pub struct PutRight {
+    view: GameView,
+    /// Those that lie right now.
+    done: Vec<String>,
+    /// Those that couldn't be moved, with why.
+    failed: Vec<String>,
+}
+
+/// Puts these mods' files where the game looks for them.
+#[tauri::command(async)]
+pub fn put_mods_right(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<PutRight> {
+    let apps = state.steam_apps(false);
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let view = change_files(&state, &game, profile.as_deref(), |g| {
+        for name in names {
+            match g.setup.put_right(&name, judge(&apps, g)) {
+                Ok(true) => done.push(name),
+                Ok(false) => {}
+                Err(e) => failed.push(format!("{name}: {e}")),
+            }
+        }
+        Ok(())
+    })?;
+    Ok(PutRight { view, done, failed })
+}
+
 /// Hides files or folders of a mod from the game, or shows them again (the mod window's eyes).
 #[tauri::command(async)]
 pub fn hide_mod_files(
