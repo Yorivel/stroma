@@ -5,9 +5,12 @@
    * Settings.toml through the core's one list of settings; the file stays the source of truth.
    *
    * The header: the search box (26 px, "Search settings") and below it the "User" tab, a pill as Modern UI draws it
-   * (VS Code shows "User" alone with no folder open; Stroma has nothing else). No table of contents until there are
-   * enough settings to need one (#21): the rows take the whole width, laid out as VS Code's narrow layout (its rows
-   * leave 33 px on the left for the gear).
+   * (VS Code shows "User" alone with no folder open; Stroma has nothing else).
+   * Below, on the left, the table of contents (tocTree.ts, 200 px, a sash beside it; gone below 700 px): a row per
+   * category, the one in view in bold. It follows the scrolling; a click or Up / Down brings a category to the top,
+   * Enter goes on into its settings. Each category has its heading, which stays at the top while its settings scroll.
+   * In a search the headings go, the table keeps the categories with something found and how many, and a click on one
+   * shows only its settings, until the search changes.
    * Each row: "Category: Title" in semibold, the description, the control under it. The row under the pointer gets
    * the row hover colour; a clicked or keyboard-focused row the focused colour, outlined while the list has the focus.
    * Up / Down / Home / End move between rows; Enter puts the focus into the row's control. A change applies at once.
@@ -23,9 +26,8 @@
    * appear in the setting's id, category, title, description or values; `@modified` keeps the settings the file sets
    * and `@id:a,b` the ones with those ids. The count ("1 Setting Found", "No Settings Found") shows left of
    * Clear (codicon clear-all, enabled with text) and Filter (a menu: Modified, Setting ID...). With nothing found, the
-   * page says so, with "Clear Filters" when a filter is part of it. Escape closes the modal even with text typed, as
-   * VS Code 1.150's modal does (checked live); Down goes to the rows, Up from the first row back to it; Ctrl+F puts
-   * the focus in it.
+   * page says so, with "Clear Filters" when a filter is part of it. Escape takes the text out first, then closes the
+   * modal; Down goes to the rows, Up from the first row back to it; Ctrl+F puts the focus in it.
    *
    * Dismissed Notices: VS Code's list widget (settingsWidgets.ts, media/settingsWidgets.css) without its Add button:
    * a 24 px row per dismissed notice, by its title (an id Stroma doesn't know, typed into the file, shows as it is);
@@ -35,6 +37,7 @@
   import { finds } from '#lib/finds.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from '#lib/components/Menu.svelte';
+  import Sash from '#lib/components/Sash.svelte';
   import Select from '#lib/components/Select.svelte';
   import { isMenuKey } from '#lib/contextmenu.svelte.ts';
   import { copyText, reveal } from '#lib/dom.ts';
@@ -42,8 +45,9 @@
   import { navigate } from '#lib/keys.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
+  import { byCategory, groupInView } from '#lib/settings.ts';
   import type { MenuEntry, SettingInfo, SettingValues } from '#lib/types.ts';
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   let {
     list,
@@ -100,7 +104,7 @@
     return [setting.key, setting.category, setting.title, setting.description, ...values].join(' ').toLowerCase();
   }
 
-  const rows = $derived(
+  const found = $derived(
     list.filter(
       (setting) =>
         (!parsed.modified || isModified(setting.key)) &&
@@ -112,10 +116,70 @@
   const count = $derived(
     !searching
       ? ''
-      : rows.length === 0
+      : found.length === 0
         ? 'No Settings Found'
-        : `${rows.length} Setting${rows.length === 1 ? '' : 's'} Found`,
+        : `${found.length} Setting${found.length === 1 ? '' : 's'} Found`,
   );
+
+  // The table of contents beside the settings (settingsEditor2.ts: TOC_MIN_WIDTH, TOC_RESET_WIDTH, EDITOR_MIN_WIDTH).
+  const TOC = { start: 200, min: 100, settings: 500 };
+  let tocWidth = $state(TOC.start);
+  let pageWidth = $state(0);
+  const tocMost = $derived(Math.max(TOC.min, pageWidth - TOC.settings));
+  const narrow = $derived(pageWidth > 0 && pageWidth < TOC.start + TOC.settings);
+  const groups = $derived(byCategory(found));
+  /** The categories; the active one is the one in view, in a search the only one shown (none: all are). */
+  const toc = new ListState({
+    keys: () => groups.map((g) => g.name),
+    labels: () => groups.map((g) => g.name),
+    reveal: (index) => reveal(tocList, `[data-index="${index}"]`),
+    onmoved: (name) => showGroup(name),
+    onopen: () => {
+      const first = shown.find((g) => g.name === toc.focused)?.settings[0];
+      if (!first) return;
+      rowList.focus(first.key);
+      tree?.focus({ preventScroll: true });
+    },
+  });
+  let tocList = $state<HTMLDivElement>();
+  const shown = $derived(
+    searching && !narrow && toc.focused !== null ? groups.filter((g) => g.name === toc.focused) : groups,
+  );
+  const rows = $derived(shown.flatMap((g) => g.settings));
+
+  /** What scrolls, and where it was put for a category: the table of contents follows only what the user scrolls. */
+  let body = $state<HTMLDivElement>();
+  let putAt = -1;
+  function scrollTo(top: number) {
+    if (!body) return;
+    body.scrollTop = top;
+    putAt = body.scrollTop;
+  }
+  const headings = () => [...(tree?.querySelectorAll<HTMLElement>('.settings-group') ?? [])];
+  /** Where each category starts in what scrolls. */
+  function tops(): number[] {
+    const start = tree?.getBoundingClientRect().top ?? 0;
+    return headings().map((group) => group.getBoundingClientRect().top - start);
+  }
+
+  /** The category was picked in the table of contents: its heading goes to the top; in a search only it shows. */
+  function showGroup(name: string) {
+    scrollTo(searching ? 0 : (tops()[groups.findIndex((g) => g.name === name)] ?? 0));
+  }
+  function scrolled() {
+    if (searching || !body || body.scrollTop === putAt) return;
+    putAt = -1;
+    const at = groupInView(tops(), body.scrollTop, body.scrollHeight - body.clientHeight);
+    if (groups[at] && toc.focused !== groups[at].name) toc.focus(groups[at].name);
+  }
+  // (another search starts at the top, with all it found)
+  $effect(() => {
+    void query;
+    untrack(() => {
+      toc.focused = searching ? null : (groups[0]?.name ?? null);
+      void tick().then(() => scrollTo(0));
+    });
+  });
 
   /** The selected row of the Dismissed Notices list (VS Code's list widget selection): its id. */
   let selectedNotice = $state<string | null>(null);
@@ -220,6 +284,7 @@
 
 <div
   class="settings-editor"
+  bind:clientWidth={pageWidth}
   {@attach finds(() => {
     searchBox?.focus();
     searchBox?.select();
@@ -263,131 +328,199 @@
     </div>
   </div>
 
-  <div class="settings-body" {@attach scrollbar()}>
-    {#if searching && !rows.length}
-      <div class="no-results-message">
-        No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>
-            Clear Filters
-          </button>{/if}
+  <div class="settings-halves">
+    {#if !narrow && groups.length}
+      <div class="settings-toc-container" style:width="{Math.min(tocWidth, tocMost)}px">
+        <div
+          class="settings-toc"
+          role="tree"
+          aria-label="Settings Table of Contents"
+          aria-activedescendant={toc.focused === null
+            ? undefined
+            : `settings-toc-${groups.findIndex((g) => g.name === toc.focused)}`}
+          tabindex="0"
+          bind:this={tocList}
+          onkeydown={(e) => toc.keydown(e)}
+          {@attach scrollbar()}
+        >
+          {#each groups as group, i (group.name)}
+            <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
+            <div
+              id="settings-toc-{i}"
+              class={['settings-toc-entry', { selected: toc.focused === group.name }]}
+              role="treeitem"
+              tabindex="-1"
+              aria-selected={toc.focused === group.name}
+              data-index={i}
+              onpointerdown={(e) => {
+                e.preventDefault();
+                tocList?.focus({ preventScroll: true });
+              }}
+              onclick={() => {
+                toc.focus(group.name);
+                showGroup(group.name);
+              }}
+            >
+              <span class="settings-toc-label">{group.name}</span>{#if searching}<span class="settings-toc-count">
+                  ({group.settings.length})
+                </span>{/if}
+            </div>
+          {/each}
+        </div>
+        <div class="split-sash">
+          <Sash
+            bind:size={tocWidth}
+            min={TOC.min}
+            max={tocMost}
+            defaultSize={TOC.start}
+            label="table of contents"
+            grip={false}
+          />
+        </div>
       </div>
     {/if}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      class="settings-tree"
-      role="tree"
-      aria-label="Settings"
-      aria-activedescendant={rowList.focused === null ? undefined : `setting-${rowList.focused}`}
-      tabindex="0"
-      bind:this={tree}
-      onkeydown={treeKeydown}
-      onfocus={() => (rowList.focused ??= rows[0]?.key ?? null)}
-    >
-      {#each rows as setting (setting.key)}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div
-          id="setting-{setting.key}"
-          class={['setting-item', { focused: rowList.focused === setting.key }]}
-          data-key={setting.key}
-          role="treeitem"
-          aria-selected={rowList.focused === setting.key}
-          tabindex="-1"
-          onpointerdown={(e) => {
-            rowList.focused = setting.key; // (not scrolled: a press mustn't move the row away under the pointer)
-            // (a press on the row itself, not its control: the list takes the focus, as VS Code's tree does)
-            if (!(e.target as Element).closest('.setting-control')) {
-              e.preventDefault();
-              tree?.focus({ preventScroll: true });
-            }
-          }}
-          oncontextmenu={(e) => {
-            e.preventDefault();
-            menu = { key: setting.key, x: e.clientX, y: e.clientY, atPointer: true };
-          }}
-        >
-          <div
-            class={[
-              'setting-item-contents',
-              { 'is-configured': isModified(setting.key), bool: setting.kind.type === 'bool' },
-            ]}
-          >
-            <div class="setting-item-modified-indicator"></div>
-            <button
-              class={['setting-toolbar icon-button codicon codicon-gear', { active: menu?.key === setting.key }]}
-              tabindex="-1"
-              aria-label="More Actions... (Shift+F9)"
-              {@attach hover({ text: 'More Actions... (Shift+F9)' })}
-              {@attach menuButton(() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key)))}
-            ></button>
-            <div class="setting-item-title">
-              <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label">
-                {setting.title}
-              </span>
-            </div>
-            {#if setting.kind.type === 'bool'}
-              <!-- (VS Code's boolean row: the checkbox before the description, which toggles it too) -->
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="setting-item-value-description" onclick={() => onchange(setting.key, !values[setting.key])}>
-                <span
-                  class="monaco-checkbox setting-value-checkbox setting-control"
-                  role="checkbox"
-                  tabindex="-1"
-                  aria-checked={values[setting.key] === true}
-                  aria-label={setting.key}
-                >
-                  <span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span>
-                </span>
-                <div class="setting-item-description">{setting.description}</div>
-              </div>
-            {:else}
-              <div class="setting-item-description">{setting.description}</div>
+    <div class={['settings-body', { narrow }]} bind:this={body} onscroll={scrolled} {@attach scrollbar()}>
+      {#if searching && !rows.length}
+        <div class="no-results-message">
+          No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>
+              Clear Filters
+            </button>{/if}
+        </div>
+      {/if}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="settings-tree"
+        role="tree"
+        aria-label="Settings"
+        aria-activedescendant={rowList.focused === null ? undefined : `setting-${rowList.focused}`}
+        tabindex="0"
+        bind:this={tree}
+        onkeydown={treeKeydown}
+        onfocus={() => (rowList.focused ??= rows[0]?.key ?? null)}
+      >
+        {#each shown as group (group.name)}
+          <div class="settings-group" role="group" aria-label={group.name}>
+            {#if !searching}
+              <div class="settings-group-title" aria-hidden="true">{group.name}</div>
             {/if}
-            <div class="setting-item-value">
-              {#if setting.kind.type === 'choice'}
-                <div class="setting-control">
-                  <Select
-                    label={setting.key}
-                    options={setting.kind.choices}
-                    value={String(values[setting.key])}
-                    defaultValue={String(defaults[setting.key])}
-                    onchange={(value) => onchange(setting.key, value)}
-                  />
-                </div>
-              {:else if setting.kind.type === 'notices'}
-                <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-                <div class="setting-control setting-list-widget" role="list" onkeydown={noticesKeydown}>
-                  {#each values['dismissed-notices'] as id, i (i)}
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <div
-                      class={['setting-list-row', { selected: selectedNotice === id }]}
-                      role="listitem"
-                      tabindex="-1"
-                      onpointerdown={(e) => {
-                        selectedNotice = id;
-                        e.currentTarget.focus();
-                        e.preventDefault();
-                      }}
+            {#each group.settings as setting (setting.key)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <div
+                id="setting-{setting.key}"
+                class={['setting-item', { focused: rowList.focused === setting.key }]}
+                data-key={setting.key}
+                role="treeitem"
+                aria-selected={rowList.focused === setting.key}
+                tabindex="-1"
+                onpointerdown={(e) => {
+                  rowList.focused = setting.key; // (not scrolled: a press mustn't move the row away under the pointer)
+                  // (a press on the row itself, not its control: the list takes the focus, as VS Code's tree does)
+                  if (!(e.target as Element).closest('.setting-control')) {
+                    e.preventDefault();
+                    tree?.focus({ preventScroll: true });
+                  }
+                }}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  menu = { key: setting.key, x: e.clientX, y: e.clientY, atPointer: true };
+                }}
+              >
+                <div
+                  class={[
+                    'setting-item-contents',
+                    { 'is-configured': isModified(setting.key), bool: setting.kind.type === 'bool' },
+                  ]}
+                >
+                  <div class="setting-item-modified-indicator"></div>
+                  <button
+                    class={['setting-toolbar icon-button codicon codicon-gear', { active: menu?.key === setting.key }]}
+                    tabindex="-1"
+                    aria-label="More Actions... (Shift+F9)"
+                    {@attach hover({ text: 'More Actions... (Shift+F9)' })}
+                    {@attach menuButton(() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key)))}
+                  ></button>
+                  <div class="setting-item-title">
+                    <span class="setting-item-category">{`${setting.category}: `}</span><span
+                      class="setting-item-label"
                     >
-                      <div class="setting-list-value">{noticeTitle(setting, id)}</div>
-                      <div class="setting-list-actions">
-                        <button
-                          class="action-label codicon codicon-close"
-                          tabindex="-1"
-                          aria-label="Show Again"
-                          {@attach hover({ text: 'Show Again' })}
-                          onpointerdown={(e) => e.stopPropagation()}
-                          onclick={() => showAgain(id)}
-                        ></button>
-                      </div>
+                      {setting.title}
+                    </span>
+                  </div>
+                  {#if setting.kind.type === 'bool'}
+                    <!-- (VS Code's boolean row: the checkbox before the description, which toggles it too) -->
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <div
+                      class="setting-item-value-description"
+                      onclick={() => onchange(setting.key, !values[setting.key])}
+                    >
+                      <span
+                        class="monaco-checkbox setting-value-checkbox setting-control"
+                        role="checkbox"
+                        tabindex="-1"
+                        aria-checked={values[setting.key] === true}
+                        aria-label={setting.key}
+                      >
+                        <span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span>
+                      </span>
+                      <div class="setting-item-description">{setting.description}</div>
                     </div>
                   {:else}
-                    <div class="setting-list-empty">No notices dismissed.</div>
-                  {/each}
+                    <div class="setting-item-description">{setting.description}</div>
+                  {/if}
+                  <div class="setting-item-value">
+                    {#if setting.kind.type === 'choice'}
+                      <div class="setting-control">
+                        <Select
+                          label={setting.key}
+                          options={setting.kind.choices}
+                          value={String(values[setting.key])}
+                          defaultValue={String(defaults[setting.key])}
+                          onchange={(value) => onchange(setting.key, value)}
+                        />
+                      </div>
+                    {:else if setting.kind.type === 'notices'}
+                      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+                      <div
+                        class="setting-control setting-list-widget"
+                        role={values['dismissed-notices'].length ? 'list' : 'note'}
+                        onkeydown={noticesKeydown}
+                      >
+                        {#each values['dismissed-notices'] as id, i (i)}
+                          <!-- svelte-ignore a11y_click_events_have_key_events -->
+                          <div
+                            class={['setting-list-row', { selected: selectedNotice === id }]}
+                            role="listitem"
+                            tabindex="-1"
+                            onpointerdown={(e) => {
+                              selectedNotice = id;
+                              e.currentTarget.focus();
+                              e.preventDefault();
+                            }}
+                          >
+                            <div class="setting-list-value">{noticeTitle(setting, id)}</div>
+                            <div class="setting-list-actions">
+                              <button
+                                class="action-label codicon codicon-close"
+                                tabindex="-1"
+                                aria-label="Show Again"
+                                {@attach hover({ text: 'Show Again' })}
+                                onpointerdown={(e) => e.stopPropagation()}
+                                onclick={() => showAgain(id)}
+                              ></button>
+                            </div>
+                          </div>
+                        {:else}
+                          <div class="setting-list-empty">No notices dismissed.</div>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
                 </div>
-              {/if}
-            </div>
+              </div>
+            {/each}
           </div>
-        </div>
-      {/each}
+        {/each}
+      </div>
     </div>
   </div>
 </div>
@@ -486,7 +619,7 @@
   }
   /* "No Settings Found" (settingsEditor2.css:162-170, 207): 20 px down, 24 px in, the editor's text colour. */
   .no-results-message {
-    margin-top: 20px;
+    margin-top: 6px;
     padding: 0 24px;
     line-height: 18.2px;
     color: var(--editor-fg);
@@ -502,16 +635,88 @@
     height: 24px; /* (VS Code's action bar row: 24 px, the pill 22) */
     margin-top: 10px;
   }
-  /* The rows (settingsEditor2.css:172, 395-470): 14 px under the header; VS Code's narrow layout without the table
-     of contents (33 px left, 24 px right), each row 12 px 14 px 18 px inside, 6 px corners (Modern UI). */
-  .settings-body {
+  /* The table of contents and the settings, 14 px under the header (measured live in 1.150). */
+  .settings-halves {
     flex: 1;
     min-height: 0;
     position: relative;
+    display: flex;
+    margin-top: 14px;
+  }
+  /* (its rows 22 px, 24 px in, the text 30 px further: VS Code's tree leaves room for a fold mark there) */
+  .settings-toc-container {
+    flex: none;
+    position: relative;
+  }
+  .settings-toc {
+    height: 100%;
+    margin-left: 24px;
+    overflow: hidden auto;
+    outline: none;
+  }
+  .settings-toc-entry {
+    height: 22px;
+    line-height: 22px;
+    padding-left: 30px;
+    border-radius: var(--radius-s);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .settings-toc-entry:hover {
+    /* (settings.settingsHeaderHoverForeground: the headings' colour at 70 %) */
+    color: color-mix(in srgb, var(--settings-header-fg) 70%, transparent);
+  }
+  .settings-toc-entry.selected {
+    font-weight: bold;
+    color: var(--settings-header-fg);
+  }
+  .settings-toc:focus-visible .settings-toc-entry.selected,
+  .settings-toc:focus .settings-toc-entry.selected {
+    outline: 1px solid var(--focus);
+    outline-offset: -1px;
+  }
+  .settings-toc-count {
+    margin-left: 3px;
+    opacity: 0.8;
+  }
+  .split-sash {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -2px;
+    z-index: 2;
+    display: flex;
+  }
+  /* The rows (settingsEditor2.css:172, 395-470): 24 px at the sides, 33 px on the left without the table of contents
+     (room for the gear); each row 12 px 14 px 18 px inside, 6 px corners (Modern UI). */
+  .settings-body {
+    flex: 1;
+    min-width: 0;
+    position: relative;
     overflow: hidden auto; /* (the list scrolls here, under the header: not the editor, which a focus would move) */
   }
-  .settings-tree {
-    margin-top: 14px; /* (VS Code's split view's: "No Settings Found" is 20 px under the header, not 34) */
+  /* A category's heading: 42 px, 26 px semibold; it stays at the top while its settings scroll (VS Code's sticky
+     scroll), in the page's own colour. */
+  .settings-group-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-sizing: border-box;
+    height: 42px;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 10px 34px 10px 39px;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 18.2px;
+    color: var(--settings-header-fg);
+    background: var(--editor-bg);
+    cursor: default;
+  }
+  .narrow .settings-group-title {
+    padding-left: 48px;
   }
   .settings-tree:focus {
     outline: none;
@@ -520,9 +725,13 @@
     max-width: 1400px;
     margin: auto;
     box-sizing: border-box;
-    padding: 0 24px 0 33px;
+    padding: 0 24px;
+    scroll-margin-top: 42px; /* (its heading lies over the first of what scrolls) */
     line-height: 1.4em;
     cursor: default;
+  }
+  .narrow .setting-item {
+    padding-left: 33px;
   }
   .setting-item-contents {
     position: relative;

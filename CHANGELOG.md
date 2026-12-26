@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings has a table of contents, as VS Code's (#35): the categories on the left, a click brings one to the top, and it follows as you scroll. Each category has its heading. In a search it shows how many settings each has, and a click shows only those
+
 ### Fixed
 
 - Many more Crimson Desert mods that add items, outfits, characters and loot work (#98): Frenoa, Venus Carmine, White Pearl Outfit, Virtuous Treaty, Assassin Katana 1.2, Refinement and Pack Leader now add all they bring, Useful Loot all but 40 of its drops, which name conditions the game no longer has. Mods that change cooldowns work too. What Stroma can't place is still left out and named, never guessed

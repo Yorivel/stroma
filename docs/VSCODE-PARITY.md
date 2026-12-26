@@ -977,8 +977,20 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   pills: `2px 8px`, 13px semibold, 4px corners, the checked one in `modernTab.activeBackground`, no line under the row.
   With no folder open VS Code shows "User" alone; Stroma has nothing else. Its "Backup and Sync Settings" button has
   no counterpart (no settings sync).
-- Rows (`settingsEditor2.css:395-470`, `roundedCorners.css:185`): no table of contents yet (#21: until there are
-  enough settings), so VS Code's narrow layout: 33px left (room for the gear), 24px right; inside `12px 14px 18px`,
+- Table of contents (#35; `tocTree.ts`, `settingsEditor2.ts`; measured live 2026-12-26 in the sandbox, in Stroma the same
+  to the pixel): 14px under the header, 200px wide with a sash (100px up to what leaves the settings 500; a double-click
+  puts it back), gone when the page is narrower than 700px. Rows 22px, 24px in, the text at 54px; hover
+  `settings.settingsHeaderHoverForeground` (the headings' colour at 70%), the one in view bold in the headings' colour,
+  outlined while the list has the focus. A click or Up / Down brings the category's heading to the top, Enter goes on into its
+  settings. Headings: 42px, 26px semibold, `10px 10px 10px 15px` inside the rows' 24px; the current one stays at the top.
+  In a search the headings go, the list keeps what has matches with "(6)" behind it, nothing chosen; a click shows only
+  that category until the text changes; cleared, all is back at the top.
+  Different in Stroma: one level, so no fold marks (their room stays; "Workbench › Notifications" is in Workbench). At the
+  very end of the page the last category is marked, and one that was clicked but can't reach the top stays marked until the
+  page is scrolled: Stroma's are short, VS Code's last one fills many screens. Enter goes to the first setting, not to
+  the heading, which can't be chosen here. Dragging the window narrower doesn't shrink the list with it.
+- Rows (`settingsEditor2.css:395-470`, `roundedCorners.css:185`): 24px at the sides; without the table of contents 33px
+  left (room for the gear), 24px right; inside `12px 14px 18px`,
   6px corners; "Category: " semibold at 90% and the title semibold in `settings.headerForeground`; the title is
   `inline-block`, so its line box puts the description 4px lower than its own height would; description at 90%, -1px
   margin; the control 9px under it. Hover `settings.rowHoverBackground`, focused `settings.focusedRowBackground` with a

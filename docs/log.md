@@ -10,9 +10,17 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
 - **#83, unreleased:** Mods Outside Stroma gets the mods ready before the folder DLL goes in (`game_list.rs`, `set_outside`).
 - **#98, unreleased:** most of Crimson Desert's item mods add their items now (`tables/record.rs`, `tables/info.rs`); what is left is in the issue.
+- **#35, unreleased:** the Settings page's table of contents.
 - **Next:** open issues that need no decision, then 0.58.0 (`/code-review` first; close #83 with it).
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-26, #35
+
+- VS Code measured live in the sandbox first; the numbers and what differs are in `docs/VSCODE-PARITY.md`.
+- **TESTED** live on test data: every category by click, Up / Down and Enter, following the scrolling, a search with counts and a click in it, nothing
+  found, Escape, the sash and its double-click, a narrow window, all four themes, the ux-pass checker.
+- **Not tried:** with a screen reader.
 
 ## 2026-12-26, #98
 
