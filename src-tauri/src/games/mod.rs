@@ -504,6 +504,22 @@ impl ManagedGame {
         works.push((self.clone(), work));
     }
 
+    /// Gets the default profile's mods ready before the folder DLL goes into the game's `folder` (#83): it would play what an
+    /// earlier time left there, or nothing when the game was updated since.
+    pub fn make_index_ready(&self, folder: &Path) {
+        let _one_at_a_time = lock(&INDEX_WORK);
+        let ready = self.setup.existing_profile(&self.file.profile).and_then(|profile| {
+            let (now, _) = self.setup.load_order(&profile)?;
+            let order = self.setup.saved_beside(&profile, &now).unwrap_or(now);
+            let dir = self.setup.profile_dir(&profile);
+            crate::folder_dll::make_ready(&self.setup, &order, &dir, folder, self.plugin(), &|_, _| Ok(()));
+            Ok(())
+        });
+        if let Err(e) = ready {
+            log::warn!("{}: the default profile's mod list can't be read: {e}", self.name);
+        }
+    }
+
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).
     fn describe(&self, data: &UserData, steam: Option<&Steam>, this_pc: &mut ThisPc, apps: &[SteamApp]) -> Game {
         let app = match self.file.store {
@@ -979,6 +995,27 @@ pub(crate) mod tests {
             "its own first"
         );
         assert_eq!(game.page_of("Other", &ModInfo::default()), None);
+    }
+
+    #[test]
+    fn the_mods_are_ready_before_the_folder_dll_goes_in() {
+        let (tmp, data, library) = setup();
+        let app = steam_app(&tmp, 20900, "The Witcher");
+        crate::testing::files(&app.folder, &[("System\\witcher.exe", ""), ("Data\\a.txt", "the game's")]);
+        add_steam_game_to(&data, &library, std::slice::from_ref(&app), 20900).unwrap();
+        let name = std::fs::read_dir(&library.dir).unwrap().flatten().find(|e| e.path().join(GAME_FILE).is_file());
+        let mut game = ManagedGame::open(&data, &id(&library, &name.unwrap().file_name().to_string_lossy())).unwrap();
+        let index = game.setup.generated_dir().join(crate::session::INDEX);
+        // (left by an earlier time the switch was on)
+        crate::testing::files(&game.setup.generated_dir(), &[(crate::session::INDEX, "an old one")]);
+        crate::testing::files(&game.setup.mods_dir(), &[("New\\Data\\new.txt", "")]);
+        game.make_index_ready(&app.folder);
+        assert!(!crate::folder_dll::is_set_up(&game.setup), "nothing in the game's folder yet");
+        assert_ne!(std::fs::read(&index).unwrap(), b"an old one", "made from the mods as they are now");
+        assert_eq!(stroma_vfs::made::changed(&index, &app.folder), None, "and for the game as it is now");
+        game.set_outside(true).unwrap();
+        crate::folder_dll::follow(&data, &game, Some(&app.folder)).unwrap();
+        assert!(crate::folder_dll::is_set_up(&game.setup) && !crate::folder_dll::outdated(&game.setup));
     }
 
     #[test]

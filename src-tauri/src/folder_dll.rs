@@ -398,9 +398,7 @@ pub fn arguments(setup: &GameSetup) -> Vec<String> {
     kept.lines().map(str::to_owned).collect()
 }
 
-/// Gets the default profile's mods (`order`) ready in the note's index, when the game has a folder DLL; a mod list that
-/// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list. `progress` may
-/// stop it: the index stays as it was then.
+/// [`make_ready`] when the game has a folder DLL.
 pub fn keep_current(
     setup: &GameSetup,
     order: &crate::library::load_order::LoadOrder,
@@ -408,9 +406,24 @@ pub fn keep_current(
     plugin: Option<&dyn GamePlugin>,
     progress: stroma_game_api::Progress,
 ) {
-    let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
+    if let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) {
+        make_ready(setup, order, profile, &record.game, plugin, progress);
+    }
+}
+
+/// Gets the default profile's mods (`order`) ready in the note's index for the game in `folder`; a mod list that can't
+/// be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list. `progress` may stop
+/// it: the index stays as it was then.
+pub fn make_ready(
+    setup: &GameSetup,
+    order: &crate::library::load_order::LoadOrder,
+    profile: &Path,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+    progress: stroma_game_api::Progress,
+) {
     let index = crate::session::INDEX;
-    let ready = crate::session::prepare(setup, order, profile, &record.game, plugin, index, progress);
+    let ready = crate::session::prepare(setup, order, profile, folder, plugin, index, progress);
     if let Ok(ready) = &ready {
         keep_arguments(setup, &ready.arguments);
     }

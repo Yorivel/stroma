@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Mods Outside Stroma gets your mods ready before it switches on (#83). Until now a game started from Steam right after could run without its mods, or with an older list of them. A launch or Play Vanilla begun meanwhile waits until it is done
+
 ## [0.57.0] - 2026-12-26
 
 ### Added

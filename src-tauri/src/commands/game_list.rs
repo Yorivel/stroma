@@ -96,8 +96,8 @@ pub async fn add_game(
 /// Mods Outside Stroma (#75): whether a start of `game` outside Stroma plays its mods. Its folder DLL goes in (its
 /// default profile's mods made ready for it) or comes out at once; refused while the game runs. The game as it is now.
 #[tauri::command]
-pub async fn set_mods_outside(state: State<'_>, game: String, on: bool) -> Answer<Game> {
-    set_outside(&state, &game, on).await
+pub async fn set_mods_outside(app: tauri::AppHandle, state: State<'_>, game: String, on: bool) -> Answer<Game> {
+    set_outside(&app, &state, &game, on).await
 }
 
 /// What a game's mods need in its Launch Options in Steam, to put in there by hand (`steam_options.rs`).
@@ -146,20 +146,36 @@ pub async fn set_steam_options(app: tauri::AppHandle, state: State<'_>, game: St
     answer(changed.await.map_err(|e| e.to_string())?)
 }
 
-async fn set_outside(state: &AppState, game: &str, on: bool) -> Answer<Game> {
-    if crate::running::is_running(game) {
-        return Err(Error::refused("Game", game, "it is running: switch this once it has closed").to_string());
-    }
+async fn set_outside(handle: &tauri::AppHandle, state: &AppState, game: &str, on: bool) -> Answer<Game> {
+    const TASK: &str = "mods-outside";
     let data = answer(state.user_data())?.clone();
-    let mut managed = answer(ManagedGame::open(&data, game))?;
+    let managed = answer(ManagedGame::open(&data, game))?;
     answer(state.hold(&data, &managed))?;
     let app = answer(installed(state, &managed, false))?;
-    answer(managed.set_outside(on))?;
+    let id = managed.id.to_string();
     let apps = state.steam_apps(false);
+    let handle = handle.clone();
     let changed = tauri::async_runtime::spawn_blocking(move || -> Result<Game> {
+        // (a launch or Play Vanilla begun meanwhile waits: the note is theirs then)
+        let _alone = alone(&id);
+        let mut managed = ManagedGame::open(&data, &id)?; // (as the change waited for left it)
+        if let Some(busy) = crate::running::busy(&id, &managed.name) {
+            return Err(Error::refused(
+                "Game",
+                managed.name.as_str(),
+                format!("{busy}: switch this once it has closed"),
+            ));
+        }
+        // (the mods first: with the DLL in before them, a start would play what an earlier time left there, #83)
+        if on && managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll).is_some() {
+            crate::progress::report(&handle, TASK, "Preparing Mods", Some(managed.name.to_string()));
+            managed.make_index_ready(&app.folder);
+            crate::progress::done(&handle, TASK);
+        }
+        managed.set_outside(on)?;
         crate::folder_dll::follow(&data, &managed, Some(&app.folder))?;
         if on {
-            managed.keep_index_current(); // (the default profile's mods, ready for the next start)
+            managed.keep_index_current(); // (for what changed in the profile meanwhile)
         }
         managed.summary(&data, &apps)
     });

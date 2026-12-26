@@ -355,7 +355,14 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
     if let Some(ended) = answer(crate::session::end(&managed.setup))? {
         log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
-    answer(crate::folder_dll::take_out(&managed.setup))?;
+    let taken_out = tauri::async_runtime::spawn_blocking({
+        let managed = managed.clone();
+        move || {
+            let _alone = alone(&managed.id.to_string()); // (Mods Outside Stroma being switched puts it in)
+            crate::folder_dll::take_out(&managed.setup)
+        }
+    });
+    answer(taken_out.await.map_err(|e| e.to_string())?)?;
     if managed.is_through_steam() {
         answer(crate::steam_start::vanilla_next(&managed.setup))?; // (Steam may start it through Stroma)
     }
