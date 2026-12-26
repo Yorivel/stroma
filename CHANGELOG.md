@@ -14,6 +14,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - A mod whose files are put together from several folders keeps every readme; one of the same name was lost
 - Skyrim: what LOOT or the game changes in the plugin list is taken over also when Stroma was closed meanwhile
+- A download that was paused, or cut off when Stroma or the PC went down, is there again at the next start: **Resume** goes on from where it stopped, **Cancel** deletes what came of it
+- **Mark as Tool** with **Nowhere** gives the mod its files back as its archive has them, when they had been put in order for the game
 - An import from another mod manager that was stopped says how many of the mods copied so far need fixing
 - Screen readers: the tabs are read as a list of tabs, a list's column names as its header row, and the status bar no longer as an announcement
 

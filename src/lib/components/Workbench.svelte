@@ -2092,14 +2092,19 @@
       }),
     ),
   );
-  // (what a game or a tool changed while Stroma was closed)
+  /** What an earlier run left is looked for once, as soon as the games are read: what a game or a tool changed in its
+   *  plugin list while Stroma was closed, and downloads that were cut off. */
+  let lookedBack = false;
   $effect(() => {
+    if (lookedBack || !games.length) return;
+    lookedBack = true;
     void untrack(() => call<[string, RunPlugins][]>('plugins_left')).then(async (left) => {
       for (const [game, plugins] of left ?? []) {
         const name = games.find((g) => g.id === game)?.name ?? game;
         await takeOverPlugins(game, `While Stroma was closed, ${name} or a tool`, plugins);
       }
     });
+    void untrack(() => downloads.showLeft(games));
   });
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */

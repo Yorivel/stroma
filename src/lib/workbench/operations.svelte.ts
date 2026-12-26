@@ -193,6 +193,13 @@ export class Operations {
     }
   }
 
+  /** One that an earlier run of Stroma left, `detail` of it done: paused, as if it had been here. */
+  left(o: OperationOptions, detail: string, progress: number | null) {
+    if (this.find(o.id)) return;
+    this.all = [...this.all, { id: o.id, title: o.title, detail, progress, paused: true, about: o.about }];
+    this.#paused(o);
+  }
+
   #stop(step: OperationOptions) {
     this.#stopping.add(step.id);
     step.cancel?.();

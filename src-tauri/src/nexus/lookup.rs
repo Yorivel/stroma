@@ -163,11 +163,20 @@ pub fn offline(archive: &Path) -> Option<Found> {
     }
 }
 
-/// The text of an archive's notes: MO2's `<archive>.meta`, which Stroma writes too.
-fn notes_of(archive: &Path) -> Option<String> {
+/// Where an archive's notes are: MO2's `<archive>.meta`, which Stroma writes too.
+pub fn notes_file(archive: &Path) -> std::path::PathBuf {
     let mut path = archive.as_os_str().to_owned();
     path.push(".meta");
-    std::fs::read_to_string(path).ok()
+    path.into()
+}
+
+fn notes_of(archive: &Path) -> Option<String> {
+    std::fs::read_to_string(notes_file(archive)).ok()
+}
+
+/// What an archive's notes have for `key`.
+pub fn noted_of(archive: &Path, key: &str) -> Option<String> {
+    noted(&notes_of(archive)?, key)
 }
 
 /// What `notes` have for `key`.
@@ -187,7 +196,7 @@ pub fn for_another_game(archive: &Path, domain: &str) -> Option<String> {
         ("enderalse", "enderalspecialedition"),
         ("falloutnv", "newvegas"),
     ];
-    let named = noted(&notes_of(archive)?, "gameName")?.to_ascii_lowercase();
+    let named = noted_of(archive, "gameName")?.to_ascii_lowercase();
     let game = SHORT.iter().find(|(short, _)| *short == named).map_or(named, |(_, nexus)| (*nexus).to_owned());
     (!game.eq_ignore_ascii_case(domain)).then_some(game)
 }
