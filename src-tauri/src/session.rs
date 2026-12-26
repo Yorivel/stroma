@@ -27,6 +27,7 @@ use crate::files::{self, name_key, same_name, Document};
 use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
+use crate::library::rules::{Rule, Rules};
 use crate::library::GameSetup;
 
 /// The session's record in `Generated\`.
@@ -142,7 +143,7 @@ pub fn prepare(
     progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
     let mut layers = layers(setup, &order);
-    let mut index = compile_layers(setup, &layers, folder, plugin)?;
+    let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, notes } = match plugin {
@@ -183,7 +184,7 @@ pub fn prepare(
         layers.push(over);
     }
     if !made.is_empty() || !unready.is_empty() {
-        index = compile_layers(setup, &layers, folder, plugin)?;
+        index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     }
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
@@ -237,21 +238,42 @@ pub fn compile(
 ) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
     let (order, _) = setup.without_broken(order, crate::library::check::Judge { plugin, game: Some(folder) });
     let layers = layers(setup, &order);
-    let index = index_of(&layers, folder, plugin)?;
+    let index = index_of(&layers, &order.rules, folder, plugin)?;
     Ok((index, layers))
 }
 
-/// The index of `layers` over the game in `folder`; where `plugin` says that only a file's name counts, with one mod's
-/// copies of each name.
-fn index_of(layers: &[Layer], folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Index> {
+/// The index of `layers` over the game in `folder`, with `rules` in it (not where the plugin merges the mods' files: all of
+/// them count there); where `plugin` says that only a file's name counts, with one mod's copies of each name.
+fn index_of(layers: &[Layer], rules: &[Rule], folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Index> {
     let mut index = Index::compile(folder, layers).map_err(io("read the mods for", folder))?;
+    let mods = &mods_of(layers);
+    let rules = rules_over(rules, layers, mods);
+    let order = |copies: &[(usize, &str)]| {
+        let of_mods: Vec<(usize, &str)> = copies.iter().map(|&(layer, path)| (mods[layer], path)).collect();
+        let order = rules.arrange(&of_mods)?;
+        // (a mod's own files and its parts stay together, in their own order)
+        let its = |of: usize| (0..layers.len()).filter(move |&layer| mods[layer] == of);
+        Some(order.into_iter().flat_map(its).collect())
+    };
+    if rules.any_loose() {
+        index.arrange(layers, |path| !plugin.is_some_and(|p| p.shares(path)), &order);
+    }
     if let Some(plugin) = plugin {
-        // (each layer's mod, by the first layer that is of it)
-        let first = |at: usize| layers.iter().position(|l| owner(l) == owner(&layers[at])).unwrap_or(at);
-        let mods: Vec<usize> = (0..layers.len()).map(first).collect();
-        index.one_of_each_name(|path| plugin.by_name(path), |at| mods[at]);
+        index.one_of_each_name(layers, |path| plugin.by_name(path), |at| mods[at], &order);
     }
     Ok(index)
+}
+
+/// Each layer's mod: the first layer that is of it.
+pub fn mods_of(layers: &[Layer]) -> Vec<usize> {
+    let mut first = std::collections::HashMap::new();
+    layers.iter().enumerate().map(|(at, layer)| *first.entry(owner(layer)).or_insert(at)).collect()
+}
+
+/// `rules` over the mods of `layers` ([`mods_of`]). Game Output is no mod: a rule can't hide what the game wrote from it.
+pub fn rules_over(rules: &[Rule], layers: &[Layer], mods: &[usize]) -> Rules {
+    let layer_of = |name: &str| layers.iter().position(|layer| same_name(owner(layer), name));
+    Rules::over(rules, |name| layer_of(name).filter(|_| !same_name(name, OUTPUT)).map(|at| mods[at]))
 }
 
 /// The mod a layer is of.
@@ -259,18 +281,13 @@ pub fn owner(layer: &Layer) -> &str {
     layer.name.split(PART).next().unwrap_or_default()
 }
 
-/// For each of `layers`, the layers of the mods `order` lets its mod win over inside packed files.
+/// For each of `layers`, the layers of the mods `order`'s rules let its mod win over with all its files, or inside packed
+/// files.
 pub fn wins_over(order: &LoadOrder, layers: &[Layer]) -> Vec<Vec<usize>> {
-    let over = |layer: &Layer| {
-        order.entries.iter().find_map(|e| match e {
-            Entry::Mod { name, wins_over, .. } if same_name(name, owner(layer)) => Some(wins_over),
-            _ => None,
-        })
-    };
-    let of = |names: &Vec<String>| {
-        (0..layers.len()).filter(|&l| names.iter().any(|n| same_name(n, owner(&layers[l])))).collect()
-    };
-    layers.iter().map(|layer| over(layer).map_or_default(of)).collect()
+    let mods = mods_of(layers);
+    let rules = rules_over(&order.rules, layers, &mods);
+    let over = |layer: usize| (0..layers.len()).filter(|&l| rules.in_archives(mods[layer], mods[l])).collect();
+    (0..layers.len()).map(over).collect()
 }
 
 /// The mods' files as the plugin gets them: each path of `index` with every layer's copy, and the layers each layer's
@@ -286,15 +303,16 @@ pub fn mod_files<'a>(index: &'a Index, layers: &'a [Layer], over: &'a [Vec<usize
     index.files().map(of).collect()
 }
 
-/// `layers` compiled over the game's `folder`: refused when a path is a file in one place and a
+/// `layers` compiled with `rules` over the game's `folder`: refused when a path is a file in one place and a
 /// folder in another (each logged).
 fn compile_layers(
     setup: &GameSetup,
     layers: &[Layer],
+    rules: &[Rule],
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
 ) -> Result<Index> {
-    let index = index_of(layers, folder, plugin)?;
+    let index = index_of(layers, rules, folder, plugin)?;
     for c in index.clashes() {
         log::warn!(
             "mod list: {} is a file in one place and a folder in another ({:?} / {:?})",

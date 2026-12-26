@@ -39,6 +39,32 @@ pub struct Provided {
     pub over_game: bool,
 }
 
+/// The order several copies come in, by their layers, the lowest first (None: as they are given, by layer): each copy is given
+/// as its layer and its path.
+pub type Order<'a> = &'a dyn Fn(&[(usize, &str)]) -> Option<Vec<usize>>;
+
+impl Provided {
+    /// The layers that have it, the winner last.
+    fn copies(&self) -> impl Iterator<Item = usize> + '_ {
+        self.losers.iter().copied().chain([self.winner])
+    }
+
+    /// Puts its copies in the order the `layers` have in `order`: the last wins now.
+    fn reorder(&mut self, order: &[usize], layers: &[Layer]) {
+        let mut copies: Vec<usize> = self.copies().collect();
+        copies.sort_by_key(|at| order.iter().position(|l| l == at));
+        let Some(winner) = copies.pop() else { return };
+        self.losers = copies;
+        if winner != self.winner {
+            let Layer { dir, target, .. } = &layers[winner];
+            // (its path in the layer: without the folder the layer's files go to)
+            let inside = self.path.split('\\').skip(target.split(['\\', '/']).filter(|part| !part.is_empty()).count());
+            self.source = inside.fold(dir.clone(), |at, part| at.join(part));
+            self.winner = winner;
+        }
+    }
+}
+
 /// An entry of a folder's merged listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Child {
@@ -165,21 +191,50 @@ impl Index {
         self.files.values().filter(|p| !p.losers.is_empty() || !p.named.is_empty())
     }
 
+    /// Puts the copies of each file several layers have in the order `order` gives for them (a layer and its path each, lowest
+    /// first; None: as they are), where `counts` says so for the path. The last wins. `layers`: those of
+    /// [`compile`](Self::compile).
+    pub fn arrange(&mut self, layers: &[Layer], counts: impl Fn(&str) -> bool, order: Order) {
+        for file in self.files.values_mut().filter(|file| !file.losers.is_empty() && counts(&file.path)) {
+            if let Some(order) = order(&file.copies().map(|at| (at, file.path.as_str())).collect::<Vec<_>>()) {
+                file.reorder(&order, layers);
+            }
+        }
+    }
+
     /// For a game that finds files by their names, whatever folder they are in: of the files with one name, only the
     /// copies of the mod that comes last stay (all of them: a mod's own are its author's choice). `counts` says for which
     /// paths that is so, `mod_of` which mod a layer is of (a number of its own for each). Where a copy that goes stood in
-    /// for one of the game's files, the winner's does now: the game's own would come back otherwise.
-    pub fn one_of_each_name(&mut self, counts: impl Fn(&str) -> bool, mod_of: impl Fn(usize) -> usize) {
+    /// for one of the game's files, the winner's does now: the game's own would come back otherwise. `order` as for
+    /// [`arrange`](Self::arrange), for all copies of a name.
+    pub fn one_of_each_name(
+        &mut self,
+        layers: &[Layer],
+        counts: impl Fn(&str) -> bool,
+        mod_of: impl Fn(usize) -> usize,
+        order: Order,
+    ) {
         let mut named: HashMap<Vec<u16>, Vec<Vec<u16>>> = HashMap::new();
         for (key, file) in self.files.iter().filter(|(_, file)| counts(&file.path)) {
             named.entry(name::key(name::split(&file.path).1)).or_default().push(key.clone());
         }
         let mut gone: HashSet<Vec<u16>> = HashSet::new();
         for keys in named.into_values().filter(|keys| keys.len() > 1) {
-            let Some(best) = keys.iter().max_by_key(|&key| (self.files[key].winner, std::cmp::Reverse(key))).cloned()
-            else {
-                continue;
-            };
+            let copies = keys.iter().map(|key| &self.files[key]);
+            let mut copies: Vec<(usize, &str)> =
+                copies.flat_map(|file| file.copies().map(|at| (at, file.path.as_str()))).collect();
+            copies.sort_by_key(|&(at, _)| at);
+            let order = order(&copies);
+            if let Some(order) = &order {
+                for key in &keys {
+                    if let Some(file) = self.files.get_mut(key) {
+                        file.reorder(order, layers);
+                    }
+                }
+            }
+            let place = |at: usize| order.as_ref().map_or(Some(at), |o| o.iter().position(|&l| l == at));
+            let best = keys.iter().max_by_key(|&key| (place(self.files[key].winner), std::cmp::Reverse(key))).cloned();
+            let Some(best) = best else { continue };
             let (winner, source) = (self.files[&best].winner, self.files[&best].source.clone());
             let mut beaten = Vec::new();
             for key in keys {
@@ -410,7 +465,7 @@ pub(crate) mod tests {
         let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "")];
         let compiled = |layers: &[Layer], mod_of: fn(usize) -> usize| {
             let mut index = Index::compile(&root.join("game"), layers).expect("(it compiles)");
-            index.one_of_each_name(|path| path.to_lowercase().starts_with("data\\"), mod_of);
+            index.one_of_each_name(layers, |path| path.to_lowercase().starts_with("data\\"), mod_of, &|_| None);
             index
         };
         let index = compiled(&layers, |at| at);
@@ -435,6 +490,45 @@ pub(crate) mod tests {
         assert_eq!(index.file("Data\\Override\\face.dds").map(|f| f.named.len()), Some(2));
         let index = compiled(&[layers[2].clone(), layers[0].clone()], |_| 0);
         assert!(index.file("Data\\z_c\\face.dds").is_some() && index.file("Data\\Override\\face.dds").is_some());
+    }
+
+    #[test]
+    fn the_copies_come_in_the_order_they_are_given() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["bin\\x.txt"]);
+        files(&root.join("A"), &["x.txt", "y.txt"]);
+        files(&root.join("B"), &["bin\\X.txt", "bin\\y.txt"]);
+        files(&root.join("C"), &["bin\\x.txt"]);
+        let layers = [layer(root, "A", "bin"), layer(root, "B", ""), layer(root, "C", "")];
+        let mut index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
+        index.arrange(&layers, |path| !path.ends_with("y.txt"), &|copies| {
+            assert!(copies.iter().all(|(_, path)| *path == "bin\\x.txt"));
+            Some(vec![1, 2, 0])
+        });
+        let file = index.file("bin\\x.txt").expect("(a mod's)");
+        assert_eq!((file.winner, &file.losers[..]), (0, &[1, 2][..]));
+        assert_eq!(file.source, root.join("A\\x.txt"));
+        assert!(file.over_game);
+        assert_eq!(index.file("bin\\y.txt").expect("(a mod's)").winner, 1, "left as it was");
+    }
+
+    #[test]
+    fn an_order_for_a_name_counts_wherever_its_copies_lie() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["readme.txt"]);
+        files(&root.join("A"), &["one\\face.dds", "both\\face.dds"]);
+        files(&root.join("B"), &["two\\face.dds", "both\\face.dds"]);
+        let layers = [layer(root, "A", ""), layer(root, "B", "")];
+        let mut index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
+        index.one_of_each_name(&layers, |_| true, |at| at, &|copies| {
+            assert_eq!(copies.len(), 4, "all copies of the name at once");
+            Some(vec![1, 0])
+        });
+        let all: Vec<_> = index.files().map(|f| (f.path.as_str(), f.winner, f.source.clone())).collect();
+        let of_a = |path: &str| root.join("A").join(path);
+        assert_eq!(all, [("both\\face.dds", 0, of_a("both\\face.dds")), ("one\\face.dds", 0, of_a("one\\face.dds"))]);
     }
 
     #[test]

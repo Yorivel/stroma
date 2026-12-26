@@ -462,10 +462,10 @@ mod tests {
         let name = |n: &str| FolderName::new(n).unwrap();
         let order = LoadOrder {
             entries: vec![
-                Entry::Mod { name: name("A"), enabled: true, choice: None, wins_over: Vec::new() },
+                Entry::Mod { name: name("A"), enabled: true, choice: None },
                 Entry::Separator { label: "S".into() },
-                Entry::Mod { name: name("Gone"), enabled: false, choice: None, wins_over: Vec::new() },
-                Entry::Mod { name: name("B"), enabled: false, choice: None, wins_over: Vec::new() },
+                Entry::Mod { name: name("Gone"), enabled: false, choice: None },
+                Entry::Mod { name: name("B"), enabled: false, choice: None },
             ],
             ..LoadOrder::default()
         };

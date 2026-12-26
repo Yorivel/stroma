@@ -108,7 +108,7 @@
   import { unmet, unmetText } from '#lib/types.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
-  import { bytes, nameProblem, plural } from '#lib/format.ts';
+  import { bytes, nameLines, nameProblem, plural } from '#lib/format.ts';
   import RenameBox from './RenameBox.svelte';
   import { readDoubleClickTime, slowClick } from '#lib/slowclick.ts';
 
@@ -130,6 +130,7 @@
     ondelete,
     onreveal,
     onconflicts,
+    onrules,
     onupdate,
     onopen,
     output,
@@ -187,6 +188,8 @@
     onreveal: (entry: Entry) => void;
     /** A click on a mod's conflicts flag: the mod in the Conflicts view. */
     onconflicts: (entry: Entry) => void;
+    /** A click on a mod's rules flag: its conflict rules in the Conflicts tab. */
+    onrules: (entry: Entry) => void;
     /** A click on a mod's update flag: the mod is updated. */
     onupdate: (entry: Entry) => void;
     /** A mod's window (null: Game Output's), at a tab. */
@@ -744,6 +747,9 @@
     return `${parts.join('; ')}. Click to see them in Conflicts.`.replace(/^./, (c) => c.toUpperCase());
   }
 
+  /** The rules that name a mod, the first few. */
+  const ruleTip = (rules: string[]) => `${nameLines(rules, 'rule')}\nClick to see them in the Conflicts tab.`;
+
   /** A row's name for a screen reader: what it is and what its flags say, not all its cells. */
   function spoken(row: Row): string {
     const { entry, part } = row;
@@ -755,6 +761,7 @@
       f.update !== undefined && updateText(f.update),
       (f.check || f.broken || f.needs?.length) && checkText(entry),
       f.conflicts && `conflicts: ${plural(f.conflicts.wins, 'file')} won, ${f.conflicts.loses} lost`,
+      f.rules && plural(f.rules.length, 'conflict rule'),
       entry.changes && 'changed by you',
     ];
     return [entry.name, entry.version, ...says].filter(Boolean).join(', ');
@@ -1159,6 +1166,7 @@
         {/if}
         {#if f.check || f.broken || f.needs?.length}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
+        {#if f.rules}{@render flagButton('law', '', 'Conflict Rules', ruleTip(f.rules), () => onrules(entry))}{/if}
         {#if entry.changes}{@render flag(
             'edit',
             '',
@@ -1474,7 +1482,7 @@
   }
   .flags {
     display: grid;
-    grid-template-columns: repeat(5, 20px);
+    grid-template-columns: repeat(6, 20px);
     color: var(--fg-description);
   }
   .flags > * {
@@ -1494,11 +1502,14 @@
     color: inherit;
     cursor: pointer;
   }
-  .flags .codicon-eye {
+  .flags .codicon-law {
     grid-column: 4;
   }
-  .flags .codicon-thumbsup {
+  .flags .codicon-eye {
     grid-column: 5;
+  }
+  .flags .codicon-thumbsup {
+    grid-column: 6;
   }
   /* Conflicts (#57): a mod that wins in the Explorer's green, one that loses in red, both in yellow. */
   .codicon.wins {

@@ -93,6 +93,10 @@ pub(super) fn turned(now: &LoadOrder, from: &LoadOrder, to: &LoadOrder) -> LoadO
     if now.ignored != from.ignored {
         order.ignored.clone_from(&now.ignored);
     }
+    // (another change than this one's: it stays. So do rules made since)
+    if from.rules == to.rules {
+        order.rules.clone_from(&now.rules);
+    }
     // (another change than this one's: it stays. Plugins that came since are found again, last)
     if from.plugins == to.plugins {
         order.plugins.clone_from(&now.plugins);
@@ -181,6 +185,24 @@ mod tests {
         assert_eq!(p.now.plugins, []);
         p.go(true);
         assert_eq!(p.now.plugins, plugins(&["a.esp", "b.esp"]));
+    }
+
+    #[test]
+    fn rules_go_back_only_with_their_own_change() {
+        use super::super::rules::{Rule, Scope};
+        let rule = |winner: &str, loser: &str| Rule { winner: winner.into(), loser: loser.into(), scope: Scope::Mod };
+        let mut p = Profile { now: order(&["A", "B"]), history: History::default() };
+        p.change(|o| o.set_rule(rule("A", "B"), None));
+        p.change(|o| o.set_enabled("B", true).unwrap());
+        p.change(|o| o.remove_rules(&[rule("A", "B")]));
+        p.go(false);
+        assert_eq!(p.now.rules, [rule("A", "B")]);
+        assert_eq!(p.go(false), "A B");
+        assert_eq!(p.now.rules, [rule("A", "B")], "(the mod's change didn't touch it)");
+        p.go(false);
+        assert_eq!(p.now.rules, []);
+        p.go(true);
+        assert_eq!(p.now.rules, [rule("A", "B")]);
     }
 
     #[test]

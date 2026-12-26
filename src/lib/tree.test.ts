@@ -241,12 +241,12 @@ describe('conflict rows', () => {
       { path: 'x.ini', mods: ['D'] },
     ];
     const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
-    expect(rows.map((r) => [r.label, r.badge ?? r.description, r.winners])).toEqual([
-      ['A', 104, ['B', 'C']],
+    expect(rows.map((r) => [r.label, r.badge ?? r.description, r.others])).toEqual([
+      ['A', 104, undefined],
       ['Losing', 104, undefined],
       ['cat.mesh', 'base', ['B']],
       ['102 files', 'inside a.archive', ['C']],
-      ['x.ini', undefined, []],
+      ['x.ini', undefined, ['D']],
     ]);
   });
   it('hides ignored conflicts, and marks them when they show', () => {
@@ -290,13 +290,19 @@ describe('conflict rows', () => {
       { ...file, decided: { by: 'loose' as const } },
     ];
     const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
-    expect(rows[0].winners).toEqual([]);
     expect(rows.slice(2).map((r) => r.loadAfter?.winner)).toEqual(['b.esp', 'b.esp', undefined]);
     expect(rows.slice(2).map((r) => r.title?.split('\n')[2])).toEqual([
       'b.esp loads after a.esp',
       "b.esp loads after a.esp, which can't be changed: b.esp needs a.esp",
       "B has it outside an archive, and the game takes that before any archive's",
     ]);
+  });
+  it('names the rule a file is lost by, where moving the mod would not help', () => {
+    const rule = { winner: 'B', loser: 'A', folder: 'Data' };
+    const loses = [{ path: 'Data\\a.dds', mods: ['B'], decided: { by: 'rule' as const, rule } }];
+    const lost = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {})[2];
+    expect([lost.losesTo, lost.loadAfter]).toEqual([undefined, undefined]);
+    expect(lost.title).toContain("By your rule: 'B' wins over 'A' (Data)");
   });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);

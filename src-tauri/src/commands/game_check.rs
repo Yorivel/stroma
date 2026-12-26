@@ -1,6 +1,8 @@
 //! The vanilla check (#41, games/vanilla.rs).
 
 use super::*;
+use crate::library::rules::Rule;
+use crate::rule_files::RuleFile;
 
 /// The status bar's task while a game's files are checked.
 pub(super) const VANILLA_TASK: &str = "vanilla-check";
@@ -79,6 +81,33 @@ pub async fn conflicts(
         let names =
             names.as_ref().filter(|(file, _)| file.is_file()).map(|(file, list)| (file.as_path(), list.as_str()));
         crate::conflicts::find(&managed.setup, &order, &folder, managed.plugin(), names)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    answer(found)
+}
+
+/// The files a conflict rule is about, and who would win them with it (#89): for its window, before it is saved. `instead`: the
+/// rule it takes the place of.
+#[tauri::command]
+pub async fn rule_files(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    rule: Rule,
+    instead: Option<Rule>,
+) -> Answer<Vec<RuleFile>> {
+    use tauri::Manager;
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let list = managed.plugin().and_then(|p| p.packed_names());
+    let names = list.map(|list| (app.state::<crate::tools::Tools>().names_file(list), list.file.clone()));
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let (order, _) = managed.load_order()?;
+        let names =
+            names.as_ref().filter(|(file, _)| file.is_file()).map(|(file, list)| (file.as_path(), list.as_str()));
+        let over = (folder.as_path(), managed.plugin().map(|p| p as &dyn stroma_game_api::GamePlugin));
+        crate::rule_files::files(&managed.setup, &order, over, names, &rule, instead.as_ref())
     })
     .await
     .map_err(|e| e.to_string())?;

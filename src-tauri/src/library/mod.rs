@@ -45,6 +45,7 @@ pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
 pub mod put_right;
+pub mod rules;
 pub mod saved_order;
 pub mod tools;
 pub mod undo;
@@ -627,10 +628,7 @@ mod tests {
 
         let (again, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty());
-        assert_eq!(
-            again.entries[1],
-            Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None, wins_over: Vec::new() }
-        );
+        assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None });
     }
 
     #[test]
@@ -669,10 +667,7 @@ mod tests {
         assert_eq!(game.rename_mod("outfit manager", "Outfits").unwrap().as_str(), "Outfits");
         let (order, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty(), "nothing added or missing: {report:?}");
-        assert_eq!(
-            order.entries[1],
-            Entry::Mod { name: profile("Outfits"), enabled: true, choice: None, wins_over: Vec::new() }
-        );
+        assert_eq!(order.entries[1], Entry::Mod { name: profile("Outfits"), enabled: true, choice: None });
         assert_eq!(game.saved_load_order(&testing).unwrap().entries[1].name(), "Outfits");
 
         game.delete_mods(&["BARBER UNLOCKED".into(), "Nope".into()]).unwrap();

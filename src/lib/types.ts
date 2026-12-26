@@ -357,8 +357,6 @@ export interface Entry {
   installed?: string | null;
   /** The user's notes on it. */
   notes?: string | null;
-  /** The mods the user lets it win over inside packed files (#58). */
-  winsOver?: string[];
   /** Whether Change Options... can ask its installer's questions again (#61): null, it has no installer; false, its
    *  archive is gone. */
   options?: boolean | null;
@@ -654,6 +652,8 @@ export interface GameView {
   game: Game;
   profiles: Profile[];
   entries: Entry[];
+  /** Which mod wins where another than the list says (#89). */
+  rules?: Rule[];
   /** How many files Game Output holds. */
   output: number;
   /** Whether the profile's last change can be undone, and one that was made again. */
@@ -685,11 +685,38 @@ export interface Contest {
   mods: string[];
   /** Where the game finds files by name: the others' copies at other paths, each with its mod. */
   elsewhere?: [mod: string, path: string][];
-  /** Losing inside an archive where neither the archives' order nor the mod list's says who wins: what does. By plugins:
+  /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
    *  `own` would have to load after `winner`, and why it can't. */
-  decided?: { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' };
+  decided?:
+    { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' } | { by: 'rule'; rule: Rule };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
+}
+
+/** "winner wins over loser" (core: library/rules.rs): for all files both have, or only in a folder of the game's, for one file
+ *  of the game's, or inside archives. */
+export interface Rule {
+  winner: string;
+  loser: string;
+  folder?: string;
+  file?: string;
+  archives?: boolean;
+}
+
+/** A file a rule is or could be about (core: rule_files.rs). */
+export interface RuleFile {
+  /** Its path in the game's folder, or inside the archives (null: they don't say it). */
+  path: string;
+  /** What says who wins it: the mod list with the rules, the archives' order (rules for whole mods count in it), or the
+   *  game's plugins (no rule does). */
+  decided: 'list' | 'archives' | 'plugins';
+  /** Both mods of the rule have it. */
+  shared: boolean;
+  /** It is one of those the rule is for (its folder, its file, inside archives). */
+  covered: boolean;
+  /** The mod the game gets it from now, and with the rule. */
+  before: string;
+  after: string;
 }
 
 /** A mod's conflicts (core: conflicts::ModConflicts): the files it shares with other enabled mods. */

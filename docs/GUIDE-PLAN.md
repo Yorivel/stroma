@@ -119,7 +119,7 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
 
 - [ ] `games/crimson-desert`: an ASI plugin in the game without a loader. Seen working: where it goes, two JSON mods on one file (a test).
       Corrected: loose JSON files that are alternatives aren't asked about (#96).
-- [ ] `games/cyberpunk-2077`: the launcher and the first screen are skipped. Seen working: Let This Mod Win.
+- [ ] `games/cyberpunk-2077`: the launcher and the first screen are skipped. Seen working: the winner inside archives (a conflict rule since #89).
 - [x] `games/the-witcher`: a mod of loose files lands in `Data\Override`; no Own Settings in its profiles' menus.
 - [ ] `games/skyrim.md`: written from `feat/skyrim`, read it again after the merge. SKSE as a mod, the fixes in a plugin's menu, LOOT
       with Undo, a second drive's tools offered by Add Tool.

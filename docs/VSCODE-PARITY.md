@@ -612,7 +612,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   loses arrow's hover says the game gets nothing from it. Files the game merges or doesn't read don't count. The filter
   Fully Overridden finds them. For archives the plugin tells how many files each holds (`packed::Holder::files`).
 - Files inside archives (#58) are rows as the others: by their path in the archive, or "102 files, inside x.archive"
-  where neither the archive nor the game's list of its paths (#62, fetched once) names them. Let This Mod Win / Use the Game's Order in the menus of the rows and of the mod.
+  where neither the archive nor the game's list of its paths (#62, fetched once) names them. Always Win Over... and Conflict Rules in the menus of the rows and of the mod (#89, the window: components/RuleDialog.svelte; VS Code has nothing like it, so it is its dialog with its select boxes).
+  The Conflicts tab (#89, components/ConflictsPage.svelte) is to the Conflicts view what the Search editor is to the Search view (search.action.openInEditor, the same icon in the view's title); a list of pairs in place of a text file, because each row has its own actions.
 - The update flag updates the mod on a click ("Update to ..." in its hover, the mod's menu and its window). The Flags
   column never gets narrower than its five icons (110 px), in a narrow list too.
 - While mods (or Game Output) are selected, the mods that win over them have the diff editor's inserted line colour over

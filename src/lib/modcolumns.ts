@@ -11,7 +11,7 @@ import type { Contest, Entry, ModConflicts, ModListState, Requirement } from './
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
-  flags: { label: 'Flags', width: 116, shown: true },
+  flags: { label: 'Flags', width: 136, shown: true },
   notes: { label: 'Notes', width: 160, shown: true },
   version: { label: 'Version', width: 100, shown: true },
   priority: { label: 'Priority', width: 90, shown: true },
@@ -28,11 +28,11 @@ export type SortKey = 'on' | 'name' | ColumnId;
 export const ON_WIDTH = 62;
 /** The Name column's weight until the user changes it. */
 const NAME_WIDTH = 360;
-/** The narrowest a column can be dragged; Flags stays as wide as its five icons, also in a narrow list. */
+/** The narrowest a column can be dragged; Flags stays as wide as its six icons, also in a narrow list. */
 const MIN_WIDTH = 50;
 /** Name keeps enough to tell mods apart in a narrow window: the others give way first. */
 const LEAST_NAME_WIDTH = 140;
-const FLAGS_WIDTH = 110;
+const FLAGS_WIDTH = 130;
 const minOf = (id: 'name' | ColumnId) => (id === 'flags' ? FLAGS_WIDTH : id === 'name' ? LEAST_NAME_WIDTH : MIN_WIDTH);
 
 const isColumn = (id: string): id is ColumnId => Object.hasOwn(COLUMNS, id);
@@ -107,6 +107,8 @@ export interface Flags {
   needs?: Requirement[];
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number; overridden?: boolean };
+  /** The conflict rules that name it, in words (#89). */
+  rules?: string[];
   tracked: boolean;
   endorsed: boolean;
 }

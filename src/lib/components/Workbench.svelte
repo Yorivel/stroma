@@ -40,8 +40,11 @@
   import { copyText, selectAllHere } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
+  import { aboutMod, rivalsOf, ruleInWords, rulePicks, ruleWhere } from '#lib/rules.ts';
+  import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
   import ModList from '#lib/components/ModList.svelte';
+  import ConflictsPage from '#lib/components/ConflictsPage.svelte';
   import ConflictsTree from '#lib/components/ConflictsTree.svelte';
   import ToolStart from '#lib/components/ToolStart.svelte';
   import PluginsView from '#lib/components/PluginsView.svelte';
@@ -55,7 +58,6 @@
     entryRef,
     fileCount,
     folderOf,
-    packedWinners,
     pathIn,
     shownPath,
     withoutIgnored,
@@ -75,6 +77,18 @@
   import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
+  import { ConflictTabs, tabId as conflictTabId } from '#lib/workbench/conflicttabs.svelte.ts';
+  import {
+    againstInWords,
+    lostInWords,
+    ruleKey,
+    rulesAgainst,
+    rulesLost,
+    ruleStates,
+    type ConflictPageRow,
+    type ConflictShow,
+    type RuleState,
+  } from '#lib/conflicttab.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
   import { focusPart } from '#lib/parts.ts';
@@ -187,6 +201,8 @@
     Candidate,
     CollectionsFound,
     ModConflicts,
+    Rule,
+    RuleFile,
     GamePlace,
     ColorTheme,
     Download,
@@ -520,7 +536,7 @@
   function profileFor(tab: string): string | null {
     const file = fileTabs.tabs[tab]?.file;
     const of = collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : null);
-    const game = games.find((g) => g.id === of || tab === browseTabId(g.id));
+    const game = games.find((g) => g.id === of || tab === browseTabId(g.id) || tab === conflictTabId(g.id));
     if (!game || profileOf(profileTab)?.game === game.id) return null;
     return recentProfiles.find((id) => profileOf(id)?.game === game.id) ?? profileTabId(game.id, game.profile);
   }
@@ -643,6 +659,9 @@
         .map((u) => [u.modName, u.file?.version ?? '']),
     );
     const flags: Record<string, Flags> = {};
+    const ruleTexts: Record<string, string[]> = {};
+    for (const rule of current?.rules ?? [])
+      for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
     for (const e of current?.entries ?? []) {
       if (e.isSeparator) continue;
       flags[e.name] = {
@@ -651,6 +670,7 @@
         broken: !!e.trouble || !!e.brokenRecord,
         needs: unmet(e),
         conflicts: conflictCounts[e.name],
+        rules: ruleTexts[e.name.toLowerCase()],
         tracked: e.nexusId != null && downloads.trackedIds.has(e.nexusId),
         endorsed: e.nexusId != null && !!downloads.endorsed?.has(e.nexusId),
       };
@@ -911,7 +931,11 @@
     ];
     const entries: MenuEntry[] = [
       ...(places.length ? [...places, 'separator' as const] : []),
-      ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
+      ...ruleEntries(
+        row.mod,
+        path ? (row.others ?? []) : rivalsOf(row.mod, allConflicts, OUTPUT),
+        row.conflict?.file === path ? { file: path } : {},
+      ),
       ...ignoreEntries(row),
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
@@ -977,17 +1001,200 @@
     return entries.length ? entries : null;
   }
 
-  /** Who wins the files inside archives (#58): the game's own order says, not the mod list's, so a mod that loses some
-   *  can be let win, and one let win left to the game's order again. */
-  function winEntries(name: string, winners: string[]): MenuEntry[] {
-    const winsOver = current?.entries.find((e) => !e.isSeparator && e.name === name)?.winsOver ?? [];
-    const over = winners.filter((w) => w !== OUTPUT);
-    const entries = [
-      ...(over.length
-        ? [{ label: 'Let This Mod Win', run: () => void edit('let_mod_win', { name, over, win: true }) }]
+  // --- The Conflicts tab (#89, lib/conflicttab.ts)
+  const conflictTabs = new ConflictTabs();
+  /** The tab whose document Save, Revert and Undo are for: a Conflicts tab changes the mod list it shows. */
+  const documentTab = () => (conflictTabs.tabs[activeTab] ? profileTab : activeTab);
+  /** Opens the shown game's Conflicts tab, with `search` typed in it. */
+  function openConflicts(show: ConflictShow = 'all', search = '') {
+    if (!current) return;
+    const { game } = current;
+    conflictTabs.shows[game.id] = show;
+    conflictTabs.searches[game.id] = search;
+    openTab(conflictTabs.tab(game));
+    void tick().then(() => focusContent());
+  }
+
+  /** The menu of the tab's rows: a rule's, two mods' or a folder's of theirs, or a file's as in the Conflicts view. */
+  function conflictPageMenu(row: ConflictPageRow, picked: ConflictPageRow[]): MenuEntry[] | null {
+    const rules = picked.flatMap((r) => r.rule ?? []);
+    if (rules.length === picked.length) {
+      const target = targetOf(current);
+      const names = [...new Set(rules.flatMap((r) => [r.winner, r.loser]))].filter(inList);
+      return [
+        ...(rules.length === 1
+          ? [{ label: 'Change Rule...', keybinding: 'Enter', run: () => askRule(rules[0], rules[0]) }]
+          : []),
+        ...(names.length <= 3 ? names : []).map((name) => ({
+          label: `Show '${name}' in Mod List`,
+          run: () => void showInModList(name),
+        })),
+        'separator',
+        {
+          label: rules.length > 1 ? 'Remove Rules' : 'Remove Rule',
+          keybinding: 'Del',
+          run: () => void removeRules(rules, target),
+        },
+      ];
+    }
+    // (a mod or folder and what is in it: each file once)
+    const files = picked.flatMap((r) => (r.rule ? [] : (r.files?.() ?? [r])));
+    const each = [...new Map(files.map((f) => [`${f.others?.[0]}|${f.mod}|${f.path}|${f.label}`, f])).values()];
+    const { pair } = row;
+    if (picked.length > 1) return conflictsMenu(row, each);
+    if (!pair) return row.rule || !row.path ? null : conflictMenu(row);
+    const { winner, loser, folder } = pair;
+    const where = folder === undefined ? {} : { folder };
+    const byList = each.some((f) => f.losesTo) && loser !== OUTPUT && winner !== OUTPUT;
+    const rule = (wins: string, over: string, label: string) => ({
+      label,
+      run: () => askRule({ winner: wins, loser: over, ...where }),
+    });
+    const entries: MenuEntry[] = [
+      ...[winner, loser].filter(inList).map((name) => ({
+        label: `Show '${name}' in Mod List`,
+        run: () => void showInModList(name),
+      })),
+      ...(byList
+        ? [
+            {
+              label: `Move '${loser}' Below '${winner}'`,
+              disabled: isRunning,
+              run: () => void modActions.moveBelow(loser, winner),
+            },
+          ]
         : []),
-      ...(winsOver.length
-        ? [{ label: "Use the Game's Order", run: () => void edit('let_mod_win', { name, over: winsOver, win: false }) }]
+      'separator',
+      ...(winner !== OUTPUT && loser !== OUTPUT
+        ? [
+            rule(loser, winner, `Let '${loser}' Always Win Here...`),
+            rule(winner, loser, `Keep '${winner}' Winning Here...`),
+            'separator' as const,
+          ]
+        : []),
+      ...ignoreEntries(...each),
+    ];
+    return entries.at(-1) === 'separator' ? entries.slice(0, -1) : entries;
+  }
+  /** Whether mod `name` is in the shown mod list. */
+  const inList = (name: string) =>
+    !!current?.entries.some((e) => !e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
+
+  /** Enter or a double click in the tab: a rule is changed, a text file compared, another file's mod shown. */
+  function openConflictRow(row: ConflictPageRow) {
+    const target = targetOf(current);
+    const [winner] = row.others ?? [];
+    if (row.rule) askRule(row.rule, row.rule);
+    else if (
+      target &&
+      row.path &&
+      row.conflict?.file === row.path &&
+      ![row.mod, winner].includes(OUTPUT) &&
+      isTextFile(row.path)
+    )
+      void fileTabs.compare(target, row.path, row.mod, winner);
+    else void showInModList(row.mod);
+  }
+
+  /** Keys in the tab: Delete removes the rules, the others are the Conflicts view's. */
+  function conflictPageKey(e: KeyboardEvent, row: ConflictPageRow, picked: ConflictPageRow[]): boolean {
+    const rules = picked.flatMap((r) => r.rule ?? []);
+    if (pressOf(e) === 'delete' && rules.length) return (void removeRules(rules, targetOf(current)), true);
+    // (a rule and the rules' heading are no file to reveal)
+    return (!!row.others || !!pressOf(e)?.startsWith('ctrl+')) && conflictKey(e, row);
+  }
+
+  // --- Conflict rules (#89, lib/rules.ts): which mod wins, whatever the list's order is
+  /** The rule window's question, while it is open: the profile it is for stays the one it was asked in. */
+  let ruleAsk = $state.raw<{ target: Target; start: Rule; instead: Rule | null } | null>(null);
+  function askRule(start: Rule, instead: Rule | null = null) {
+    const target = targetOf(current);
+    if (target) ruleAsk = { target, start, instead };
+  }
+  const ruleFiles = (rule: Rule) =>
+    invoke<RuleFile[]>('rule_files', { ...ruleAsk?.target, rule, instead: ruleAsk?.instead });
+  /** The window closes, and what was answered in it is done to the profile it was opened for (null: nothing). */
+  async function answerRule(rule: Rule | null | 'remove') {
+    if (!ruleAsk) return;
+    const { target, instead } = ruleAsk;
+    ruleAsk = null;
+    if (rule === 'remove') return void (instead && (await removeRules([instead], target)));
+    if (rule && (await edit('set_rule', { rule, instead }, target)))
+      offerUndo(`${ruleInWords(rule)} now, wherever they are in the list.`, target);
+  }
+  async function removeRules(rules: Rule[], target: Target | null) {
+    if (!target || !(await edit('remove_rules', { rules }, target))) return;
+    const [one] = rules;
+    offerUndo(
+      rules.length > 1 ? `${rules.length} rules are removed.` : `The rule ${ruleInWords(one)} is removed.`,
+      target,
+    );
+  }
+  /** Clear Rules...: all of the profile's go, after a question that says how many. */
+  async function clearRules() {
+    const target = targetOf(current);
+    const rules = current?.rules ?? [];
+    if (!target || !rules.length) return;
+    const question = `Remove ${rules.length === 1 ? 'the conflict rule' : `all ${rules.length} conflict rules`} of '${target.profile}'?`;
+    const detail = 'The mod list alone decides then. Undo brings them back until Stroma is closed.';
+    if (await confirm(question, detail, 'Remove')) await removeRules(rules, target);
+  }
+  /** Import Rules from Another Profile...: which profile, then which of its rules. */
+  async function importRules() {
+    const target = targetOf(current);
+    if (!target || !current) return;
+    const others = current.profiles.filter((p) => p.name !== target.profile);
+    if (!others.length) return notify('info', `${current.game.name} has no other profile to import rules from.`);
+    quick = {
+      title: 'Import Conflict Rules',
+      placeholder: 'Select the profile to import from',
+      items: others.map((p) => ({ id: p.name, label: p.name, icon: 'layers' })),
+      onpick: ({ id }) => void pickRules(target, id),
+    };
+  }
+  async function pickRules(target: Target, from: string) {
+    const theirs = await call<Rule[]>('profile_rules', { game: target.game, profile: from });
+    // (another profile shows meanwhile: what it has says nothing of this one)
+    if (!theirs || !current || profileTab !== profileTabId(target.game, target.profile)) return;
+    if (!theirs.length) return notify('info', `'${from}' has no conflict rules.`);
+    const mods = current.entries.filter((e) => !e.isSeparator && !e.missing).map((e) => e.name);
+    const items = rulePicks(theirs, current.rules ?? [], mods);
+    if (!items.length) return notify('info', `'${target.profile}' has all rules of '${from}' already.`);
+    quick = {
+      title: `Import Conflict Rules from '${from}'`,
+      placeholder: 'Tick the rules to import',
+      canPickMany: true,
+      matchOnDescription: true,
+      items,
+      onaccept: async (picked) => {
+        const rules = items.filter((i) => picked.some((p) => p.id === i.id)).map((i) => i.rule);
+        if (rules.length && (await edit('add_rules', { rules }, target)))
+          offerUndo(`${plural(rules.length, 'conflict rule')} imported from '${from}'.`, target);
+      },
+    };
+  }
+  /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
+   *  files it opens), and the rules there are with the mod. */
+  function ruleEntries(name: string, over: string[], more: Partial<Rule> = {}): MenuEntry[] {
+    if (name === OUTPUT) return [];
+    const losers = over.filter((other) => other !== OUTPUT);
+    const own = (current?.rules ?? []).filter((r) => aboutMod(r, name));
+    const change = own.map((rule) => ({
+      label: `'${rule.winner}' over '${rule.loser}', ${ruleWhere(rule)}...`,
+      run: () => askRule(rule, rule),
+    }));
+    const entries = [
+      ...(losers.length
+        ? [{ label: 'Always Win Over...', run: () => askRule({ winner: name, loser: losers[0], ...more }) }]
+        : []),
+      ...(change.length
+        ? [
+            {
+              label: 'Conflict Rules',
+              run: () => {},
+              submenu: [...change, 'separator' as const, { label: 'Show All Rules', run: () => openConflicts() }],
+            },
+          ]
         : []),
     ];
     return entries.length ? [...entries, 'separator'] : [];
@@ -1046,7 +1253,50 @@
       () => invoke<ModConflicts[]>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
-    if (asked === viewsAsked) conflictsRead = found;
+    if (asked !== viewsAsked) return;
+    conflictsRead = found;
+    checkRules(of);
+  }
+
+  /** The rules as they last stood, in the profile whose tab is `of`. */
+  let rulesStood: { of: string; states: RuleState[] } | null = null;
+  /** The mods the user just moved, in the profile whose tab is `of`. */
+  let justMoved: { of: string; names: string[] } | null = null;
+  /** The notification about rules that shows (each has an id of its own: its time to hide starts anew). */
+  let ruleNotice = '';
+  /** The rules it says stopped working; none: it is about a move, and goes with the next change. */
+  let noticeAbout: RuleState[] = [];
+  /** Says what became of the rules with a change (#89): those that stopped working because a mod or its files are gone, and
+   *  those that hold against a move in the list, which would look as if it did nothing. */
+  function checkRules(of: string) {
+    const all = valueOf(conflictsRead);
+    if (!all || !current || profileTabId(current.game.id, current.game.profile) !== of) return;
+    const before = rulesStood?.of === of ? rulesStood : null;
+    const states = ruleStates(current.rules ?? [], all, current.entries);
+    rulesStood = { of, states };
+    const moved = justMoved?.of === of ? justMoved.names : [];
+    justMoved = null;
+    if (!before) return;
+    // (what it says has to be true still)
+    const stillLost = (one: RuleState) => states.some((s) => s.lost && ruleKey(s.rule) === ruleKey(one.rule));
+    if (!noticeAbout.every(stillLost) || !noticeAbout.length) notifications.clear(ruleNotice);
+    const lost = rulesLost(before.states, states);
+    const against = lost.length ? [] : rulesAgainst(states, moved);
+    if (!lost.length && !against.length) return;
+    notifications.clear(ruleNotice);
+    noticeAbout = lost;
+    ruleNotice = `ui-${++noticeCount}`;
+    notifications.add({
+      id: ruleNotice,
+      severity: lost.length ? 'warning' : 'info',
+      message: lost.length ? lostInWords(lost) : againstInWords(against),
+      suggestion: '',
+      actions: [
+        lost.length
+          ? { label: 'Show Rules', run: () => openConflicts('check') }
+          : { label: 'Show Rules', run: () => openConflicts('all', against.length > 1 ? '' : against[0].rule.winner) },
+      ],
+    });
   }
 
   // --- The Plugins view (Skyrim's .esp): lib/workbench/plugins.svelte.ts
@@ -1548,7 +1798,7 @@
       ...(one && plugins.ofMod(mod.name).length
         ? [{ label: 'Show Plugins', run: () => void showPlugins(mod.name) }]
         : []),
-      ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
+      ...(one ? ruleEntries(mod.name, rivalsOf(mod.name, allConflicts, OUTPUT)) : []),
     ],
     logEntries: (mod) => {
       const game = current?.game.id;
@@ -1674,6 +1924,10 @@
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     notifications.clear(UNDO_NOTICE);
+    if (command === 'move_entries') {
+      const entries = args.entries as { name: string; separator: boolean }[];
+      justMoved = { of: tab, names: entries.filter((e) => !e.separator).map((e) => e.name) };
+    }
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
@@ -2720,10 +2974,12 @@
     renameTabs((tab) => {
       const p = profileOf(tab);
       if (tab === browseTabId(old)) return browseTabId(id);
+      if (tab === conflictTabId(old)) return conflictTabId(id);
       const open = collections.tabs[tab];
       if (open?.game === old) return collectionTabId(id, open.card.slug);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
+    conflictTabs.moved(old, id);
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
     pageNamesOffered = renamed(pageNamesOffered);
@@ -3489,6 +3745,7 @@
         return (
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
+          conflictTabs.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
       };
@@ -3557,7 +3814,7 @@
   let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
   /** Whether a closed tab still has something to show: its game is still in Stroma. */
   const hasGameStill = ({ id }: Tab) => {
-    const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id];
+    const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id] ?? conflictTabs.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
   /** Reopen Closed Editor (Ctrl+Shift+T): the last tab closed, at its place. */
@@ -3955,6 +4212,10 @@
     if (view === 'saves') return [{ label: 'Refresh', run: () => void loadSaves() }];
     if (view === 'conflicts')
       return [
+        ...of('open-conflicts'),
+        'separator',
+        ...of('import-rules', 'clear-rules'),
+        'separator',
         {
           label: 'Show Ignored Conflicts',
           checked: listState['show-ignored-conflicts'],
@@ -4229,13 +4490,13 @@
     {
       id: 'undo-mod-list',
       label: 'Mods: Undo Change to Mod List', // (Ctrl+Z and Ctrl+Y in the list itself: elsewhere they are a text's)
-      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(false),
+      enabled: () => (documentTab() === profileTab || viewShowing('plugins')) && modActions.canUndo(false),
       run: () => void modActions.undo(),
     },
     {
       id: 'redo-mod-list',
       label: 'Mods: Redo Change to Mod List',
-      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(true),
+      enabled: () => (documentTab() === profileTab || viewShowing('plugins')) && modActions.canUndo(true),
       run: () => void modActions.undo(true),
     },
     {
@@ -4538,6 +4799,28 @@
       run: () => void showSide('conflicts'),
     },
     {
+      id: 'open-conflicts',
+      label: 'Conflicts: Open in Editor', // (search.action.openInEditor)
+      menuLabel: 'Open in Editor',
+      icon: 'go-to-file',
+      enabled: () => hasGame,
+      run: () => openConflicts(),
+    },
+    {
+      id: 'import-rules',
+      label: 'Conflicts: Import Rules from Another Profile...',
+      menuLabel: 'Import Rules from Another Profile...',
+      enabled: () => hasGame,
+      run: () => void importRules(),
+    },
+    {
+      id: 'clear-rules',
+      label: 'Conflicts: Clear Rules...',
+      menuLabel: 'Clear Rules...',
+      enabled: () => hasGame && !!current?.rules?.length,
+      run: () => void clearRules(),
+    },
+    {
       id: 'plugins-view',
       label: 'View: Show Plugins',
       menuLabel: 'Plugins',
@@ -4645,8 +4928,8 @@
       label: 'File: Save',
       menuLabel: 'Save',
       keys: ['Ctrl+S'],
-      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
-      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([activeTab])),
+      enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
+      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([documentTab()])),
     },
     {
       id: 'save-all',
@@ -4663,8 +4946,9 @@
       id: 'revert',
       label: 'File: Revert File',
       menuLabel: 'Revert File',
-      enabled: () => !!tabs.find((t) => t.id === activeTab)?.dirty,
-      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([activeTab])),
+      enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
+      run: () =>
+        void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([documentTab()])),
     },
     {
       id: 'auto-save-mod-lists',
@@ -5105,6 +5389,17 @@
       />
     </div>
   </Dialog>
+{/if}
+{#if ruleAsk}
+  <RuleDialog
+    start={ruleAsk.start}
+    instead={ruleAsk.instead}
+    rules={current?.rules ?? []}
+    rivals={(mod) => rivalsOf(mod, allConflicts, OUTPUT)}
+    read={ruleFiles}
+    onremove={() => void answerRule('remove')}
+    onanswer={(rule) => void answerRule(rule)}
+  />
 {/if}
 {#if installing.sorting}
   {const { game, pending, asked, answer } = $derived(installing.sorting)}
@@ -5584,6 +5879,7 @@
             ondelete={(list) => void modActions.delete(list)}
             onreveal={(entry) => modActions.reveal(entry)}
             onconflicts={(e) => void showConflicts(e.name)}
+            onrules={(e) => openConflicts('all', e.name)}
             onupdate={(e) => modUpdate(e.name)[0]?.run()}
             onopen={openModWindow}
             output={current.output}
@@ -5649,6 +5945,29 @@
             onshown={(cards) =>
               void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
           />
+        {:else if !loading && conflictTabs.tabs[activeTab]}
+          {const game = $derived(conflictTabs.tabs[activeTab])}
+          {#if current?.game.id === game}
+            <ConflictsPage
+              read={conflictsRead}
+              {conflicts}
+              everything={allConflicts}
+              rules={current.rules ?? []}
+              entries={current.entries}
+              profile={current.game.profile}
+              bind:search={() => conflictTabs.searches[game] ?? '', (typed) => (conflictTabs.searches[game] = typed)}
+              bind:show={() => conflictTabs.shows[game] ?? 'all', (show) => (conflictTabs.shows[game] = show)}
+              bind:ignored={listState['show-ignored-conflicts']}
+              {someIgnored}
+              menu={conflictPageMenu}
+              more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
+              onopen={openConflictRow}
+              onkey={conflictPageKey}
+              place={`conflictpage|${profileTab}`}
+            />
+          {:else}
+            <LoadState of={listRead?.read ?? READING} what="the conflicts" />
+          {/if}
         {:else if !loading && collections.tabs[activeTab]}
           {const open = $derived(collections.tabs[activeTab])}
           {const record = $derived(collections.record(open.game, open.card.slug))}
@@ -5832,6 +6151,16 @@
           <span class="codicon codicon-{icon}"></span>
         </button>
       {/each}
+    {/if}
+    {#if c === 'conflicts' && current}
+      <button
+        class="icon-button"
+        aria-label="Open in Editor"
+        {@attach hover({ text: 'Open in Editor: Every Two Mods, and the Rules' })}
+        onclick={() => openConflicts()}
+      >
+        <span class="codicon codicon-go-to-file"></span>
+      </button>
     {/if}
     {#if c === 'conflicts' && (someIgnored || listState['show-ignored-conflicts'])}
       <button

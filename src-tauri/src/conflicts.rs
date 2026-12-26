@@ -16,6 +16,7 @@ use stroma_game_api::GamePlugin;
 
 use crate::error::Result;
 use crate::library::load_order::LoadOrder;
+use crate::library::rules::Rule;
 use crate::library::GameSetup;
 use crate::plugin_files::{self, Plugin};
 use crate::session::{self, owner};
@@ -35,7 +36,7 @@ pub struct Contest {
     /// over the name then, not over the path.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<(String, String)>,
-    /// Losing inside an archive, where neither the archives' order nor the mod list's says who wins: what does.
+    /// Losing where neither the mod list's order nor the archives' says who wins: what does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
     /// Those of `mods` with which this conflict is ignored (#84): hidden, and won or lost as before.
@@ -73,6 +74,8 @@ pub enum Decided {
     },
     /// The other's lies loose in the folder.
     Loose,
+    /// One of the user's rules says so (#89).
+    Rule { rule: Rule },
 }
 
 impl Decided {
@@ -155,30 +158,24 @@ pub fn find(
         let mods = found.entry(first_layer[name]);
         add(side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })), contest);
     };
+    let mods = session::mods_of(&layers);
+    let rules = session::rules_over(&order.rules, &layers, &mods);
+    let by_rule = |winner: usize, loser: usize, copies: Option<&[(usize, &str)]>| {
+        let at = rules.deciding(mods[winner], mods[loser], copies)?;
+        Some(Decided::Rule { rule: order.rules[at].clone() })
+    };
     for provided in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
-        for (name, won, contest) in loose_contests(provided, &owner) {
+        let own = provided.losers.iter().chain([&provided.winner]).map(|&at| (mods[at], provided.path.as_str()));
+        let copies: Vec<(usize, &str)> =
+            own.chain(provided.named.iter().map(|(at, path)| (mods[*at], path.as_str()))).collect();
+        for (name, won, mut contest) in loose_contests(provided, &owner) {
+            if !won {
+                contest.decided = by_rule(provided.winner, first_layer[&name], Some(&copies));
+            }
             entry(&name, if won { |m| &mut m.wins } else { |m| &mut m.loses }, contest);
         }
     }
-    let over = session::wins_over(order, &layers);
-    let files = session::mod_files(&index, &layers, &over);
-    let plugins = match plugin.and_then(GamePlugin::plugin_files) {
-        Some(its) => {
-            let found = plugin_files::found(its, folder, &index, &layers)?;
-            plugin_files::arrange(its, folder, &order.plugins, found)
-        }
-        None => Vec::new(),
-    };
-    let on: Vec<String> = plugins.iter().filter(|p| p.enabled).map(|p| p.found.name.clone()).collect();
-    let mut packed = plugin.map_or_default(|p| p.packed(folder, &files, &on));
-    let unnamed: Vec<u64> = packed.iter().filter(|c| c.name.is_none()).map(|c| c.hash).collect();
-    if let Some((file, list)) = names.filter(|_| !unnamed.is_empty()) {
-        let found = crate::tools::names(file, list, &unnamed);
-        for contest in packed.iter_mut().filter(|c| c.name.is_none()) {
-            contest.name = found.get(&contest.hash).cloned();
-        }
-        packed.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
-    }
+    let (packed, plugins) = packed_contests((&index, &layers), order, folder, plugin, names)?;
     for contest in packed.clone() {
         let inside = Some(Inside { name: contest.name, files: 1 });
         let Some((first, others)) = contest.archives.split_first() else { continue };
@@ -188,7 +185,8 @@ pub fn find(
             let name = owner(holder.order);
             if name != winner && !losers.contains(&name) {
                 let mut contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
-                contest.decided = Decided::of(&holder.by, &first.by, &plugins);
+                contest.decided =
+                    Decided::of(&holder.by, &first.by, &plugins).or_else(|| by_rule(first.order, holder.order, None));
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
@@ -198,6 +196,8 @@ pub fn find(
             entry(&winner, |m| &mut m.wins, Contest::new(&first.path, inside, losers));
         }
     }
+    let over = session::wins_over(order, &layers);
+    let files = session::mod_files(&index, &layers, &over);
     let mut kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
     // (a mod whose every file lost by its name is in none of the index's paths)
     for (layer, _) in index.files().flat_map(|f| &f.named) {
@@ -213,6 +213,37 @@ pub fn find(
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
     Ok(found.into_values().collect())
+}
+
+/// The files inside the mods' packed files that several have, in the order the game takes them, and the game's plugins that
+/// say so for some. `names` as for [`find`].
+pub fn packed_contests(
+    (index, layers): (&stroma_vfs::Index, &[stroma_vfs::Layer]),
+    order: &LoadOrder,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+    names: Option<(&Path, &str)>,
+) -> Result<(Vec<stroma_game_api::packed::Contest>, Vec<Plugin>)> {
+    let over = session::wins_over(order, layers);
+    let files = session::mod_files(index, layers, &over);
+    let plugins = match plugin.and_then(GamePlugin::plugin_files) {
+        Some(its) => {
+            let found = plugin_files::found(its, folder, index, layers)?;
+            plugin_files::arrange(its, folder, &order.plugins, found)
+        }
+        None => Vec::new(),
+    };
+    let on: Vec<String> = plugins.iter().filter(|p| p.enabled).map(|p| p.found.name.clone()).collect();
+    let mut packed = plugin.map_or_default(|p| p.packed(folder, &files, &on));
+    let unnamed: Vec<u64> = packed.iter().filter(|c| c.name.is_none()).map(|c| c.hash).collect();
+    if let Some((file, list)) = names.filter(|_| !unnamed.is_empty()) {
+        let found = crate::tools::names(file, list, &unnamed);
+        for contest in packed.iter_mut().filter(|c| c.name.is_none()) {
+            contest.name = found.get(&contest.hash).cloned();
+        }
+        packed.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
+    }
+    Ok((packed, plugins))
 }
 
 /// The conflicts over a loose file, each with its mod and whether that wins it: over its path, and where only its name
@@ -522,6 +553,55 @@ mod tests {
                 contest("a.pak", None, 1, "B")
             ]
         );
+    }
+
+    #[test]
+    fn a_rule_says_who_wins_the_files_it_is_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let mods = setup.mods_dir();
+        crate::testing::touch(&mods.join("Alpha"), &["sky\\a.dds", "b.dds"]);
+        std::fs::write(mods.join("Alpha\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
+        crate::testing::touch(&mods.join("Alpha\\Blue"), &["sky\\a.dds"]);
+        crate::testing::touch(&mods.join("Beta"), &["sky\\a.dds", "b.dds"]);
+        crate::testing::touch(&mods.join("Gamma"), &["Sky\\A.dds", "b.dds"]);
+        crate::testing::touch(&setup.output_dir(), &["b.dds"]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["Alpha", "Beta", "Gamma"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let game = tmp.path().join("Game");
+        let winners = |order: &LoadOrder| {
+            let (index, layers) = session::compile(&setup, order, &game, None).unwrap();
+            ["sky\\a.dds", "b.dds"].map(|path| {
+                let file = index.file(path).unwrap();
+                assert!(file.source.is_file(), "{}", file.source.display());
+                layers[file.winner].name.clone()
+            })
+        };
+        let before = find(&setup, &order, &game, None, None).unwrap();
+        assert_eq!(winners(&order), ["Gamma", "Game Output"]);
+        let rule = |scope| crate::library::rules::Rule { winner: "Alpha".into(), loser: "Gamma".into(), scope };
+        order.rules = vec![rule(crate::library::rules::Scope::Folder("sky".into()))];
+        assert_eq!(winners(&order), ["Alpha > Blue", "Game Output"], "with its part over its own");
+        let found = find(&setup, &order, &game, None, None).unwrap();
+        let of = |name: &str| found.iter().find(|m| m.name == name).unwrap();
+        let sky = |mods: &[&str]| Contest::new("sky\\a.dds", None, mods.iter().map(|&m| m.to_owned()).collect());
+        assert_eq!(of("Alpha").wins, [sky(&["Beta", "Gamma"])], "over the one in between too");
+        let mut lost = sky(&["Alpha"]);
+        lost.decided = Some(Decided::Rule { rule: order.rules[0].clone() });
+        assert_eq!(of("Beta").loses[1], lost, "by the rule too");
+        assert_eq!(of("Gamma").loses, [Contest::new("b.dds", None, vec!["Game Output".into()]), lost]);
+        order.rules = vec![rule(crate::library::rules::Scope::Mod)];
+        assert_eq!(winners(&order), ["Alpha > Blue", "Game Output"], "nothing wins over what the game wrote");
+        order.rules[0].loser = session::OUTPUT.into();
+        assert_eq!(winners(&order)[1], "Game Output", "not by a rule that names it either");
+        order.set_enabled("Gamma", false).unwrap();
+        assert_eq!(winners(&order), ["Beta", "Game Output"], "a rule over a mod that is off says nothing");
+        order.set_enabled("Gamma", true).unwrap();
+        order.rules.clear();
+        assert_eq!(find(&setup, &order, &game, None, None).unwrap(), before);
     }
 
     #[test]

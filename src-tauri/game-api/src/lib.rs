@@ -17,6 +17,7 @@
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
 pub mod described;
+pub mod order;
 pub mod packed;
 
 use std::collections::BTreeSet;
@@ -461,7 +462,8 @@ impl std::fmt::Debug for Loader {
 pub struct ModFile<'a> {
     /// The game path.
     pub path: &'a str,
-    /// Each mod's file there, the lowest in the load order first (never empty): the last wins.
+    /// Each mod's file there, the lowest in the load order first, with the user's rules in it (never empty): the last
+    /// wins.
     pub copies: Vec<ModCopy<'a>>,
 }
 
@@ -482,8 +484,8 @@ pub struct ModCopy<'a> {
     pub from: &'a str,
     /// The file.
     pub source: PathBuf,
-    /// The mods (their [`order`](Self::order)s) the user lets this one win over where the load order doesn't decide:
-    /// inside packed files.
+    /// The mods (their [`order`](Self::order)s) the user's rules let this one win over with all their files, or inside
+    /// packed files. For copies at one path the rules are in [`ModFile::copies`]' order already.
     pub over: &'a [usize],
 }
 

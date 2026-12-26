@@ -62,8 +62,8 @@ describe('columns', () => {
 
   it('never crop the flags', () => {
     const widths = { name: 300, flags: 200 };
-    expect(resizeColumns(['flags'], widths, 'name', 400, 500)).toEqual({ name: 390, flags: 110 });
-    expect(gridOf(['flags'], widths)).toBe('62px minmax(140px, 300fr) minmax(110px, 200fr)');
+    expect(resizeColumns(['flags'], widths, 'name', 400, 500)).toEqual({ name: 370, flags: 130 });
+    expect(gridOf(['flags'], widths)).toBe('62px minmax(140px, 300fr) minmax(130px, 200fr)');
   });
 });
 
