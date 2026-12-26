@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-26
+
 ### Added
 
 - The Conflicts view shows what is left after merging (#103). In Crimson Desert several mods' changes to one file are put together, and until now such files never showed. Where two mods change the same thing in one, the file is there now, and under it each such place: what the game gets, and what the other mod says. Files whose changes all fit together still don't show. Two mods that bring the same game file under different paths are a conflict now too
