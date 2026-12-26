@@ -5,6 +5,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
+- **Now:** branch `feat/confirm-permanent-delete` (pushed): "Do not ask me again" on the question before a permanent delete, and
+  mods an earlier version misplaced are put in place (`library/put_right.rs`). To be 0.51.1 once the user agrees to the merge into `main`.
+- **Waits for the user, too:** #97, whether the mod list decides The Witcher's clashes of one name in different folders.
 - **0.51.0 is released** (`main` at 8b5f702, #93 closed): the UX update, Skyrim, saved mod lists, the import, the guide. The branch
   `claude/kind-hopper-9t1a1w` is in `main`. This log entry is on the branch only.
 - **Before publishing:** the genuine 0.50.0 updated to the real release file on a test copy, nothing lost.
@@ -27,6 +30,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **The Witcher's mods, from the user's setup:** seven mods lay where the game doesn't look. Six were installed before 0.51.0 knew their
+  places; the seventh (`Scripts` with `.luc` files) had no rule yet. All seven are put right on a copy of the library (files' names, not
+  their contents), a second look finds none. What each of 46 archives comes to was read with `check.rs` `real_mods`. A mod whose readme
+  says to unpack a save and replace a quest file in it can't be placed by Stroma: it goes into Override, where only a new game reads it.
+- **Seen, not changed:** after Found Files deletes a day, one read of the deleted folder fails and is logged; the list is right after it.
 - **Updating from 0.50.0, passed:** a library made by the released 0.50.0 (three games, 21 mods, three profiles each, own saves) updated to
   a build of this branch. Cut and altered downloads are refused; ending Stroma while the update is ready, and at nine moments of
   the update, leaves a Stroma that starts and all data as it was. Going back to 0.50.0 on the same data works too. The update key was
