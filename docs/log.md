@@ -5,12 +5,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
-- **0.52.0** comes from `feat/more-mod-forms` (the user, 12-26: may go into `main` once tested): #50, prebuilt packs and the table changes
-  real mods use; #92, several archives in one.
-- **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
-  not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Next:** #91 on `feat/save-installs` (a downloaded save goes only into a profile's own saves, the user, 12-26), then #89 (approved),
-  #95, #96, #94. Those branches wait for the user's word before `main`.
+- **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one.
+  Not tried of it: prebuilt packs in the running game. Not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the
+  game doesn't have, places in a list that don't exist.
+- **`feat/save-installs` (#91) is finished and tested in the window; it waits for the user's word before `main`.** Not tried: a downloaded
+  save in the real games.
+- **Next:** #89 (approved) on `feat/conflict-rules`, then #95, #96, #94. Those branches wait for the user's word too.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -33,6 +33,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **#91, built** (`library/downloaded_saves.rs`): the game's file says what its saves look like (`save-files`, `save-folder`). A save goes only
+  into the profile's own saves; a taken slot or name is never replaced, the next free one is used, so nothing has to be asked or backed up.
+  TESTED in the window with a stand-in game: Cancel changes nothing; own saves turned on and only the downloaded one in; the notification
+  and Show Saves; a second save of the same name gets "(2)"; the first one again is named as there already; the real saves are untouched.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being
