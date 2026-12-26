@@ -37,9 +37,32 @@ Both have `road_wet.dds`.
 
 </details>
 
+## Always Let One Mod Win
+
+Is the order right for most files, but one mod should win a few of them whatever happens? Give it a rule. Right-click the file, or the mod, and choose **Always Win Over...**
+
+- Pick the other mod, and what the rule is for: **All files**, **A folder** or **A single file**
+- The window lists every file that would come from another mod, before you add anything
+- **Add Rule**, and it counts wherever the two mods are in the list
+
+To change or remove a rule, right-click one of the two mods and look under **Conflict Rules**. Rules belong to the profile, and **Ctrl+Z** in the mod list takes them back like any other change.
+
+<details>
+<summary>Example</summary>
+
+**HD Roads** is above **Better Rain**, and you want it to stay there. Only the wet road looks better in **HD Roads**.
+
+- Right-click `road_wet.dds` under **HD Roads** and choose **Always Win Over...**
+- **For**: A single file
+- **Add Rule** → that one file comes from **HD Roads**, everything else as before
+
+</details>
+
+If two rules fit the same file, the more exact one counts: a file over a folder, a folder over all files.
+
 ## Files Inside Archives
 
-Some games pack mods' files into archives of their own, and there the game's own rules decide, not your list. The **Conflicts** view shows these conflicts too, and a file's right-click menu changes who wins. How it works for your game is in its guide: see [Choose Your Game](../games/README.md).
+Some games pack mods' files into archives of their own, and there the game's own rules decide, not your list. The **Conflicts** view shows these conflicts too, and for some games a rule for all files settles them. How it works for your game is in its guide: see [Choose Your Game](../games/README.md).
 
 ## Compare Two Versions
 
