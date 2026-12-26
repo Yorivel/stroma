@@ -668,9 +668,9 @@ export class ModWindowArea {
       paths.length === 1
         ? `Are you sure you want to delete '${fileName(paths[0])}'?`
         : paths.length
-          ? `Are you sure you want to delete the ${paths.length} selected files and folders?`
+          ? `Are you sure you want to delete the following ${paths.length} files or folders?`
           : 'Are you sure you want to delete all files in Game Output?',
-      `The files the game and its mods wrote can include mods' settings. ${fromBin(paths.length)}`,
+      `${paths.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}The files the game and its mods wrote can include mods' settings. ${fromBin(paths.length)}`,
       TO_BIN,
     );
     if (sure) await this.#host.edit('delete_output', { paths });
