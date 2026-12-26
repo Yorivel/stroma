@@ -244,7 +244,7 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
 /// made go.
 pub fn take_back(profile: &Path, kind: Kind, start: Start) -> Result<()> {
     let (dir, kept) = (profile.join(kind.dir()), profile.join(kind.kept_dir()));
-    if start == Start::Kept && !kept.exists() {
+    if start == Start::Kept {
         return std::fs::rename(&dir, &kept).map_err(io("rename", &dir));
     }
     // (off at once by its name, then removed)
