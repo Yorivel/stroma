@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-26
+
 ### Added
 
 - Crimson Desert: mods that come as prebuilt packs (`0036\0.pamt` with `0.paz`) work (#50). Their files are taken out of the pack when they are installed, so they merge and show in Conflicts like any other mod's; a translation that brings changed copies of the game's packs gives only what it changed. A mod made of tables from before the game's version 2, which the game no longer reads, says so instead of counting as working
@@ -13,7 +15,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- Crimson Desert: launching with a mod that changes thousands of values in the game's tables is several times faster (a refinement mod with 31,000 changes: 84 seconds before, 19 now)
+- Crimson Desert: launching with a mod that changes thousands of values in the game's tables is several times faster (a refinement mod with 31,000 changes: 84 seconds before, 19 now). Changes to every character at once are checked side by side (a trust mod with 336 of them: 17 seconds)
 
 ## [0.51.1] - 2026-12-26
 
