@@ -5,7 +5,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, afternoon)
 
-- **On `main`, not released yet:** The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
+- **0.54.0 is released** (`main`, tag v0.54.0), nothing unpushed. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
 - **TESTED on the real Steam** (12-26): Stroma's option stays in with Steam signed in for 40 s, comes out again, and all other options stay as
@@ -14,8 +14,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - Every question about Launch Options shows them as they are now and after (`steam_options::preview`, the code that makes the change).
   Tried with a stand-in Steam: set up, take out, cancel, Steam putting its own back, removing the game with a cancel at each question.
   The uninstaller's question is the same one, not run.
-- **Next:** the update tests; then 0.54.0. After it: the Nexus Mods tab in pages, asked for by the user but not urgent, begun on the branch
-  `feat/nexus-pages` (built, not tried in the running program).
+- **Before publishing, TESTED** on test data: the genuine 0.53.0 updated to the real release file. No file lost or changed.
+- **Next, none to be started before the user says so** (12-26): #101, showing a mod opens it beside the current tab; #102, the active tab decides
+  what the window shows. Both together: findings for every place and a plan first. #100, the Nexus Mods tab in pages, is begun on the
+  branch `feat/nexus-pages` (built, not tried in the running program).
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
   has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.
