@@ -50,7 +50,7 @@ const choice = (c: Partial<BrowseChoice> = {}): BrowseChoice => ({
   only: [],
   sort: 'endorsements',
   hidden: [],
-  pages: {},
+  places: {},
   ...c,
 });
 const names = (c: Partial<BrowseChoice>, search = '', showHidden = false) =>
@@ -106,43 +106,42 @@ describe('the Nexus Mods tab', () => {
     expect(toggled(['installed', 'hasUpdate'], 'notInstalled')).toEqual(['hasUpdate', 'notInstalled']);
     expect(toggled(['hasUpdate'], 'hasUpdate')).toEqual([]);
     expect(
-      choiceOf({ show: 'history', only: ['installed', 'nonsense'], sort: 'odd', hidden: [4], pages: { history: 3 } }),
+      choiceOf({
+        show: 'history',
+        only: ['installed', 'nonsense'],
+        sort: 'odd',
+        hidden: [4],
+        places: { history: 3, all: -5, tracked: 1.5 },
+      }),
     ).toEqual({
       show: 'history',
       only: ['installed'],
       sort: 'endorsements',
       hidden: [4],
-      pages: { history: 3 },
+      places: { history: 3, all: 0, tracked: 1 },
     });
     expect(choiceOf(undefined).show).toBe('all');
   });
 
-  it('keeps the page of each source and of a search, until other filters or another order make other pages', () => {
+  it('keeps the place of each source and of a search, until other filters or another order make other pages', () => {
     const browse = new NexusBrowse({} as BrowseHost);
-    browse.turn('g', '', 4);
+    browse.goTo('g', '', 240);
     browse.choose('g', { show: 'history' });
-    expect(browse.pageAt('g', '')).toBe(1);
-    browse.turn('g', '', 2);
-    browse.turn('g', 'sword', 3);
-    expect(['', 'sword', 'swor'].map((s) => browse.pageAt('g', s))).toEqual([2, 3, 1]);
+    expect(browse.firstOf('g', '')).toBe(0);
+    browse.goTo('g', '', 80);
+    browse.goTo('g', 'sword', 160);
+    expect(['', 'sword', 'swor'].map((s) => browse.firstOf('g', s))).toEqual([80, 160, 0]);
     browse.setHidden('g', 7, true);
     browse.choose('g', { show: 'all' });
-    expect(browse.pageAt('g', '')).toBe(4);
+    expect(['', 'sword'].map((s) => browse.firstOf('g', s))).toEqual([240, 0]); // (the search's was the history's)
     const again = new NexusBrowse({} as BrowseHost);
     again.restore(browse.saved(), 40);
-    expect([again.pageAt('g', ''), again.perPage]).toEqual([4, 40]);
+    expect([again.firstOf('g', ''), again.perPage]).toEqual([240, 40]);
+    again.choose('g', { sort: 'endorsements', only: [] }); // (what is on already)
+    expect(again.firstOf('g', '')).toBe(240);
     again.choose('g', { sort: 'name' });
-    expect(again.pageAt('g', '')).toBe(1);
-  });
-
-  it('keeps the first mod of a page in view when the pages get another size', () => {
-    const browse = new NexusBrowse({} as BrowseHost);
-    browse.restore(undefined, 33); // (no size there is)
-    expect(browse.perPage).toBe(80);
-    browse.turn('g', '', 4); // (from the 241st)
-    browse.setPerPage(40);
-    expect(browse.pageAt('g', '')).toBe(7);
-    browse.setPerPage(0);
-    expect(browse.pageAt('g', '')).toBe(1);
+    expect(again.firstOf('g', '')).toBe(0);
+    again.restore(undefined, 33); // (no size there is)
+    expect(again.perPage).toBe(40);
   });
 });

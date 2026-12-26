@@ -105,6 +105,8 @@
     columns: () => columns,
     page: () => Math.max(1, Math.floor(viewHeight / rowHeight)),
     place: () => place,
+    // (the selected item stays selected while another page shows)
+    hidden: () => (selected === null ? [] : [`${selected}`]),
     reveal,
     onopen(k) {
       const item = items.find((i) => `${key(i)}` === k);

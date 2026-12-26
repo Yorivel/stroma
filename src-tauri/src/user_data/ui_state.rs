@@ -172,8 +172,8 @@ pub struct NexusBrowseState {
     pub sort: String,
     /// The mods hidden from the tab (page ids).
     pub hidden: Vec<u64>,
-    /// The page each source was left at; missing: the first.
-    pub pages: BTreeMap<String, u32>,
+    /// The place each source was left at: its page's first mod, counted from 0; missing: the start.
+    pub places: BTreeMap<String, u32>,
 }
 
 /// The mod list as the user set it up: its columns once for every game, its folded separators per profile.
@@ -517,7 +517,8 @@ folded separators; and whether conflicts the user ignores show too (show-ignored
             "Each game's Nexus Mods tab, by game: the source it shows (show: all, updates, tracked, endorsed,
 history), its filters (only: notInstalled, installed, hasUpdate, required), its order (sort:
 endorsements, downloads, updated, created, downloaded, name), the mods hidden from it (hidden:
-their Nexus Mods page ids) and the page each source was left at (pages).",
+their Nexus Mods page ids) and the place each source was left at (places: its page's first mod,
+counted from 0).",
         ),
         (
             "nexus-per-page",
@@ -716,7 +717,7 @@ mod tests {
                     only: vec!["notInstalled".into()],
                     sort: "name".into(),
                     hidden: vec![42],
-                    pages: BTreeMap::from([("history".to_owned(), 3)]),
+                    places: BTreeMap::from([("history".to_owned(), 240)]),
                 },
             )]),
             nexus_per_page: 0,

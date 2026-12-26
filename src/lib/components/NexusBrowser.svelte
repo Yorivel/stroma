@@ -66,23 +66,25 @@
   const cards = $derived(browse.rows(game, searched));
   const hidden = $derived(new Set(choice.hidden));
   /** The page that shows, and its cards. */
-  const at = $derived(paged(cards.length, browse.perPage, browse.pageAt(game, searched)));
+  const at = $derived(paged(cards.length, browse.perPage, pageOf(browse.firstOf(game, searched), browse.perPage)));
   const onPage = $derived(cards.slice(at.from, at.to));
 
   /** Pages of another size: the first card in view stays there. */
   async function resize(size: number) {
     const first = at.from + (grid?.firstShown() ?? 0);
-    browse.setPerPage(size);
-    browse.turn(game, searched, pageOf(first, size));
+    browse.perPage = size;
+    browse.goTo(game, searched, first);
     await tick();
     grid?.scrollTo(first - at.from);
   }
+
+  const turn = (page: number) => browse.goTo(game, searched, (page - 1) * browse.perPage);
 
   /** On to the next page (or back to the one before), the keyboard at its near end. */
   async function turnPast(by: -1 | 1) {
     const page = at.page + by;
     if (page < 1 || page > at.pages) return;
-    browse.turn(game, searched, page);
+    turn(page);
     await tick();
     grid?.focusEnd(by < 0);
   }
@@ -324,14 +326,7 @@
     </ModGrid>
     <!-- (nothing to turn or to choose while all fit the smallest page) -->
     {#if cards.length > PAGE_SIZES[0]}
-      <Pager
-        {at}
-        total={cards.length}
-        size={browse.perPage}
-        onpage={(page) => browse.turn(game, searched, page)}
-        onsize={(size) => void resize(size)}
-        {ask}
-      />
+      <Pager {at} total={cards.length} size={browse.perPage} onpage={turn} onsize={(size) => void resize(size)} {ask} />
     {/if}
   {/if}
 </div>

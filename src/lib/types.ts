@@ -1368,7 +1368,7 @@ export interface NexusBrowseState {
   only: string[];
   sort: string;
   hidden: number[];
-  pages?: Partial<Record<BrowseShow, number>>;
+  places?: Partial<Record<BrowseShow, number>>;
 }
 
 /** What a row of an ExtensionList shows (the Downloads view's sections, the Collections view). */

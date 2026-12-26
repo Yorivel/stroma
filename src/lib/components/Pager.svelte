@@ -176,13 +176,10 @@
     opacity: 0.4;
     cursor: default;
   }
+  /* (wide enough for four digits in every number) */
   @container (max-width: 700px) {
     .pager {
       padding: 8px 16px;
-    }
-  }
-  @container (max-width: 560px) {
-    .pager {
       flex-wrap: wrap;
     }
     nav {
@@ -192,7 +189,7 @@
     }
   }
   /* (room for the page that shows, "..." and both arrows) */
-  @container (max-width: 400px) {
+  @container (max-width: 440px) {
     .number:not(.current) {
       display: none;
     }
