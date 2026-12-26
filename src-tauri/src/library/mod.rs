@@ -16,6 +16,7 @@
 //! as Windows does: asking for profile `default` finds `Default`.
 //!
 //! - [`downloads`] lists the archives in the game's downloads folder.
+//! - [`downloaded_saves`] puts saved games from an archive into a profile's own saves.
 //! - [`undo`] takes back the last changes to a profile's load order.
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
@@ -30,6 +31,7 @@
 
 pub mod check;
 pub mod collections;
+pub mod downloaded_saves;
 pub mod downloads;
 pub mod fomod;
 pub mod found;

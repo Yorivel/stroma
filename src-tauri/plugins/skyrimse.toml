@@ -188,4 +188,6 @@ installed = ['%GAME%\CreationKit.exe']
 # Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]
 saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']
+# A save is one of the first, with SKSE's file of its name (downloaded ones are known by it).
+save-files = ['*.ess', '*.skse']
 settings = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Skyrim.ini', '%DOCUMENTS%\My Games\Skyrim Special Edition\SkyrimPrefs.ini', '%LOCALAPPDATA%\Skyrim Special Edition', '%DOCUMENTS%\My Games\Skyrim Special Edition\SKSE']

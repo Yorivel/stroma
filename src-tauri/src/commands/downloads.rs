@@ -604,7 +604,10 @@ pub async fn install_mods(
                     staged.page_name = known.or(staged.page_name.take());
                     crate::games::index_is_current();
                     let tool = takes_as_tool(g, &mut staged, old.as_ref())?;
-                    if staged.question().is_some() {
+                    let saves = staged.saves(g.plugin().and_then(|p| p.profile_folders().save))?;
+                    if old.is_none() && !tool && !saves.is_empty() {
+                        put_saves(hwnd, g, &staged, &saves, &mut changes)?;
+                    } else if staged.question().is_some() {
                         pending.push(waiting.add(staged, old, false)?);
                     } else if staged.look().trouble.is_some() && !tool {
                         pending.push(waiting.add(staged, old, true)?);
@@ -1104,6 +1107,50 @@ fn put_new(
             Err(e) => log::warn!("{}: {old} couldn't be named {new}: {e}", game.name),
         }
     }
+    Ok(())
+}
+
+/// Puts the saved games `found` in an archive into the own saves of the profile shown (#91): never into those the game reads
+/// without Stroma. One that shares them is asked for its own first; Cancel changes nothing.
+fn put_saves(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: &Staged,
+    found: &[crate::library::downloaded_saves::Found],
+    changes: &mut Changes,
+) -> Result<()> {
+    use crate::profile_folders::{has, kept, turn_on, Kind, Start};
+    let Some(plugin) = game.plugin() else { return Ok(()) };
+    if crate::running::is_running(&game.id.to_string()) {
+        return Err(Error::refused("Game", game.name.to_string(), "it is running: close it first"));
+    }
+    let profile = game.setup.profile_dir(game.profile());
+    if !has(&profile, Kind::Saves) {
+        let (it, holds) = if found.len() == 1 { ("it", "a saved game") } else { ("them", "saved games") };
+        let mut starts = vec![(Start::Copy, "&Copy My Saves Too"), (Start::Empty, "&Start with Only the Downloaded")];
+        if kept(&profile, Kind::Saves) {
+            starts.insert(0, (Start::Kept, "&Use the Kept Saves"));
+        }
+        let chosen = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Info,
+            &format!("Do you want to turn on Own Saves for '{}' and add {it} there?", game.profile()),
+            &format!(
+                "This download holds {holds}. Stroma adds {it} to a profile's own saves only, so the saves the game uses \
+                 without Stroma stay as they are. The profile plays with its own from then on."
+            ),
+            &starts.iter().map(|(_, label)| *label).collect::<Vec<_>>(),
+            0,
+        );
+        let Some((start, _)) = chosen.and_then(|i| starts.get(i)) else { return Ok(()) };
+        let _alone = alone(&game.id.to_string());
+        turn_on(plugin, &profile, Kind::Saves, *start)?;
+    }
+    let _alone = alone(&game.id.to_string());
+    let added = staged.add_saves(plugin, &profile, found)?;
+    log::info!("{}, {}: saves added: {:?}, there already: {:?}", game.name, game.profile(), added.new, added.there);
+    changes.saves.extend(added.new);
+    changes.saves_there.extend(added.there);
     Ok(())
 }
 

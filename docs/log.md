@@ -12,6 +12,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Finished on branches, waiting for the user's word before `main`:** #91 `feat/save-installs`, #89 `feat/conflict-rules`, #96
   `feat/json-variants`, #94 `fix/update-swap` (this one). All change this file and the changelog: small merge conflicts there.
 - **Next:** #95, first a plan for the user, as it changes how the game is started.
+- **0.52.0 is released** (`main`, tag v0.52.0): #50, prebuilt packs and the table changes real mods use; #92, several archives in one.
+  Not tried of it: prebuilt packs in the running game. Not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the
+  game doesn't have, places in a list that don't exist.
+- **`feat/save-installs` (#91) is finished and tested in the window; it waits for the user's word before `main`.** Not tried: a downloaded
+  save in the real games.
+- **Next:** #89 (approved) on `feat/conflict-rules`, then #95, #96, #94. Those branches wait for the user's word too.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -38,6 +44,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   leftover `Stroma.new.exe` cut short, a program that holds `Stroma.exe` (nothing changes, the update stays ready), and Stroma killed
   at ten moments around the swap: there is always a whole `Stroma.exe`. **Not tried:** the uninstaller's two new lines, a real power cut.
   Before its release: the update from the release before, as always, and one to it from a build with this swap.
+- **#91, built** (`library/downloaded_saves.rs`): the game's file says what its saves look like (`save-files`, `save-folder`). A save goes only
+  into the profile's own saves; a taken slot or name is never replaced, the next free one is used, so nothing has to be asked or backed up.
+  TESTED in the window with a stand-in game: Cancel changes nothing; own saves turned on and only the downloaded one in; the notification
+  and Show Saves; a second save of the same name gets "(2)"; the first one again is named as there already; the real saves are untouched.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being

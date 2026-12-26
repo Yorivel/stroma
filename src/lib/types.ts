@@ -644,6 +644,9 @@ export interface InstallReport {
   renames: Record<string, string>;
   /** The known tools the new mods brought, now among the game's. */
   tools: string[];
+  /** Saved games now in the profile's own saves (#91), and those that were there already just so. */
+  saves: string[];
+  savesThere: string[];
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */

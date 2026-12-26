@@ -1446,6 +1446,10 @@ pub struct Changes {
     pub(super) renames: std::collections::BTreeMap<String, String>,
     /// The known tools the new mods brought, now among the game's.
     pub(super) tools: Vec<String>,
+    /// Saved games now in the profile's own saves (#91), and those that were there already.
+    pub(super) saves: Vec<String>,
+    #[serde(rename = "savesThere")]
+    pub(super) saves_there: Vec<String>,
 }
 
 /// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).

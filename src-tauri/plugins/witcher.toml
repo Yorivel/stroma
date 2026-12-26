@@ -90,3 +90,5 @@ reshade-shaders = 'System\reshade-shaders'
 # Where it keeps its saves (a profile can have its own). Its settings are in the registry: they stay shared.
 [profile-folders]
 saves = ['%DOCUMENTS%\The Witcher\saves']
+# A save is one of these files (downloaded ones are known by it).
+save-files = ['*.TheWitcherSave']

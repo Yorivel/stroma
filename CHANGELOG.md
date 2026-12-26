@@ -8,6 +8,9 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Updates: the new version is written to the disk in full before the old one makes room, so a power cut in the middle no longer risks half a `Stroma.exe` (#94). What an interrupted update leaves behind is removed at the next start, or when Stroma is uninstalled
+### Added
+
+- Saved games from Nexus Mods can be installed, for every game (#91). They go into the profile's own saves and never among those the game uses without Stroma; a profile without its own is asked first. A save that has the name of one of yours gets the next free slot or name, so none is replaced
 
 ## [0.52.0] - 2026-12-26
 

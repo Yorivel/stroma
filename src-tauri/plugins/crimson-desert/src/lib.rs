@@ -7,7 +7,7 @@ use std::path::Path;
 
 use stroma_game_api::{
     is_leftover, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress,
-    Result, Use,
+    Result, SaveForm, Use,
 };
 
 pub mod dmm;
@@ -84,6 +84,7 @@ impl GamePlugin for CrimsonDesert {
                 r"%LOCALAPPDATA%\Pearl Abyss\CD\save\user_input.save",
                 r"%LOCALAPPDATA%\Pearl Abyss\CD\save\initialize_input.save",
             ],
+            save: Some(SaveForm::Folder { with: "save.save", unnamed: "slot100" }),
         }
     }
 

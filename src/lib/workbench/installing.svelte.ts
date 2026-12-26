@@ -3,6 +3,7 @@
  * sorted (#55), a FOMOD installer's steps (#61) and which parts to use; Change Options..., Fix Files... and Choose
  * Parts... on an installed mod. Moved out of Workbench.svelte in #66.
  */
+import { nameLines } from '#lib/format.ts';
 import { baseName } from '#lib/tree.ts';
 import type {
   Choice,
@@ -35,6 +36,8 @@ export interface InstallingHost extends Workbench {
   readonly tools: Tools;
   /** Shows the Tools view. */
   showTools(): void;
+  /** Opens the target's profile with the Saves & Settings view. */
+  showSaves(target: Target): void;
   readonly operations: Operations;
   /** Calls the core as `call`, but a failure is the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -220,6 +223,7 @@ export class Installing {
     }
     if (!within) this.#tellInstalled(target, installed, view, place);
     this.#tell(target, changes);
+    if (done.saves.length || done.savesThere.length) this.#tellSaves(target, done);
     if (installed.length) await host.installed(target);
     if (!within)
       this.#tellFailed(failed, async () => {
@@ -403,6 +407,25 @@ export class Installing {
         run: () => void this.takeRename(name, target),
       });
     }
+  }
+
+  /** Names the saved games that went into the profile's own saves (#91), with the way to them. */
+  #tellSaves(target: Target, { saves, savesThere }: Pick<InstallReport, 'saves' | 'savesThere'>) {
+    const host = this.#host;
+    const named = (names: string[]) => (names.length === 1 ? `'${names[0]}'` : `${names.length} saved games`);
+    const own = `${target.profile}'s own saves`;
+    const [message, others] = saves.length
+      ? [`Added ${named(saves)} to ${own}.`, savesThere.length ? `${capital(named(savesThere))} already there.` : '']
+      : [`${capital(named(savesThere))} ${savesThere.length === 1 ? 'is' : 'are'} already in ${own}.`, ''];
+    host.notify(
+      'info',
+      message,
+      [saves.length > 1 ? nameLines(saves, 'save') : '', others].filter(Boolean).join('\n\n'),
+      {
+        label: 'Show Saves',
+        run: () => host.showSaves(target),
+      },
+    );
   }
 
   /** "Rename to '<new name>'" while a mod's renamed file offers one (#88). */

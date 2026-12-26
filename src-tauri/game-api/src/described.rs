@@ -45,6 +45,9 @@
 //! [profile-folders]                       # where its saves and settings are, for profiles with their own
 //! saves = ['%SAVEDGAMES%\Game']           # ([`ProfileFolders`], [`PROFILE_ROOTS`])
 //! settings = ['%LOCALAPPDATA%\Game\settings.json']
+//! save-files = ['*.sav']                  # what one save is, to know downloaded ones by ([`SaveForm`]): a file (others
+//!                                         # of its name, listed after it, go along), or a folder with that file in it
+//! save-folder = { with = 'sav.dat', name = 'Save-1' }   # (its name, when an archive has the files without it)
 //! ```
 //!
 //! ```toml
@@ -91,7 +94,7 @@ use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
     GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
-    ProfileFolders, Progress, Result, Start, ToolPlace, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -176,6 +179,16 @@ struct ProfileFoldersTable {
     saves: Vec<String>,
     #[serde(default)]
     settings: Vec<String>,
+    #[serde(default)]
+    save_files: Vec<String>,
+    save_folder: Option<SaveFolderTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct SaveFolderTable {
+    with: String,
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -309,6 +322,36 @@ fn ending(pattern: &str) -> std::result::Result<String, String> {
     }
 }
 
+/// Where the saves and settings are, and what a save is.
+fn profile_folders(table: ProfileFoldersTable) -> std::result::Result<ProfileFolders, String> {
+    let save = save_form(&table)?;
+    let paths = |paths: Vec<String>| {
+        paths.iter().try_for_each(|p| check_profile_path(p))?;
+        Ok::<_, String>(&*Vec::leak(paths.into_iter().map(keep).collect()))
+    };
+    Ok(ProfileFolders { saves: paths(table.saves)?, settings: paths(table.settings)?, save })
+}
+
+/// What a save is, when the description says.
+fn save_form(table: &ProfileFoldersTable) -> std::result::Result<Option<SaveForm>, String> {
+    let kept = |name: &String| {
+        inside(name)?;
+        if name.contains('\\') {
+            return Err(format!("\"{name}\" isn't a name, like Save-1"));
+        }
+        Ok(keep(name.clone()))
+    };
+    match (&table.save_files[..], &table.save_folder) {
+        ([], None) => Ok(None),
+        ([], Some(folder)) => Ok(Some(SaveForm::Folder { with: kept(&folder.with)?, unnamed: kept(&folder.name)? })),
+        (files, None) => {
+            let endings: Vec<_> = files.iter().map(|p| ending(p).map(keep)).collect::<std::result::Result<_, _>>()?;
+            Ok(Some(SaveForm::Files(Vec::leak(endings))))
+        }
+        _ => Err("a save is one of save-files or save-folder, not both".into()),
+    }
+}
+
 fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
     let PluginFilesTable { folder, files, always, always_listed, list } = table;
     [&folder].into_iter().chain(&always_listed).try_for_each(inside)?;
@@ -395,8 +438,7 @@ impl Described {
             }
         }
         other_folders.sort_by_key(|(start, _)| std::cmp::Reverse(start.len()));
-        let profile = &file.profile_folders;
-        profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
+        let folders = profile_folders(file.profile_folders)?;
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
         let has_plugins = file.plugin_files.is_some();
         let archives = |p: PackedTable| {
@@ -445,10 +487,7 @@ impl Described {
             top_folders: file.mods.top_folders.into_iter().collect(),
             packed: file.packed.map(archives).transpose()?,
             rebuilt: file.rebuilt.folders.into_iter().map(keep).collect(),
-            profile_folders: ProfileFolders {
-                saves: Vec::leak(file.profile_folders.saves.into_iter().map(keep).collect()),
-                settings: Vec::leak(file.profile_folders.settings.into_iter().map(keep).collect()),
-            },
+            profile_folders: folders,
             official: file.official.map(official).transpose()?,
             plugin_files: file.plugin_files.map(plugin_files).transpose()?,
             needs: file.requirements.map(|r| Needs {
@@ -961,6 +1000,18 @@ mod tests {
             let e = with(wrong).unwrap_err();
             assert!(e.contains("isn't a path in one of the user's folders"), "{wrong}: {e}");
         }
+    }
+
+    #[test]
+    fn a_save_is_a_file_or_a_folder() {
+        let with = |table: &str| {
+            Described::read(&format!("{TEXT}\n[profile-folders]\n{table}")).map(|d| d.profile_folders().save)
+        };
+        assert_eq!(with("save-files = ['*.Ess', '*.skse']").unwrap(), Some(SaveForm::Files(&[".ess", ".skse"])));
+        let folder = "save-folder = { with = 'sav.dat', name = 'Save-1' }";
+        assert_eq!(with(folder).unwrap(), Some(SaveForm::Folder { with: "sav.dat", unnamed: "Save-1" }));
+        assert!(with(&format!("save-files = ['*.sav']\n{folder}")).unwrap_err().contains("not both"));
+        assert!(with("save-folder = { with = 'sav.dat', name = '..' }").is_err());
     }
 
     #[test]

@@ -25,6 +25,7 @@ use std::sync::{LazyLock, Mutex};
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
 use crate::library::check::{Judge, Kind, Look, Trouble};
+use crate::library::downloaded_saves;
 use crate::library::fomod::{self, FileState, Installer};
 use crate::library::layout::Layout;
 use crate::library::mod_files::{self, FileView};
@@ -104,6 +105,24 @@ impl Staged {
     /// Where the archive's files are.
     fn all(&self) -> PathBuf {
         self.staging.join(ALL)
+    }
+
+    /// The saved games it holds, when the game gets nothing else from it (`form`: what the game's saves look like).
+    pub fn saves(&self, form: Option<stroma_game_api::SaveForm>) -> Result<Vec<downloaded_saves::Found>> {
+        match form.filter(|_| self.look.trouble.is_some() && self.archive.is_file()) {
+            Some(form) => Ok(downloaded_saves::among(form, &self.files()?)),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Puts the saves `found` in it into the own saves of the profile at `profile`.
+    pub fn add_saves(
+        &self,
+        plugin: &dyn stroma_game_api::GamePlugin,
+        profile: &Path,
+        found: &[downloaded_saves::Found],
+    ) -> Result<downloaded_saves::Added> {
+        downloaded_saves::add(plugin, profile, &self.all(), found)
     }
 
     /// The archive's files and folders, for the user to sort.

@@ -52,3 +52,5 @@ folders = ['r6\cache']
 [profile-folders]
 saves = ['%SAVEDGAMES%\CD Projekt Red\Cyberpunk 2077']
 settings = ['%LOCALAPPDATA%\CD Projekt Red\Cyberpunk 2077\UserSettings.json']
+# A save is a folder with this file in it (downloaded ones are known by it).
+save-folder = { with = 'sav.dat', name = 'ManualSave-1' }

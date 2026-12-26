@@ -38,6 +38,8 @@ Normally all profiles use the game's saves. Right-click a profile and tick **Own
 | **Copy the Current Saves** | A copy of the shared saves as they are now |
 | **Use the Kept Saves**     | The ones it had before, if you kept some   |
 
+A saved game you download goes here too: see [Install Mods](../mods/install.md#saved-games).
+
 **Own Settings** does the same for the game's settings, like graphics and keys, where the game keeps them in files.
 
 {% hint style="warning" %}
