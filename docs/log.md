@@ -9,8 +9,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   real mods use; #92, several archives in one.
 - **Not tried of it:** prebuilt packs in the running game (it would have taken the screen; their files come out as any other mod's). Still
   not made: field names only DMM guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
-- **Next:** #91 on `feat/save-installs` (a downloaded save goes only into a profile's own saves, the user, 12-26), then #89 (approved),
-  #95, #96, #94. Those branches wait for the user's word before `main`.
+- **Finished on branches, waiting for the user's word before `main`:** #91 `feat/save-installs`, #89 `feat/conflict-rules`, #96
+  `feat/json-variants`, #94 `fix/update-swap` (this one). All change this file and the changelog: small merge conflicts there.
+- **Next:** #95, first a plan for the user, as it changes how the game is started.
 - **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
   misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
   `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
@@ -33,6 +34,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-26
 
+- **#94, TESTED** with two builds of this branch signed with a test key, from a local server: Restart to Update, updating on quit, a
+  leftover `Stroma.new.exe` cut short, a program that holds `Stroma.exe` (nothing changes, the update stays ready), and Stroma killed
+  at ten moments around the swap: there is always a whole `Stroma.exe`. **Not tried:** the uninstaller's two new lines, a real power cut.
+  Before its release: the update from the release before, as always, and one to it from a build with this swap.
 - **#50, TESTED** over 214 real mods against the build before: 212 the same, 2 make changes now that couldn't be made. The three with the
   most changes read back record by record as the game reads them, none fails; the tests with the installed game pass.
 - **`Trust100`** (336 changes to all characters that match) took about 7 minutes a launch, 17 s now: names are compared without being
