@@ -3,11 +3,11 @@
    * The Nexus Mods tab (#87, lib/workbench/browse.svelte.ts): a game's mods on Nexus Mods as cards. At the top Home's
    * header: what shows as the heading, with how many mods and how fresh the catalogue is (scanning, scanned when, or
    * that the last scan failed); the search; Show (one source at a time), Filter (they combine; hidden mods too) and
-   * Sort, each a button with its menu; Rescan. Then the grid. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
+   * Sort, each a button with its menu; Rescan. Then the grid, a page of the mods at a time, and the bar to turn them. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show in Mod List), Details, and its menu (also its right-click menu).
    */
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import WorkButton from './WorkButton.svelte';
@@ -15,12 +15,14 @@
   import Menu from './Menu.svelte';
   import SearchBox from './SearchBox.svelte';
   import ModGrid from './ModGrid.svelte';
+  import Pager from './Pager.svelte';
   import PackagePicture from './PackagePicture.svelte';
   import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { menuButton } from '#lib/menubutton.ts';
+  import { paged, pageOf, PAGE_SIZES } from '#lib/pages.ts';
   import { ONLYS, SHOWS, SORTS, toggled, type BrowseCard, type NexusBrowse } from '#lib/workbench/browse.svelte.ts';
-  import type { BrowseShow, MenuEntry } from '#lib/types.ts';
+  import type { BrowseShow, MenuEntry, QuickRequest } from '#lib/types.ts';
 
   /** What each choice of Show says when it has no mods. */
   const NONE: Record<BrowseShow, string> = {
@@ -35,6 +37,7 @@
     browse,
     game,
     menu,
+    ask,
     onupdateall,
     onshown,
   }: {
@@ -42,6 +45,8 @@
     game: string;
     /** A card's menu. */
     menu: (card: BrowseCard) => MenuEntry[];
+    /** Asks for a value (the quick input). */
+    ask: (request: QuickRequest) => void;
     /** Update All Mods..., above the updates; missing: it isn't possible now. */
     onupdateall?: () => void;
     /** Cards came into view (their files are read, for their button). */
@@ -60,6 +65,18 @@
   const catalogue = $derived(browse.catalogues[game]);
   const cards = $derived(browse.rows(game, searched));
   const hidden = $derived(new Set(choice.hidden));
+  /** The page that shows, and its cards. */
+  const at = $derived(paged(cards.length, browse.perPage, browse.pageAt(game, searched)));
+  const onPage = $derived(cards.slice(at.from, at.to));
+
+  /** Pages of another size: the first card in view stays there. */
+  async function resize(size: number) {
+    const first = at.from + (grid?.firstShown() ?? 0);
+    browse.setPerPage(size);
+    browse.turn(game, searched, pageOf(first, size));
+    await tick();
+    grid?.scrollTo(first - at.from);
+  }
 
   /** How fresh the catalogue is, in words. */
   const freshness = $derived.by(() => {
@@ -140,7 +157,7 @@
     return NONE[choice.show];
   });
   const count = new Intl.NumberFormat();
-  let grid = $state<{ focus(): void }>();
+  let grid = $state<{ focus(): void; firstShown(): number; scrollTo(index: number): void }>();
   let searchBox = $state<SearchBox>();
 
   function manage(e: MouseEvent, card: BrowseCard) {
@@ -213,12 +230,18 @@
     </p>
   {:else}
     <ModGrid
-      items={cards}
+      items={onPage}
       bind:this={grid}
       key={(c) => c.modId}
       name={(c) => c.name}
       place={`nexus|${game}`}
-      shows={JSON.stringify([game, searched, choice, !!browse.showHidden[game]])}
+      shows={JSON.stringify([
+        game,
+        searched,
+        [choice.show, choice.only, choice.sort],
+        !!browse.showHidden[game],
+        [at.page, browse.perPage],
+      ])}
       height={250}
       label="Mods"
       bind:selected={
@@ -284,6 +307,17 @@
         </div>
       {/snippet}
     </ModGrid>
+    <!-- (nothing to turn or to choose while all fit the smallest page) -->
+    {#if cards.length > PAGE_SIZES[0]}
+      <Pager
+        {at}
+        total={cards.length}
+        size={browse.perPage}
+        onpage={(page) => browse.turn(game, searched, page)}
+        onsize={(size) => void resize(size)}
+        {ask}
+      />
+    {/if}
   {/if}
 </div>
 

@@ -130,6 +130,14 @@
     selected = key(item);
   };
 
+  /** The first item in view (by its place in `items`). */
+  export const firstShown = () => Math.min(items.length - 1, Math.round(top / rowHeight) * columns);
+
+  /** Scrolls item `index` to the top. */
+  export function scrollTo(index: number) {
+    if (scroller) scroller.scrollTop = Math.floor(index / columns) * rowHeight;
+  }
+
   /** Takes the focus: at its active card, else at the first. */
   export function focus() {
     scroller?.focus({ preventScroll: true });

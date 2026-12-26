@@ -842,6 +842,8 @@ export interface UiState {
   'mod-list': ModListState;
   /** The Nexus Mods tab's choices, by game id (#87). */
   'nexus-browse'?: Record<string, NexusBrowseState>;
+  /** How many mods a page of it has, in every game's; 0: no limit. */
+  'nexus-per-page'?: number;
   /** Side bar sections by title: open or folded. */
   sections: Record<string, boolean>;
   /** Side bar sections hidden (their context menu), by title. */
@@ -1364,6 +1366,7 @@ export interface NexusBrowseState {
   only: string[];
   sort: string;
   hidden: number[];
+  pages?: Partial<Record<BrowseShow, number>>;
 }
 
 /** What a row of an ExtensionList shows (the Downloads view's sections, the Collections view). */

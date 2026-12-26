@@ -8,6 +8,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { byName } from '#lib/format.ts';
+import { PAGE_SIZE, PAGE_SIZES, pageOf } from '#lib/pages.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type {
   BrowseOnly,
@@ -64,8 +65,10 @@ export interface BrowseChoice {
   only: BrowseOnly[];
   sort: BrowseSort;
   hidden: number[];
+  /** The page each source was left at (lib/pages.ts); missing: the first. */
+  pages: Partial<Record<BrowseShow, number>>;
 }
-const DEFAULT: BrowseChoice = { show: 'all', only: [], sort: 'endorsements', hidden: [] };
+const DEFAULT: BrowseChoice = { show: 'all', only: [], sort: 'endorsements', hidden: [], pages: {} };
 
 /** A card as the tab shows it: the catalogue's page with what the game's mods say of it. */
 export interface BrowseCard extends NexusCard {
@@ -92,7 +95,7 @@ export function choiceOf(saved: NexusBrowseState | undefined): BrowseChoice {
   const show = SHOWS.find((s) => s.id === saved.show)?.id ?? DEFAULT.show;
   const sort = SORTS.find((s) => s.id === saved.sort)?.id ?? DEFAULT.sort;
   const only = ONLYS.filter((o) => saved.only.includes(o.id)).map((o) => o.id);
-  return { show, sort, only, hidden: [...saved.hidden] };
+  return { show, sort, only, hidden: [...saved.hidden], pages: { ...saved.pages } };
 }
 
 /** `only` with `filter` turned on or off; Installed and Not Installed rule each other out. */
@@ -216,6 +219,10 @@ export class NexusBrowse {
   selected = $state<Record<string, number | null>>({});
   /** What is searched in the tab, by game (kept while another tab shows). */
   searches = $state<Record<string, string>>({});
+  /** The page of a search's results, by game: the pages without it stay as they were left, for when it is cleared. */
+  #found = $state<Record<string, { search: string; page: number }>>({});
+  /** How many mods a page has, in every game's tab; 0: no limit. */
+  perPage = $state(PAGE_SIZE);
   /** Show the hidden mods too (the tab's Show Hidden), by game. */
   showHidden = $state<Record<string, boolean>>({});
   /** The domain of each game a scan step is for (steps name the domain). */
@@ -227,13 +234,16 @@ export class NexusBrowse {
   }
 
   /** The choices from State.toml. */
-  restore(saved: Record<string, NexusBrowseState> | undefined) {
+  restore(saved: Record<string, NexusBrowseState> | undefined, perPage: number | undefined) {
+    if (perPage !== undefined && PAGE_SIZES.includes(perPage)) this.perPage = perPage;
     this.choices = Object.fromEntries(Object.entries(saved ?? {}).map(([game, s]) => [game, choiceOf(s)]));
   }
 
   /** The choices for State.toml. */
   saved(): Record<string, NexusBrowseState> {
-    return Object.fromEntries(Object.entries(this.choices).map(([game, c]) => [game, { ...c, only: [...c.only] }]));
+    return Object.fromEntries(
+      Object.entries(this.choices).map(([game, c]) => [game, { ...c, only: [...c.only], pages: { ...c.pages } }]),
+    );
   }
 
   /** A game moved to another library: its new id in all that is kept for it. */
@@ -247,6 +257,7 @@ export class NexusBrowse {
     this.reads = keys(this.reads);
     this.choices = keys(this.choices);
     this.searches = keys(this.searches);
+    this.#found = keys(this.#found);
     this.selected = keys(this.selected);
     this.showHidden = keys(this.showHidden);
     for (const [domain, game] of Object.entries(this.#domains)) if (game === old) this.#domains[domain] = id;
@@ -256,9 +267,37 @@ export class NexusBrowse {
     return this.choices[game] ?? DEFAULT;
   }
 
-  /** Changes a game's choice. */
+  /** Changes a game's choice. Other filters or another order make other pages: each source starts at its first. */
   choose(game: string, change: Partial<BrowseChoice>) {
-    this.choices[game] = { ...this.choice(game), ...change };
+    const pages = change.only || change.sort ? {} : this.choice(game).pages;
+    if (change.only || change.sort) delete this.#found[game];
+    this.choices[game] = { ...this.choice(game), pages, ...change };
+  }
+
+  /** The page of what the tab of `game` shows for `search`, as it was left (there may be fewer now: lib/pages.ts `paged`). */
+  pageAt(game: string, search: string): number {
+    if (!search) return this.choice(game).pages[this.choice(game).show] ?? 1;
+    const found = this.#found[game];
+    return found?.search === search ? found.page : 1;
+  }
+
+  /** Turns to a page of it. */
+  turn(game: string, search: string, page: number) {
+    const { show, pages } = this.choice(game);
+    if (search) this.#found[game] = { search, page };
+    else this.choose(game, { pages: { ...pages, [show]: page } });
+  }
+
+  /** Sets how many mods a page has. The pages left elsewhere keep their first mod in view. */
+  setPerPage(size: number) {
+    const was = this.perPage;
+    const moved = (page: number) => pageOf((page - 1) * was, size);
+    for (const [game, c] of Object.entries(this.choices)) {
+      const pages = Object.fromEntries(Object.entries(c.pages).map(([show, page]) => [show, moved(page)]));
+      this.choices[game] = { ...c, pages };
+    }
+    this.#found = {};
+    this.perPage = size;
   }
 
   /** Opens the open game's tab: its catalogue at once, then a scan when it is stale. */

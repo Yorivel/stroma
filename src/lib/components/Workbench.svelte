@@ -3610,7 +3610,7 @@
       homeOrder = ui['home-order'];
       pageNamesOffered = ui['page-names-offered'] ?? [];
       listState = ui['mod-list'];
-      browse.restore(ui['nexus-browse']);
+      browse.restore(ui['nexus-browse'], ui['nexus-per-page']);
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
       if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
         listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
@@ -3658,6 +3658,7 @@
       'activity-bar': { visible: activityBarVisible },
       'mod-list': $state.snapshot(listState),
       'nexus-browse': browse.saved(),
+      'nexus-per-page': browse.perPage,
       sections,
       'hidden-sections': hiddenSections,
       'downloads-sort': downloadsSort,
@@ -6030,6 +6031,7 @@
             {browse}
             {game}
             menu={(card) => cardMenu(game, card)}
+            ask={(request) => (quick = request)}
             onupdateall={current?.game.id === game && canUpdateAll() ? command('update-all-mods').run : undefined}
             onshown={(cards) =>
               void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
