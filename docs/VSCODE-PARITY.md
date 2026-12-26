@@ -762,6 +762,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Menus and the Quick Input close as the focus leaves them (`contextMenuHandler.ts:105`,
   `quickInputController.ts:373-377`); a tab of another game (its Nexus Mods tab, a collection, a file) brings that game
   along, as the active editor's repository does (`scmViewService.ts:311-333`).
+- A tab of no game (Home, Release Notes, Get Started, the guide, Stroma's own files) shows no game's data (#102, as the user asked;
+  VS Code's keep the last repository): `here` in Workbench.svelte is null there, and `current` stays the last game for the work that
+  runs. The side bars show apart for these tabs (`without-game` in State.toml): hidden at first; opened, a view says so with a
+  button to the last game, as VS Code's Explorer does with no folder open. The game's status bar items go, its commands are off, and
+  Ctrl+P has the games. The panel is the same on every tab.
 
 ### Notification centre and bell (#30)
 

@@ -814,6 +814,8 @@ export type DownloadsSort = 'name' | 'newest' | 'size';
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
+  /** Whether the side bars show on a tab without a game (Home, Release Notes). */
+  'without-game': { 'side-bar-open': boolean; 'secondary-side-bar-open': boolean };
   'side-bar-position': 'left' | 'right';
   /** The side bar's open container (src/lib/views.ts). */
   'side-bar-view': string;

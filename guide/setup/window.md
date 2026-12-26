@@ -15,6 +15,8 @@ Know VS Code? Then you know this already. If not, here is all you need.
 | **Tabs**, in the middle           | Your profiles, mods' pages, Nexus Mods                              |
 | **Panel**, at the bottom          | Output: what Stroma and your game did                               |
 
+The side bar closes on tabs that aren't about a game, like Home. Open it there with `Ctrl+B` and it stays open.
+
 Drag views to where you want them, or use **Customize Layout**.
 
 ![Your own layout](../.gitbook/assets/layout.gif)
@@ -25,18 +27,18 @@ Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like
 
 ## Shortcuts Worth Knowing
 
-| Keys               | What they do                                     |
-| ------------------ | ------------------------------------------------ |
-| `Ctrl+Shift+P`     | All commands                                     |
-| `Ctrl+P`           | Go to a mod, or a file of the game               |
-| `Ctrl+F`           | Find in what you're looking at                   |
-| `Ctrl+F5`          | Launch the open profile                          |
-| `Ctrl+Z`, `Ctrl+Y` | Undo and redo a change to the list               |
-| `Ctrl+Shift+N`     | Browse Nexus Mods                                |
-| `Ctrl+Shift+E`     | Explorer: the game's folder with your mods in it |
-| `Ctrl+B`, `Ctrl+J` | Hide or show the side bar, the panel             |
-| `Ctrl+=`, `Ctrl+-` | Bigger, smaller                                  |
-| `Ctrl+,`           | Settings                                         |
+| Keys               | What they do                                           |
+| ------------------ | ------------------------------------------------------ |
+| `Ctrl+Shift+P`     | All commands                                           |
+| `Ctrl+P`           | Go to a mod, or a file of the game. On Home: to a game |
+| `Ctrl+F`           | Find in what you're looking at                         |
+| `Ctrl+F5`          | Launch the open profile                                |
+| `Ctrl+Z`, `Ctrl+Y` | Undo and redo a change to the list                     |
+| `Ctrl+Shift+N`     | Browse Nexus Mods                                      |
+| `Ctrl+Shift+E`     | Explorer: the game's folder with your mods in it       |
+| `Ctrl+B`, `Ctrl+J` | Hide or show the side bar, the panel                   |
+| `Ctrl+=`, `Ctrl+-` | Bigger, smaller                                        |
+| `Ctrl+,`           | Settings                                               |
 
 To change one, press `Ctrl+K`, then `Ctrl+S`.
 

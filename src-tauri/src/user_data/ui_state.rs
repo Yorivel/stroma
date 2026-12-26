@@ -34,6 +34,8 @@ pub struct UiState {
     pub side_bar_width: u32,
     /// Whether the side bar shows.
     pub side_bar_visible: bool,
+    /// Whether the side bars show on a tab without a game (Home, Release Notes).
+    pub without_game: WithoutGame,
     /// Which side of the editor the side bar (and the activity bar with it) is on; the secondary side bar takes the
     /// other (VS Code's `workbench.sideBar.location`).
     pub side_bar_position: SideBarPosition,
@@ -116,6 +118,7 @@ impl Default for UiState {
         Self {
             side_bar_width: 300,
             side_bar_visible: true,
+            without_game: WithoutGame::default(),
             side_bar_position: SideBarPosition::Left,
             side_bar_view: "mods".into(),
             panel_visible: false,
@@ -232,6 +235,14 @@ pub enum PanelAlignment {
     Right,
     /// All of them (the activity bar aside).
     Justify,
+}
+
+/// The side bars on a tab without a game: hidden until the user opens them there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct WithoutGame {
+    pub side_bar_open: bool,
+    pub secondary_side_bar_open: bool,
 }
 
 /// The secondary side bar as it was left: VS Code's starts hidden; 300 px wide by default, as the side bar.
@@ -433,6 +444,11 @@ place are in Window.toml beside it.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("side-bar-width", "The side bar's width in pixels (170 or more; 300 is the default)."),
         ("side-bar-visible", "Whether the side bar shows (Ctrl+B toggles it)."),
+        (
+            "without-game",
+            "Whether the side bar and the secondary side bar show on a tab that is of no game (Home, Release
+Notes). Both start hidden there: they have nothing to show until a game is open.",
+        ),
         (
             "side-bar-position",
             "Which side of the editor the side bar and the activity bar are on: left (the default) or
@@ -652,6 +668,7 @@ mod tests {
         let state = UiState {
             side_bar_width: 380,
             side_bar_visible: false,
+            without_game: WithoutGame { side_bar_open: true, secondary_side_bar_open: false },
             side_bar_position: SideBarPosition::Right,
             side_bar_view: "downloads".into(),
             panel_visible: true,

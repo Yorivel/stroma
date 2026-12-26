@@ -32,9 +32,11 @@ export function focusContent(closing?: Element | null): void {
   (content ?? modal)?.focus({ preventScroll: true });
 }
 
-/** Puts the focus on the view `inside` is in, for what it shows to take as soon as it is there. */
+/** Puts the focus on what takes it in the view `inside` is in; on the view itself while that is still being read. */
 export function focusFrame(inside: Element | null | undefined): void {
-  inside?.closest<HTMLElement>(FRAME)?.focus({ preventScroll: true });
+  const frame = inside?.closest<HTMLElement>(FRAME);
+  const takes = [...(frame?.querySelectorAll<HTMLElement>(`[${TAKES}]`) ?? [])].find(canFocus);
+  (takes ?? frame)?.focus({ preventScroll: true });
 }
 
 /**

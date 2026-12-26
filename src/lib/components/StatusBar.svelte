@@ -34,8 +34,8 @@
     onenabled,
     onhide,
   }: {
-    /** The active profile's name. */
-    profile: string;
+    /** The active profile's name; null: the open tab is of no game, and the game's items don't show. */
+    profile: string | null;
     /** The game and its build, as the right side shows it. */
     game: string;
     /** How many mods are on, of `total`. */
@@ -94,7 +94,9 @@
   });
   const left = $derived<Item[]>([
     ...(bell.side === 'left' ? [bellItem] : []),
-    { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game, run: ongame },
+    ...(profile === null
+      ? []
+      : [{ id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game, run: ongame }]),
     ...(outside
       ? [
           {
@@ -107,7 +109,11 @@
           },
         ]
       : []),
-    { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}`, run: onprofile },
+    ...(profile === null
+      ? []
+      : [
+          { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}`, run: onprofile },
+        ]),
     ...(updates
       ? [
           {
@@ -135,15 +141,19 @@
       : []),
   ]);
   const right = $derived<Item[]>([
-    {
-      id: 'enabled',
-      name: 'Enabled Mods',
-      icon: 'check-all',
-      text: `${enabled}/${total}`,
-      tip: `${enabled} of ${total} mods enabled`,
-      run: onenabled,
-    },
-    { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
+    ...(profile === null
+      ? []
+      : [
+          {
+            id: 'enabled',
+            name: 'Enabled Mods',
+            icon: 'check-all',
+            text: `${enabled}/${total}`,
+            tip: `${enabled} of ${total} mods enabled`,
+            run: onenabled,
+          },
+          { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
+        ]),
     ...(api
       ? [{ id: 'nexus-api', name: 'Nexus Mods API', icon: 'dashboard', text: api.text, tip: api.tip, run: api.run }]
       : []),

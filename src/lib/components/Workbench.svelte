@@ -143,7 +143,7 @@
   import GuidePage from '#lib/components/GuidePage.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
   import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
-  import { focusContent, nothingFocused } from '#lib/focus.ts';
+  import { focusContent, nothingFocused, takesFocus } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import FoldButton from '#lib/components/FoldButton.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
@@ -329,8 +329,14 @@
   /** The profile shown: the active tab's, or the last one shown while another kind of tab is in front (the side bar
    *  and the status bar keep showing its game). */
   let profileTab = $state('');
+  /** The open editor tab's id ('': none, Home shows). */
+  let activeTab = $state('');
   /** The shown profile's mod list, or null while no game is set up. */
   const current = $derived<GameView | null>(views[profileTab] ?? null);
+  /** The game the window shows: `current`, while the open tab is of a game (#102). On Home, Release Notes and the like it
+   *  is null, and `current` stays the last game for the work that runs and the way back to it. What is shown, and what a
+   *  command acts on, goes by this one. */
+  const here = $derived(gameOfTab(activeTab) === undefined ? null : current);
   /** Whether a game is set up (not with every edit or tab, as `current` changes). */
   const hasGame = $derived(games.length > 0);
   let loading = $state(true);
@@ -548,13 +554,18 @@
     openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' }, preview);
   }
 
-  /** The profile that comes along with a tab of another game than the shown one (its Nexus Mods tab, a collection, a
-   *  mod's file), as the active editor's repository does in VS Code (scmViewService.ts): the game's last one shown. The
-   *  others (Home, Release Notes) leave the shown one. */
-  function profileFor(tab: string): string | null {
+  /** The game a tab is of (a profile's, its conflicts, its Nexus Mods tab, a collection, a file of it or of its mods);
+   *  undefined: of none (Home, Release Notes, the guide, Stroma's own files). */
+  function gameOfTab(tab: string): string | undefined {
     const file = fileTabs.tabs[tab]?.file;
-    const of = collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : null);
-    const game = games.find((g) => g.id === of || tab === browseTabId(g.id) || tab === conflictTabId(g.id));
+    const of = profileOf(tab)?.game ?? collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : undefined);
+    return of ?? games.find((g) => tab === browseTabId(g.id) || tab === conflictTabId(g.id))?.id;
+  }
+  /** The profile that comes along with a tab of another game than the shown one, as the active editor's repository does in
+   *  VS Code (scmViewService.ts): the game's last one shown. */
+  function profileFor(tab: string): string | null {
+    const of = gameOfTab(tab);
+    const game = games.find((g) => g.id === of);
     if (!game || profileOf(profileTab)?.game === game.id) return null;
     return recentProfiles.find((id) => profileOf(id)?.game === game.id) ?? profileTabId(game.id, game.profile);
   }
@@ -709,7 +720,7 @@
   });
   /** The mod list's "Show Conflicts" (its flag, its menu): the Conflicts view, at the mod. */
   async function showConflicts(name: string) {
-    await showSide('conflicts');
+    await showGameSide('conflicts');
     conflictsTree?.reveal(name);
   }
 
@@ -994,9 +1005,9 @@
   }
   /** The button that shows mods just installed: several, or those of another profile, in their mod list. */
   function showInstalled(target: Target, names: string[]) {
-    const here = () => current?.game.id === target.game && current.game.profile === target.profile;
-    return names.length === 1 && here() && !listShown
-      ? { label: 'Show Mod', run: () => (here() ? showMod(names[0]) : void showMods(target, names)) }
+    const open = () => here?.game.id === target.game && here.game.profile === target.profile;
+    return names.length === 1 && open() && !listShown
+      ? { label: 'Show Mod', run: () => (open() ? showMod(names[0]) : void showMods(target, names)) }
       : { label: 'Show in Mod List', run: () => void showMods(target, names) };
   }
   /** The active row of a list is about mod `name` now: an open Mod view follows. */
@@ -1019,20 +1030,20 @@
     const first: PickItem[] = modes
       ? (['go-to-mod', 'command-palette'] as const).map((id) => ({
           id: `mode:${id}`,
-          label: id === 'go-to-mod' ? 'Go to Mod or File' : 'Show and Run Commands >',
+          label: id === 'go-to-mod' ? (here ? 'Go to Mod or File' : 'Go to Game') : 'Show and Run Commands >',
           keybinding: keyOf(id),
         }))
       : [];
-    if (!current) return { placeholder: '', items: first };
+    if (!here) return gamePicks(first);
     const mods: PickItem[] = [];
-    for (const e of current.entries) {
+    for (const e of here.entries) {
       if (e.isSeparator) group = e.name;
       else mods.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
     }
     const headed = (items: PickItem[], separator: string) =>
       items.map((item, i) => (i ? item : { ...item, separator }));
     return {
-      placeholder: `Search ${current.game.name}'s mods and files by name (type > for commands)`,
+      placeholder: `Search ${here.game.name}'s mods and files by name (type > for commands)`,
       noMatches: 'No matching mods or files',
       find: (typed) => {
         if (!typed) return [...first, ...(modes ? headed(mods, 'mods') : mods)];
@@ -1499,11 +1510,11 @@
     undo: (redo) => modActions.canUndo(redo) && void modActions.undo(redo),
   });
   /** Plugin `name` in the Plugins view. */
-  const showPlugin = (name: string) => showSide('plugins', () => plugins.view?.reveal(name));
+  const showPlugin = (name: string) => showGameSide('plugins', () => plugins.view?.reveal(name));
   /** The mod list's "Show Plugins": the first of the mod's in the Plugins view. */
   async function showPlugins(name: string) {
     const first = plugins.ofMod(name)[0];
-    await showSide('plugins', () => first && plugins.view?.reveal(first.name));
+    await showGameSide('plugins', () => first && plugins.view?.reveal(first.name));
   }
 
   // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
@@ -1523,7 +1534,7 @@
       return modal === 'mod' ? modWindow.open.name : (modCard.name ?? null);
     },
     closeMod,
-    showTools: () => void showTools(),
+    showTools: () => void showGameSide('tools'),
   });
   $effect(() => {
     if (!contextMenu.open) tools.choicesOpen = false;
@@ -1596,7 +1607,7 @@
       return nexusDomain;
     },
     openTab: (tab, preview) => openTab(tab, preview),
-    showDetails: () => void openView('download'),
+    showDetails: () => (showGameTab(), void openView('download')),
     get detailsShown() {
       return viewShowing('download');
     },
@@ -1632,7 +1643,7 @@
   $effect(() => unlisten(listen<ScanStep>('nexus-scan', (e) => browse.step(e.payload))));
   /** Opens `game`'s Nexus Mods tab, in its `profile` (the open one's when it is the open game). */
   async function browseNexus(game: string, profile: string) {
-    if (current?.game.id !== game) {
+    if (here?.game.id !== game) {
       openProfile(game, profile);
       await tick();
     }
@@ -1641,7 +1652,7 @@
   /** "Browse Nexus Mods" and "Open Game Settings (TOML)", in a game's menus (its tab's, Home's). */
   const browseEntry = (game: Game, profile: string): MenuEntry => ({
     label: 'Browse Nexus Mods',
-    keybinding: game.id === current?.game.id ? keyOf('browse-nexus') : undefined,
+    keybinding: game.id === here?.game.id ? keyOf('browse-nexus') : undefined,
     disabled: !game.nexusDomain,
     run: () => void browseNexus(game.id, profile),
   });
@@ -1688,7 +1699,7 @@
   /** Refresh: the games and the open profile, and what the open view reads for itself. */
   async function refreshAll() {
     await refresh();
-    if (!sidebarVisible) return;
+    if (!sideParts.sidebar) return;
     if (sideShown === 'downloads') await downloads.load(true);
     if (sideShown === 'saves') await loadSaves();
   }
@@ -1730,7 +1741,7 @@
     showSaves: async ({ game, profile }) => {
       if (!(await closeMod())) return;
       await openProfile(game, profile);
-      await showSide('saves');
+      await showGameSide('saves');
     },
     newMods: (names) => void modList?.showNew(names),
     notify,
@@ -1752,7 +1763,7 @@
     get tools(): Tools {
       return tools;
     },
-    showTools: () => void showTools(),
+    showTools: () => void showGameSide('tools'),
     installed: (target) => collections.settle(target),
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
@@ -1793,7 +1804,7 @@
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showEntries,
     showInstalled,
-    showUpdates: () => void showSide('downloads'),
+    showUpdates: () => void showGameSide('downloads'),
     cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
     moveTo: (names, place) => modActions.moveTo(names, place),
     pageOpened: () => {
@@ -1866,7 +1877,7 @@
 
   // (read when the view opens, and again for another game)
   $effect(() => {
-    if (sidebarVisible && sideShown === 'downloads' && current && current.game.id !== downloads.game)
+    if (gameParts.sidebar && sideShown === 'downloads' && current && current.game.id !== downloads.game)
       void downloads.load();
   });
   // A game with mods from Nexus Mods has their updates read when it shows, for the mod list's flags and Auto Update, as
@@ -2010,11 +2021,11 @@
 
   // --- Files dragged in from Windows (lib/drag.svelte.ts): into the mod list at a place, or anywhere over the window
   /** The game and profile archives go into. */
-  const intoWhat = () => current && `${current.game.name} · ${current.game.profile}`;
+  const intoWhat = () => here && `${here.game.name} · ${here.game.profile}`;
   const takesFiles: DropPlace = {
     over(dragged) {
       if (dragged.kind !== 'mods' || !dragged.files) return null;
-      return current && dragged.game === current.game.id
+      return here && dragged.game === here.game.id
         ? { accept: true, sheet: `Install into ${intoWhat()}` }
         : { accept: false, says: noDrop };
     },
@@ -2033,7 +2044,7 @@
         if (payload.type === 'leave') return drag.end(false);
         if (payload.type === 'enter') {
           const { paths } = payload;
-          const target = targetOf(current);
+          const target = targetOf(here);
           noDrop = target ? 'Stroma installs .zip, .7z and .rar archives' : 'Open a game to install into';
           const game = target && paths.some(isArchive) ? target.game : '';
           const put = (place: ListPlace) =>
@@ -2288,8 +2299,8 @@
         id: 'toggle-activity-bar', // (workbench.action.toggleActivityBarVisibility: not in the palette)
         run: () => (activityBarVisible = !activityBarVisible),
       },
-      toggle('toggle-sidebar', 'Primary Side Bar', `layout-sidebar-${primary}`, sidebarVisible),
-      toggle('toggle-secondary-side-bar', 'Secondary Side Bar', `layout-sidebar-${secondary}`, secondaryVisible),
+      toggle('toggle-sidebar', 'Primary Side Bar', `layout-sidebar-${primary}`, sideParts.sidebar),
+      toggle('toggle-secondary-side-bar', 'Secondary Side Bar', `layout-sidebar-${secondary}`, sideParts.secondary),
       toggle('toggle-panel', 'Panel', 'layout-panel', panelVisible),
       toggle('toggle-statusbar', 'Status Bar', 'layout-statusbar', statusBarVisible),
       {
@@ -2566,7 +2577,7 @@
     const showOutput = { label: 'Show Output', run: () => void openView('output') };
     if (failed) {
       const index = tool && here ? tools.list.tools.findIndex((t) => t.name === tool) : -1;
-      const show = { label: 'Show Tool', run: () => void showTools().then(() => tools.view?.reveal(index)) };
+      const show = { label: 'Show Tool', run: () => void showGameSide('tools').then(() => tools.view?.reveal(index)) };
       notify('error', `${name} ended right away: ${failed}.`, '', [...(index < 0 ? [] : [show]), showOutput]);
     } else if (withoutMods) {
       const again = games.find((g) => g.id === game);
@@ -2677,7 +2688,7 @@
   /** Runs `then` with the profile's game open (its tab shown first when another game is), its name typed in the side
    *  bar's Profiles. */
   const withGame = async ({ game, name }: ProfileTarget, then: () => void) => {
-    if (current?.game.id !== game.id) {
+    if (here?.game.id !== game.id) {
       openProfile(game.id, name);
       await tick();
     }
@@ -2689,7 +2700,7 @@
     rename: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.renameProfile(p.name))),
     delete: (p) => void withGame(p, () => void deleteProfile(p.name)),
   });
-  const openTarget = () => current && profileTarget(current);
+  const openTarget = () => here && profileTarget(here);
   /** A profile of `view`'s game, for its commands. */
   function profileTarget(view: GameView, name = view.game.profile): ProfileTarget {
     const { game, profiles } = view;
@@ -2804,7 +2815,7 @@
       return games;
     },
     openProfile,
-    showDownloads: () => void showSide('downloads'),
+    showDownloads: () => void showGameSide('downloads'),
     showOutput: () => void openView('output', true),
   });
   // --- The Explorer view (#78): the open profile's game folder as the game sees it (lib/workbench/gamefolder.svelte.ts)
@@ -2883,7 +2894,7 @@
   });
   // (read when the view opens and, while it shows, again with each change to the game's view: its mods, its profile)
   $effect(() => {
-    if (sidebarVisible && sideShown === 'explorer' && current)
+    if (gameParts.sidebar && sideShown === 'explorer' && current)
       untrack(() => {
         void gameFolder.load();
         void found.load();
@@ -2895,7 +2906,7 @@
   /** VS Code's Reveal in Explorer View: the Explorer, unfolded down to file `path` of the game's folder, at it. */
   async function revealInExplorer(path: string) {
     if (!(await closeMod())) return;
-    await showSide('explorer');
+    await showGameSide('explorer');
     const key = await gameFolder.unfoldTo(path);
     await tick();
     gameFolderTree?.focus(key ?? undefined);
@@ -3094,7 +3105,7 @@
   let savesTree = $state<SavesTree>();
   /** Read while the view shows: again after each change to the game's view (a profile's own turned on, a game run). */
   $effect(() => {
-    if (sidebarVisible && sideShown === 'saves' && current) untrack(() => void loadSaves());
+    if (gameParts.sidebar && sideShown === 'saves' && current) untrack(() => void loadSaves());
   });
   async function loadSaves() {
     const game = current?.game;
@@ -3297,12 +3308,13 @@
 
   /** The box at the top by what is typed (VS Code's quick access: files, and commands after ">"): the mods of the
    *  open profile, or the commands. `modes`: the title bar's box, which says on top what it can do
-   *  (workbench.action.quickOpenWithModes). Without a game there are only commands. */
+   *  (workbench.action.quickOpenWithModes). On a tab without a game they are the
+   *  games; with none in Stroma there are only commands. */
   function quickAccess(value: string, modes = false) {
-    const inCommands = value.startsWith(COMMANDS) || !current;
+    const inCommands = value.startsWith(COMMANDS) || !games.length;
     const ontype = (typed: string) => {
-      if (typed.startsWith(COMMANDS) !== inCommands && current) quickAccess(typed, modes);
-      else if (!inCommands) gameFolder.search(typed);
+      if (typed.startsWith(COMMANDS) !== inCommands && games.length) quickAccess(typed, modes);
+      else if (!inCommands && here) gameFolder.search(typed);
     };
     quick = inCommands ? { ...commandPicks(), value, ontype } : { ...modPicks(modes), value, prefix: '', ontype };
   }
@@ -3310,6 +3322,30 @@
 
   /** The guide's rows show under the commands that match once this many letters are typed. */
   const GUIDE_FROM = 3;
+
+  /** With no game open: the games, the pick opened as from Home. */
+  function gamePicks(first: PickItem[]): QuickRequest {
+    const items = (homeList?.map((g) => g.game) ?? games).map((g): PickItem => ({
+      id: g.id,
+      label: g.name,
+      description: g.profile,
+      icon: 'layers',
+    }));
+    return {
+      placeholder: 'Search your games by name (type > for commands)',
+      noMatches: 'No matching games',
+      find: (typed) =>
+        typed
+          ? bestFirst(typed, items)
+          : [...first, ...(first.length ? items.map((g, i) => (i ? g : { ...g, separator: 'games' })) : items)],
+      onpick: ({ id }) => {
+        const game = games.find((g) => g.id === id);
+        if (id === 'mode:go-to-mod') quickAccess('');
+        else if (id === 'mode:command-palette') openPalette();
+        else if (game) openFromHome(game);
+      },
+    };
+  }
 
   function commandPicks(): QuickRequest {
     const items = paletteItems(commands, bindings, recentCommands);
@@ -3346,8 +3382,19 @@
   }
 
   // --- Layout
-  let sidebarVisible = $state(true);
-  /** The side bar's view (the activity bar's open item). */
+  /** Whether the side bars show, kept apart for a game's tabs and for the others (Home, Release Notes): there they start
+   *  hidden, as they have nothing to show, and opened they say that no game is open (#102). */
+  interface SideParts {
+    sidebar: boolean;
+    secondary: boolean;
+    /** The secondary side bar maximized (VS Code's setAuxiliaryBarMaximized, layout.ts): it takes the editor's place with
+     *  the side bar and the panel hidden; this is what showed before, given back on Restore. Showing the side bar or the
+     *  panel, or hiding the secondary side bar, restores first, as VS Code's setSideBarHidden / setPanelHidden do. */
+    maximized: { sidebar: boolean; panel: boolean } | null;
+  }
+  const gameParts = $state<SideParts>({ sidebar: true, secondary: false, maximized: null });
+  const plainParts = $state<SideParts>({ sidebar: false, secondary: false, maximized: null });
+  const sideParts = $derived(gameOfTab(activeTab) === undefined ? plainParts : gameParts);
   /** The side bar's open container (src/lib/views.ts). */
   let sideView = $state('mods');
   /** The side bar's width: VS Code's default 300 and minimum 170 (sidebarPart.ts, layout.ts). */
@@ -3366,29 +3413,24 @@
   };
 
   const SECONDARY_DEFAULT = 300;
-  let secondaryVisible = $state(false);
   let secondaryWidth = $state(SECONDARY_DEFAULT);
-  /** Maximized (VS Code's setAuxiliaryBarMaximized, layout.ts): it takes the editor's place with the side bar and the
-   * panel hidden; this is what showed before, given back on Restore. Showing the side bar or the panel, or hiding the
-   * secondary side bar, restores first, as VS Code's setSideBarHidden / setPanelHidden do. */
-  let secondaryMaximized = $state<{ sidebar: boolean; panel: boolean } | null>(null);
   function maximizeSecondary(on: boolean) {
-    if (on === !!secondaryMaximized) return;
+    if (on === !!sideParts.maximized) return;
     if (on) {
-      secondaryMaximized = { sidebar: sidebarVisible, panel: panelVisible };
-      sidebarVisible = false;
+      sideParts.maximized = { sidebar: sideParts.sidebar, panel: panelVisible };
+      sideParts.sidebar = false;
       panelVisible = false;
-      secondaryVisible = true;
+      sideParts.secondary = true;
       void tick().then(() => focusPart('secondary'));
     } else {
-      const was = secondaryMaximized!;
-      secondaryMaximized = null;
-      sidebarVisible ||= was.sidebar;
+      const was = sideParts.maximized!;
+      sideParts.maximized = null;
+      sideParts.sidebar ||= was.sidebar;
       panelVisible ||= was.panel;
     }
   }
   $effect(() => {
-    if (secondaryMaximized && (sidebarVisible || panelVisible || !secondaryVisible)) maximizeSecondary(false);
+    if (sideParts.maximized && (sideParts.sidebar || panelVisible || !sideParts.secondary)) maximizeSecondary(false);
   });
 
   // The panel under the editor (#24): VS Code's starts hidden, 300 px, at least 77 (panelPart.ts, measured live); the
@@ -3416,11 +3458,11 @@
   const grid = $derived.by(() => {
     const cols = [
       activityBarVisible && 'act',
-      sidebarVisible && 'side',
+      sideParts.sidebar && 'side',
       's1',
       'ed',
-      secondaryVisible && 's2',
-      secondaryVisible && 'aux',
+      sideParts.secondary && 's2',
+      sideParts.secondary && 'aux',
     ].filter((c) => c !== false);
     if (sidebarRight) cols.reverse();
     // (left or right of the editor: a column of its own, with its sash between it and the editor)
@@ -3445,7 +3487,7 @@
       row === 'top'
         ? panelVisible && panelMaximized && c === 'ed'
           ? 'pan'
-          : secondaryMaximized && (c === 'ed' || c === 's2')
+          : sideParts.maximized && (c === 'ed' || c === 's2')
             ? 'aux'
             : c
         : covered(i)
@@ -3535,6 +3577,19 @@
     tools: 'tools',
     collections: 'collections',
   };
+  /** What a view shows of a game, for the words in its place while none is open. */
+  const NO_GAME: Record<string, string> = {
+    explorer: 'its folder as the game sees it',
+    mods: 'its profiles',
+    downloads: 'its downloads',
+    conflicts: "which of its mods get in each other's way",
+    plugins: 'its plugins',
+    saves: 'its saves and settings',
+    tools: 'its tools',
+    collections: 'its collections on Nexus Mods',
+    download: 'a download of it',
+    mod: 'its mods',
+  };
   const BUILT_IN_ITEMS: Record<string, { label: string; icon: string }> = {
     explorer: { label: 'Explorer', icon: 'files' },
     mods: { label: 'Mods', icon: 'layers' },
@@ -3552,11 +3607,12 @@
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
   /** A view that has something to show (a download's page only while a download is open, a mod's once it was opened). */
   const viewPresent = (id: string) => (id === 'download' ? !!openDownload : id === 'mod' ? modCard.opened : true);
-  /** A container's views that show (a built-in one's sections with them). */
-  const shownViews = (c: string) => (layout.views[c] ?? []).filter((v) => !isMovable(v) || viewPresent(v));
+  /** A container's views that show (a built-in one's sections with them, while a game is open). */
+  const shownViews = (c: string) =>
+    (layout.views[c] ?? []).filter((v) => (isMovable(v) ? viewPresent(v) : !!here || !isBuiltIn(c)));
   /** (Plugins only for a game that has some) */
   const containerPresent = (c: string) =>
-    c === 'plugins' ? plugins.present : isBuiltIn(c) || shownViews(c).length > 0;
+    c === 'plugins' ? !!here && plugins.present : isBuiltIn(c) || shownViews(c).length > 0;
   /** A container's name: a built-in one's, else its first view's (a container takes its view's name). */
   const containerLabel = (c: string) =>
     BUILT_IN_ITEMS[c]?.label ?? VIEW_LABELS[c.replace(/-\d+$/, '')] ?? VIEW_LABELS[layout.views[c]?.[0]] ?? c;
@@ -3565,7 +3621,7 @@
   /** Where a view is. */
   const partOf = (view: string): Location => locationOf(layout, containerOf(layout, view));
   const partVisible = (at: Location) =>
-    at === 'panel' ? panelVisible : at === 'secondary' ? secondaryVisible : sidebarVisible;
+    at === 'panel' ? panelVisible : at === 'secondary' ? sideParts.secondary : sideParts.sidebar;
   /** The container a part shows: its active one, or its first while that has nothing to show. */
   const shownView = (part: PanePart) => {
     const views = partViews(part);
@@ -3588,7 +3644,7 @@
             id,
             ...BUILT_IN_ITEMS[id],
             keybinding: command ? keyOf(command) : undefined,
-            badge: id === 'downloads' ? updatesBadge : null,
+            badge: here && id === 'downloads' ? updatesBadge : null,
           }
         : {
             id,
@@ -3600,23 +3656,38 @@
   );
   /** Shows or hides the secondary side bar; opened by hand with nothing in it, it shows the mod list's active mod. */
   function toggleSecondary() {
-    secondaryVisible = !secondaryVisible;
-    if (!secondaryVisible || partOf('mod') !== 'secondary' || partViews('secondary').length) return;
+    sideParts.secondary = !sideParts.secondary;
+    if (!sideParts.secondary || partOf('mod') !== 'secondary' || partViews('secondary').length) return;
     modCard.opened = true;
     void tick().then(() => modCard.follow(modList?.activeMod()));
   }
   function hidePart(at: Location) {
     if (at === 'panel') void setPanel(false);
-    else if (at === 'secondary') secondaryVisible = false;
-    else sidebarVisible = false;
+    else if (at === 'secondary') sideParts.secondary = false;
+    else sideParts.sidebar = false;
   }
   /** Shows one of the side bar's own containers (they never leave it), then does `then` once it is on screen: the
    *  focus goes into it unless told otherwise, as VS Code's openViewlet(id, focus) does it. */
   async function showSide(id: string, then = () => focusSide(id)) {
     sideView = id;
-    sidebarVisible = true;
+    sideParts.sidebar = true;
     await tick();
     then();
+  }
+  /** Shows what an action or a message is about in the side bar: on a tab without a game its game's tab comes first. */
+  const showGameSide = (id: string, then?: () => void) => {
+    showGameTab();
+    return showSide(id, then);
+  };
+  function showGameTab() {
+    if (!here && current) openProfile(current.game.id, current.game.profile);
+  }
+  /** "Open <game>" in a view with no game open: back to the last game, the view there too. */
+  function backToGame() {
+    const [side, secondary] = [sideParts.sidebar, sideParts.secondary];
+    showGameTab();
+    gameParts.sidebar ||= side;
+    gameParts.secondary ||= secondary;
   }
   function focusSide(id: string) {
     sideBar?.focus();
@@ -3638,11 +3709,11 @@
     const at = locationOf(layout, c);
     if (at === 'sidebar') {
       sideView = c;
-      sidebarVisible = true;
+      sideParts.sidebar = true;
     } else {
       viewActive[at] = c;
       if (at === 'panel') panelVisible = true;
-      else secondaryVisible = true;
+      else sideParts.secondary = true;
     }
     if (sections[`view:${id}`] === false) sections = { ...sections, [`view:${id}`]: true };
     if (focus && id === 'output') {
@@ -3658,7 +3729,11 @@
     if (!restored) return;
     for (const at of ['panel', 'secondary'] as const) {
       const has = layout.order[at].some(containerPresent);
-      if (hadViews[at] && !has) untrack(() => partVisible(at) && hidePart(at));
+      if (hadViews[at] && !has)
+        untrack(() => {
+          if (at === 'secondary') gameParts.secondary = plainParts.secondary = false;
+          else if (panelVisible) hidePart(at);
+        });
       hadViews[at] = has;
     }
   });
@@ -3698,7 +3773,7 @@
     if (part === 'editor') activeTab = id;
     else if (part === 'activity') {
       sideView = id;
-      sidebarVisible = true;
+      sideParts.sidebar = true;
     } else if (part !== 'pane') viewActive[part] = id;
   };
   /** The side bar's own containers stay on the activity bar; nothing drops onto its own content. */
@@ -3760,7 +3835,9 @@
     const ui = await call<UiState>('ui_state');
     if (ui) {
       sidebarWidth = ui['side-bar-width'];
-      sidebarVisible = ui['side-bar-visible'];
+      gameParts.sidebar = ui['side-bar-visible'];
+      plainParts.sidebar = ui['without-game']['side-bar-open'];
+      plainParts.secondary = ui['without-game']['secondary-side-bar-open'];
       sidebarRight = ui['side-bar-position'] === 'right';
       sideView = ui['side-bar-view'];
       panelVisible = ui['panel-visible'];
@@ -3769,11 +3846,11 @@
       panelPosition = ui['panel-position'];
       panelWidth = ui['panel-width'];
       panelMaximized = ui['panel-maximized'] && canMaximize;
-      secondaryVisible = ui['secondary-side-bar'].visible;
+      gameParts.secondary = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
       const before = ui['secondary-side-bar'].maximized;
-      if (before && secondaryVisible && !sidebarVisible && !panelVisible)
-        secondaryMaximized = { sidebar: before['side-bar'], panel: before.panel };
+      if (before && gameParts.secondary && !gameParts.sidebar && !panelVisible)
+        gameParts.maximized = { sidebar: before['side-bar'], panel: before.panel };
       layout = restoreLayout({
         order: { sidebar: ui.views['side-bar'], panel: ui.views.panel, secondary: ui.views['secondary-side-bar'] },
         views: ui.views.containers ?? {},
@@ -3817,7 +3894,8 @@
     void searches; // (the find history changed)
     const ui: UiState = {
       'side-bar-width': sidebarWidth,
-      'side-bar-visible': sidebarVisible,
+      'side-bar-visible': gameParts.sidebar,
+      'without-game': { 'side-bar-open': plainParts.sidebar, 'secondary-side-bar-open': plainParts.secondary },
       'side-bar-position': sidebarRight ? 'right' : 'left',
       'side-bar-view': sideView,
       'panel-visible': panelVisible,
@@ -3827,10 +3905,10 @@
       'panel-position': panelPosition,
       'panel-width': panelWidth,
       'secondary-side-bar': {
-        visible: secondaryVisible,
+        visible: gameParts.secondary,
         width: secondaryWidth,
-        maximized: secondaryMaximized
-          ? { 'side-bar': secondaryMaximized.sidebar, panel: secondaryMaximized.panel }
+        maximized: gameParts.maximized
+          ? { 'side-bar': gameParts.maximized.sidebar, panel: gameParts.maximized.panel }
           : undefined,
       },
       views: (({ order, views }) => ({
@@ -3946,7 +4024,6 @@
     return id === 'welcome' ? HOME.id : tabOf(id);
   };
   let tabs = $state<Tab[]>([]);
-  let activeTab = $state('');
   /** The mod list is the open tab. */
   const listShown = $derived(!!current && activeTab === profileTab);
   // (what had the focus went with the tab before: the one shown now gets it)
@@ -3965,7 +4042,7 @@
   $effect(() => {
     const shown = views[activeTab]?.game;
     const tab = tabs.find((t) => t.id === activeTab);
-    const parts = shown ? [shown.profile, shown.name] : [tab?.label, tab && current?.game.name];
+    const parts = shown ? [shown.profile, shown.name] : [tab?.label, tab && here?.game.name];
     const title = [...parts, 'Stroma'].filter(Boolean).join(' - ');
     getCurrentWindow()
       .setTitle(title)
@@ -4128,7 +4205,7 @@
   // explorerView.ts:497-509)
   const openFile = $derived(fileTabs.tabs[activeTab]?.file);
   // (values of their own: a mod switched reads the folder again, and mustn't take the selection back)
-  const explorerShows = $derived(sidebarVisible && sideShown === 'explorer' && gameFolder.read?.state === 'there');
+  const explorerShows = $derived(sideParts.sidebar && sideShown === 'explorer' && gameFolder.read?.state === 'there');
   const openGame = $derived(current?.game.id);
   $effect(() => {
     const file = openFile;
@@ -4254,7 +4331,7 @@
   }
   async function attend(game: Game, what: 'updates' | 'notes') {
     await showFromHome(game);
-    if (what === 'updates') return void showSide('downloads');
+    if (what === 'updates') return void showGameSide('downloads');
     const noted = current?.entries.find((e) => e.updateNote);
     if (noted) await showInModList(noted.name);
   }
@@ -4316,8 +4393,8 @@
   const history = new TabHistory();
   const isShown = ({ tab, mod }: Place) => isOpen(tabOf(tab)) && (!mod || modCard.has(mod));
   $effect(() => {
-    // (another game's tab: its mod is known once its list shows)
-    const waits = profileOf(activeTab) ? activeTab !== profileTab : profileFor(activeTab) !== null;
+    // (another game's tab: its mod is known once its list shows; a tab of no game leaves the card as it is)
+    const waits = profileOf(activeTab) ? activeTab !== profileTab : !here || profileFor(activeTab) !== null;
     const mod = modCard.opened && partVisible(partOf('mod')) ? modCard.place : '';
     history.visit({ tab: shownIn(activeTab), mod: waits ? null : mod }, modCard.passing);
   });
@@ -4434,8 +4511,9 @@
 
   // A part hidden with the keyboard in it gives it to the open tab (layout.ts setSideBarHidden, setPanelHidden).
   $effect(() => {
-    void [sidebarVisible, panelVisible, secondaryVisible, statusBarVisible, activityBarVisible];
-    if (untrack(() => !loading) && nothingFocused()) focusContent();
+    void [sideParts.sidebar, panelVisible, sideParts.secondary, statusBarVisible, activityBarVisible];
+    void sideParts.maximized; // (a maximized side bar closed: the editor shows again only after it)
+    void tick().then(() => !loading && nothingFocused() && focusContent());
   });
 
   const clickOnce = oneButton();
@@ -4469,8 +4547,8 @@
   /** The menu of a view's empty space: what the view itself can do (its title's buttons, and what makes a new row). */
   function blankMenu(view: string): MenuEntry[] {
     const of = (...ids: string[]) => ids.map((id) => menuEntry(command(id), bindings));
-    if (!current) return [];
-    const { game } = current;
+    if (!here) return [];
+    const { game } = here;
     if (view === 'mods') return [...of('new-profile'), 'separator', ...of('refresh')];
     if (view === 'downloads')
       return [
@@ -4554,7 +4632,7 @@
       label: 'Launch Profile',
       icon: 'play',
       keys: ['Ctrl+F5'],
-      ...onTarget(ofGame.launch, () => current?.game),
+      ...onTarget(ofGame.launch, () => here?.game),
     },
     {
       // (VS Code's Debug: Start Debugging runs the chosen configuration; F5 left unbound here: a stray press would
@@ -4563,7 +4641,7 @@
       label: 'Tools: Run Chosen Tool',
       menuLabel: 'Run Chosen Tool',
       icon: 'debug-start',
-      enabled: () => hasGame && !tools.problem(tools.chosen),
+      enabled: () => !!here && !tools.problem(tools.chosen),
       run: () => void tools.run(tools.chosen),
     },
     {
@@ -4571,7 +4649,7 @@
       id: 'select-and-run-tool',
       label: 'Tools: Select and Run...',
       menuLabel: 'Select and Run...',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => tools.selectAndRun(),
     },
     {
@@ -4580,32 +4658,32 @@
       label: 'Tools: Add Tool...',
       menuLabel: 'Add Tool...',
       icon: 'add',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void tools.add(),
     },
     {
       id: 'play-vanilla',
       label: 'Play Vanilla',
       icon: 'play-circle',
-      ...onTarget(ofGame.playVanilla, () => current?.game),
+      ...onTarget(ofGame.playVanilla, () => here?.game),
     },
     {
       id: 'stop-waiting',
       label: 'Stop Waiting',
       icon: 'debug-stop',
-      ...onTarget(ofGame.stopWaiting, () => current?.game),
+      ...onTarget(ofGame.stopWaiting, () => here?.game),
     },
     {
       id: 'mods-outside',
       label: 'Toggle Mods Outside Stroma',
       icon: 'plug',
-      enabled: () => hasGame && !isRunning && current?.game.outside !== 'unsupported',
-      run: () => current && void storage.toggleOutside(current.game),
+      enabled: () => !!here && !isRunning && here?.game.outside !== 'unsupported',
+      run: () => here && void storage.toggleOutside(here.game),
     },
     ...([true, false] as const).map((on) => {
       const label = on ? 'Set Up in Steam...' : 'Take Out of Steam...';
       const entry = () => {
-        const [found] = current ? storage.steamEntry(current.game) : [];
+        const [found] = here ? storage.steamEntry(here.game) : [];
         return typeof found === 'object' && found.label === label && !found.disabled ? found : null;
       };
       return {
@@ -4620,19 +4698,19 @@
       id: 'remove-game',
       label: 'Remove Game from Stroma...',
       icon: 'trash',
-      ...onTarget(storage.removal, () => current?.game),
+      ...onTarget(storage.removal, () => here?.game),
     },
     {
       id: 'check-game-files',
       label: 'Check Game Files',
       icon: 'verified',
-      ...onTarget(ofGame.checkFiles, () => current?.game),
+      ...onTarget(ofGame.checkFiles, () => here?.game),
     },
     {
       id: 'new-profile',
       label: 'New Profile...',
       icon: 'new-file',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void newProfile(),
     },
     {
@@ -4671,50 +4749,50 @@
     {
       id: 'install-mod',
       label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => installing.install(),
     },
     {
       id: 'update-all-mods',
       label: 'Mods: Update All Mods...', // (extensions.contribution.ts:777, Update All Extensions)
       menuLabel: 'Update All Mods...',
-      enabled: canUpdateAll,
+      enabled: () => !!here && canUpdateAll(),
       run: () => downloads.offerUpdates(),
     },
     {
       id: 'check-mod-updates',
       label: 'Mods: Check for Mod Updates',
       menuLabel: 'Check for Mod Updates',
-      enabled: () => hasGame && nexusDomain !== null,
+      enabled: () => !!here && nexusDomain !== null,
       run: () => void downloads.checkForUpdates(),
     },
     {
       id: 'clean-up-unused',
       label: 'Mods: Clean Up Unused Mods...',
       menuLabel: 'Clean Up Unused Mods...',
-      enabled: () => hasGame && !isRunning,
+      enabled: () => !!here && !isRunning,
       run: () => void modActions.cleanUpUnused(),
     },
     {
       id: 'rename-to-pages',
       label: 'Mods: Rename Mods to Their Nexus Pages...',
       menuLabel: 'Rename Mods to Their Nexus Pages...',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void modActions.renameToPages(),
     },
     {
       id: 'track-installed',
       label: 'Nexus Mods: Track All Installed Mods',
       menuLabel: 'Track All Installed Mods',
-      enabled: () => hasGame && downloads.tracked !== null,
+      enabled: () => !!here && downloads.tracked !== null,
       run: () => void downloads.trackAllInstalled(),
     },
     {
       id: 'open-mods-folder',
       label: 'Mods: Open Mods Folder',
       menuLabel: 'Open Mods Folder',
-      enabled: () => hasGame,
-      run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
+      enabled: () => !!here,
+      run: () => void call('reveal_mod', { game: here?.game.id, name: null }),
     },
     {
       id: 'resume-downloads',
@@ -4726,21 +4804,21 @@
     {
       id: 'open-downloads-folder',
       label: 'Downloads: Open Downloads Folder',
-      enabled: () => hasGame,
-      run: () => void call('open_downloads_folder', { game: current?.game.id }),
+      enabled: () => !!here,
+      run: () => void call('open_downloads_folder', { game: here?.game.id }),
     },
     {
       id: 'change-downloads-folder',
       label: 'Downloads: Change Downloads Folder...',
       menuLabel: 'Change Downloads Folder...',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => downloads.chooseFolder(),
     },
     {
       id: 'reset-downloads-folder',
       label: 'Downloads: Reset Downloads Folder',
       menuLabel: 'Reset Downloads Folder',
-      enabled: () => hasGame && !!downloads.view?.chosen,
+      enabled: () => !!here && !!downloads.view?.chosen,
       run: () => downloads.chooseFolder(true),
     },
     {
@@ -4771,7 +4849,7 @@
       id: 'filter-mods',
       label: 'Mods: Filter Mods...',
       menuLabel: 'Filter Mods...',
-      enabled: () => hasGame && activeTab === profileTab,
+      enabled: () => !!here && activeTab === profileTab,
       run: () => void modList?.openFilters(),
     },
     {
@@ -4791,7 +4869,7 @@
       label: 'Go to Mod or File...', // (VS Code's workbench.action.quickOpen, Go to File...)
       icon: 'go-to-file',
       keys: ['Ctrl+P', 'Ctrl+E'],
-      enabled: () => !!current,
+      enabled: () => games.length > 0,
       run: () => quickAccess(''),
     },
     {
@@ -4808,8 +4886,8 @@
       menuLabel: 'Primary Side Bar',
       icon: 'layout-sidebar-left',
       keys: ['Ctrl+B'],
-      checked: () => sidebarVisible,
-      run: () => (sidebarVisible = !sidebarVisible),
+      checked: () => sideParts.sidebar,
+      run: () => (sideParts.sidebar = !sideParts.sidebar),
     },
     {
       id: 'toggle-panel',
@@ -4826,7 +4904,7 @@
       menuLabel: 'Secondary Side Bar',
       icon: 'layout-sidebar-right',
       keys: ['Ctrl+Alt+B'],
-      checked: () => secondaryVisible,
+      checked: () => sideParts.secondary,
       run: toggleSecondary,
     },
     {
@@ -5026,20 +5104,20 @@
     {
       id: 'maximize-secondary-side-bar',
       label: 'View: Maximize Secondary Side Bar', // (workbench.action.maximizeAuxiliaryBar)
-      enabled: () => !secondaryMaximized,
+      enabled: () => !sideParts.maximized,
       run: () => maximizeSecondary(true),
     },
     {
       id: 'restore-secondary-side-bar',
       label: 'View: Restore Secondary Side Bar', // (workbench.action.restoreAuxiliaryBar)
       keys: ['Ctrl+F4', 'Ctrl+W'],
-      enabled: () => !!secondaryMaximized,
+      enabled: () => !!sideParts.maximized,
       run: () => maximizeSecondary(false),
     },
     {
       id: 'toggle-maximized-secondary-side-bar',
       label: 'View: Toggle Maximized Secondary Side Bar', // (workbench.action.toggleMaximizedAuxiliaryBar)
-      run: () => maximizeSecondary(!secondaryMaximized),
+      run: () => maximizeSecondary(!sideParts.maximized),
     },
     {
       id: 'keep-editor',
@@ -5090,21 +5168,21 @@
       label: 'Conflicts: Open in Editor', // (search.action.openInEditor)
       menuLabel: 'Open in Editor',
       icon: 'go-to-file',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => openConflicts(),
     },
     {
       id: 'import-rules',
       label: 'Conflicts: Import Rules from Another Profile...',
       menuLabel: 'Import Rules from Another Profile...',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void importRules(),
     },
     {
       id: 'clear-rules',
       label: 'Conflicts: Clear Rules...',
       menuLabel: 'Clear Rules...',
-      enabled: () => hasGame && !!current?.rules?.length,
+      enabled: () => !!here && !!here?.rules?.length,
       run: () => void clearRules(),
     },
     {
@@ -5112,7 +5190,7 @@
       label: 'View: Show Plugins',
       menuLabel: 'Plugins',
       icon: 'list-ordered',
-      enabled: () => plugins.present, // (a game that has some)
+      enabled: () => !!here && plugins.present, // (a game that has some)
       run: () => void showSide('plugins'),
     },
     {
@@ -5126,8 +5204,8 @@
       id: 'found-files',
       label: 'View: Show Found Files', // (Explorer: Focus on Timeline View)
       icon: 'files',
-      enabled: () => !!current?.game.found.length,
-      run: () => current && void showFound(current.game),
+      enabled: () => !!here?.game.found.length,
+      run: () => here && void showFound(here.game),
     },
     {
       id: 'tools',
@@ -5150,28 +5228,28 @@
       label: 'Browse Nexus Mods',
       icon: 'globe',
       keys: ['Ctrl+Shift+N'],
-      enabled: () => hasGame && !!nexusDomain,
+      enabled: () => !!here && !!nexusDomain,
       run: () => void browse.open(),
     },
     {
       id: 'refresh-explorer',
       label: 'File: Refresh Explorer', // (workbench.files.action.refreshFilesExplorer)
       menuLabel: 'Refresh Explorer',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void gameFolder.load(),
     },
     {
       id: 'collapse-explorer',
       label: 'File: Collapse Folders in Explorer', // (workbench.files.action.collapseExplorerFolders)
       menuLabel: 'Collapse Folders in Explorer',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => gameFolder.collapseAll(),
     },
     {
       id: 'expand-explorer',
       label: 'File: Expand Folders in Explorer', // (Stroma's own)
       menuLabel: 'Expand Folders in Explorer',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       run: () => void gameFolder.expandAll(),
     },
     { id: 'log-level', label: 'Developer: Set Log Level...', run: pickLogLevel }, // (workbench.action.setLogLevel)
@@ -5188,7 +5266,7 @@
       label: 'View: Toggle Mod',
       menuLabel: 'Mod',
       icon: 'extensions',
-      enabled: () => hasGame,
+      enabled: () => !!here,
       checked: () => viewShowing('mod'),
       run: () => {
         if (viewShowing('mod')) return hideMod();
@@ -5273,8 +5351,8 @@
     {
       id: 'game-settings-file',
       label: 'Preferences: Open Game Settings (TOML)', // (VS Code's "Open Workspace Settings (JSON)")
-      enabled: () => !!current,
-      run: () => current && fileTabs.game(current.game),
+      enabled: () => !!here,
+      run: () => here && fileTabs.game(here.game),
     },
     {
       id: 'color-theme',
@@ -5385,9 +5463,9 @@
   const primaryToggle = $derived({
     label: 'Toggle Primary Side Bar',
     icon: sidebarRight ? 'layout-sidebar-right' : 'layout-sidebar-left',
-    on: sidebarVisible,
+    on: sideParts.sidebar,
     key: keyOf('toggle-sidebar'),
-    run: () => (sidebarVisible = !sidebarVisible),
+    run: () => (sideParts.sidebar = !sideParts.sidebar),
   });
   const panelToggle = $derived({
     label: 'Toggle Panel',
@@ -5399,7 +5477,7 @@
   const secondaryToggle = $derived({
     label: 'Toggle Secondary Side Bar',
     icon: sidebarRight ? 'layout-sidebar-left' : 'layout-sidebar-right',
-    on: secondaryVisible,
+    on: sideParts.secondary,
     key: keyOf('toggle-secondary-side-bar'),
     run: toggleSecondary,
   });
@@ -5500,7 +5578,7 @@
       {
         label: 'Sort Mod List By',
         run: () => {},
-        disabled: !hasGame || activeTab !== profileTab,
+        disabled: !here || activeTab !== profileTab,
         submenu: sortEntries(),
       },
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
@@ -5519,7 +5597,7 @@
       'add-tool',
       '-',
       'check-game-files',
-      ...(current ? storage.outsideEntry(current.game) : []),
+      ...(here ? storage.outsideEntry(here.game) : []),
     ]),
     menu('Help', [
       'welcome',
@@ -5952,7 +6030,7 @@
         right={sidebarRight}
         active={sideShown}
         onactive={(id) => void showSide(id)}
-        bind:sidebarVisible
+        bind:sidebarVisible={sideParts.sidebar}
         manage={[
           menuEntry(command('command-palette'), bindings),
           'separator',
@@ -5965,15 +6043,17 @@
         accounts={nexus.menu}
         avatar={nexus.account?.account?.avatar ?? null}
       />{/if}
-    {#if sidebarVisible}
+    {#if sideParts.sidebar}
       <SideBar
         bind:this={sideBar}
         blankMenu={() => blankMenu(sideShown)}
-        view={sideShown === 'downloads'
-          ? 'downloads'
-          : isBuiltIn(sideShown) && !TREES.includes(sideShown)
-            ? 'mods'
-            : 'container'}
+        view={!here
+          ? 'container'
+          : sideShown === 'downloads'
+            ? 'downloads'
+            : isBuiltIn(sideShown) && !TREES.includes(sideShown)
+              ? 'mods'
+              : 'container'}
         container={sideShown}
         panes={sideShown === 'mods' || sideShown === 'downloads'
           ? shownViews(sideShown)
@@ -6036,15 +6116,17 @@
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => downloads.load(true) : refresh}
-        more={sideShown === 'saves'
-          ? profileOwnEntries(current?.game.profile ?? '')
-          : sideShown === 'mods'
-            ? [
-                menuEntry(command('install-mod'), bindings),
-                menuEntry(command('clean-up-unused'), bindings),
-                ...profileOwnEntries(current?.game.profile ?? '', true),
-              ]
-            : []}
+        more={!here
+          ? []
+          : sideShown === 'saves'
+            ? profileOwnEntries(current?.game.profile ?? '')
+            : sideShown === 'mods'
+              ? [
+                  menuEntry(command('install-mod'), bindings),
+                  menuEntry(command('clean-up-unused'), bindings),
+                  ...profileOwnEntries(current?.game.profile ?? '', true),
+                ]
+              : []}
         profileEntries={(name) => {
           if (!current) return [];
           const target = profileTarget(current, name);
@@ -6060,7 +6142,7 @@
         }}
         bind:sections
         bind:hiddenSections
-        onhide={() => (sidebarVisible = false)}
+        onhide={() => (sideParts.sidebar = false)}
       >
         {#snippet titleActions()}{@render containerActions(sideShown)}{/snippet}
         {@render containerBody(sideShown, 'sidebar')}
@@ -6070,8 +6152,8 @@
     <Sash
       part={sidebarRight ? 'right' : 'left'}
       bind:size={sidebarWidth}
-      collapsed={!sidebarVisible}
-      oncollapse={(hidden) => (sidebarVisible = !hidden)}
+      collapsed={!sideParts.sidebar}
+      oncollapse={(hidden) => (sideParts.sidebar = !hidden)}
       min={SIDEBAR_MIN}
       max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM)}
       defaultSize={SIDEBAR_DEFAULT}
@@ -6080,7 +6162,7 @@
       start={crossing('s1', 'start')}
       end={crossing('s1', 'end')}
     />
-    <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
+    <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || sideParts.maximized }]}>
       <div class={['drop-overlay', { dropping: !!drag.reaction?.sheet }]}><span>{sheet}</span></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
       {#if tabs.length}<Guard what="The tabs">
@@ -6375,7 +6457,7 @@
           bind:size={panelWidth}
           oncollapse={(hidden) => hidden && setPanel(false)}
           min={PANEL_MIN_WIDTH}
-          max={Math.max(PANEL_MIN_WIDTH, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
+          max={Math.max(PANEL_MIN_WIDTH, windowWidth - EDITOR_ROOM - (sideParts.sidebar ? sidebarWidth : 0))}
           defaultSize={PANEL_MIN_WIDTH}
           label="panel"
         />
@@ -6412,30 +6494,30 @@
         </Panel>
       </div>
     {/if}
-    {#if secondaryVisible}
-      {#if !secondaryMaximized}<Sash
+    {#if sideParts.secondary}
+      {#if !sideParts.maximized}<Sash
           part={sidebarRight ? 'left' : 'right'}
           bind:size={secondaryWidth}
-          oncollapse={(hidden) => hidden && (secondaryVisible = false)}
+          oncollapse={(hidden) => hidden && (sideParts.secondary = false)}
           min={SIDEBAR_MIN}
-          max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
+          max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sideParts.sidebar ? sidebarWidth : 0))}
           defaultSize={SECONDARY_DEFAULT}
           label="secondary side bar"
           bind:node={sashNodes.s2}
           start={crossing('s2', 'start')}
           end={crossing('s2', 'end')}
         />{/if}
-      <div class="secondary-place" style:width={secondaryMaximized ? null : `${secondaryWidth - GUTTER}px`}>
+      <div class="secondary-place" style:width={sideParts.maximized ? null : `${secondaryWidth - GUTTER}px`}>
         <Panel
           name="Secondary Side Bar"
           part="secondary"
           blankMenu={() => blankMenu(shownView('secondary'))}
           views={partViews('secondary')}
           bind:active={viewActive.secondary}
-          onclose={() => (secondaryVisible = false)}
+          onclose={() => (sideParts.secondary = false)}
           closeKey={keyOf('toggle-secondary-side-bar')}
-          maximized={!!secondaryMaximized}
-          onmaximize={() => maximizeSecondary(!secondaryMaximized)}
+          maximized={!!sideParts.maximized}
+          onmaximize={() => maximizeSecondary(!sideParts.maximized)}
         >
           {#snippet actions()}{@render containerActions(shownView('secondary'))}{/snippet}
           {@render containerBody(shownView('secondary'), 'secondary')}
@@ -6466,7 +6548,7 @@
   <!-- A container's content and, while it holds one view, that view's actions (its title's: VS Code's single view
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
-    {#if c === 'explorer'}
+    {#if c === 'explorer' && here}
       <button
         class="icon-button"
         aria-label="Refresh Explorer"
@@ -6482,7 +6564,7 @@
         onfold={(fold) => (fold ? gameFolder.collapseAll() : void gameFolder.expandAll())}
       />
     {/if}
-    {#if c === 'saves' && current}
+    {#if c === 'saves' && here}
       <button
         class="icon-button"
         aria-label="Refresh"
@@ -6497,7 +6579,7 @@
         onfold={(fold) => savesTree?.foldAll(fold)}
       />
     {/if}
-    {#if c === 'conflicts' && current}
+    {#if c === 'conflicts' && here}
       <button
         class="icon-button"
         aria-label="Open in Editor"
@@ -6507,7 +6589,7 @@
         <span class="codicon codicon-go-to-file"></span>
       </button>
     {/if}
-    {#if c === 'conflicts' && (someIgnored || listState['show-ignored-conflicts'])}
+    {#if c === 'conflicts' && here && (someIgnored || listState['show-ignored-conflicts'])}
       <button
         class={['icon-button', { checked: listState['show-ignored-conflicts'] }]}
         aria-label="Show Ignored Conflicts"
@@ -6518,14 +6600,14 @@
         <span class="codicon codicon-eye"></span>
       </button>
     {/if}
-    {#if c === 'conflicts' && conflicts.length}
+    {#if c === 'conflicts' && here && conflicts.length}
       <FoldButton
         groups={!!conflictsTree}
         folded={!!conflictsTree?.allFolded()}
         onfold={(fold) => conflictsTree?.foldAll(fold)}
       />
     {/if}
-    {#if c === 'tools' && current}
+    {#if c === 'tools' && here}
       <ToolStart
         label={tools.name(tools.chosen)}
         runLabel={tools.runLabel(tools.chosen)}
@@ -6541,7 +6623,8 @@
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
     <Guard what="This view" of={c}>
-      {#if c === 'explorer'}<div class="explorer-folder" bind:this={explorerPanes}>
+      {#if !here && isBuiltIn(c)}{@render noGame(NO_GAME[c] ?? 'what it has', true)}
+      {:else if c === 'explorer'}<div class="explorer-folder" bind:this={explorerPanes}>
           <GameFolderTree
             bind:this={gameFolderTree}
             folder={gameFolder}
@@ -6565,7 +6648,7 @@
           </SideSection>
         {/if}
       {/if}
-      {#if c === 'conflicts'}<ConflictsTree
+      {#if here && c === 'conflicts'}<ConflictsTree
           bind:this={conflictsTree}
           read={conflictsRead}
           {conflicts}
@@ -6576,7 +6659,7 @@
           onopen={(row) => showMod(row.mod)}
           onactive={(row) => followMod(row.mod)}
         />{/if}
-      {#if c === 'plugins' && current}<PluginsView
+      {#if here && c === 'plugins' && current}<PluginsView
           bind:this={plugins.view}
           game={current.game.name}
           read={plugins.read}
@@ -6590,7 +6673,7 @@
           onkey={plugins.key}
           place={`plugins|${profileTab}`}
         />{/if}
-      {#if c === 'saves'}
+      {#if here && c === 'saves'}
         {#if current}<SavesTree
             bind:this={savesTree}
             read={saves}
@@ -6600,7 +6683,7 @@
             onopen={revealSave}
           />{/if}
       {/if}
-      {#if c === 'collections'}
+      {#if here && c === 'collections'}
         {#if current}{const game = $derived(current.game.id)}<CollectionsView
             bind:this={collections.view}
             {game}
@@ -6623,7 +6706,7 @@
               ])}
           />{/if}
       {/if}
-      {#if c === 'tools'}
+      {#if here && c === 'tools'}
         {#if current}<ToolsView
             bind:this={tools.view}
             emptyActions={entries(['add-tool'])}
@@ -6645,7 +6728,7 @@
           />{/if}
       {/if}
       <!-- (a container with a tree of its own: under it only the views moved into it) -->
-      {#if !TREES.includes(c) || shownViews(c).length}<ViewPanes
+      {#if (!TREES.includes(c) && (here || !isBuiltIn(c))) || shownViews(c).length}<ViewPanes
           container={c}
           views={shownViews(c)}
           location={at}
@@ -6667,7 +6750,7 @@
         defaultLevel={settings['log-level']}
         onsetdefault={(level) => changeSetting('log-level', level)}
       />
-    {:else if id === 'download' && openDownload}
+    {:else if here && id === 'download' && openDownload}
       <button
         class="icon-button"
         aria-label="Open on Nexus Mods"
@@ -6682,7 +6765,7 @@
       >
         <span class="codicon codicon-link-external"></span>
       </button>
-    {:else if id === 'mod' && modCard.mod}
+    {:else if here && id === 'mod' && modCard.mod}
       <button
         class="icon-button"
         aria-label="Go Back"
@@ -6712,6 +6795,7 @@
         {output}
         onfind={() => outputFilter?.focus()}
       />
+    {:else if !here}{@render noGame(NO_GAME[id] ?? 'what it has')}
     {:else if id === 'download' && openDownload}
       <ModPage
         download={openDownload}
@@ -6744,6 +6828,17 @@
       {@render modView()}
     {/if}
   {/snippet}
+  <!-- A view of a game's on a tab without one (VS Code's "You have not yet opened a folder", its button under it). -->
+  {#snippet noGame(what: string, takes = false)}
+    <div class="no-game">
+      <p>Open a game to see {what}.</p>
+      {#if current}
+        <button class="monaco-button primary" onclick={backToGame} {@attach takes && takesFocus()}>
+          Open {current.game.name}
+        </button>
+      {/if}
+    </div>
+  {/snippet}
   {#snippet modView()}
     {const mod = $derived(modCard.mod)}
     {const target = $derived(targetOf(current))}
@@ -6752,9 +6847,7 @@
         {@render modViewOf(mod, target, current)}
       {/key}
     {:else}
-      <p class="view-message">
-        {current ? 'Select a mod in the mod list to see it here.' : 'Open a game to see its mods here.'}
-      </p>
+      <p class="view-message">Select a mod in the mod list to see it here.</p>
     {/if}
   {/snippet}
   {#snippet modViewOf(mod: Entry, target: Target, view: GameView)}
@@ -6850,12 +6943,12 @@
     ></div>
   {/if}
   {#if statusBarVisible}<StatusBar
-      profile={current?.game.profile ?? '—'}
+      profile={here?.game.profile ?? null}
       game={gameLabel}
-      outside={current?.game.outside === 'on' ? outsideTip(current.game) : null}
+      outside={here?.game.outside === 'on' ? outsideTip(here.game) : null}
       {enabled}
       total={mods.length}
-      updates={(current && updatesOf[current.game.id]) || 0}
+      updates={(here && updatesOf[here.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       ongame={showHome}
       onoutside={() => void outsideOff()}
@@ -6941,6 +7034,17 @@
   }
   .mod-view {
     height: 100%;
+  }
+  .no-game {
+    padding: 8px 20px;
+    line-height: 1.4;
+  }
+  .no-game p {
+    margin: 0 0 13px;
+  }
+  .no-game .monaco-button {
+    width: 100%;
+    max-width: 300px;
   }
   .secondary-place {
     grid-area: aux;
