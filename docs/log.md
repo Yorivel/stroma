@@ -13,8 +13,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Not tried of it:** Show Mod from Tools, a collection and a notification (the same code, unit tests only); the view
   moved to the side bar or the panel; while a game runs; deleting for real from it.
 - **Left out of it:** dragging rows in its short piece of the list; the view isn't open again after a restart.
-- **Next step:** the plan for #102 (the active tab decides what the window shows), with a preview, for the user's OK. Then `/code-review` and
-  the update test before a release.
+- **Also on `main`, not released:** Collapse All turns into Expand All in the Conflicts, Saves & Settings and Explorer views too
+  (`FoldButton.svelte`; the Explorer's reads every folder at once, `game_folders`). TESTED with 6,800 rows. In no list without the button before.
+- **Waits for the user:** their OK to the plan for #102 (the active tab decides what the window shows), in the issue, with a clickable preview.
+- **Next step:** build #102 once they agree. Then `/code-review` and the update test before a release.
 - **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
