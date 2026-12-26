@@ -93,7 +93,7 @@ struct ToolOrder {
 
 /// What a run changed in the game's plugin list, for the profile it ran with.
 #[derive(Debug, Clone, Serialize)]
-struct RunPlugins {
+pub struct RunPlugins {
     profile: String,
     changed: Rewritten,
 }
@@ -235,7 +235,7 @@ impl Launching {
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
             g.tool = tool.as_ref().map(|t| t.name.clone());
         }
-        let given = self.index.as_deref().and_then(Given::note);
+        let given = self.index.as_deref().and_then(|index| Given::note(index, profile));
         let process = run()?;
         self.started = true;
         let what = tool.as_ref().map_or_else(|| self.game.clone(), |t| format!("{}: tool {}", self.game, t.name));
@@ -563,14 +563,6 @@ fn ended(
     given: Option<Given>,
 ) {
     stop_following(game);
-    let changed = given.and_then(|given| {
-        given.rewritten().unwrap_or_else(|e| {
-            log::warn!("{game}: what the run changed in the plugin list isn't taken over: {e}");
-            None
-        })
-    });
-    let plugins = changed.zip(over.as_ref().and_then(|over| over.profile.clone()));
-    let plugins = plugins.map(|(changed, profile)| RunPlugins { profile, changed });
     // (first: nothing may be made ready for the game with it)
     let output_mod = tool.as_ref().and_then(|(tool, _)| tool.output.clone());
     let (tool, written) = match tool {
@@ -589,6 +581,13 @@ fn ended(
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
     };
+    // (none: it was started by an earlier run of Stroma)
+    let given = given.or_else(|| over.as_ref().and_then(|_| given_before(&managed)));
+    let plugins = given.and_then(|mut given| {
+        let changed = plugins_changed(game, &mut given);
+        given.done();
+        changed
+    });
     play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
     let loader = if over.is_some() { loader_said(&managed) } else { Vec::new() };
@@ -631,6 +630,42 @@ fn ended(
     if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");
     }
+}
+
+/// The plugin list the last run was given, when nobody saw that run's end.
+fn given_before(managed: &ManagedGame) -> Option<Given> {
+    managed.plugin().and_then(stroma_game_api::GamePlugin::plugin_files)?;
+    Given::left(&managed.setup.generated_dir().join(folder_dll::LAUNCH_INDEX))
+}
+
+fn plugins_changed(game: &str, given: &mut Given) -> Option<RunPlugins> {
+    let changed = given.rewritten().unwrap_or_else(|e| {
+        log::warn!("{game}: what the run changed in the plugin list isn't taken over: {e}");
+        None
+    });
+    changed.map(|changed| RunPlugins { profile: given.profile.clone(), changed })
+}
+
+/// What runs that ended while Stroma was closed changed in their games' plugin lists, by the game's id. A game that still
+/// runs is left out: its end says it.
+pub fn plugins_left(data: &UserData) -> Vec<(String, RunPlugins)> {
+    let mut left = Vec::new();
+    for game in crate::games::all(data) {
+        let id = game.id.to_string();
+        let Some(mut given) = given_before(&game) else { continue };
+        let runs = is_running(&id)
+            || game.steam_app_id().and_then(|app| exe_of(&game, app)).is_some_and(|exe| crate::desktop::exe_runs(&exe));
+        let there =
+            game.setup.profile_names().is_ok_and(|names| names.iter().any(|name| name.as_str() == given.profile));
+        if runs || !there {
+            continue;
+        }
+        if let Some(changed) = plugins_changed(&id, &mut given) {
+            log::info!("{id}: its plugin list was changed while Stroma was closed");
+            left.push((id, changed));
+        }
+    }
+    left
 }
 
 /// What is wrong with a program that ended with `code` right after its start; None for one that ran a while (many games

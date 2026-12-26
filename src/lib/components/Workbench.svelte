@@ -2092,6 +2092,15 @@
       }),
     ),
   );
+  // (what a game or a tool changed while Stroma was closed)
+  $effect(() => {
+    void untrack(() => call<[string, RunPlugins][]>('plugins_left')).then(async (left) => {
+      for (const [game, plugins] of left ?? []) {
+        const name = games.find((g) => g.id === game)?.name ?? game;
+        await takeOverPlugins(game, `While Stroma was closed, ${name} or a tool`, plugins);
+      }
+    });
+  });
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
