@@ -42,9 +42,10 @@ pub struct Misfit {
 pub fn among(plugin: Option<&dyn GamePlugin>, folder: &Path, files: &[ModFile], layers: &[Layer]) -> Option<Misfits> {
     let plugin = plugin.filter(|p| p.judges_versions())?;
     let version = crate::desktop::exe_version(&folder.join(plugin.game().exe))?;
-    let unfit = plugin.unfit(folder, &version, files).into_iter();
+    let mut unfit = plugin.unfit(folder, &version, files);
+    unfit.sort_by_key(|u| u.order); // (as the mod list has them)
     let of = |order: usize| session::owner(&layers[order]).to_owned();
-    let files: Vec<_> = unfit.map(|u| Misfit { of: u.order.map(of), file: u.file, why: u.why }).collect();
+    let files: Vec<_> = unfit.into_iter().map(|u| Misfit { of: u.order.map(of), file: u.file, why: u.why }).collect();
     let version = version.strip_suffix(".0").unwrap_or(&version).to_owned();
     (!files.is_empty()).then_some(Misfits { version, files })
 }

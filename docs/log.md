@@ -9,9 +9,19 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   publishing, on test data: the genuine 0.55.0 updated to the real release file, no file lost or changed.
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
 - **#103 is done, unreleased:** Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`).
-- **Next: #99** (Skyrim: SKSE plugins that don't fit the game's version), then a release, then #98, #83.
+- **#99 is done, unreleased:** mods that don't fit Skyrim's version (`game-api/src/skse.rs`, `games/fits.rs`).
+- **Next: `/code-review`, release 0.57.0**, then #98, #83.
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-26, #99
+
+- **TESTED** with real old files of TrueHUD, powerofthree's Tweaks and SSE Display Tweaks in the running Skyrim 1.7.104: SKSE's own log leaves out
+  exactly the seven plugins Stroma names, and loads the one it doesn't. In Stroma: the card, a click and the keyboard on a mod in it, the update's question with
+  them, a wrong SKSE, Address Library missing, the flag in the list.
+- **CODE-INSPECTED only:** the rules for 1.5.97 (from SKSE 2.0.20's source; no such game here). Not judged: a plugin that wants a newer SKSE, or
+  refuses by itself when it is loaded.
+- **Not tried:** a second launch after Play Anyway in the running program (a test covers it), light and high contrast.
 
 ## 2026-12-26, #103
 

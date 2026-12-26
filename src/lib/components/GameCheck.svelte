@@ -132,9 +132,9 @@
 <!-- What doesn't fit the game's version: a mod's name shows it, so its update is a click away. -->
 {#snippet misfits({ files }: Misfits)}
   <ul class="found misfits" aria-label="Mods that don't fit the game's version">
-    {#each files as { mod, file, why } (`${mod}|${file}`)}
+    {#each files as { mod, file, why }, i (`${mod}|${file}`)}
       <li>
-        {#if mod}<button class="link" onclick={() => onshowmod(mod)}>{mod}</button>{/if}
+        {#if mod && mod !== files[i - 1]?.mod}<button class="link" onclick={() => onshowmod(mod)}>{mod}</button>{/if}
         <span class="says">{file} {why}</span>
       </li>
     {/each}
@@ -154,7 +154,7 @@
   <div class={['onboarding-a-signin game-check', { files: check.phase === 'result' && !clean }]}>
     <div class="onboarding-a-signin-brand">
       <span class="onboarding-a-signin-brand-icon">
-        {#if check.phase === 'cleaning' || (check.launch && read)}
+        {#if check.phase === 'cleaning' || (check.phase === 'checking' && check.launch && read)}
           <span class="big codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>
         {:else if check.phase === 'updated'}
           <span class="big codicon codicon-info" aria-hidden="true"></span>
@@ -474,6 +474,13 @@
     align-items: flex-start;
     gap: 0;
     padding-block: 4px;
+  }
+  .misfits .link {
+    color: var(--fg-link);
+    text-align: left;
+  }
+  .misfits .link:hover {
+    text-decoration: underline;
   }
   .says {
     color: var(--fg-description);

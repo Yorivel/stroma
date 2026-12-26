@@ -13,6 +13,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - When two Crimson Desert mods add the same new entry to an XML file, the lower one in the list wins, as everywhere else. Until now the upper one did
+- The question before a launch from a folder that isn't as Steam installed it showed a turning circle, as if something were still going on
 
 ## [0.56.0] - 2026-12-26
 

@@ -73,12 +73,12 @@ pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str
         // (an older plugin doesn't say that it needs it; that the mod is there does)
         let needed = match &need_library[..] {
             [] => String::new(),
-            [one] => format!(", which {one} needs"),
-            some => format!(", which {} plugins need: {}", some.len(), list(some)),
+            [one] => format!(", and {one} needs it"),
+            some => format!(", and {} plugins need it: {}", some.len(), list(some)),
         };
         let shown = shown(now);
         if let Some((_, copy)) = libraries.last_key_value() {
-            let why = format!("has no {library}, the file for {shown}{needed}");
+            let why = format!("has no file for {shown} ({library}){needed}");
             unfit.insert(0, Unfit { order: Some(copy.order), file: "Address Library".into(), why });
         } else if !need_library.is_empty() {
             let why = format!("isn't among the mods{needed}");
@@ -99,7 +99,11 @@ fn extender(game: &Path, now: Version, files: &[ModFile]) -> Result<(), Option<U
         return Ok(());
     }
     let newest = found.into_iter().max_by_key(|(of, _, order)| (order.is_some(), *of));
-    Err(newest.map(|(of, file, order)| Unfit { order, file, why: format!("is SKSE for {}", shown(of)) }))
+    Err(newest.map(|(of, file, order)| Unfit {
+        order,
+        file,
+        why: format!("is SKSE for {}, so none of its plugins load", shown(of)),
+    }))
 }
 
 /// The game's version in the name of SKSE's own DLL (`skse64_1_7_104.dll`).
@@ -493,14 +497,14 @@ mod tests {
         assert_eq!(judge(&[a, b]), [], "without SKSE none of it is looked at");
         assert_eq!(judge(&[(0, "skse64_steam_loader.dll", &empty), a, b]), []);
         let no_match = (0, "skse64_1_6_1170.dll", &empty);
-        let of_no_match = (Some(0), "skse64_1_6_1170.dll is SKSE for 1.6.1170".to_owned());
+        let of_no_match = (Some(0), "skse64_1_6_1170.dll is SKSE for 1.6.1170, so none of its plugins load".to_owned());
         assert_eq!(judge(&[no_match, a, b]), [of_no_match]);
         let b_told = (Some(2), "B.dll is made for 1.6.1170".to_owned());
         assert_eq!(judge(&[skse, no_match, a, b, library, of_old, deeper]), std::slice::from_ref(&b_told));
-        let gone = (None, "Address Library isn't among the mods, which A.dll needs".to_owned());
+        let gone = (None, "Address Library isn't among the mods, and A.dll needs it".to_owned());
         assert_eq!(judge(&[skse, a, b]), [gone, b_told]);
-        let other = "Address Library has no versionlib-1-7-104-0.bin, the file for 1.7.104";
-        assert_eq!(judge(&[skse, a, of_old, of_se]), [(Some(3), format!("{other}, which A.dll needs"))]);
+        let other = "Address Library has no file for 1.7.104 (versionlib-1-7-104-0.bin)";
+        assert_eq!(judge(&[skse, a, of_old, of_se]), [(Some(3), format!("{other}, and A.dll needs it"))]);
         assert_eq!(judge(&[skse, of_se]), [(Some(4), other.to_owned())]);
 
         // (what lies in the game's own folder counts)

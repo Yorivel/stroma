@@ -804,7 +804,7 @@
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&
-        `${flagsOf(entry).unfit!.join('\n')}\nLook for a file of it for your version of the game on its page.`,
+        `${flagsOf(entry).unfit!.join('\n')}\nIts page may have a file for your version of the game.`,
       ...unmet(entry).map(unmetText),
     ]
       .filter(Boolean)
