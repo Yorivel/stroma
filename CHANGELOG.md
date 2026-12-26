@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
 ### Added
 
 - Showing a mod no longer takes you to the mod list (#101): **Show Mod**, a double click or Enter in the conflicts, and the same in Downloads, Explorer, Plugins, Tools, Nexus Mods and collections open it on the right, and your tab stays as it is. There it can be switched on and off and moved, with its place in the mod list, its conflicts by the other mod, its files, its Nexus page and your notes. **Go to Mod List** is beside it wherever you want the full list
