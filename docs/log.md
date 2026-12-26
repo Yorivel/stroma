@@ -5,13 +5,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, night)
 
-- **Now, both pushed, not in `main`:** `feat/confirm-permanent-delete` ("Do not ask me again" on the question before a permanent delete;
-  mods an earlier version misplaced are put in place, `library/put_right.rs`) and, on top of it, `feat/witcher-names` (#97: the mod
-  list decides The Witcher's clashes of one name in different folders). To be 0.51.1; the merge into `main` waits for the user.
-- **Before that release:** update the real 0.51.0 to the release file on a test copy.
-- **0.51.0 is released** (`main` at 8b5f702, #93 closed): the UX update, Skyrim, saved mod lists, the import, the guide. The branch
-  `claude/kind-hopper-9t1a1w` is in `main`. This log entry is on the branch only.
-- **Before publishing:** the genuine 0.50.0 updated to the real release file on a test copy, nothing lost.
+- **0.51.1 is released** (`main`, tag v0.51.1): "Do not ask me again" on the question before a permanent delete; mods an earlier version
+  misplaced are put in place (`library/put_right.rs`); the mod list decides The Witcher's files of one name (#97). The branches
+  `feat/confirm-permanent-delete` and `feat/witcher-names` are in `main`.
+- **Before publishing:** the genuine 0.51.0 updated to the real release file on a test copy: no file lost or changed.
 - **Nexus page:** the new text and pictures are on it; the page itself is still an unpublished draft, which is the user's to publish.
 - **Waits for the user:** a GitBook space on `main` for the guide; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 - **Next:** `feat/more-mod-forms` (merge `main` in first), then #91, #89 (approved), #95 and #96.
