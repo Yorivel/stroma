@@ -15,9 +15,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   Tried with a stand-in Steam: set up, take out, cancel, Steam putting its own back, removing the game with a cancel at each question.
   The uninstaller's question is the same one, not run.
 - **Before publishing, TESTED** on test data: the genuine 0.53.0 updated to the real release file. No file lost or changed.
-- **Next, none to be started before the user says so** (12-26): #101, showing a mod opens it beside the current tab; #102, the active tab decides
-  what the window shows. Both together: findings for every place and a plan first. #100, the Nexus Mods tab in pages, is begun on the
-  branch `feat/nexus-pages` (built, not tried in the running program).
+- **Waits for the user:** the plan for #101 (a mod shows in the right card, the tab stays) is in the issue; their OK or changes first. Then the
+  plan for #102 (the active tab decides what the window shows): not written yet, one at a time.
+- **Not before the user says so:** #100, the Nexus Mods tab in pages, begun on the branch `feat/nexus-pages` (built, not tried in the program).
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
   has scripts. With RED4ext both work either way. The real tool on real mods: 24 s, the second time 0.2 s.
