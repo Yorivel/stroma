@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde_json::Value;
 
-use super::record::{self, Like, Part, Why};
+use super::record::{self, Finder, Like, Part, Why};
 use crate::exe::run::Node;
 use crate::exe::Field;
 
@@ -34,6 +34,19 @@ const READERS: usize = 4;
 
 /// A change for all records that are alike: which, the field's path, what is done to it, and with what.
 type Alike = (Asked, String, String, Value);
+
+/// The changes made in one go, and for each those before it that what it asks may depend on.
+type Together<'c> = (&'c [Result<Alike, Why>], &'c [Vec<usize>]);
+
+/// What came of a record that was read for changes to all that are alike.
+enum Read {
+    /// None of them is for it.
+    NotForIt,
+    /// It with them made, and which those are.
+    Made(Vec<u8>, Vec<usize>),
+    /// Its layout: they are made one after the other ([`Editor::alike`]).
+    Other(Vec<Part>),
+}
 
 struct Record {
     key: u64,
@@ -236,13 +249,15 @@ impl<'a> Editor<'a> {
         }
     }
 
-    /// Reads `records` on several threads.
-    fn read_all(&self, records: &[&[u8]]) -> Vec<Result<Vec<Part>, Why>> {
+    /// Reads `records` on several threads and makes the changes there, where they are simple ([`simply`]).
+    fn read_alike(&self, records: &[&Record], changes: Together) -> Vec<Read> {
         let threads = std::thread::available_parallelism().map_or(1, usize::from).min(READERS);
         let reader = self.reader;
-        let read = |some: &[&[u8]]| -> Vec<_> {
-            some.iter().map(|record| reader(record).map(|nodes| record::parts(&nodes))).collect()
+        let one = |record: &Record| {
+            let Ok(nodes) = reader(&record.bytes) else { return Read::NotForIt };
+            simply(record, record::parts(&nodes), changes, reader)
         };
+        let read = |some: &[&Record]| some.iter().map(|record| one(record)).collect::<Vec<_>>();
         std::thread::scope(|scope| {
             let some = records.chunks(records.len().div_ceil(threads).max(1));
             let each: Vec<_> = some.map(|some| scope.spawn(move || read(some))).collect();
@@ -399,13 +414,21 @@ impl<'a> Editor<'a> {
             };
             let wanted: Vec<usize> = (0..self.parts[part].records.len()).filter(may_fit).collect();
             for block in wanted.chunks(AT_ONCE) {
-                let records: Vec<&[u8]> = block.iter().map(|&at| &*self.parts[part].records[at].bytes).collect();
-                for (&at, parts) in block.iter().zip(self.read_all(&records)) {
-                    let Ok(parts) = parts else { continue };
-                    let Some(bytes) = self.alike(&self.parts[part].records[at], parts, (&all, &after), &mut made)
-                    else {
-                        continue;
+                let records: Vec<&Record> = block.iter().map(|&at| &self.parts[part].records[at]).collect();
+                for (&at, read) in block.iter().zip(self.read_alike(&records, (&all, &after))) {
+                    let bytes = match read {
+                        Read::NotForIt => None,
+                        Read::Made(bytes, which) => {
+                            for i in which {
+                                made[i] = Ok(());
+                            }
+                            Some(bytes)
+                        }
+                        Read::Other(parts) => {
+                            self.alike(&self.parts[part].records[at], parts, (&all, &after), &mut made)
+                        }
                     };
+                    let Some(bytes) = bytes else { continue };
                     self.parts[part].records[at].bytes = bytes;
                     if all.iter().flatten().any(|(_, path, ..)| is_rows(path)) {
                         self.shops.insert((part, at));
@@ -422,7 +445,7 @@ impl<'a> Editor<'a> {
         &self,
         record: &Record,
         mut parts: Vec<Part>,
-        (changes, after): (&[Result<Alike, Why>], &[Vec<usize>]),
+        (changes, after): Together,
         made: &mut [Result<(), Why>],
     ) -> Option<Vec<u8>> {
         let mut bytes = Cow::Borrowed(&*record.bytes);
@@ -432,7 +455,7 @@ impl<'a> Editor<'a> {
             if waiting.iter().any(|(set, ..)| after[i].contains(set)) {
                 self.set_waiting(record, &mut bytes, &mut parts, &mut waiting, made);
             }
-            if asked.fits(record, Some((&parts, &bytes))) != Some(true) {
+            if asked.fits(record, Some(&Finder::new(&parts, &bytes))) != Some(true) {
                 continue;
             }
             waiting.push((i, path, value));
@@ -651,6 +674,42 @@ impl<'a> Editor<'a> {
     }
 }
 
+/// Makes those of `changes` that are for `record` (its layout: `parts`) when they only set values as long as those before:
+/// the record must be laid out the same once more after it, read by `reader`. (Mods have hundreds of these, for thousands
+/// of records.) What isn't as simple is left to [`Editor::alike`].
+fn simply(record: &Record, parts: Vec<Part>, (changes, after): Together, reader: &Reader) -> Read {
+    let finder = Finder::new(&parts, &record.bytes);
+    let fits = |asked: &Asked| asked.fits(record, Some(&finder)) == Some(true);
+    let is_for_it = |i: &usize| changes[*i].as_ref().is_ok_and(|(asked, ..)| fits(asked));
+    let which: Vec<usize> = (0..changes.len()).filter(is_for_it).collect();
+    if which.is_empty() {
+        return Read::NotForIt;
+    }
+    let make = || {
+        // (one that asks what another one sets has to be asked again after it, also when it wasn't for the record)
+        if after.iter().any(|before| before.iter().any(|i| which.contains(i))) {
+            return None;
+        }
+        let mut bytes = record.bytes.clone();
+        for &i in &which {
+            let (_, path, _, value) = changes[i].as_ref().ok().filter(|(_, _, op, _)| op == "set")?;
+            let place = record::find(path, &parts, &bytes).ok()?;
+            let new = record::write(value, place.shape, &bytes, place.field, &|_| None).ok()?;
+            let range = place.range();
+            if new.len() != range.len() {
+                return None;
+            }
+            bytes[range].copy_from_slice(&new);
+        }
+        let now = record::parts(&reader(&bytes).ok()?);
+        (now == parts).then_some(bytes)
+    };
+    match make() {
+        Some(bytes) => Read::Made(bytes, which),
+        None => Read::Other(parts),
+    }
+}
+
 /// The record a change is for: its name and its key.
 fn record_of(change: &Value) -> (&str, Option<u64>) {
     let entry = change["entry"].as_str().unwrap_or_default();
@@ -713,7 +772,7 @@ impl Asked {
     }
 
     /// Whether `record` is so; None when that takes what is `read` of it.
-    fn fits(&self, record: &Record, read: Option<(&[Part], &[u8])>) -> Option<bool> {
+    fn fits(&self, record: &Record, read: Option<&Finder>) -> Option<bool> {
         match self {
             Self::All(all) => {
                 let each: Vec<Option<bool>> = all.iter().map(|asked| asked.fits(record, read)).collect();
@@ -725,10 +784,7 @@ impl Asked {
             }
             Self::Of(path, test) if path == "key" => Some(test.of_number(record.key)),
             Self::Of(path, test) if path == "string_key" => Some(test.of_text(&String::from_utf8_lossy(&record.name))),
-            Self::Of(path, test) => read.map(|(parts, bytes)| {
-                let place = record::find(path, parts, bytes);
-                place.is_ok_and(|p| record::number_in(p.shape, bytes).is_some_and(|number| test.of_number(number)))
-            }),
+            Self::Of(path, test) => read.map(|finder| finder.number(path).is_some_and(|number| test.of_number(number))),
         }
     }
 }
@@ -887,6 +943,36 @@ pub(crate) mod tests {
         }
         assert_eq!(together.write(), editor.done().unwrap().remove(0).write());
         assert!(together.records[1].bytes.windows(5).any(|w| w == [4, 0, 0, 0, 6]), "6, 7, 8, 9");
+    }
+
+    /// Those made while the table is read come to the same as each made by itself.
+    #[test]
+    fn changes_for_all_alike_are_as_those_one_by_one() {
+        let is = |on: u64| json!({"is_on": {"$in": [on]}});
+        let all = json!({"key": {"$gt": 0}});
+        let simple = [
+            json!({"match": all, "field": "is_on", "new": 1}),
+            json!({"match": all, "field": "gone", "new": 1}),
+            json!({"match": {"string_key": "Full"}, "field": "use_list[0]", "new": 6}),
+        ];
+        // (the second asks what the first set; a longer text)
+        let one_after_the_other = [
+            json!({"match": is(1), "field": "is_on", "new": 0}),
+            json!({"match": is(0), "field": "is_on", "new": 1}),
+            json!({"match": all, "field": "item_memo", "new": "longer"}),
+        ];
+        for changes in [&simple[..], &one_after_the_other[..], &simple[..1]] {
+            let (made, together) = changed(changes);
+            let [header, body] = table();
+            let reader = read;
+            let mut editor = Editor::new(vec![Table::read(&header, &body).unwrap()], &reader);
+            let singly: Vec<bool> = changes.iter().map(|change| editor.edit_all("One", &[change])[0].is_ok()).collect();
+            assert_eq!(made.iter().map(Result::is_ok).collect::<Vec<_>>(), singly);
+            assert!(singly[0], "{made:?}");
+            let table = editor.done().unwrap().remove(0);
+            assert_eq!(together.write(), table.write());
+            assert_ne!(table.write(), Some([header, body]), "something is changed");
+        }
     }
 
     #[test]

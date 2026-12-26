@@ -5,6 +5,9 @@
 //! empty there borrows the shape of one of another record ([`Like`]). A value that doesn't fit its shape exactly, a
 //! name too many or one missing is refused with the reason.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 
 use crate::exe::run::Node;
@@ -117,6 +120,11 @@ const NAMELESS: &[&[&str]] = &[&["category", "index", "default"], &["skill", "va
 /// A name in the form names are compared in: DMM writes `prefab_data_list` for the game's `_prefabDataList`.
 fn plain(name: &str) -> String {
     name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// Whether the game's `name` is `plain` in that form. (Nothing is made for it: one mod's changes ask it for millions of names.)
+fn is_plain(name: &str, plain: &str) -> bool {
+    name.bytes().filter(|b| *b != b'_').map(|b| b.to_ascii_lowercase()).eq(plain.bytes())
 }
 
 fn of_class<T>(list: ByClass<T>, class: &str) -> &'static [T] {
@@ -548,6 +556,37 @@ pub fn find<'a>(path: &str, record: &'a [Part], bytes: &[u8]) -> Result<Place<'a
     Ok(place)
 }
 
+/// Finds the numbers at many paths in one record: what those in the same place share is looked for once.
+pub struct Finder<'a> {
+    record: &'a [Part],
+    bytes: &'a [u8],
+    /// The places by their path; None: the record has none there.
+    places: RefCell<HashMap<String, Option<&'a [Part]>>>,
+}
+
+impl<'a> Finder<'a> {
+    /// For the record of these `bytes`, laid out as `record`.
+    pub fn new(record: &'a [Part], bytes: &'a [u8]) -> Self {
+        Self { record, bytes, places: RefCell::default() }
+    }
+
+    /// The number at `path`; None when there is none.
+    pub fn number(&self, path: &str) -> Option<u64> {
+        let (place, name) = path.rsplit_once('.').unwrap_or(("", path));
+        let known = self.places.borrow().get(place).copied();
+        let shape = known.unwrap_or_else(|| {
+            let found = if place.is_empty() {
+                Some(self.record)
+            } else {
+                find(place, self.record, self.bytes).ok().map(|place| place.shape)
+            };
+            self.places.borrow_mut().insert(place.to_owned(), found);
+            found
+        })?;
+        number_in(find(name, shape, self.bytes).ok()?.shape, self.bytes)
+    }
+}
+
 /// The field DMM calls `name` among `shape`'s.
 fn named<'a>(mut shape: &'a [Part], name: &str) -> Result<Place<'a>, Why> {
     while let [only] = shape {
@@ -561,7 +600,7 @@ fn named<'a>(mut shape: &'a [Part], name: &str) -> Result<Place<'a>, Why> {
     };
     let mut place = Place { shape, field: None };
     for step in meant(class, name).split('.') {
-        let part = place.shape.iter().find(|p| p.field.as_ref().is_some_and(|f| plain(&f.name) == step));
+        let part = place.shape.iter().find(|p| p.field.as_ref().is_some_and(|f| is_plain(&f.name, step)));
         let part = part.ok_or_else(|| format!("{class} has no field {name}"))?;
         place = Place { shape: part.inside(), field: part.field.as_ref() };
     }
