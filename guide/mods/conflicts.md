@@ -64,6 +64,8 @@ If two rules fit the same file, the more exact one counts: a file over a folder,
 
 The button at the top of the **Conflicts** view, **Open in Editor**, opens all conflicts in a tab: every two mods that share files, the files by folder, and what decides each one. Type in the search to find a mod or a file.
 
+Double-click two mods to see the winning one on the right, with its place in the list: move it or switch it off there, and the conflicts change in front of you.
+
 Your rules are at the top, each with what it does now. A yellow one does nothing as it is, for example because its mod is gone. **Enter** changes a rule, **Delete** removes it.
 
 The **...** menu takes rules over from another profile, or clears them all.

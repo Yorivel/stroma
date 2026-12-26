@@ -18,6 +18,17 @@ Double-click a mod to open it.
 
 `Alt+Up` and `Alt+Down` go to the previous and the next mod.
 
+## Keep It Beside What You're Doing
+
+In the conflicts, the downloads or anywhere else outside the mod list, **Show Mod** opens a mod on the right and leaves your tab as it is. A double-click on a conflict does the same. In the mod list, press `Ctrl+Enter` or right-click a mod and choose **Open to the Side**.
+
+- Switch the mod on or off, or move it up and down, and watch the conflicts change
+- See its conflicts, files, page and notes
+- Click another mod in the list, or another conflict, and it shows that one
+- `Alt+Left` goes back to the mod before
+
+**Go to Mod List** takes you to the mod's place in the full list. `Alt+Left` brings you back.
+
 ## Work on Its Files
 
 The Files tab works like a file explorer: rename with `F2`, cut, copy, paste, delete, and drag files into another folder. You can paste from one mod into another as well.

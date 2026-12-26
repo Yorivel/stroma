@@ -383,7 +383,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Stroma's own, in the place of VS Code's file decorations: the winning mod at a file's end ("Mod B (over 1)" when it
   wins over others), the game's own files dimmed; the tooltip names the real file and the mods it wins over.
 - Keys: Shift+Alt+R reveals the real file, Shift+Alt+C and Ctrl+C copy its path, Ctrl+Shift+Alt+C the path in the game's folder
-  (VS Code's Copy Relative Path). Right-click: Show in Mod List and Hide in Mod for a mod's file, then Reveal and the
+  (VS Code's Copy Relative Path). Right-click: Show Mod, Go to Mod List and Hide in Mod for a mod's file, then Reveal and the
   two Copy Paths, VS Code's order.
 - A click on a text file shows it in a preview tab, the tree keeping the focus; a double click, Enter or typing in it
   keeps the tab (`listService.ts` ResourceNavigator, `workbench.editor.enablePreview`): a mod's file to edit, the
@@ -497,6 +497,25 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Enter or Space opens a tab and the focus stays on it, Tab comes back to the last one focused; a click moves the focus
   into the content (ours: the Notes tab's box takes it on opening either way). Ours marks the open one `aria-pressed`.
 
+## The Mod view (#101, #85)
+
+- A mod beside the open tab, so that showing one doesn't take the user away from what they do: VS Code opens to the side
+  (`explorer.openToSide`, Ctrl+Enter, "Open to the Side": read in its code, 2026-12-26) and shows the details of what is
+  selected in a view of their own (Outline, Timeline). Stroma's own: that it is a view of the secondary side bar, not a second
+  editor group, which Stroma doesn't have. It moves as every view does.
+- **Show Mod** (Enter, a double click, menus and buttons in the Conflicts view and tab, Explorer, Downloads, Plugins, Tools, the
+  Nexus Mods tab, a collection, a notification) opens it, the tab and the keyboard staying where they are. With the mod list
+  as the open tab the mod is selected there instead. **Go to Mod List** is beside it in every menu and in the view's title.
+  Going somewhere else is only for what asks for a place: Ctrl+P, a mod from Home, several mods just installed.
+- A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, and Plugins, as the
+  Download view follows its list.
+- Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
+  places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
+- It is the mod's window (ModWindow.svelte) narrow: the picture across the top as in the Download view, then where the mod stands in
+  the list with the two rows on either side and Move Up / Move Down, then Conflicts (by the other mod, those it loses to first; the
+  rows and their menu are the Conflicts tab's), Files, Nexus Mods, Notes. A text file opens in an editor tab. Not here: dragging a
+  row in the few that show of the list; the mod list is for that.
+
 ## Lists (the mod list, the trees)
 
 - Row 22, radius 4, inset 4px each side (`list.css`, `roundedCorners.css:48-50`, `padding.css:42-47`); the mod list's
@@ -585,11 +604,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   column). MO2's Conflicts tab is where the Winning / Losing split comes from.
 - Keys as the mod list's tree (Up / Down / Home / End / Page Up / Page Down, Left and Right fold or move to the
   parent / first child, type to jump); one row focused and selected. Enter, a double click and the right-click menu's
-  Show in Mod List select the mod in the mod list. The menu (#42) is the Explorer's for a file, in its groups: Show
-  in Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
+  Show Mod show the mod ("The Mod view"). The menu (#42) is the Explorer's for a file, in its groups: Show
+  Mod, Go to Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
   the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
-  Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
-- A file's row leads to the other mods: "Go to 'Gamma'" for each (more than three in a submenu, "Go to Mod"); on a loose
+  Output's rows have no Show Mod. Collapse All in the title, as Search's.
+- A file's row leads to the other mods: "Show 'Gamma'" for each (more than three in a submenu, "Show Other Mod"); on a loose
   file that loses, "Move Below 'Gamma'" makes the row's mod win it (Stroma's own; files in archives have Let This Mod
   Win). In the mod window's Conflicts tab too. Ctrl+Z and Ctrl+Y undo and redo the profile's changes here as in the mod list.
 - Skyrim's archives (`.bsa`): the later plugin's wins, and a loose file over all of them. A file that loses to another

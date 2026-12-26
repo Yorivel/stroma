@@ -5,7 +5,17 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-26, afternoon)
 
-- **0.54.0 is released** (`main`, tag v0.54.0), nothing unpushed. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
+- **On `main`, not released: #101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
+  (`workbench/modcard.svelte.ts`, `ModPlace.svelte`, `CardConflicts.svelte`; how it behaves: `VSCODE-PARITY.md`, "The Mod view").
+- **TESTED** in the running program on test data: from the mod list, Conflicts (view and tab), Explorer, Plugins and Downloads; notes cut short
+  by a click, Alt+Left or another tab; rename, moving and undo, separators, a mod that is off, other games, Home; small windows, all four
+  kinds of colours but Light High Contrast. Alt+Left after Go to Mod List comes back to the same row and scroll place.
+- **Not tried of it:** Show Mod from Tools, a collection, the Nexus Mods tab and a notification (the same code, unit tests only); the view
+  moved to the side bar or the panel; while a game runs; deleting for real from it.
+- **Left out of it:** dragging rows in its short piece of the list; the view isn't open again after a restart.
+- **Next step:** the plan for #102 (the active tab decides what the window shows), with a preview, for the user's OK. Then `/code-review` and
+  the update test before a release.
+- **0.54.0 is released** (`main`, tag v0.54.0), released complete. In it: The Witcher starts with a mod that brings its own `witcher.exe`; Cyberpunk's REDmods are deployed
   and loaded (#95, `plugins/cyberpunk2077/src/redmod.rs`); **Set Up in Steam** (`steam_options.rs`) for Skyrim's line and Cyberpunk's
   `-modded`. The user agreed to build all of it on `main`.
 - **TESTED on the real Steam** (12-26): Stroma's option stays in with Steam signed in for 40 s, comes out again, and all other options stay as
@@ -15,8 +25,6 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   Tried with a stand-in Steam: set up, take out, cancel, Steam putting its own back, removing the game with a cancel at each question.
   The uninstaller's question is the same one, not run.
 - **Before publishing, TESTED** on test data: the genuine 0.53.0 updated to the real release file. No file lost or changed.
-- **Waits for the user:** the plan for #101 (a mod shows in the right card, the tab stays) is in the issue; their OK or changes first. Then the
-  plan for #102 (the active tab decides what the window shows): not written yet, one at a time.
 - **Not before the user says so:** #100, the Nexus Mods tab in pages, begun on the branch `feat/nexus-pages` (built, not tried in the program).
 - **TESTED in the running game** (a linked copy, 2.51): the first REDmod in the tool's list wins, so Stroma gives it the mod list from the
   bottom up. The game doesn't start redscript's compiler when `r6\cache\modded\final.redscripts` is there: it is only put there when a REDmod
