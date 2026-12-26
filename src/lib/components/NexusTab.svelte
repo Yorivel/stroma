@@ -87,13 +87,16 @@
   let scroller = $state<HTMLDivElement>();
   const tops = new Map<string, number>();
   const place = $derived(`${download.modId}|${subTab}`);
+  let shown: string | undefined;
   $effect(() => {
     const top = tops.get(place) ?? 0;
+    const turned = shown !== undefined && shown !== place;
+    shown = place;
     untrack(() => {
       if (!scroller) return;
       scroller.scrollTop = top;
       // (a link or button that led here may be gone: the keys scroll the page)
-      if (document.activeElement === document.body) scroller.focus();
+      if (turned && document.activeElement === document.body) scroller.focus();
     });
   });
 </script>
