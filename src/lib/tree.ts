@@ -4,6 +4,7 @@
  * (tree.test.ts).
  */
 import { bytes, nameLines } from './format';
+import { ruleInWords } from './rules';
 import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place, Arriving, ListPlace } from './types';
 
 /** A row's height (list.css:34-39). */
@@ -109,7 +110,7 @@ export interface ConflictRow extends TreeRow {
   shownAt?: string;
   /** The mods the file is shared with. */
   others?: string[];
-  /** The mod that wins a loose file, where the mod list's order says who does. */
+  /** The mod that wins a loose file, where the mod list's order says who does (no rule). */
   losesTo?: string;
   /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
   loadAfter?: { own: string; winner: string; cannot?: string };
@@ -140,11 +141,12 @@ export function withoutIgnored(mods: ModConflicts[]): ModConflicts[] {
 /** How many files `contests` are about. */
 export const fileCount = (contests: Contest[]): number => contests.reduce((n, c) => n + (c.inside?.files ?? 1), 0);
 
-/** For the tooltip of a file that loses inside an archive, where no order of archives says it: what does. */
+/** For the tooltip of a file that loses where the order of the list or of the archives doesn't say it: what does. */
 function whyItLoses({ mods, decided }: Contest): string {
   if (!decided) return '';
   if (decided.by === 'loose')
     return `\n${mods[0]} has it outside an archive, and the game takes that before any archive's`;
+  if (decided.by === 'rule') return `\nBy your rule: ${ruleInWords(decided.rule)}`;
   const { own, winner, cannot } = decided;
   return `\n${winner} loads after ${own}${cannot ? `, which can't be changed: ${cannot}` : ''}`;
 }
@@ -198,7 +200,7 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           path: f.path,
           shownAt: label === 'Losing' ? f.elsewhere?.[0][1] : undefined,
           others: f.mods,
-          losesTo: label === 'Losing' && !f.inside ? f.mods[0] : undefined,
+          losesTo: label === 'Losing' && !f.inside && f.decided?.by !== 'rule' ? f.mods[0] : undefined,
           loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
           conflict: unnamed ? undefined : { file: f.elsewhere ? path.slice(cut + 1) : path, others: f.mods, ignored },
           dim: ignored,
@@ -206,7 +208,7 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
             ? `${f.path}\nThe archive doesn't say what its files are called`
             : f.inside
               ? `${path}\ninside ${f.path}${whyItLoses(f)}`
-              : f.path + whereElse(f),
+              : f.path + whereElse(f) + whyItLoses(f),
           foldable: false,
         });
       }

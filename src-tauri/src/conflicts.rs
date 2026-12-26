@@ -16,6 +16,7 @@ use stroma_game_api::GamePlugin;
 
 use crate::error::Result;
 use crate::library::load_order::LoadOrder;
+use crate::library::rules::Rule;
 use crate::library::GameSetup;
 use crate::plugin_files::{self, Plugin};
 use crate::session::{self, owner};
@@ -35,7 +36,7 @@ pub struct Contest {
     /// over the name then, not over the path.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<(String, String)>,
-    /// Losing inside an archive, where neither the archives' order nor the mod list's says who wins: what does.
+    /// Losing where neither the mod list's order nor the archives' says who wins: what does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
     /// Those of `mods` with which this conflict is ignored (#84): hidden, and won or lost as before.
@@ -73,6 +74,8 @@ pub enum Decided {
     },
     /// The other's lies loose in the folder.
     Loose,
+    /// One of the user's rules says so (#89).
+    Rule { rule: Rule },
 }
 
 impl Decided {
@@ -155,8 +158,20 @@ pub fn find(
         let mods = found.entry(first_layer[name]);
         add(side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })), contest);
     };
+    let mods = session::mods_of(&layers);
+    let rules = session::rules_over(&order.rules, &layers, &mods);
+    let by_rule = |winner: usize, loser: usize, copies: Option<&[(usize, &str)]>| {
+        let at = rules.deciding(mods[winner], mods[loser], copies)?;
+        Some(Decided::Rule { rule: order.rules[at].clone() })
+    };
     for provided in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
-        for (name, won, contest) in loose_contests(provided, &owner) {
+        let own = provided.losers.iter().chain([&provided.winner]).map(|&at| (mods[at], provided.path.as_str()));
+        let copies: Vec<(usize, &str)> =
+            own.chain(provided.named.iter().map(|(at, path)| (mods[*at], path.as_str()))).collect();
+        for (name, won, mut contest) in loose_contests(provided, &owner) {
+            if !won {
+                contest.decided = by_rule(provided.winner, first_layer[&name], Some(&copies));
+            }
             entry(&name, if won { |m| &mut m.wins } else { |m| &mut m.loses }, contest);
         }
     }
@@ -170,7 +185,8 @@ pub fn find(
             let name = owner(holder.order);
             if name != winner && !losers.contains(&name) {
                 let mut contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
-                contest.decided = Decided::of(&holder.by, &first.by, &plugins);
+                contest.decided =
+                    Decided::of(&holder.by, &first.by, &plugins).or_else(|| by_rule(first.order, holder.order, None));
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
@@ -573,7 +589,10 @@ mod tests {
         let of = |name: &str| found.iter().find(|m| m.name == name).unwrap();
         let sky = |mods: &[&str]| Contest::new("sky\\a.dds", None, mods.iter().map(|&m| m.to_owned()).collect());
         assert_eq!(of("Alpha").wins, [sky(&["Beta", "Gamma"])], "over the one in between too");
-        assert_eq!(of("Gamma").loses, [Contest::new("b.dds", None, vec!["Game Output".into()]), sky(&["Alpha"])]);
+        let mut lost = sky(&["Alpha"]);
+        lost.decided = Some(Decided::Rule { rule: order.rules[0].clone() });
+        assert_eq!(of("Beta").loses[1], lost, "by the rule too");
+        assert_eq!(of("Gamma").loses, [Contest::new("b.dds", None, vec!["Game Output".into()]), lost]);
         order.rules = vec![rule(crate::library::rules::Scope::Mod)];
         assert_eq!(winners(&order), ["Alpha > Blue", "Game Output"], "nothing wins over what the game wrote");
         order.set_enabled("Gamma", false).unwrap();

@@ -16,6 +16,24 @@ export const scopeOf = (rule: Rule): RuleScope =>
 export const ruleWhere = (rule: Rule): string =>
   ({ mod: 'all files', archives: 'inside archives', folder: rule.folder, file: rule.file })[scopeOf(rule)] ?? '';
 
+/** The rule in words: `'Alpha' wins over 'Gamma' (all files)`. */
+export const ruleInWords = (rule: Rule): string => `'${rule.winner}' wins over '${rule.loser}' (${ruleWhere(rule)})`;
+
+const key = (r: Rule) => [r.winner, r.loser, scopeOf(r), ruleWhere(r)].join('|').toLowerCase();
+/** What undoing (or making again: `redo`) a change of rules did, in words; empty: the rules are the same. */
+export function rulesChanged(before: Rule[] = [], after: Rule[] = [], redo = false): string {
+  const [had, has] = [before, after].map((rules) => new Set(rules.map(key)));
+  const back = after.filter((r) => !had.has(key(r)));
+  const gone = before.filter((r) => !has.has(key(r)));
+  if (!back.length && !gone.length) return '';
+  const named = (rules: Rule[]) => (rules.length > 1 ? `${rules.length} rules` : `the rule ${ruleInWords(rules[0])}`);
+  const said = [
+    back.length && `${named(back)} ${back.length > 1 ? 'count' : 'counts'} again`,
+    gone.length && `${named(gone)} ${gone.length > 1 ? 'are' : 'is'} gone`,
+  ];
+  return `${redo ? 'Redone' : 'Undone'}: ${said.filter(Boolean).join(', ')}.`;
+}
+
 /** Whether it names mod `name`. */
 export const aboutMod = (rule: Rule, name: string): boolean => same(rule.winner, name) || same(rule.loser, name);
 
@@ -72,5 +90,10 @@ export function changesInWords(rule: Rule, files: RuleFile[]): string {
   const plugins = shared.every((f) => f.decided === 'plugins');
   if (plugins)
     return `The game takes the files inside these mods' archives by the order of its plugins, so a rule can't change them.`;
-  return `Nothing changes now: '${rule.winner}' wins there already, or the two share no file there. The rule keeps it that way when the list's order changes.`;
+  const there = shared.filter((f) => f.covered);
+  if (!there.length)
+    return `'${rule.winner}' and '${rule.loser}' have no file in common there now. The rule counts once they do.`;
+  if (there.every((f) => same(f.before, rule.winner)))
+    return `Nothing changes now: '${rule.winner}' wins there already. The rule keeps it that way when the list's order changes.`;
+  return `Nothing changes now: another rule decides there, a more exact one or one about a third mod.`;
 }

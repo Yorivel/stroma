@@ -49,7 +49,7 @@ pub enum Scope {
 
 impl Scope {
     /// Whether it is about the loose file at `path` (both as [`name_key`]).
-    fn covers(&self, path: &str) -> bool {
+    pub fn covers(&self, path: &str) -> bool {
         match self {
             Self::Mod => true,
             Self::Folder(folder) => path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('\\')),
@@ -68,7 +68,7 @@ impl Scope {
         }
     }
 
-    fn key(&self) -> Self {
+    pub fn key(&self) -> Self {
         match self {
             Self::Folder(path) => Self::Folder(name_key(path)),
             Self::File(path) => Self::File(name_key(path)),
@@ -139,6 +139,8 @@ pub struct Rules(Vec<Known>);
 
 #[derive(Debug)]
 struct Known {
+    /// Its place among the rules given.
+    at: usize,
     winner: usize,
     loser: usize,
     scope: Scope,
@@ -148,14 +150,14 @@ impl Rules {
     /// `rules` over `mods` (their names, each with its number): those of other mods don't count, nor two that say the
     /// opposite of each other.
     pub fn over<'a>(rules: &[Rule], mods: impl Fn(&str) -> Option<usize> + 'a) -> Self {
-        let known = |rule: &Rule| {
+        let known = |(at, rule): (usize, &Rule)| {
             let opposed = |other: &Rule| rule.is_about_the_same(other) && !same_name(&rule.winner, &other.winner);
             if rules.iter().any(opposed) {
                 return None;
             }
-            Some(Known { winner: mods(&rule.winner)?, loser: mods(&rule.loser)?, scope: rule.scope.key() })
+            Some(Known { at, winner: mods(&rule.winner)?, loser: mods(&rule.loser)?, scope: rule.scope.key() })
         };
-        Self(rules.iter().filter_map(known).collect())
+        Self(rules.iter().enumerate().filter_map(known).collect())
     }
 
     /// Whether any is about loose files.
@@ -165,13 +167,35 @@ impl Rules {
 
     /// Whether mod `a` is to win over mod `b`, by the most exact of the rules between the two that `counts`.
     fn lets(&self, a: usize, b: usize, counts: impl Fn(&Scope) -> bool) -> bool {
+        self.between(a, b, counts).is_some_and(|rule| rule.winner == a)
+    }
+
+    /// The most exact of the rules between mods `a` and `b` that `counts`.
+    fn between(&self, a: usize, b: usize, counts: impl Fn(&Scope) -> bool) -> Option<&Known> {
         let between = |rule: &&Known| [(a, b), (b, a)].contains(&(rule.winner, rule.loser)) && counts(&rule.scope);
-        self.0.iter().filter(between).max_by_key(|rule| rule.scope.precision()).is_some_and(|rule| rule.winner == a)
+        self.0.iter().filter(between).max_by_key(|rule| rule.scope.precision())
     }
 
     /// Whether mod `a` is to win over mod `b` inside packed files.
     pub fn in_archives(&self, a: usize, b: usize) -> bool {
         self.lets(a, b, |scope| matches!(scope, Scope::Mod | Scope::Archives))
+    }
+
+    /// The rule (its place among those given) by which mod `winner` wins over `loser`: one between the two, or, where the list
+    /// alone would let `loser` win, one that puts `winner` behind another of the mods that have the file. `copies`: them, each
+    /// with its path; None: it is inside archives. None: no rule does.
+    pub fn deciding(&self, winner: usize, loser: usize, copies: Option<&[(usize, &str)]>) -> Option<usize> {
+        let counts = |a: usize, b: usize, scope: &Scope| match copies {
+            Some(copies) => copies.iter().any(|(of, path)| (*of == a || *of == b) && scope.covers(&name_key(path))),
+            None => matches!(scope, Scope::Mod | Scope::Archives),
+        };
+        let direct = self.between(winner, loser, |scope| counts(winner, loser, scope));
+        if direct.is_some() || winner > loser {
+            return direct.filter(|rule| rule.winner == winner).map(|rule| rule.at);
+        }
+        let there = |of: usize| copies.is_some_and(|copies| copies.iter().any(|(m, _)| *m == of));
+        let its = |rule: &&Known| rule.winner == winner && there(rule.loser) && counts(winner, rule.loser, &rule.scope);
+        self.0.iter().find(its).map(|rule| rule.at)
     }
 
     /// The mods of `copies` (each a mod and its path; one file, or files that are the same one to the game) in the order they
@@ -259,6 +283,22 @@ mod tests {
         let rules = Rules::over(&[rule("A>B one")], |name| "AB".find(name));
         assert_eq!(rules.arrange(&[(0, "one\\x.dds"), (1, "two\\x.dds")]), Some(vec![1, 0]));
         assert_eq!(rules.arrange(&[(0, "two\\x.dds"), (1, "two\\x.dds")]), None);
+    }
+
+    #[test]
+    fn the_rule_that_decides_is_told() {
+        let rules = [rule("A>C textures"), rule("A>C"), rule("B>A archives")];
+        let known = Rules::over(&rules, |name| "ABC".find(name));
+        let by = |winner, loser, path: &str| {
+            let copies = [(0, path), (1, path), (2, path)];
+            known.deciding(winner, loser, Some(&copies)).map(|at| rules[at].to_string())
+        };
+        assert_eq!(by(0, 2, "textures\\x.dds").as_deref(), Some("A wins over C for textures"), "the most exact one");
+        assert_eq!(by(0, 2, "x.dds").as_deref(), Some("A wins over C"));
+        assert_eq!(by(0, 1, "x.dds").as_deref(), Some("A wins over C"), "over the one in between by it too");
+        assert_eq!(by(2, 1, "x.dds"), None, "the list says that");
+        assert_eq!(known.deciding(1, 0, None), Some(2));
+        assert_eq!(known.deciding(2, 1, None), None);
     }
 
     #[test]

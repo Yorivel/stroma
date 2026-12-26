@@ -682,9 +682,10 @@ export interface Contest {
   mods: string[];
   /** Where the game finds files by name: the others' copies at other paths, each with its mod. */
   elsewhere?: [mod: string, path: string][];
-  /** Losing inside an archive where neither the archives' order nor the mod list's says who wins: what does. By plugins:
+  /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
    *  `own` would have to load after `winner`, and why it can't. */
-  decided?: { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' };
+  decided?:
+    { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' } | { by: 'rule'; rule: Rule };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
 }
@@ -708,6 +709,8 @@ export interface RuleFile {
   decided: 'list' | 'archives' | 'plugins';
   /** Both mods of the rule have it. */
   shared: boolean;
+  /** It is one of those the rule is for (its folder, its file, inside archives). */
+  covered: boolean;
   /** The mod the game gets it from now, and with the rule. */
   before: string;
   after: string;

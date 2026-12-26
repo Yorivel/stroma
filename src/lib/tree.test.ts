@@ -297,6 +297,13 @@ describe('conflict rows', () => {
       "B has it outside an archive, and the game takes that before any archive's",
     ]);
   });
+  it('names the rule a file is lost by, where moving the mod would not help', () => {
+    const rule = { winner: 'B', loser: 'A', folder: 'Data' };
+    const loses = [{ path: 'Data\\a.dds', mods: ['B'], decided: { by: 'rule' as const, rule } }];
+    const lost = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {})[2];
+    expect([lost.losesTo, lost.loadAfter]).toEqual([undefined, undefined]);
+    expect(lost.title).toContain("By your rule: 'B' wins over 'A' (Data)");
+  });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);
   });

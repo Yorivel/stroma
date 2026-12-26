@@ -13,7 +13,7 @@ use crate::conflicts::packed_contests;
 use crate::error::Result;
 use crate::files::{name_key, same_name};
 use crate::library::load_order::LoadOrder;
-use crate::library::rules::Rule;
+use crate::library::rules::{Rule, Scope};
 use crate::library::GameSetup;
 use crate::session::{self, owner};
 
@@ -37,6 +37,8 @@ pub struct RuleFile {
     pub decided: Decided,
     /// Both mods of the rule have it.
     pub shared: bool,
+    /// It is one of those the rule is for (its folder, its file, inside archives).
+    pub covered: bool,
     /// The mod the game gets it from now.
     pub before: String,
     /// The one it would get it from.
@@ -49,6 +51,8 @@ struct Contested {
     decided: Decided,
     winner: String,
     mods: Vec<String>,
+    /// Its loose copies' paths, as [`name_key`] gives them.
+    paths: Vec<String>,
 }
 
 /// The files `rule` is about in `order` over the game in `folder` (`instead`: the rule it takes the place of), by path.
@@ -64,6 +68,7 @@ pub fn files(
     with.set_rule(rule.clone(), instead);
     let now = contested(setup, order, (folder, plugin), names)?;
     let mut then = contested(setup, &with, (folder, plugin), names)?;
+    let scope = rule.scope.key();
     let mut found: Vec<RuleFile> = now
         .into_iter()
         .filter_map(|(key, now)| {
@@ -74,6 +79,11 @@ pub fn files(
                 path: now.path,
                 decided: now.decided,
                 shared,
+                covered: match now.decided {
+                    Decided::List => now.paths.iter().any(|path| scope.covers(path)),
+                    Decided::Archives => matches!(scope, Scope::Mod | Scope::Archives),
+                    Decided::Plugins => false,
+                },
                 before: now.winner,
                 after,
             })
@@ -94,10 +104,10 @@ fn contested(
     let (index, layers) = session::compile(setup, order, folder, plugin)?;
     let mod_of = |layer: usize| owner(&layers[layer]).to_owned();
     let mut found = BTreeMap::new();
-    let mut add = |key: (String, u64), path: String, decided: Decided, mods: Vec<String>| {
+    let mut add = |key: (String, u64), path: String, decided: Decided, mods: Vec<String>, paths: Vec<String>| {
         let winner = mods[0].clone();
         if mods.iter().any(|m| *m != winner) {
-            found.insert(key, Contested { path, decided, winner, mods });
+            found.insert(key, Contested { path, decided, winner, mods, paths });
         }
     };
     for file in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
@@ -105,14 +115,21 @@ fn contested(
         let mods = std::iter::once(file.winner).chain(others).map(mod_of).collect();
         let by_name = plugin.is_some_and(|p| p.by_name(&file.path));
         let known_by = if by_name { file.path.rsplit('\\').next().unwrap_or_default() } else { &file.path };
-        add((name_key(known_by), 0), file.path.clone(), Decided::List, mods);
+        let paths = std::iter::once(&file.path).chain(file.named.iter().map(|(_, path)| path)).map(|p| name_key(p));
+        add((name_key(known_by), 0), file.path.clone(), Decided::List, mods, paths.collect());
     }
     let (packed, _) = packed_contests((&index, &layers), order, folder, plugin, names)?;
     for contest in packed {
         let Some(first) = contest.archives.first() else { continue };
         let decided = if first.by == By::Order { Decided::Archives } else { Decided::Plugins };
         let mods = contest.archives.iter().map(|holder| mod_of(holder.order)).collect();
-        add((String::new(), contest.hash), contest.name.unwrap_or_else(|| first.path.clone()), decided, mods);
+        add(
+            (String::new(), contest.hash),
+            contest.name.unwrap_or_else(|| first.path.clone()),
+            decided,
+            mods,
+            Vec::new(),
+        );
     }
     Ok(found)
 }
@@ -121,7 +138,6 @@ fn contested(
 mod tests {
     use super::*;
     use crate::files::FolderName;
-    use crate::library::rules::Scope;
 
     #[test]
     fn a_rules_files_are_told_before_it_is_saved() {

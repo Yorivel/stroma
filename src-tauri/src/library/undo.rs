@@ -188,6 +188,24 @@ mod tests {
     }
 
     #[test]
+    fn rules_go_back_only_with_their_own_change() {
+        use super::super::rules::{Rule, Scope};
+        let rule = |winner: &str, loser: &str| Rule { winner: winner.into(), loser: loser.into(), scope: Scope::Mod };
+        let mut p = Profile { now: order(&["A", "B"]), history: History::default() };
+        p.change(|o| o.set_rule(rule("A", "B"), None));
+        p.change(|o| o.set_enabled("B", true).unwrap());
+        p.change(|o| o.remove_rules(&[rule("A", "B")]));
+        p.go(false);
+        assert_eq!(p.now.rules, [rule("A", "B")]);
+        assert_eq!(p.go(false), "A B");
+        assert_eq!(p.now.rules, [rule("A", "B")], "(the mod's change didn't touch it)");
+        p.go(false);
+        assert_eq!(p.now.rules, []);
+        p.go(true);
+        assert_eq!(p.now.rules, [rule("A", "B")]);
+    }
+
+    #[test]
     fn leaves_what_happened_since() {
         let mut p = Profile { now: order(&["A", "B", "C", "D"]), history: History::default() };
         p.change(|o| o.move_entries(&[EntryRef { name: "A".into(), separator: false }], None).unwrap());

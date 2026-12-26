@@ -23,6 +23,7 @@ import {
   type ListPlace,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
+import { rulesChanged } from '#lib/rules.ts';
 import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
@@ -348,10 +349,13 @@ export class ModListActions {
    *  closes); what it changed is selected and shown. */
   async undo(redo = false, target = targetOf(this.#host.current)) {
     if (!target || this.#host.running) return;
-    const before = this.#isOpen(target) ? this.#host.current?.entries : undefined;
+    const before = this.#isOpen(target) ? this.#host.current : undefined;
     const view = await this.#host.edit('undo', { redo }, target);
     if (!view || !before || !this.#isOpen(target)) return;
-    const changed = changedBetween(before, view.entries);
+    // (rules move nothing in the list: said in words)
+    const rules = rulesChanged(before.rules, view.rules, redo);
+    if (rules) this.#host.notify('info', rules);
+    const changed = changedBetween(before.entries, view.entries);
     if (changed.length) await this.#host.modList?.showMoved(changed, redo ? 'Redone' : 'Undone');
   }
 

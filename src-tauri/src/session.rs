@@ -265,13 +265,13 @@ fn index_of(layers: &[Layer], rules: &[Rule], folder: &Path, plugin: Option<&dyn
 }
 
 /// Each layer's mod: the first layer that is of it.
-fn mods_of(layers: &[Layer]) -> Vec<usize> {
+pub fn mods_of(layers: &[Layer]) -> Vec<usize> {
     let mut first = std::collections::HashMap::new();
     layers.iter().enumerate().map(|(at, layer)| *first.entry(owner(layer)).or_insert(at)).collect()
 }
 
 /// `rules` over the mods of `layers` ([`mods_of`]).
-fn rules_over(rules: &[Rule], layers: &[Layer], mods: &[usize]) -> Rules {
+pub fn rules_over(rules: &[Rule], layers: &[Layer], mods: &[usize]) -> Rules {
     Rules::over(rules, |name| layers.iter().position(|layer| same_name(owner(layer), name)).map(|at| mods[at]))
 }
 

@@ -7,6 +7,7 @@ import {
   rivalsOf,
   ruleFolders,
   ruleWhere,
+  rulesChanged,
   scopeOf,
 } from './rules';
 import type { Contest, Rule, RuleFile } from './types';
@@ -16,6 +17,7 @@ const file = (path: string, more: Partial<RuleFile> = {}): RuleFile => ({
   path,
   decided: 'list',
   shared: true,
+  covered: true,
   before: 'Gamma',
   after: 'Alpha',
   ...more,
@@ -58,12 +60,23 @@ describe('conflict rules', () => {
     expect(rivalsOf('Other', conflicts, 'Game Output')).toEqual([]);
   });
 
+  it('says what undoing did to the rules', () => {
+    const [all, one] = [rule(), rule({ file: 'a.dds' })];
+    expect(rulesChanged([all], [all])).toBe('');
+    expect(rulesChanged([], [all])).toBe("Undone: the rule 'Alpha' wins over 'Gamma' (all files) counts again.");
+    expect(rulesChanged([all], [one], true)).toMatch(/^Redone: .*a\.dds\) counts again, .*all files\) is gone\.$/);
+    expect(rulesChanged([all, one], [])).toBe('Undone: 2 rules are gone.');
+  });
+
   it('says what a rule changes, also when that is nothing', () => {
     expect(changesInWords(rule(), [file('a'), file('b', { after: 'Gamma' })])).toBe(
       '1 file would come from another mod:',
     );
     expect(changesInWords(rule(), [])).toMatch(/no file in common/);
-    expect(changesInWords(rule(), [file('a', { before: 'Alpha' })])).toMatch(/^Nothing changes now/);
+    const says = (more: Partial<RuleFile>) => changesInWords(rule(), [file('a', { after: 'Gamma', ...more })]);
+    expect(says({ before: 'Alpha', after: 'Alpha' })).toMatch(/wins there already/);
+    expect(says({ covered: false })).toMatch(/no file in common there/);
+    expect(says({})).toMatch(/another rule decides/);
     expect(changesInWords(rule(), [file('a', { decided: 'plugins', after: 'Gamma' })])).toMatch(/order of its plugins/);
   });
 });

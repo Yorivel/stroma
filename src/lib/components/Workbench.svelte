@@ -40,7 +40,7 @@
   import { copyText, selectAllHere } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
-  import { aboutMod, rivalsOf, ruleWhere } from '#lib/rules.ts';
+  import { aboutMod, rivalsOf, ruleInWords, ruleWhere } from '#lib/rules.ts';
   import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
   import ModList from '#lib/components/ModList.svelte';
@@ -999,7 +999,10 @@
     const { target, instead } = ruleAsk;
     const done = does(instead);
     ruleAsk = null;
-    if (done) await edit(done[0], done[1], target);
+    if (!done || !(await edit(done[0], done[1], target))) return;
+    const { rule } = done[1] as { rule?: Rule };
+    if (rule) offerUndo(`${ruleInWords(rule)} now, wherever they are in the list.`, target);
+    else if (instead) offerUndo(`The rule ${ruleInWords(instead)} is removed.`, target);
   }
   /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
    *  files it opens), and the rules there are with the mod. */
