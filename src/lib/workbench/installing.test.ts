@@ -21,6 +21,8 @@ const report = (names: string[], pending: PendingInstall[] = [], unhidden = {}, 
     unhidden,
     renames,
     tools: [] as string[],
+    saves: [] as string[],
+    savesThere: [] as string[],
   }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
@@ -48,6 +50,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
       showOutput: () => {},
     }),
     showMods: (t, names) => void log.push(`show ${t.game}|${t.profile} ${names.join(', ')}`),
+    showSaves: (t) => void log.push(`saves of ${t.profile}`),
     newMods: (names) => void log.push(`new ${names.join(', ')}`),
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current: view,
@@ -84,6 +87,17 @@ describe('Installing', () => {
       'new Mod',
       'downloads Alba',
     ]);
+  });
+
+  it("says which saved games went into the profile's own saves", async () => {
+    const added = { ...report([]), saves: ['slot101'] };
+    const one = host({ install_mods: added });
+    await new Installing(one.h).install(['D:\\dl\\save.zip']);
+    expect(one.log).toContain("info: Added 'slot101' to Default's own saves.");
+    expect(one.log.some((l) => l.startsWith('info: Completed'))).toBe(false);
+    const again = host({ install_mods: { ...report([]), savesThere: ['a', 'b'] } });
+    await new Installing(again.h).install(['D:\\dl\\save.zip']);
+    expect(again.log).toContain("info: 2 saved games are already in Default's own saves.");
   });
 
   it('installs an archive with a program and nothing for the game as a tool, when asked to', async () => {

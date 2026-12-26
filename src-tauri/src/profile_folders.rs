@@ -455,7 +455,11 @@ mod tests {
             leak(format!(r"%LOCALAPPDATA%\{}\Saves", rel.display())),
             leak(format!(r"%LOCALAPPDATA%\{}\Settings\a.ini", rel.display())),
         );
-        Keeps(ProfileFolders { saves: Box::leak(Box::new([saves])), settings: Box::leak(Box::new([settings])) })
+        Keeps(ProfileFolders {
+            saves: Box::leak(Box::new([saves])),
+            settings: Box::leak(Box::new([settings])),
+            save: None,
+        })
     }
 
     #[cfg(windows)]
@@ -546,8 +550,11 @@ mod tests {
         let Ok(under_local) = tmp.path().strip_prefix(&local) else { return }; // (a temp folder elsewhere: nothing to test)
         let saves: &str = Box::leak(format!(r"%LOCALAPPDATA%\{}\save\*", under_local.display()).into_boxed_str());
         let options: &str = Box::leak(saves.replace('*', "options.xml").into_boxed_str());
-        let game =
-            Keeps(ProfileFolders { saves: Box::leak(Box::new([saves])), settings: Box::leak(Box::new([options])) });
+        let game = Keeps(ProfileFolders {
+            saves: Box::leak(Box::new([saves])),
+            settings: Box::leak(Box::new([options])),
+            save: None,
+        });
         let (shared, p) = (tmp.path().join("save"), tmp.path().join("P"));
         std::fs::create_dir_all(&p).unwrap();
 

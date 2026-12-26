@@ -368,6 +368,22 @@ pub struct ProfileFolders {
     pub saves: &'static [&'static str],
     /// Where its settings are: what it keeps of the player's choices (graphics, controls) apart from the saves.
     pub settings: &'static [&'static str],
+    /// What one save looks like, to know a downloaded one by; None: archives with saves aren't recognised.
+    pub save: Option<SaveForm>,
+}
+
+/// What a game's save is on the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveForm {
+    /// A file with the first of these endings (lower case, `.ess`); those of its name with the others go along with it.
+    Files(&'static [&'static str]),
+    /// A folder with the file `with` in it, called `unnamed` when an archive has its files without the folder.
+    Folder {
+        /// The file that makes it one.
+        with: &'static str,
+        /// Its name when it has none.
+        unnamed: &'static str,
+    },
 }
 
 /// The user's folders a [`ProfileFolders`] path starts at, as `%NAME%`: Windows' known folders of the same names.

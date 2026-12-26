@@ -1295,6 +1295,11 @@
     core,
     operations,
     showMods: (target, names) => void showMods(target, names),
+    showSaves: async ({ game, profile }) => {
+      if (!(await closeMod())) return;
+      await openProfile(game, profile);
+      await showSide('saves');
+    },
     newMods: (names) => void modList?.showNew(names),
     notify,
     get current() {

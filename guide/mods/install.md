@@ -33,6 +33,12 @@ Some mods ask what you want before they go in:
 
 To change modules or variants later, press the gear beside the mod's name.
 
+## Saved Games
+
+Install a downloaded save like a mod. Stroma adds it to the **own saves** of the open profile, never to the saves the game uses without Stroma. If the profile has none of its own yet, Stroma asks first and offers to copy yours along.
+
+It never replaces one of your saves: a slot that is taken means the next free one. You find it in the **Saves & Settings** view, and in the game when you start that profile.
+
 ## The Mod Is Already There
 
 | Your answer   | What happens                                       |
