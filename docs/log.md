@@ -7,10 +7,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **On `main`, not released: #101 and #85**, the user agreed to the plan. A mod shows in the Mod view on the right and the open tab stays
   (`workbench/modcard.svelte.ts`, `ModPlace.svelte`, `CardConflicts.svelte`; how it behaves: `VSCODE-PARITY.md`, "The Mod view").
-- **TESTED** in the running program on test data: from the mod list, Conflicts (view and tab), Explorer, Plugins and Downloads; notes cut short
+- **TESTED** in the running program on test data: from the mod list, Conflicts (view and tab), Explorer, Plugins, Downloads and the Nexus Mods tab; notes cut short
   by a click, Alt+Left or another tab; rename, moving and undo, separators, a mod that is off, other games, Home; small windows, all four
   kinds of colours but Light High Contrast. Alt+Left after Go to Mod List comes back to the same row and scroll place.
-- **Not tried of it:** Show Mod from Tools, a collection, the Nexus Mods tab and a notification (the same code, unit tests only); the view
+- **Not tried of it:** Show Mod from Tools, a collection and a notification (the same code, unit tests only); the view
   moved to the side bar or the panel; while a game runs; deleting for real from it.
 - **Left out of it:** dragging rows in its short piece of the list; the view isn't open again after a restart.
 - **Next step:** the plan for #102 (the active tab decides what the window shows), with a preview, for the user's OK. Then `/code-review` and
