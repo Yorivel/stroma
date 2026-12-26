@@ -143,6 +143,16 @@ export interface Misfits {
   files: { mod: string | null; file: string; why: string }[];
 }
 
+/** What the user has said to a launch's questions (core: commands::Said). */
+export interface LaunchSaid {
+  /** Play, though the game was updated. */
+  updated: boolean;
+  /** Though its folder isn't as Steam installed it. */
+  anyway: boolean;
+  /** Though not all of its mods work with its version. */
+  unfit: boolean;
+}
+
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
 export interface GameCheckState {
   game: Game;
@@ -153,6 +163,8 @@ export interface GameCheckState {
   /** Asking about the game's update or mods that don't fit its version (a launch), reading the files, moving them (Clean Up), the check's result, or
    *  the clean-up's. */
   phase: 'updated' | 'unfit' | 'checking' | 'cleaning' | 'result' | 'cleaned';
+  /** What the user has said to this launch's questions so far: not asked again when another question follows. */
+  said?: LaunchSaid;
   /** Bytes read and bytes to read (core: `vanilla-progress`), once the reading starts. */
   progress: [number, number] | null;
   /** A launch: how far its mods are, per mille (core: `prepare-progress`), once they are being prepared. */

@@ -187,7 +187,7 @@ export function contestRow(
   const cut = path.lastIndexOf('\\');
   const ignored = f.mods.every((name) => f.ignored?.includes(name));
   return {
-    key: `${under}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.gameFile ? `/${f.gameFile}` : ''}${f.elsewhere ? '/by name' : ''}${f.values ? `/${f.mods.join('/')}/${f.elsewhere?.[0][1]}/${f.decided?.by}` : ''}`,
+    key: `${under}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}${f.gameFile ? `/${f.gameFile}` : ''}${f.elsewhere ? '/by name' : ''}${f.values ? `/${f.mods.join('/')}/${f.elsewhere?.[0][1]}/${f.decided?.by}${f.decided?.by === 'merging' && f.decided.first ? ' first' : ''}` : ''}`,
     depth,
     label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
     description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,

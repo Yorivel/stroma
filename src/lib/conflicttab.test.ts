@@ -71,6 +71,10 @@ describe('the Conflicts tab', () => {
     const won = modPairs(pairsOf(merged), 'B', {});
     expect(won.map((r) => r.description)).toEqual([undefined, undefined, '9 instead of 5', '2 instead of 1']);
     expect(won[2].title).toBe('Helm: count\nThe game gets: 9\nA has: 5');
+    // (of two places in one file one can go to the first mod, the other to the only one that can have it)
+    const apart = [mod('A', [table, { ...table, decided: { by: 'merging', first: false } }])];
+    const two = conflictPage(apart, [], { ...all, folds: { 'p:B|A': false } }).rows.map((r) => r.key);
+    expect(new Set(two).size).toBe(two.length);
     // (one file of a mod's can change two tables)
     const tables = [mod('A', [table, { ...table, gameFile: 'skillinfo.pabgb' }])];
     const both = conflictPage(tables, [], { ...all, folds: { 'p:B|A': false } }).rows;

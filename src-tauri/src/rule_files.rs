@@ -77,15 +77,24 @@ pub fn files(
             let after = then.remove(&key).map_or_else(|| now.winner.clone(), |then| then.winner);
             let has = |name: &str| now.mods.iter().any(|m| same_name(m, name));
             let shared = has(&rule.winner) && has(&rule.loser);
+            // (of files at different paths, the rule's two mods can have theirs at one: a rule about it counts there)
+            let of = |name: &str| {
+                let paths = now.mods.iter().zip(&now.paths).filter(|(m, _)| same_name(m, name));
+                paths.map(|(_, path)| path).collect::<Vec<_>>()
+            };
+            let theirs = of(&rule.loser);
+            let same: Vec<_> = of(&rule.winner).into_iter().filter(|path| theirs.contains(path)).collect();
+            let at_one = now.decided == Decided::Mods && !same.is_empty();
             (shared || after != now.winner).then_some(RuleFile {
-                path: now.path,
-                decided: now.decided,
+                decided: if at_one { Decided::List } else { now.decided },
                 shared,
                 covered: match now.decided {
+                    _ if at_one => same.iter().any(|path| scope.covers(path)),
                     Decided::List => now.paths.iter().any(|path| scope.covers(path)),
                     Decided::Mods | Decided::Archives => matches!(scope, Scope::Mod | Scope::Archives),
                     Decided::Plugins => false,
                 },
+                path: now.path,
                 before: now.winner,
                 after,
             })
@@ -192,6 +201,51 @@ mod tests {
         };
         assert_eq!(told(Scope::Mod), [(Decided::Mods, true, true, "Alpha".to_owned())]);
         assert_eq!(told(Scope::Folder("ui".into())), [(Decided::Mods, true, false, "Beta".to_owned())]);
+    }
+
+    #[test]
+    fn a_rule_for_a_folder_counts_between_two_mods_at_one_path_though_a_third_has_the_file_elsewhere() {
+        /// All `.dds` are one file to the game: each path's winner, the last path's first.
+        struct One;
+        impl GamePlugin for One {
+            fn game(&self) -> &stroma_game_api::Game {
+                &stroma_crimson_desert::GAME
+            }
+            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> stroma_game_api::Clashes {
+                let sides = |f: &stroma_game_api::ModFile| {
+                    f.copies.iter().map(|c| ClashSide { order: c.order, path: f.path.into() }).collect::<Vec<_>>()
+                };
+                let mut all: Vec<_> = files.iter().rev().flat_map(sides).collect();
+                let won = all.pop().unwrap();
+                let clash = |lost| stroma_game_api::Clash {
+                    file: "ui\\x.dds".into(),
+                    at: None,
+                    gets: String::new(),
+                    instead: String::new(),
+                    lost,
+                    won: won.clone(),
+                    settled: stroma_game_api::Settled::Later,
+                };
+                stroma_game_api::Clashes { found: all.into_iter().map(clash).collect(), unread: Vec::new() }
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        crate::testing::touch(&setup.mods_dir(), &["Alpha\\ui\\a.dds", "Beta\\ui\\a.dds", "Gamma\\ui\\b.dds"]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["Alpha", "Beta", "Gamma"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let game = tmp.path().join("Game");
+        let told = |loser: &str, folder: &str| {
+            let rule = Rule { winner: "Alpha".into(), loser: loser.into(), scope: Scope::Folder(folder.into()) };
+            let files = files(&setup, &order, (&game, Some(&One)), None, &rule, None).unwrap();
+            files.into_iter().map(|f| (f.decided, f.covered, f.after)).collect::<Vec<_>>()
+        };
+        assert_eq!(told("Beta", "ui"), [(Decided::List, true, "Alpha".to_owned())]);
+        assert_eq!(told("Beta", "sky"), [(Decided::List, false, "Beta".to_owned())]);
+        assert_eq!(told("Gamma", "ui"), [(Decided::Mods, false, "Beta".to_owned())]);
     }
 
     #[test]

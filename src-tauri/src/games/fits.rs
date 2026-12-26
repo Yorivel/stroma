@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{GamePlugin, ModFile};
+use stroma_game_api::{GamePlugin, ModFile, Unfit};
 use stroma_vfs::Layer;
 
 use crate::error::Result;
@@ -35,6 +35,9 @@ pub struct Misfit {
     pub file: String,
     /// What is wrong with it, in words that go on from its name.
     pub why: String,
+    /// What it is known by once accepted: the fault without what changes with the other mods.
+    #[serde(skip)]
+    known_by: String,
 }
 
 /// What of `files`, the mods of `layers`' as `plugin` gets them, doesn't work with the game installed in `folder`. None:
@@ -45,7 +48,12 @@ pub fn among(plugin: Option<&dyn GamePlugin>, folder: &Path, files: &[ModFile], 
     let mut unfit = plugin.unfit(folder, &version, files);
     unfit.sort_by_key(|u| u.order); // (as the mod list has them)
     let of = |order: usize| session::owner(&layers[order]).to_owned();
-    let files: Vec<_> = unfit.into_iter().map(|u| Misfit { of: u.order.map(of), file: u.file, why: u.why }).collect();
+    let misfit = |u: Unfit| {
+        let of = u.order.map(of);
+        let known_by = format!("{}: {} {}", of.as_deref().unwrap_or("(no mod)"), u.file, u.why);
+        Misfit { of, file: u.file, why: u.why + &u.needed, known_by }
+    };
+    let files: Vec<_> = unfit.into_iter().map(misfit).collect();
     let version = version.strip_suffix(".0").unwrap_or(&version).to_owned();
     (!files.is_empty()).then_some(Misfits { version, files })
 }
@@ -88,8 +96,7 @@ pub fn accept(setup: &GameSetup, misfits: &Misfits, anyway: bool) -> Result<bool
     if accepted.version != misfits.version {
         accepted = Accepted { version: misfits.version.clone(), files: Vec::new() };
     }
-    let in_words = |m: &Misfit| format!("{}: {} {}", m.of.as_deref().unwrap_or("(no mod)"), m.file, m.why);
-    let mut new: Vec<String> = misfits.files.iter().map(in_words).collect();
+    let mut new: Vec<String> = misfits.files.iter().map(|m| m.known_by.clone()).collect();
     new.retain(|file| !accepted.files.contains(file));
     if new.is_empty() {
         return Ok(true);
@@ -115,7 +122,7 @@ mod tests {
             version: version.into(),
             files: files
                 .iter()
-                .map(|f| Misfit { of: Some("Mod".into()), file: (*f).to_owned(), why: "is old".into() })
+                .map(|f| Misfit { of: None, file: (*f).to_owned(), why: "is old".into(), known_by: (*f).to_owned() })
                 .collect(),
         };
         let accepts = |misfits: Misfits, anyway| accept(&setup, &misfits, anyway).unwrap();

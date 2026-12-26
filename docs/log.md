@@ -10,7 +10,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **The user is at work (12-26, from 15:00) and wants the work to go on alone.** Questions for them become issues.
 - **#103 is done, unreleased:** Crimson Desert's conflicts after merging (`plugins/crimson-desert/src/clashes.rs`).
 - **#99 is done, unreleased:** mods that don't fit Skyrim's version (`game-api/src/skse.rs`, `games/fits.rs`).
-- **Next: `/code-review`, release 0.57.0**, then #98, #83.
+- **Next: release 0.57.0** (its `/code-review`: 7 findings, all fixed, with tests), then #98, #83.
 - **Waits for the user:** the issues with `needs-user`; publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that
   need the real screen (`docs/GUIDE-MEDIA.md`).
 
@@ -21,7 +21,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   them, a wrong SKSE, Address Library missing, the flag in the list.
 - **CODE-INSPECTED only:** the rules for 1.5.97 (from SKSE 2.0.20's source; no such game here). Not judged: a plugin that wants a newer SKSE, or
   refuses by itself when it is loaded.
-- **Not tried:** a second launch after Play Anyway in the running program (a test covers it), light and high contrast.
+- **Not tried:** a second launch after Play Anyway in the running program (a test covers it), the folder's question and this one in one launch, light and high contrast.
 
 ## 2026-12-26, #103
 

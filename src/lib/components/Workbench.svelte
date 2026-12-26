@@ -208,6 +208,7 @@
     ModListState,
     Candidate,
     CollectionsFound,
+    LaunchSaid,
     Misfits,
     ModConflicts,
     Rule,
@@ -2642,18 +2643,18 @@
    *  the running game's takes its place. A game updated since its mods were last played is asked about first
    *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`), and mods
    *  that don't work with its version (`unfit`). */
-  async function launchGame(game: Game, { updated = false, anyway = false, unfit = false } = {}) {
+  async function launchGame(game: Game, said: LaunchSaid = { updated: false, anyway: false, unfit: false }) {
     // (its button says it already; the keys and menus come here)
     const problem = launchProblem(game, running, starting);
     if (problem) return notify('info', problem);
-    gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
+    gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null, said };
     const answer = await call<
       | { kind: 'started'; notes: string[]; folder: { new: string[]; unchecked: boolean } }
       | { kind: 'cancelled' }
       | { kind: 'updated'; update: VersionUpdate; unfit: Misfits | null }
       | { kind: 'unfit'; unfit: Misfits }
       | { kind: 'notVanilla'; report: VanillaReport; inTheWay: string | null }
-    >('launch_game', { game: game.id, profile: game.profile, said: { updated, anyway, unfit } });
+    >('launch_game', { game: game.id, profile: game.profile, said });
     if (answer?.kind === 'updated')
       gameCheck = { ...gameCheck, phase: 'updated', update: answer.update, unfit: answer.unfit };
     else if (answer?.kind === 'unfit') gameCheck = { ...gameCheck, phase: 'unfit', unfit: answer.unfit };
@@ -2686,6 +2687,13 @@
         '',
         { label: 'Show Output', run: () => void openView('output') },
       );
+  }
+
+  /** The launch the card asks about goes on: all said before still counts, and `more`. */
+  function goOn(more: Partial<LaunchSaid>) {
+    if (!gameCheck) return;
+    const { game, said } = gameCheck;
+    void launchGame(game, { anyway: false, unfit: false, ...said, ...more, updated: true });
   }
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
@@ -5741,7 +5749,7 @@
       if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true, unfit: !!gameCheck.unfit })}
+    onlaunch={() => gameCheck && goOn({ unfit: !!gameCheck.unfit })}
     onshowmod={(name) => {
       const game = gameCheck?.game;
       gameCheck = null;
@@ -5749,7 +5757,7 @@
       if (here?.game.id === game.id && here.game.profile === game.profile) showMod(name);
       else void showMods({ game: game.id, profile: game.profile }, [name]);
     }}
-    onanyway={() => gameCheck && void launchGame(gameCheck.game, { updated: true, anyway: true })}
+    onanyway={() => gameCheck && goOn({ anyway: true })}
     onvanilla={() => {
       if (gameCheck) playVanilla(gameCheck.game);
       gameCheck = null;

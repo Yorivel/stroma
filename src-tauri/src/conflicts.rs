@@ -326,14 +326,16 @@ fn rule_over(
     by_rule: impl Fn(usize, usize, Option<&[(usize, &str)]>) -> Option<Decided>,
 ) -> Option<Decided> {
     let (lost, won) = (&clash.lost, &clash.won);
+    // (a rule can lift a mod over another it isn't about: those between them come along)
+    let through = || copies.iter().find_map(|side| by_rule(won.order, side.order, None));
+    let through = || (won.order < lost.order).then(through).flatten();
     if lost.path.eq_ignore_ascii_case(&won.path) {
         let at_path = copies.iter().filter(|side| side.path.eq_ignore_ascii_case(&won.path));
         let at_path: Vec<_> = at_path.map(|side| (mods[side.order], side.path.as_str())).collect();
-        return by_rule(won.order, lost.order, Some(&at_path));
+        return by_rule(won.order, lost.order, Some(&at_path)).or_else(through);
     }
     // (between files at other paths only rules for whole mods count)
-    let through = || copies.iter().find_map(|side| by_rule(won.order, side.order, None));
-    by_rule(won.order, lost.order, None).or_else(|| (won.order < lost.order).then(through).flatten())
+    by_rule(won.order, lost.order, None).or_else(through)
 }
 
 /// What `clash` is to the mod of `own`, one of its sides.
@@ -609,6 +611,30 @@ mod tests {
             (bad.merged, bad.values.len(), &bad.decided, &bad.mods[..]),
             (true, 0, &None, &["B".to_owned()][..])
         );
+    }
+
+    #[test]
+    fn a_rule_about_a_copy_elsewhere_decides_between_two_at_one_path_too() {
+        let side = |order: usize, path: &str| ClashSide { order, path: path.into() };
+        let (a, b, c) = (side(0, "ui\\x.dds"), side(1, "ui\\x.dds"), side(2, "ui\\cd_x.dds"));
+        let rule = Rule { winner: "A".into(), loser: "C".into(), scope: crate::library::rules::Scope::Mod };
+        // (A over C, for all their files)
+        let by_rule = |winner, loser, copies: Option<&[(usize, &str)]>| {
+            let there = copies.is_none_or(|copies| copies.iter().any(|(m, _)| *m == 2));
+            ((winner, loser) == (0, 2) && there).then(|| Decided::Rule { rule: rule.clone() })
+        };
+        let clash = |lost: &ClashSide, won: &ClashSide| Clash {
+            file: "ui\\x.dds".into(),
+            at: None,
+            gets: String::new(),
+            instead: String::new(),
+            lost: lost.clone(),
+            won: won.clone(),
+            settled: Settled::Later,
+        };
+        let decided = |lost, won| rule_over(&clash(lost, won), &[&a, &b, &c], &[0, 1, 2], by_rule);
+        assert_eq!(decided(&b, &a), Some(Decided::Rule { rule: rule.clone() }), "A is over B because of it");
+        assert_eq!(decided(&a, &b), None, "that way round it is the list");
     }
 
     #[test]

@@ -527,6 +527,8 @@ pub struct Unfit {
     pub file: String,
     /// What is wrong with it, in words for the user that go on from `file` ("is made for 1.6.1170").
     pub why: String,
+    /// What of the other mods it concerns, going on from `why`: it changes with them, while the fault stays the same one.
+    pub needed: String,
 }
 
 /// What [`GamePlugin::clashes`] found.

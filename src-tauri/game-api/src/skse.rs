@@ -43,10 +43,12 @@ const READS_NEW_LIBRARY: u32 = 2;
 /// The mods' `files` that don't work with `version` of the game in `game`; SKSE's plugins lie in its folder `plugins`.
 pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str) -> Vec<Unfit> {
     let Some(now) = parse(version, '.') else { return Vec::new() };
-    if let Err(found) = extender(game, now, files) {
-        // (nothing of the plugins loads without it)
-        return found.into_iter().collect();
-    }
+    // (its plugins are judged beside a wrong SKSE too: the right one won't load them either)
+    let extender = match extender(game, now, files) {
+        Ok(()) => None,
+        Err(None) => return Vec::new(),
+        wrong => wrong.err().flatten(),
+    };
     let in_plugins = |path: &str| {
         let (folder, name) = path.rsplit_once('\\')?;
         folder.eq_ignore_ascii_case(plugins).then(|| name.to_ascii_lowercase())
@@ -62,7 +64,9 @@ pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str
         } else if name.rsplit('.').next() == Some("dll") {
             let shown = file.path.rsplit('\\').next().unwrap_or(file.path);
             match Plugin::read(&copy.source).map(|plugin| plugin.fits(now)) {
-                Some(Fit::Not(why)) => unfit.push(Unfit { order: Some(copy.order), file: shown.to_owned(), why }),
+                Some(Fit::Not(why)) => {
+                    unfit.push(Unfit { order: Some(copy.order), file: shown.to_owned(), why, needed: String::new() });
+                }
                 Some(Fit::ByLibrary) => need_library.push(shown),
                 Some(Fit::Yes) | None => {}
             }
@@ -78,14 +82,14 @@ pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str
         };
         let shown = shown(now);
         if let Some((_, copy)) = libraries.last_key_value() {
-            let why = format!("has no file for {shown} ({library}){needed}");
-            unfit.insert(0, Unfit { order: Some(copy.order), file: "Address Library".into(), why });
+            let why = format!("has no file for {shown} ({library})");
+            unfit.insert(0, Unfit { order: Some(copy.order), file: "Address Library".into(), why, needed });
         } else if !need_library.is_empty() {
-            let why = format!("isn't among the mods{needed}");
-            unfit.insert(0, Unfit { order: None, file: "Address Library".into(), why });
+            let why = "isn't among the mods".to_owned();
+            unfit.insert(0, Unfit { order: None, file: "Address Library".into(), why, needed });
         }
     }
-    unfit
+    extender.into_iter().chain(unfit).collect()
 }
 
 /// Whether SKSE itself is there for version `now`: `Err` with what is there instead, or with nothing when there is none.
@@ -103,6 +107,7 @@ fn extender(game: &Path, now: Version, files: &[ModFile]) -> Result<(), Option<U
         order,
         file,
         why: format!("is SKSE for {}, so none of its plugins load", shown(of)),
+        needed: String::new(),
     }))
 }
 
@@ -483,7 +488,7 @@ mod tests {
                 .collect();
             unfit(&game, "1.7.104.0", &files, PLUGINS)
                 .into_iter()
-                .map(|u| (u.order, format!("{} {}", u.file, u.why)))
+                .map(|u| (u.order, format!("{} {}", u.file, u.why + &u.needed)))
                 .collect()
         };
         let skse = (0, "skse64_1_7_104.dll", &empty);
@@ -498,8 +503,8 @@ mod tests {
         assert_eq!(judge(&[(0, "skse64_steam_loader.dll", &empty), a, b]), []);
         let no_match = (0, "skse64_1_6_1170.dll", &empty);
         let of_no_match = (Some(0), "skse64_1_6_1170.dll is SKSE for 1.6.1170, so none of its plugins load".to_owned());
-        assert_eq!(judge(&[no_match, a, b]), [of_no_match]);
         let b_told = (Some(2), "B.dll is made for 1.6.1170".to_owned());
+        assert_eq!(judge(&[no_match, b, library]), [of_no_match, b_told.clone()]);
         assert_eq!(judge(&[skse, no_match, a, b, library, of_old, deeper]), std::slice::from_ref(&b_told));
         let gone = (None, "Address Library isn't among the mods, and A.dll needs it".to_owned());
         assert_eq!(judge(&[skse, a, b]), [gone, b_told]);
