@@ -293,12 +293,9 @@ fn plugins_of(setup: &Setup, profile: &OtherProfile, into: &Target) -> Option<Ve
 fn order_of(profile: &OtherProfile, names: &HashMap<&str, FolderName>) -> LoadOrder {
     let entry = |line: &Line| match line {
         Line::Separator(label) => files::label(label).ok().map(|label| Entry::Separator { label }),
-        Line::Mod(id, enabled) => names.get(id.as_str()).map(|name| Entry::Mod {
-            name: name.clone(),
-            enabled: *enabled,
-            choice: None,
-            wins_over: Vec::new(),
-        }),
+        Line::Mod(id, enabled) => {
+            names.get(id.as_str()).map(|name| Entry::Mod { name: name.clone(), enabled: *enabled, choice: None })
+        }
     };
     LoadOrder { entries: profile.lines.iter().filter_map(entry).collect(), ..LoadOrder::default() }
 }

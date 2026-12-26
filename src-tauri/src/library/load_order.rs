@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::files::{self, name_key, same_name, Document, FolderName};
+use crate::library::rules::{Rule, Scope};
 
 /// The file's name inside a profile's folder.
 pub const FILE: &str = "Load order.toml";
@@ -34,8 +35,6 @@ pub enum Entry {
         enabled: bool,
         /// For a mod with parts (`Mod.toml`), which of them this profile uses; none: what it was installed with.
         choice: Option<Choice>,
-        /// The mods it wins over inside packed files (archives), where the game's own order would let them win.
-        wins_over: Vec<String>,
     },
 }
 
@@ -84,8 +83,54 @@ struct RawEntry {
     modules: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     variant: Option<String>,
-    #[serde(default, rename = "wins-over", skip_serializing_if = "Vec::is_empty")]
+    /// (until 0.52: the mods it wins over inside packed files, now rules)
+    #[serde(default, rename = "wins-over", skip_serializing)]
     wins_over: Vec<String>,
+}
+
+/// An entry as it is read: with the rules older versions kept in it.
+#[derive(Deserialize)]
+#[serde(try_from = "RawEntry")]
+struct ReadEntry(Entry, Vec<Rule>);
+
+impl TryFrom<RawEntry> for ReadEntry {
+    type Error = String;
+
+    fn try_from(mut raw: RawEntry) -> std::result::Result<Self, String> {
+        let over = std::mem::take(&mut raw.wins_over);
+        let entry = Entry::try_from(raw)?;
+        let rule = |loser| Rule { winner: entry.name().to_owned(), loser, scope: Scope::Archives };
+        let rules = over.into_iter().filter(|loser| !same_name(loser, entry.name())).map(rule).collect();
+        Ok(Self(entry, rules))
+    }
+}
+
+/// A load order as it is read.
+#[derive(Deserialize)]
+struct ReadOrder {
+    #[serde(default, rename = "entry")]
+    entries: Vec<ReadEntry>,
+    #[serde(default, rename = "rule")]
+    rules: Vec<Rule>,
+    #[serde(default, rename = "ignored-conflict")]
+    ignored: Vec<IgnoredConflict>,
+    #[serde(default, rename = "plugin")]
+    plugins: Vec<PluginEntry>,
+}
+
+impl From<ReadOrder> for LoadOrder {
+    fn from(ReadOrder { entries, mut rules, ignored, plugins }: ReadOrder) -> Self {
+        let mut own = Vec::with_capacity(entries.len());
+        for ReadEntry(entry, its) in entries {
+            own.push(entry);
+            for rule in its {
+                if !rules.iter().any(|known| known.is_about_the_same(&rule)) {
+                    rules.push(rule);
+                }
+            }
+        }
+        Self { entries: own, rules, ignored, plugins }
+    }
 }
 
 impl TryFrom<RawEntry> for Entry {
@@ -104,7 +149,6 @@ impl TryFrom<RawEntry> for Entry {
                     (None, Some(variant)) => Some(Choice::Variant(variant)),
                     (Some(_), Some(_)) => return Err("a mod has modules or a variant, not both".into()),
                 },
-                wins_over: raw.wins_over,
             }),
             (Some(_), Some(_)) => Err("an entry is a separator or a mod, not both".into()),
             (None, None) => Err("an entry needs separator = \"...\" or mod = \"...\"".into()),
@@ -123,13 +167,14 @@ impl From<Entry> for RawEntry {
                 variant: None,
                 wins_over: Vec::new(),
             },
-            Entry::Mod { name, enabled, choice, wins_over } => {
+            Entry::Mod { name, enabled, choice } => {
                 let (modules, variant) = match choice {
                     None => (None, None),
                     Some(Choice::Modules(on)) => (Some(on), None),
                     Some(Choice::Variant(v)) => (None, Some(v)),
                 };
-                Self { separator: None, name: Some(name.into()), enabled: Some(enabled), modules, variant, wins_over }
+                let (name, enabled) = (Some(name.into()), Some(enabled));
+                Self { separator: None, name, enabled, modules, variant, wins_over: Vec::new() }
             }
         }
     }
@@ -169,10 +214,14 @@ impl Entry {
 
 /// A profile's load order, top to bottom.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ReadOrder")]
 pub struct LoadOrder {
     /// The lines, top to bottom.
     #[serde(default, rename = "entry")]
     pub entries: Vec<Entry>,
+    /// Which mod wins where another than the list says (#89). Rules of mods that are gone stay.
+    #[serde(default, rename = "rule", skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
     /// The conflicts the user doesn't want to see (#84).
     #[serde(default, rename = "ignored-conflict", skip_serializing_if = "Vec::is_empty")]
     pub ignored: Vec<IgnoredConflict>,
@@ -224,9 +273,11 @@ impl Document for LoadOrder {
 Each [[entry]] is a separator (a heading for the mods below it) or a mod: the name of its folder in Mods,
 and whether the game gets it (enabled = true or false; a mod without it is off). You can edit this while
 Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.
-A mod's wins-over names mods it wins over inside packed files (archives), where the game's own order decides instead of
-this one. Each [[ignored-conflict]] is a file two mods share that the Conflicts view and the mod list don't show; the
-game still gets the winner's.
+Each [[rule]] is an exception: its winner wins over its loser whatever their places in the list, for all files both have, or
+only in a folder = \"...\" or for a file = \"...\" of the game's, or (archives = true) only inside packed files, where the
+game's own order decides instead of this one. The more exact rule counts.
+Each [[ignored-conflict]] is a file two mods share that the Conflicts view and the mod list don't show; the game still
+gets the winner's.
 Each [[plugin]] is a plugin file of the game (Skyrim's .esp), in the order the game loads them: later ones win.";
 }
 
@@ -300,17 +351,27 @@ impl LoadOrder {
     /// leaves it to the game's order again.
     pub fn set_wins_over(&mut self, name: &str, over: &[String], win: bool) -> Result<()> {
         self.mod_entry(name)?;
-        for (other, theirs) in self.choices_of_winners() {
-            if same_name(other, name) {
-                theirs.retain(|n| !over.iter().any(|o| same_name(o, n)));
-                if win {
-                    theirs.extend_from_slice(over);
-                }
-            } else if win && over.iter().any(|o| same_name(o, other)) {
-                theirs.retain(|n| !same_name(n, name));
+        for loser in over.iter().filter(|loser| !same_name(loser, name)) {
+            let rule = Rule { winner: name.to_owned(), loser: loser.clone(), scope: Scope::Archives };
+            self.rules.retain(|known| !known.is_about_the_same(&rule) || (!win && same_name(&known.winner, loser)));
+            if win {
+                self.rules.push(rule);
             }
         }
         Ok(())
+    }
+
+    /// Adds a rule, in the place of `instead` and of those about the same files of the two mods.
+    pub fn set_rule(&mut self, rule: Rule, instead: Option<&Rule>) {
+        let old = |known: &Rule| known.is_about_the_same(&rule) || instead.is_some_and(|i| i.is_about_the_same(known));
+        let at = self.rules.iter().position(old).unwrap_or(self.rules.len());
+        self.rules.retain(|known| !old(known));
+        self.rules.insert(at.min(self.rules.len()), rule);
+    }
+
+    /// Takes rules out.
+    pub fn remove_rules(&mut self, rules: &[Rule]) {
+        self.rules.retain(|known| !rules.contains(known));
     }
 
     /// Hides the conflicts over `file` between mod `name` and each of `others`, or with `ignore` off shows them again
@@ -329,35 +390,24 @@ impl LoadOrder {
         IgnoredConflicts(self.ignored.iter().map(|i| conflict_key(&i.file, &i.mods[0], &i.mods[1])).collect())
     }
 
-    /// Each mod with the mods it wins over.
-    fn choices_of_winners(&mut self) -> impl Iterator<Item = (&mut FolderName, &mut Vec<String>)> {
-        self.entries.iter_mut().filter_map(|e| match e {
-            Entry::Mod { name, wins_over, .. } => Some((name, wins_over)),
-            Entry::Separator { .. } => None,
-        })
-    }
-
     /// Gives a mod's entry its new folder name (its place, on / off and parts stay); none: nothing to do.
     pub fn rename_mod(&mut self, old: &str, new: &FolderName) {
-        for (name, over) in self.choices_of_winners() {
-            if same_name(name, old) {
-                *name = new.clone();
-            }
-            for other in over.iter_mut().filter(|o| same_name(o, old)) {
-                *other = new.to_string();
+        for entry in &mut self.entries {
+            if let Entry::Mod { name, .. } = entry {
+                if same_name(name, old) {
+                    *name = new.clone();
+                }
             }
         }
-        for name in self.ignored.iter_mut().flat_map(|i| &mut i.mods).filter(|n| same_name(n, old)) {
+        let of_rules = self.rules.iter_mut().flat_map(|rule| [&mut rule.winner, &mut rule.loser]);
+        for name in of_rules.chain(self.ignored.iter_mut().flat_map(|i| &mut i.mods)).filter(|n| same_name(n, old)) {
             *name = new.to_string();
         }
     }
 
-    /// Drops a mod's entry (its mod deleted).
+    /// Drops a mod's entry (its mod deleted). Rules that name it stay: they count again when it comes back.
     pub fn remove_mod(&mut self, name: &str) {
         self.entries.retain(|e| !e.mod_name().is_some_and(|n| same_name(n, name)));
-        for (_, over) in self.choices_of_winners() {
-            over.retain(|o| !same_name(o, name));
-        }
         self.ignored.retain(|i| !i.mods.iter().any(|n| same_name(n, name)));
     }
 
@@ -480,12 +530,7 @@ impl LoadOrder {
         });
         for name in mod_folders {
             if seen.insert((false, name_key(name))) {
-                self.entries.push(Entry::Mod {
-                    name: name.clone(),
-                    enabled: false,
-                    choice: None,
-                    wins_over: Vec::new(),
-                });
+                self.entries.push(Entry::Mod { name: name.clone(), enabled: false, choice: None });
                 report.added.push(name.to_string());
             }
         }
@@ -532,7 +577,7 @@ mod tests {
     }
 
     fn a_mod(name: &str, enabled: bool) -> Entry {
-        Entry::Mod { name: folder(name), enabled, choice: None, wins_over: Vec::new() }
+        Entry::Mod { name: folder(name), enabled, choice: None }
     }
 
     fn separator(label: &str) -> Entry {
@@ -580,24 +625,65 @@ mod tests {
         assert_eq!(order.enabled_count(), 3);
     }
 
+    /// The mods `name` is let win over inside packed files.
+    fn won(order: &LoadOrder, name: &str) -> Vec<String> {
+        let its = |rule: &&Rule| rule.scope == Scope::Archives && same_name(&rule.winner, name);
+        order.rules.iter().filter(its).map(|rule| rule.loser.clone()).collect()
+    }
+
+    #[test]
+    fn a_rule_takes_the_place_of_those_about_the_same_files() {
+        let rule = |winner: &str, loser: &str, folder: &str| Rule {
+            winner: winner.into(),
+            loser: loser.into(),
+            scope: Scope::Folder(folder.into()),
+        };
+        let mut order = LoadOrder { rules: vec![rule("A", "B", "x"), rule("A", "C", "x")], ..LoadOrder::default() };
+        order.set_rule(rule("b", "a", "X"), None);
+        assert_eq!(order.rules, [rule("b", "a", "X"), rule("A", "C", "x")], "the opposite one, at its place");
+        order.set_rule(rule("A", "C", "y"), Some(&rule("A", "C", "x")));
+        assert_eq!(order.rules, [rule("b", "a", "X"), rule("A", "C", "y")], "changed");
+        order.set_rule(rule("A", "C", "z"), None);
+        order.remove_rules(&[rule("b", "a", "X"), rule("A", "C", "y")]);
+        assert_eq!(order.rules, [rule("A", "C", "z")]);
+    }
+
     #[test]
     fn a_mod_wins_over_others_until_they_win_or_go() {
         let mut order = LoadOrder::default();
         order.sync(&folders(&["A", "B", "C"]));
         order.set_wins_over("A", &["B".into(), "C".into()], true).unwrap();
         let text = toml::to_string(&order).unwrap();
-        assert!(text.contains("wins-over = [\"B\", \"C\"]"), "{text}");
+        assert!(text.contains("[[rule]]\nwinner = \"A\"\nloser = \"C\"\narchives = true"), "{text}");
         assert_eq!(toml::from_str::<LoadOrder>(&text).unwrap(), order);
-        let over =
-            |order: &mut LoadOrder| order.choices_of_winners().map(|(_, over)| over.join(" ")).collect::<Vec<_>>();
+        let over = |order: &LoadOrder| ["A", "B", "New"].map(|name| won(order, name).join(" "));
         order.set_wins_over("b", &["A".into()], true).unwrap();
-        assert_eq!(over(&mut order), ["C", "A", ""], "B wins now");
+        assert_eq!(over(&order), ["C", "A", ""], "B wins now");
         order.rename_mod("A", &folder("New"));
         order.remove_mod("C");
-        assert_eq!(over(&mut order), ["", "New"]);
+        assert_eq!(over(&order), ["", "New", "C"], "C may come back");
+        order.set_wins_over("New", &["B".into()], false).unwrap();
+        assert_eq!(over(&order)[1], "New", "only its own choice");
         order.set_wins_over("B", &["new".into()], false).unwrap();
-        assert_eq!(over(&mut order), ["", ""]);
+        assert_eq!(over(&order), ["", "", "C"]);
         assert!(order.set_wins_over("Nope", &[], true).is_err());
+    }
+
+    #[test]
+    fn the_winners_of_older_versions_are_rules_now() {
+        let text = "[[entry]]\nmod = 'A'\nenabled = true\nwins-over = ['B', 'a', 'C']\n[[entry]]\nmod = 'B'\n\
+                    [[rule]]\nwinner = 'C'\nloser = 'A'\narchives = true\n";
+        let order: LoadOrder = toml::from_str(text).unwrap();
+        assert_eq!((won(&order, "a"), won(&order, "C")), (vec!["B".into()], vec!["A".into()]));
+        assert_eq!(order.enabled_count(), 1);
+        let again = toml::to_string(&order).unwrap();
+        assert!(!again.contains("wins-over"), "{again}");
+        assert_eq!(toml::from_str::<LoadOrder>(&again).unwrap(), order);
+        let wrong = "[[entry]]\nmod = 'A'\n\n[[entry]]\nenabled = true\n";
+        let said = toml::from_str::<LoadOrder>(wrong).unwrap_err().to_string();
+        assert!(said.contains("an entry needs"), "{said}");
+        let entries = toml::from_str::<std::collections::HashMap<String, Vec<Entry>>>(wrong).unwrap_err();
+        assert_eq!(said, entries.to_string(), "as an entry by itself says it");
     }
 
     #[test]

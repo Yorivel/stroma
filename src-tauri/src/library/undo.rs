@@ -93,6 +93,10 @@ pub(super) fn turned(now: &LoadOrder, from: &LoadOrder, to: &LoadOrder) -> LoadO
     if now.ignored != from.ignored {
         order.ignored.clone_from(&now.ignored);
     }
+    // (another change than this one's: it stays. So do rules made since)
+    if from.rules == to.rules {
+        order.rules.clone_from(&now.rules);
+    }
     // (another change than this one's: it stays. Plugins that came since are found again, last)
     if from.plugins == to.plugins {
         order.plugins.clone_from(&now.plugins);

@@ -43,6 +43,7 @@ mod plugins;
 mod profile_folders;
 mod progress;
 mod recycle_bin;
+mod rule_files;
 mod running;
 mod session;
 mod setup;
@@ -187,7 +188,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::editor_file_path,
         commands::reveal_editor_file,
         commands::save_editor_file,
-        commands::let_mod_win,
+        commands::set_rule,
+        commands::remove_rules,
+        commands::rule_files,
         commands::ignore_conflicts,
         commands::plugin_files,
         commands::set_plugins_enabled,

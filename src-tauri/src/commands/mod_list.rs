@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::library::load_order::EntryRef;
+use crate::library::rules::Rule;
 use tauri::Manager;
 
 /// A profile, for the side bar.
@@ -63,8 +64,6 @@ pub struct EntryView {
     trouble: Option<Trouble>,
     /// A tool mod: where its files go (#65).
     tool: Option<crate::library::mod_info::ToolFiles>,
-    /// The mods the user lets it win over inside packed files (#58).
-    wins_over: Vec<String>,
     /// Whether Change Options... can ask its installer's questions again (#61): none, it has no installer; false, its
     /// archive is gone.
     options: Option<bool>,
@@ -185,6 +184,8 @@ pub struct GameView {
     game: Game,
     profiles: Vec<ProfileView>,
     entries: Vec<EntryView>,
+    /// Which mod wins where another than the list says (#89).
+    rules: Vec<Rule>,
     /// How many files `Game Output` holds.
     output: usize,
     /// Whether the profile's last change can be undone, and whether one that was can be made again.
@@ -254,11 +255,10 @@ pub(super) fn entry_views(
                 trouble: None,
                 changes: 0,
                 tool: None,
-                wins_over: Vec::new(),
                 options: None,
                 requirements: Vec::new(),
             },
-            Entry::Mod { name, enabled, choice, wins_over } => {
+            Entry::Mod { name, enabled, choice } => {
                 priority += 1;
                 let missing = info.is_none();
                 let info = info.unwrap_or_default();
@@ -283,7 +283,6 @@ pub(super) fn entry_views(
                     tool: info.tool,
                     options: (!info.fomod.is_empty())
                         .then(|| info.source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file())),
-                    wins_over: wins_over.clone(),
                 }
             }
         })
@@ -331,6 +330,7 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
         game: game.summary(data, apps)?,
         profiles: profile_views(game)?,
         entries,
+        rules: order.rules.clone(),
         output,
         can_undo,
         can_redo,
@@ -584,18 +584,29 @@ pub fn settle_mods(
     settle_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
 }
 
-/// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
+/// Adds a conflict rule, or changes the rule `instead` to it (#89).
 #[tauri::command(async)]
-pub fn let_mod_win(
+pub fn set_rule(
     state: State,
     game: String,
     profile: Option<String>,
-    name: String,
-    over: Vec<String>,
-    win: bool,
+    rule: Rule,
+    instead: Option<Rule>,
 ) -> Answer<GameView> {
-    let what = format!("{name} {} {}", if win { "wins over" } else { "no longer wins over" }, over.join(", "));
-    edit_order(&state, &game, profile.as_deref(), &what, |_, o| o.set_wins_over(&name, &over, win))
+    edit_order(&state, &game, profile.as_deref(), &format!("rule: {rule}"), |_, o| {
+        o.set_rule(rule.clone(), instead.as_ref());
+        Ok(())
+    })
+}
+
+/// Takes conflict rules out (#89).
+#[tauri::command(async)]
+pub fn remove_rules(state: State, game: String, profile: Option<String>, rules: Vec<Rule>) -> Answer<GameView> {
+    let said: Vec<String> = rules.iter().map(ToString::to_string).collect();
+    edit_order(&state, &game, profile.as_deref(), &format!("rules removed: {}", said.join("; ")), |_, o| {
+        o.remove_rules(&rules);
+        Ok(())
+    })
 }
 
 /// A conflict: mod `name` and each of `others` share `file`.

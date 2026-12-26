@@ -22,6 +22,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use serde_json::Value;
+use stroma_game_api::order::arrange;
 use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::packs::{self, hash, Packed, SEED};
@@ -73,6 +74,22 @@ impl Target<'_> {
             "Placing the mods' files".into()
         }
     }
+
+    /// Puts the mods' files in the order of the mod list, and whole ones, where the last is the game's, in that of the
+    /// user's rules: as they stand among one path's, or as their mods do among those of different paths. (`key`: its path; an
+    /// XML file is merged from all of them.)
+    fn arrange(&mut self, key: &str) {
+        let mut files: Vec<_> = self.files.drain(..).enumerate().collect();
+        files.sort_by_key(|(_, f)| f.0.order);
+        let order = arrange(files.len(), |a, b| {
+            let ((a_at, a), (b_at, b)) = (&files[a], &files[b]);
+            let whole = matches!((&a.2, &b.2), (Does::Replace, Does::Replace)) && !is_xml(key);
+            let turned = a.0.order < b.0.order && a_at > b_at;
+            whole && if a.1 == b.1 { turned } else { a.0.over.contains(&b.0.order) }
+        });
+        let mut files: Vec<_> = files.into_iter().map(|(_, f)| Some(f)).collect();
+        self.files = order.into_iter().filter_map(|at| files[at].take()).collect();
+    }
 }
 
 /// Makes them for `files` over the game in `game`; they go into the folder `into`. `progress` is told how far it is.
@@ -100,7 +117,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
         step(progress, [LOOKED, PLACED], done, all, &target.doing())?;
-        target.files.sort_by_key(|f| f.0.order);
+        target.arrange(key);
         if extension(key) == "dds" {
             textures.insert(texture_key(key));
         }
@@ -730,6 +747,24 @@ mod tests {
 
         Mods::put(&game.join(TABLE), b"another layout");
         assert!(mods.make().unwrap_err().to_string().contains("layout"));
+    }
+
+    #[test]
+    fn the_users_rules_say_whose_whole_file_is_used() {
+        let mut mods = Mods::new();
+        let icon = |mark: u8| [b"DDS ".as_slice(), &[1; 28], b"GIMP-DDS", &[mark; 100]].concat();
+        Mods::put(&mods.game().join(TABLE), &table(&["ui/a.dds"], &[]));
+        let sources = [0, 1, 2].map(|at| mods.file(at, r"ui\a.dds", icon(u8::try_from(at).unwrap())));
+        let made = |order: [usize; 3]| {
+            let copy = |at: usize| ModCopy { order: at, from: "", source: sources[at].clone(), over: &[] };
+            let files = [ModFile { path: r"ui\a.dds", copies: order.map(copy).to_vec() }];
+            let making = make(&mods.game(), &files, Path::new(r"C:\Made"), &|_, _| Ok(())).unwrap();
+            let icon = making.made.iter().find(|m| m.path == r"ui\a.dds").unwrap();
+            *bytes(icon).last().unwrap()
+        };
+        assert_eq!(made([0, 1, 2]), 2, "the mod list's order");
+        assert_eq!(made([1, 2, 0]), 0, "a rule's");
+        assert_eq!(made([0, 2, 1]), 1);
     }
 
     #[test]

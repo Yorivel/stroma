@@ -40,6 +40,8 @@
   import { copyText, selectAllHere } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
+  import { aboutMod, rivalsOf, ruleWhere } from '#lib/rules.ts';
+  import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
   import ModList from '#lib/components/ModList.svelte';
   import ConflictsTree from '#lib/components/ConflictsTree.svelte';
@@ -55,7 +57,6 @@
     entryRef,
     fileCount,
     folderOf,
-    packedWinners,
     pathIn,
     shownPath,
     withoutIgnored,
@@ -187,6 +188,8 @@
     Candidate,
     CollectionsFound,
     ModConflicts,
+    Rule,
+    RuleFile,
     GamePlace,
     ColorTheme,
     Download,
@@ -911,7 +914,11 @@
     ];
     const entries: MenuEntry[] = [
       ...(places.length ? [...places, 'separator' as const] : []),
-      ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
+      ...ruleEntries(
+        row.mod,
+        path ? (row.others ?? []) : rivalsOf(row.mod, allConflicts, OUTPUT),
+        row.conflict?.file === path ? { file: path } : {},
+      ),
       ...ignoreEntries(row),
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
@@ -977,18 +984,28 @@
     return entries.length ? entries : null;
   }
 
-  /** Who wins the files inside archives (#58): the game's own order says, not the mod list's, so a mod that loses some
-   *  can be let win, and one let win left to the game's order again. */
-  function winEntries(name: string, winners: string[]): MenuEntry[] {
-    const winsOver = current?.entries.find((e) => !e.isSeparator && e.name === name)?.winsOver ?? [];
-    const over = winners.filter((w) => w !== OUTPUT);
+  // --- Conflict rules (#89, lib/rules.ts): which mod wins, whatever the list's order is
+  /** The rule window's question, while it is open: the profile it is for stays the one it was asked in. */
+  let ruleAsk = $state.raw<{ target: Target; start: Rule; instead: Rule | null } | null>(null);
+  function askRule(start: Rule, instead: Rule | null = null) {
+    const target = targetOf(current);
+    if (target) ruleAsk = { target, start, instead };
+  }
+  /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
+   *  files it opens), and the rules there are with the mod. */
+  function ruleEntries(name: string, over: string[], more: Partial<Rule> = {}): MenuEntry[] {
+    if (name === OUTPUT) return [];
+    const losers = over.filter((other) => other !== OUTPUT);
+    const own = (current?.rules ?? []).filter((r) => aboutMod(r, name));
+    const change = own.map((rule) => ({
+      label: `'${rule.winner}' over '${rule.loser}', ${ruleWhere(rule)}...`,
+      run: () => askRule(rule, rule),
+    }));
     const entries = [
-      ...(over.length
-        ? [{ label: 'Let This Mod Win', run: () => void edit('let_mod_win', { name, over, win: true }) }]
+      ...(losers.length
+        ? [{ label: 'Always Win Over...', run: () => askRule({ winner: name, loser: losers[0], ...more }) }]
         : []),
-      ...(winsOver.length
-        ? [{ label: "Use the Game's Order", run: () => void edit('let_mod_win', { name, over: winsOver, win: false }) }]
-        : []),
+      ...(change.length ? [{ label: 'Conflict Rules', run: () => {}, submenu: change }] : []),
     ];
     return entries.length ? [...entries, 'separator'] : [];
   }
@@ -1543,7 +1560,7 @@
       ...(one && plugins.ofMod(mod.name).length
         ? [{ label: 'Show Plugins', run: () => void showPlugins(mod.name) }]
         : []),
-      ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
+      ...(one ? ruleEntries(mod.name, rivalsOf(mod.name, allConflicts, OUTPUT)) : []),
     ],
     logEntries: (mod) => {
       const game = current?.game.id;
@@ -5100,6 +5117,24 @@
       />
     </div>
   </Dialog>
+{/if}
+{#if ruleAsk}
+  {const { target, start, instead } = $derived(ruleAsk)}
+  <RuleDialog
+    {start}
+    {instead}
+    rules={current?.rules ?? []}
+    rivals={(mod) => rivalsOf(mod, allConflicts, OUTPUT)}
+    read={(rule) => invoke<RuleFile[]>('rule_files', { ...target, rule, instead })}
+    onremove={() => {
+      ruleAsk = null;
+      void edit('remove_rules', { rules: [instead] }, target);
+    }}
+    onanswer={(rule) => {
+      ruleAsk = null;
+      if (rule) void edit('set_rule', { rule, instead }, target);
+    }}
+  />
 {/if}
 {#if installing.sorting}
   {const { game, pending, asked, answer } = $derived(installing.sorting)}

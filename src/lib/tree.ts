@@ -111,8 +111,6 @@ export interface ConflictRow extends TreeRow {
   others?: string[];
   /** The mod that wins a loose file, where the mod list's order says who does. */
   losesTo?: string;
-  /** The mods that win over the row's files inside their archive: they can be told to lose them (#58). */
-  winners?: string[];
   /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
   loadAfter?: { own: string; winner: string; cannot?: string };
   /** A file's conflict, to ignore (#84): the path that names it (its own, or the one inside its archive), the mods it
@@ -141,11 +139,6 @@ export function withoutIgnored(mods: ModConflicts[]): ModConflicts[] {
 
 /** How many files `contests` are about. */
 export const fileCount = (contests: Contest[]): number => contests.reduce((n, c) => n + (c.inside?.files ?? 1), 0);
-
-/** The mods that win over `mod`'s files inside archives by the archives' own order. */
-export const packedWinners = (loses: Contest[]): string[] => [
-  ...new Set(loses.filter((c) => c.inside && !c.decided).flatMap((c) => c.mods)),
-];
 
 /** For the tooltip of a file that loses inside an archive, where no order of archives says it: what does. */
 function whyItLoses({ mods, decided }: Contest): string {
@@ -177,7 +170,6 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
       label: m.name,
       badge: fileCount(m.wins) + fileCount(m.loses),
       mod: m.name,
-      winners: packedWinners(m.loses),
       foldable: true,
     });
     if (folded[key]) continue;
@@ -207,7 +199,6 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           shownAt: label === 'Losing' ? f.elsewhere?.[0][1] : undefined,
           others: f.mods,
           losesTo: label === 'Losing' && !f.inside ? f.mods[0] : undefined,
-          winners: label === 'Losing' ? packedWinners([f]) : [],
           loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
           conflict: unnamed ? undefined : { file: f.elsewhere ? path.slice(cut + 1) : path, others: f.mods, ignored },
           dim: ignored,

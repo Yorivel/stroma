@@ -241,12 +241,12 @@ describe('conflict rows', () => {
       { path: 'x.ini', mods: ['D'] },
     ];
     const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
-    expect(rows.map((r) => [r.label, r.badge ?? r.description, r.winners])).toEqual([
-      ['A', 104, ['B', 'C']],
+    expect(rows.map((r) => [r.label, r.badge ?? r.description, r.others])).toEqual([
+      ['A', 104, undefined],
       ['Losing', 104, undefined],
       ['cat.mesh', 'base', ['B']],
       ['102 files', 'inside a.archive', ['C']],
-      ['x.ini', undefined, []],
+      ['x.ini', undefined, ['D']],
     ]);
   });
   it('hides ignored conflicts, and marks them when they show', () => {
@@ -290,7 +290,6 @@ describe('conflict rows', () => {
       { ...file, decided: { by: 'loose' as const } },
     ];
     const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
-    expect(rows[0].winners).toEqual([]);
     expect(rows.slice(2).map((r) => r.loadAfter?.winner)).toEqual(['b.esp', 'b.esp', undefined]);
     expect(rows.slice(2).map((r) => r.title?.split('\n')[2])).toEqual([
       'b.esp loads after a.esp',
