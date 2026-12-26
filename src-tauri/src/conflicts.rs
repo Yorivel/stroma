@@ -157,6 +157,9 @@ pub struct Found {
     pub mods: Vec<ModConflicts>,
     /// What couldn't be compared, and why, in words for the user: there may be more conflicts in it.
     pub unread: Vec<String>,
+    /// What of the mods doesn't work with the installed version of the game: told with the conflicts, as the same look at
+    /// all the mods' files finds it.
+    pub unfit: Option<crate::games::fits::Misfits>,
 }
 
 /// Where the mods' `files` still contradict each other once the game's `plugin` has put them together
@@ -279,7 +282,8 @@ pub fn find(
         }
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
-    Ok(Found { mods: found.into_values().collect(), unread })
+    let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
+    Ok(Found { mods: found.into_values().collect(), unread, unfit })
 }
 
 /// Puts `contest` with those of a mod's side. An archive's files without names are counted together, when they are between the

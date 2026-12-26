@@ -103,6 +103,8 @@ export interface Flags {
   check: boolean;
   /** The game gets nothing from it (#55). */
   broken: boolean;
+  /** Its files that don't work with the installed version of the game, each in words (#99). */
+  unfit?: string[];
   /** What it needs that is switched off (types.ts `unmet`). */
   needs?: Requirement[];
   /** Files other mods have too. */
@@ -135,12 +137,12 @@ export function standings(conflicts: ModConflicts[], selected: ReadonlySet<strin
   return marks;
 }
 
+/** Whether it shows the warning flag. */
+export const warns = (f: Flags): boolean => f.broken || f.check || !!f.unfit || !!f.needs?.length;
+
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
-  [f.update !== undefined, f.broken || f.check || !!f.needs?.length, !!f.conflicts, f.tracked, f.endorsed].reduce(
-    (sum, on) => sum * 2 + Number(on),
-    0,
-  );
+  [f.update !== undefined, warns(f), !!f.conflicts, f.tracked, f.endorsed].reduce((sum, on) => sum * 2 + Number(on), 0);
 
 export interface Sort {
   by: SortKey;
@@ -192,6 +194,7 @@ export const FILTERS = [
   { id: 'update', label: 'Update Available' },
   { id: 'check', label: 'Check After Game Update' },
   { id: 'broken', label: 'Needs Fixing' },
+  { id: 'unfit', label: "Doesn't Fit the Game's Version" },
   { id: 'needs', label: 'Requirements Switched Off' },
   { id: 'conflicts', label: 'Conflicts' },
   { id: 'overridden', label: 'Fully Overridden' },
@@ -231,6 +234,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
     update: flags.update !== undefined,
     check: flags.check,
     broken: flags.broken,
+    unfit: !!flags.unfit,
     needs: !!flags.needs?.length,
     conflicts: !!flags.conflicts,
     overridden: !!flags.conflicts?.overridden,

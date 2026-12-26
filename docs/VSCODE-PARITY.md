@@ -649,6 +649,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A game update's note (#11, Stroma's own) is the yellow warning flag, as a missing folder's: its hover has the builds
   and up to 8 files (then "and N more"); not clickable. Dismiss Update Note is in the mod's menu, in the group with
   Show Conflicts.
+- Files that don't work with the game's version (Stroma's own, #99: Skyrim's SKSE plugins, `games/fits.rs`) are the same
+  flag, a line for each in its hover, with a filter of their own. A launch asks about them in the launch card, as about
+  an update: once for each file and version (`Generated\Accepted misfits.toml`), in the update's question when there
+  is one. A mod's name there closes the card and shows the mod. There is no button that switches them off: a mod often has
+  more than its plugin, and its .esp may be needed by others.
 - Requirements (Stroma's own) switched off are the same yellow warning flag: an enabled mod whose Nexus page lists
   one of the game's pages whose installed mods are all switched off in the profile. Pages list alternatives (one of
   several body mods) and related mods as required too, so one that isn't installed only shows on the mod page (with

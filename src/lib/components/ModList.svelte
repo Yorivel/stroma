@@ -77,6 +77,7 @@
     STANDING_ICONS,
     standings,
     toggleFilter,
+    warns,
     type ColumnId,
     type FilterId,
     type Flags,
@@ -773,7 +774,7 @@
     const f = flagsOf(entry);
     const says = [
       f.update !== undefined && updateText(f.update),
-      (f.check || f.broken || f.needs?.length) && checkText(entry),
+      warns(f) && checkText(entry),
       f.conflicts && `conflicts: ${plural(f.conflicts.wins, 'file')} won, ${f.conflicts.loses} lost`,
       f.rules && plural(f.rules.length, 'conflict rule'),
       entry.changes && 'changed by you',
@@ -802,6 +803,8 @@
       entry.trouble && `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
+      flagsOf(entry).unfit &&
+        `${flagsOf(entry).unfit!.join('\n')}\nLook for a file of it for your version of the game on its page.`,
       ...unmet(entry).map(unmetText),
     ]
       .filter(Boolean)
@@ -1179,7 +1182,7 @@
           {const text = $derived(updateText(f.update))}
           {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
         {/if}
-        {#if f.check || f.broken || f.needs?.length}{@render flag('warning', 'check', checkText(entry))}{/if}
+        {#if warns(f)}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.rules}{@render flagButton('law', '', 'Conflict Rules', ruleTip(f.rules), () => onrules(entry))}{/if}
         {#if entry.changes}{@render flag(

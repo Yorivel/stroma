@@ -13,6 +13,7 @@
 //! - [`vanilla`]: the check of a game's files against Steam's record; [`official`]: what is official beside it.
 //! - [`vdf`]: Valve's text format, which Steam's files use.
 
+pub mod fits;
 pub mod lock;
 pub mod official;
 pub mod steam;

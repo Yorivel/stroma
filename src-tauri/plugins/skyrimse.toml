@@ -109,6 +109,11 @@ by-stroma = [6194]
 elsewhere = { "silverlock.org" = 30379 }
 by-file = { 'skse64_loader.exe' = 30379 }
 
+# SKSE leaves out plugins that aren't made for the installed version of the game: they are told before it starts.
+[script-extender]
+format = "skse64"
+plugins = 'Data\SKSE\Plugins'
+
 # Programs people run for it, set up when their archive is installed as a mod. Without a place they stay in their own folder.
 [[tool]]
 name = "LOOT"

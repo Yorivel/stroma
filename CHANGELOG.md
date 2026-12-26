@@ -8,6 +8,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - The Conflicts view shows what is left after merging (#103). In Crimson Desert several mods' changes to one file are put together, and until now such files never showed. Where two mods change the same thing in one, the file is there now, and under it each such place: what the game gets, and what the other mod says. Files whose changes all fit together still don't show. Two mods that bring the same game file under different paths are a conflict now too
+- Stroma says before Skyrim starts when mods aren't made for your version of the game (#99): SKSE itself, its plugins, and Address Library. Until now they stayed out of the game without a word, or SKSE asked in a box of its own. You see each one with what it is made for, a click opens the mod, and you can play anyway: then it isn't asked about again. After a game update they are in the same question. In the mod list they have the warning flag, and **Doesn't Fit the Game's Version** in the filter menu finds them
 
 ### Fixed
 

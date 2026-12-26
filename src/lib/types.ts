@@ -135,6 +135,14 @@ export interface VersionUpdate {
   mods: string[];
 }
 
+/** What of the mods doesn't work with the installed version of the game (core: games::fits::Misfits). */
+export interface Misfits {
+  /** The game's version. */
+  version: string;
+  /** Each file (never empty); `mod`: the mod it is of (null: of none), `why`: what is wrong, going on from its name. */
+  files: { mod: string | null; file: string; why: string }[];
+}
+
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
 export interface GameCheckState {
   game: Game;
@@ -142,9 +150,9 @@ export interface GameCheckState {
   launch: boolean;
   /** Every file read, not just the ones changed since the last check. */
   full: boolean;
-  /** Asking about the game's update (a launch), reading the files, moving them (Clean Up), the check's result, or
+  /** Asking about the game's update or mods that don't fit its version (a launch), reading the files, moving them (Clean Up), the check's result, or
    *  the clean-up's. */
-  phase: 'updated' | 'checking' | 'cleaning' | 'result' | 'cleaned';
+  phase: 'updated' | 'unfit' | 'checking' | 'cleaning' | 'result' | 'cleaned';
   /** Bytes read and bytes to read (core: `vanilla-progress`), once the reading starts. */
   progress: [number, number] | null;
   /** A launch: how far its mods are, per mille (core: `prepare-progress`), once they are being prepared. */
@@ -153,6 +161,8 @@ export interface GameCheckState {
   doing?: string;
   /** The update a launch asks about. */
   update?: VersionUpdate;
+  /** What of the mods doesn't fit the game's version: a launch asks about it, or tells it with the update. */
+  unfit?: Misfits | null;
   /** What the check found (the result). */
   report?: VanillaReport;
   /** Another program's file where Stroma's own goes: Play Anyway moves it out (a launch). */

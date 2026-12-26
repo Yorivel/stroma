@@ -11,11 +11,12 @@
    *
    * At a launch it asks about a changed folder once: Play Anyway starts the game, and from then on the launch only says
    * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
-   * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
+   * shows how far the mods are. Mods that don't work with the game's version are asked about once too, those of an updated
+   * game in the same question; a click on one shows it. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
   import { bytes, plural } from '#lib/format.ts';
-  import type { CleanUpKind, GameCheckState } from '#lib/types.ts';
+  import type { CleanUpKind, GameCheckState, Misfits } from '#lib/types.ts';
   import { choiceKeys } from '#lib/keys.ts';
   import CardProgress from './CardProgress.svelte';
   import FoundFiles from './FoundFiles.svelte';
@@ -31,6 +32,7 @@
     onlaunch,
     onanyway,
     onvanilla,
+    onshowmod,
     onclose,
   }: {
     check: GameCheckState;
@@ -44,12 +46,14 @@
     oncheckagain: () => void;
     /** Show Found Files, after a clean-up: the Explorer's pane. */
     onshowfound: () => void;
-    /** Launch, though the game was updated. */
+    /** Launch, though the game was updated, or not all of its mods fit its version. */
     onlaunch: () => void;
     /** Play Anyway, though the game's folder isn't as Steam installed it. */
     onanyway: () => void;
-    /** Play Vanilla, as the game was updated. */
+    /** Play Vanilla, as the game was updated, or not all of its mods fit its version. */
     onvanilla: () => void;
+    /** A click on a mod that doesn't fit the game's version. */
+    onshowmod: (name: string) => void;
     onclose: () => void;
   } = $props();
 
@@ -125,8 +129,24 @@
   });
 </script>
 
+<!-- What doesn't fit the game's version: a mod's name shows it, so its update is a click away. -->
+{#snippet misfits({ files }: Misfits)}
+  <ul class="found misfits" aria-label="Mods that don't fit the game's version">
+    {#each files as { mod, file, why } (`${mod}|${file}`)}
+      <li>
+        {#if mod}<button class="link" onclick={() => onshowmod(mod)}>{mod}</button>{/if}
+        <span class="says">{file} {why}</span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <OnboardingCard
-  label={check.phase === 'updated' ? `${name} was updated` : `Checking ${name}'s files`}
+  label={check.phase === 'updated'
+    ? `${name} was updated`
+    : check.phase === 'unfit'
+      ? `Not all mods fit ${name}'s version`
+      : `Checking ${name}'s files`}
   closable={!busy}
   bind:card
   {onclose}
@@ -155,7 +175,10 @@
             From {check.update?.from} to {check.update?.to}, since you last played it with mods. Stroma prepares the
             mods again for the new version, but some may need an update of their own.
           </p>
-          {#if check.update?.mods.length}
+          {#if check.unfit}
+            <p class="onboarding-a-signin-subtitle wrap">These don't work with the new version:</p>
+            {@render misfits(check.unfit)}
+          {:else if check.update?.mods.length}
             <p class="onboarding-a-signin-subtitle wrap">
               These bring plugins written for one version of the game, so look for updates of them first:
             </p>
@@ -165,6 +188,14 @@
               {/each}
             </ul>
           {/if}
+        {:else if check.phase === 'unfit' && check.unfit}
+          <h2 class="onboarding-a-signin-title">Not All Mods Fit {name} {check.unfit.version}</h2>
+          <p class="onboarding-a-signin-subtitle wrap">
+            What isn't made for your version of the game doesn't load, and what needs it may not work. Each mod's page
+            on Nexus Mods often has a file for your version.
+          </p>
+          {@render misfits(check.unfit)}
+          <p class="hint">If you play anyway, you aren't asked about these again.</p>
         {:else if preparing}
           <h2 class="onboarding-a-signin-title">Preparing {name}'s Mods</h2>
           <p class="onboarding-a-signin-subtitle wrap">
@@ -307,12 +338,14 @@
     {/if}
   {/snippet}
   {#snippet footerRight(dismiss: () => void)}
-    {#if check.phase === 'updated'}
+    {#if check.phase === 'updated' || check.phase === 'unfit'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}>
         Play Vanilla
       </button>
-      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>Play</button>
+      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>
+        {check.unfit ? 'Play Anyway' : 'Play'}
+      </button>
     {:else if check.phase === 'checking'}
       {#if preparing || !(check.launch && read)}
         <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={oncancel}>Cancel</button>
@@ -434,6 +467,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--fg-description);
+  }
+  /* (its reasons are read in full: under the mod's name, on as many lines as they take) */
+  .misfits li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding-block: 4px;
+  }
+  .says {
+    color: var(--fg-description);
+    overflow-wrap: anywhere;
   }
   .files :is(h2, p, .choices) {
     flex: none;

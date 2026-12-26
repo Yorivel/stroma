@@ -14,6 +14,7 @@ import {
   standings,
   toggleColumn,
   toggleFilter,
+  warns,
   type Flags,
 } from './modcolumns';
 import { requirementActions, unmet, type Entry, type ModConflicts, type Requirement } from './types';
@@ -29,6 +30,13 @@ const mod = (name: string, more: Partial<Entry> = {}): Entry => ({
   ...more,
 });
 const none: Flags = { broken: false, check: false, tracked: false, endorsed: false };
+
+it('a mod that does not fit the game has the warning flag, and a filter of its own', () => {
+  const unfit: Flags = { ...none, unfit: ['a.dll is made for 1.6.1170'] };
+  expect([warns(none), warns(unfit)]).toEqual([false, true]);
+  expect(passes(mod('A'), unfit, ['unfit'])).toBe(true);
+  expect(passes(mod('A'), none, ['unfit'])).toBe(false);
+});
 
 describe('columns', () => {
   it('start with the ones shown by default and forget unknown ones', () => {

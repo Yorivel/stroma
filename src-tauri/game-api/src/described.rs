@@ -84,6 +84,12 @@
 //! installed = ['%LOCALAPPDATA%\Programs\Checker\Checker.exe'] # where its installer puts it
 //! ```
 //!
+//! ```toml
+//! [script-extender]                       # tells which of its plugins don't fit the game's version ([`Unfit`])
+//! format = "skse64"                       # whose rules
+//! plugins = 'Data\SKSE\Plugins'           # where its plugins are
+//! ```
+//!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,7 +101,7 @@ use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
     GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
-    ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -114,8 +120,24 @@ struct File {
     official: Option<OfficialTable>,
     plugin_files: Option<PluginFilesTable>,
     requirements: Option<RequirementsTable>,
+    script_extender: Option<ScriptExtenderTable>,
     #[serde(default, rename = "tool")]
     tools: Vec<ToolTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ScriptExtenderTable {
+    format: ScriptExtender,
+    plugins: String,
+}
+
+/// The script extenders whose rules are known.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ScriptExtender {
+    /// Skyrim's (`skse.rs`).
+    Skse64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -280,6 +302,7 @@ pub struct Described {
     official: Option<Official>,
     plugin_files: Option<PluginFiles>,
     needs: Option<Needs>,
+    script_extender: Option<(ScriptExtender, String)>,
     tools: Vec<KnownTool>,
     make: Option<Make>,
 }
@@ -438,6 +461,7 @@ impl Described {
             .chain(file.mods.other_folders.values())
             .chain(&file.rebuilt.folders)
             .chain(&file.start.through)
+            .chain(file.script_extender.as_ref().map(|s| &s.plugins))
             .chain(packed)
             .try_for_each(inside)?;
         if let Some(official) = &file.official {
@@ -521,6 +545,7 @@ impl Described {
                 elsewhere: r.elsewhere.into_iter().collect(),
                 by_file: r.by_file.into_iter().collect(),
             }),
+            script_extender: file.script_extender.map(|s| (s.format, s.plugins)),
             tools: file.tools.into_iter().map(known_tool).collect::<std::result::Result<_, _>>()?,
             make: None,
         })
@@ -920,6 +945,17 @@ impl GamePlugin for Described {
 
     fn plugin_files(&self) -> Option<&PluginFiles> {
         self.plugin_files.as_ref()
+    }
+
+    fn judges_versions(&self) -> bool {
+        self.script_extender.is_some()
+    }
+
+    fn unfit(&self, game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
+        match &self.script_extender {
+            Some((ScriptExtender::Skse64, plugins)) => crate::skse::unfit(game, version, files, plugins),
+            None => Vec::new(),
+        }
     }
 
     fn needs(&self) -> Option<&Needs> {

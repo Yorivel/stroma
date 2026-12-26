@@ -19,6 +19,7 @@
 pub mod described;
 pub mod order;
 pub mod packed;
+mod skse;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -101,6 +102,19 @@ pub trait GamePlugin: Sync {
     fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
         let _ = (game, files);
         Clashes::default()
+    }
+
+    /// Whether [`unfit`](Self::unfit) can tell. The default: no.
+    fn judges_versions(&self) -> bool {
+        false
+    }
+
+    /// The mods' files that don't work with the installed version of the game (`version`, as its exe says it): told before
+    /// it starts, and in the mod list. `game` and `files` as [`make`](Self::make) gets them. Only what is sure. None by
+    /// default.
+    fn unfit(&self, game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
+        let _ = (game, version, files);
+        Vec::new()
     }
 
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
@@ -502,6 +516,17 @@ pub struct ModCopy<'a> {
     /// The mods (their [`order`](Self::order)s) the user's rules let this one win over with all their files, or inside
     /// packed files. For copies at one path the rules are in [`ModFile::copies`]' order already.
     pub over: &'a [usize],
+}
+
+/// Something of the mods that doesn't work with the installed version of the game ([`GamePlugin::unfit`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unfit {
+    /// The mod it is of ([`ModCopy::order`]). None: of none of them (it is missing, or lies in the game's folder).
+    pub order: Option<usize>,
+    /// The file's name, or what it is.
+    pub file: String,
+    /// What is wrong with it, in words for the user that go on from `file` ("is made for 1.6.1170").
+    pub why: String,
 }
 
 /// What [`GamePlugin::clashes`] found.

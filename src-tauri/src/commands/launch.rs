@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::folder_dll::ModsLoader;
+use crate::games::fits::{self, Misfits};
 
 /// What a launch answers.
 #[derive(Debug, Serialize)]
@@ -20,6 +21,14 @@ pub enum Launch {
     Updated {
         /// The update.
         update: crate::games::version::Updated,
+        /// What of its mods doesn't work with the new version, when that can be told.
+        unfit: Option<Misfits>,
+    },
+    /// Some of its mods don't work with the installed version, so it wasn't started: the user is asked first, once for
+    /// each (`fits::accept`).
+    Unfit {
+        /// Those.
+        unfit: Misfits,
     },
     /// The game's folder isn't as Steam installed it, so it wasn't started: the user is asked first, once
     /// (`vanilla::Verified::accept`).
@@ -99,6 +108,55 @@ fn check_folder(
     Ok(Ok(Folder { new, unchecked: false }))
 }
 
+/// What the user has said to a launch's questions: go on all the same.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct Said {
+    /// Though the game was updated.
+    updated: bool,
+    /// Though its folder isn't as Steam installed it.
+    anyway: bool,
+    /// Though not all of its mods work with its version.
+    unfit: bool,
+}
+
+/// The question about the game's update since its mods were last played, with what of them doesn't work with the new
+/// version (both in one).
+fn check_update(
+    managed: &ManagedGame,
+    order: &LoadOrder,
+    steam_app: &SteamApp,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    said: Said,
+) -> Result<Option<Launch>> {
+    if said.updated {
+        return Ok(None);
+    }
+    let Some(update) = crate::games::version::updated(&managed.setup, order, steam_app, plugin)? else {
+        return Ok(None);
+    };
+    log::info!("{}: updated since its mods were last played: {} -> {}", managed.name, update.from, update.to);
+    let unfit = fits::find(&managed.setup, order, &steam_app.folder, plugin)?;
+    Ok(Some(Launch::Updated { update, unfit }))
+}
+
+/// Whether the game may start with the mods of `order` that don't work with its version (`fits.rs`). Err: what the launch
+/// answers instead.
+fn check_mods(
+    managed: &ManagedGame,
+    order: &LoadOrder,
+    folder: &std::path::Path,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    said: Said,
+) -> Result<std::result::Result<(), Launch>> {
+    let Some(unfit) = fits::find(&managed.setup, order, folder, plugin)? else { return Ok(Ok(())) };
+    if !fits::accept(&managed.setup, &unfit, said.unfit)? {
+        return Ok(Err(Launch::Unfit { unfit }));
+    }
+    let files: Vec<_> = unfit.files.iter().map(|m| format!("{} {}", m.file, m.why)).collect();
+    log::info!("{}: played though not all fits {}: {}", managed.name, unfit.version, files.join("; "));
+    Ok(Ok(()))
+}
+
 /// The mods, prepared for a launch.
 #[derive(Debug, Default)]
 struct Ready {
@@ -118,7 +176,8 @@ struct Ready {
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
 /// its plugin puts into the folder put there for a session. Then Steam starts the game, or Stroma its exe
 /// (`running.rs`; the virtual file system serves the mods then too; a loader the mods bring, SKSE's, goes in its place), and when it has ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
-/// is only started when the user says so (`updated`). `prepare-progress` (per mille, and what is being done) says how far its mods are.
+/// is only started when the user says so ([`Said::updated`]), and so is one with mods that don't work with its version ([`check_mods`],
+/// once for each). `prepare-progress` (per mille, and what is being done) says how far its mods are.
 #[tauri::command]
 pub async fn launch_game(
     app: tauri::AppHandle,
@@ -126,8 +185,7 @@ pub async fn launch_game(
     state: State<'_>,
     game: String,
     profile: Option<String>,
-    updated: bool,
-    anyway: bool,
+    said: Said,
 ) -> Answer<Launch> {
     use crate::session;
     let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
@@ -160,16 +218,13 @@ pub async fn launch_game(
         move || -> Result<std::result::Result<Ready, Launch>> {
             let (order, _) = managed.load_order()?;
             let profile_dir = setup.profiles_dir().join(managed.profile());
-            if !updated {
-                if let Some(update) = crate::games::version::updated(&managed.setup, &order, &steam_app, plugin)? {
-                    log::info!("{name}: updated since its mods were last played: {} -> {}", update.from, update.to);
-                    return Ok(Err(Launch::Updated { update }));
-                }
+            if let Some(asks) = check_update(&managed, &order, &steam_app, plugin, said)? {
+                return Ok(Err(asks));
             }
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
-            let checked = match check_folder(&app, &data, &managed, &steam_app, &steam, anyway)? {
+            let checked = match check_folder(&app, &data, &managed, &steam_app, &steam, said.anyway)? {
                 Ok(checked) => checked,
                 Err(instead) => return Ok(Err(instead)),
             };
@@ -177,6 +232,9 @@ pub async fn launch_game(
             let _alone = alone(&managed.id.to_string());
             managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
             let (order, _) = managed.load_order()?;
+            if let Err(instead) = check_mods(&managed, &order, &folder, plugin, said)? {
+                return Ok(Err(instead));
+            }
             let dll = plugin.folder_dll();
             let by_exe = matches!(plugin.start(), Start::Exe { .. });
             if dll.is_none() && !by_exe {

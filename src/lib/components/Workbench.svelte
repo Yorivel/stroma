@@ -208,6 +208,7 @@
     ModListState,
     Candidate,
     CollectionsFound,
+    Misfits,
     ModConflicts,
     Rule,
     RuleFile,
@@ -610,6 +611,8 @@
   let conflictsRead = $state.raw<Loaded<ModConflicts[]>>(READING);
   /** The profile's tab they are of. */
   let conflictsOf = '';
+  /** What of the mods doesn't fit the game's version, as read with them. */
+  let misfits = $state.raw<Misfits | null>(null);
   const allConflicts = $derived(valueOf(conflictsRead) ?? []);
   /** Those that show: without the ones the user ignores, unless Show Ignored Conflicts is on (#84). */
   const conflicts = $derived(listState['show-ignored-conflicts'] ? allConflicts : withoutIgnored(allConflicts));
@@ -689,6 +692,8 @@
     );
     const flags: Record<string, Flags> = {};
     const ruleTexts: Record<string, string[]> = {};
+    const unfit: Record<string, string[]> = {};
+    for (const { mod, file, why } of misfits?.files ?? []) if (mod) (unfit[mod] ??= []).push(`${file} ${why}`);
     for (const rule of current?.rules ?? [])
       for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
     for (const e of current?.entries ?? []) {
@@ -697,6 +702,7 @@
         update: downloads.game === current?.game.id ? updates.get(e.name) : undefined,
         check: !!e.updateNote || e.missing,
         broken: !!e.trouble || !!e.brokenRecord,
+        unfit: unfit[e.name],
         needs: unmet(e),
         conflicts: conflictCounts[e.name],
         rules: ruleTexts[e.name.toLowerCase()],
@@ -1433,17 +1439,19 @@
     const of = profileTabId(game, profile);
     // (another profile's don't show meanwhile; the same one's stay until the answer)
     if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
+    if (of !== conflictsOf) misfits = null;
     conflictsOf = of;
     const uninstalled = games.find((g) => g.id === game && !g.install);
     if (uninstalled) return void (conflictsRead = notInstalled(uninstalled));
     const found = await load(
       `conflicts of ${game}`,
-      () => invoke<{ mods: ModConflicts[]; unread: string[] }>('conflicts', { game, profile }),
+      () => invoke<{ mods: ModConflicts[]; unread: string[]; unfit: Misfits | null }>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
     if (asked !== viewsAsked) return;
     if (found.state === 'there') {
-      const { mods, unread } = found.value;
+      const { mods, unread, unfit } = found.value;
+      misfits = unfit;
       const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
       const retry = () => void loadConflicts(game, profile, viewsAsked);
       conflictsRead = { state: 'there', value: mods, missing: why ? { why, retry } : undefined };
@@ -2632,8 +2640,9 @@
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
    *  the running game's takes its place. A game updated since its mods were last played is asked about first
-   *     *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`). */
-  async function launchGame(game: Game, { updated = false, anyway = false } = {}) {
+   *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`), and mods
+   *  that don't work with its version (`unfit`). */
+  async function launchGame(game: Game, { updated = false, anyway = false, unfit = false } = {}) {
     // (its button says it already; the keys and menus come here)
     const problem = launchProblem(game, running, starting);
     if (problem) return notify('info', problem);
@@ -2641,10 +2650,13 @@
     const answer = await call<
       | { kind: 'started'; notes: string[]; folder: { new: string[]; unchecked: boolean } }
       | { kind: 'cancelled' }
-      | { kind: 'updated'; update: VersionUpdate }
+      | { kind: 'updated'; update: VersionUpdate; unfit: Misfits | null }
+      | { kind: 'unfit'; unfit: Misfits }
       | { kind: 'notVanilla'; report: VanillaReport; inTheWay: string | null }
-    >('launch_game', { game: game.id, profile: game.profile, updated, anyway });
-    if (answer?.kind === 'updated') gameCheck = { ...gameCheck, phase: 'updated', update: answer.update };
+    >('launch_game', { game: game.id, profile: game.profile, said: { updated, anyway, unfit } });
+    if (answer?.kind === 'updated')
+      gameCheck = { ...gameCheck, phase: 'updated', update: answer.update, unfit: answer.unfit };
+    else if (answer?.kind === 'unfit') gameCheck = { ...gameCheck, phase: 'unfit', unfit: answer.unfit };
     else if (answer?.kind === 'notVanilla')
       gameCheck = { ...gameCheck, phase: 'result', report: answer.report, inTheWay: answer.inTheWay };
     else gameCheck = null;
@@ -5729,7 +5741,14 @@
       if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true })}
+    onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true, unfit: !!gameCheck.unfit })}
+    onshowmod={(name) => {
+      const game = gameCheck?.game;
+      gameCheck = null;
+      if (!game) return;
+      if (here?.game.id === game.id && here.game.profile === game.profile) showMod(name);
+      else void showMods({ game: game.id, profile: game.profile }, [name]);
+    }}
     onanyway={() => gameCheck && void launchGame(gameCheck.game, { updated: true, anyway: true })}
     onvanilla={() => {
       if (gameCheck) playVanilla(gameCheck.game);
