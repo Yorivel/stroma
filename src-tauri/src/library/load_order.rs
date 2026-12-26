@@ -390,7 +390,9 @@ impl LoadOrder {
         IgnoredConflicts(self.ignored.iter().map(|i| conflict_key(&i.file, &i.mods[0], &i.mods[1])).collect())
     }
 
-    /// Gives a mod's entry its new folder name (its place, on / off and parts stay); none: nothing to do.
+    /// Gives a mod's entry its new folder name (its place, on / off and parts stay); none: nothing to do. With the name of a
+    /// mod that is gone, whose rules are still there, it can come to stand on both sides of one, or have two about the
+    /// same: a rule needs two mods, and the first of the two stays.
     pub fn rename_mod(&mut self, old: &str, new: &FolderName) {
         for entry in &mut self.entries {
             if let Entry::Mod { name, .. } = entry {
@@ -402,6 +404,14 @@ impl LoadOrder {
         let of_rules = self.rules.iter_mut().flat_map(|rule| [&mut rule.winner, &mut rule.loser]);
         for name in of_rules.chain(self.ignored.iter_mut().flat_map(|i| &mut i.mods)).filter(|n| same_name(n, old)) {
             *name = new.to_string();
+        }
+        self.ignored.retain(|i| !same_name(&i.mods[0], &i.mods[1]));
+        for rule in std::mem::take(&mut self.rules) {
+            let of_it = [&rule.winner, &rule.loser].into_iter().any(|name| same_name(name, new));
+            let again = of_it && self.rules.iter().any(|known| known.is_about_the_same(&rule));
+            if !again && !same_name(&rule.winner, &rule.loser) {
+                self.rules.push(rule);
+            }
         }
     }
 
@@ -667,6 +677,19 @@ mod tests {
         order.set_wins_over("B", &["new".into()], false).unwrap();
         assert_eq!(over(&order), ["", "", "C"]);
         assert!(order.set_wins_over("Nope", &[], true).is_err());
+    }
+
+    #[test]
+    fn a_mod_renamed_to_one_that_is_gone_leaves_rules_that_can_be_read() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B"]));
+        let rule = |winner: &str, loser: &str| Rule { winner: winner.into(), loser: loser.into(), scope: Scope::Mod };
+        order.rules = vec![rule("Gone", "B"), rule("A", "Gone"), rule("B", "A"), rule("X", "Y")];
+        order.ignore_conflict("a.txt", "A", &["Gone".into(), "B".into()], true);
+        order.rename_mod("A", &folder("gone"));
+        assert_eq!(order.rules, [rule("Gone", "B"), rule("X", "Y")], "none over itself, no two about the same");
+        assert_eq!(order.ignored.len(), 1);
+        assert_eq!(toml::from_str::<LoadOrder>(&toml::to_string(&order).unwrap()).unwrap(), order);
     }
 
     #[test]
