@@ -106,6 +106,8 @@ struct Ready {
     notes: Vec<String>,
     /// Their loader, which starts the game in its exe's place.
     loader: Option<ModsLoader>,
+    /// What the game is started with for them.
+    arguments: Vec<&'static str>,
     /// What is told of the game's folder.
     folder: Folder,
 }
@@ -207,7 +209,7 @@ pub async fn launch_game(
             if let Some(loader) = &loader {
                 log::info!("{name}: started through {} ({})", loader.path, loader.source.display());
             }
-            Ok(Ok(Ready { notes: ready.notes, loader, folder: checked }))
+            Ok(Ok(Ready { notes: ready.notes, loader, arguments: ready.arguments, folder: checked }))
         }
     })
     .await
@@ -217,14 +219,15 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let Ready { notes, loader, folder: checked } = match answer(prepared.map_err(put_back))? {
+    let Ready { notes, loader, arguments: for_mods, folder: checked } = match answer(prepared.map_err(put_back))? {
         Ok(ready) => ready,
         Err(instead) => return Ok(instead),
     };
     let started = match plugin.start() {
         Start::Store => launching.start(&app, Some(&profile)),
         Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), &profile, None, || {
-            crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments, loader.as_ref())
+            let arguments = [arguments, &for_mods].concat();
+            crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, &arguments, loader.as_ref())
         }),
     };
     answer(started.map_err(put_back))?;

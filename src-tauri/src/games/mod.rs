@@ -442,7 +442,16 @@ impl ManagedGame {
                 Ok((now, _)) => {
                     // (a start outside Stroma plays the list as it was saved)
                     let order = setup.saved_beside(&profile, &now).unwrap_or(now);
-                    crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin);
+                    // (asked for again: what this one makes would be old already)
+                    let wanted = |_: f32, _: &str| {
+                        let is_last = lock(&INDEX_TURNS).get(&id) == Some(&turn);
+                        if is_last {
+                            Ok(())
+                        } else {
+                            Err(stroma_game_api::Error::Stopped)
+                        }
+                    };
+                    crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin, &wanted);
                 }
                 Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
             }

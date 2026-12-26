@@ -9,18 +9,15 @@ use std::sync::LazyLock;
 use stroma_game_api::described::Described;
 use stroma_game_api::GamePlugin;
 
-/// The games described by a file (`stroma_game_api::described`).
-const DESCRIBED: &[&str] = &[
-    include_str!("../plugins/cyberpunk2077.toml"),
-    include_str!("../plugins/witcher.toml"),
-    include_str!("../plugins/skyrimse.toml"),
-];
+/// The games described by a file alone (`stroma_game_api::described`).
+const DESCRIBED: &[&str] = &[include_str!("../plugins/witcher.toml"), include_str!("../plugins/skyrimse.toml")];
 
 /// The plugins linked in, read once.
 static INSTALLED: LazyLock<Vec<Box<dyn GamePlugin + Send>>> = LazyLock::new(|| {
     let mut all: Vec<Box<dyn GamePlugin + Send>> = vec![Box::new(stroma_crimson_desert::CrimsonDesert)];
-    for text in DESCRIBED {
-        match Described::read(text) {
+    let described = DESCRIBED.iter().map(|text| Described::read(text));
+    for game in described.chain([stroma_cyberpunk2077::plugin()]) {
+        match game {
             Ok(game) => all.push(Box::new(game)),
             Err(e) => log::error!("a game's file can't be read: {e}"),
         }
@@ -47,7 +44,8 @@ mod tests {
         for text in DESCRIBED {
             Described::read(text).unwrap();
         }
-        assert_eq!(installed().count(), 1 + DESCRIBED.len());
+        stroma_cyberpunk2077::plugin().unwrap();
+        assert_eq!(installed().count(), 2 + DESCRIBED.len());
     }
 
     #[test]

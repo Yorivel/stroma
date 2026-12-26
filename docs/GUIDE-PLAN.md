@@ -83,7 +83,7 @@ and does the push to `main`; the user gives the final OK.
 - [x] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
 - [x] Importing a Skyrim setup from Mod Organizer 2 and one from Vortex: the Plugins view has the same order, and the same ones on, for
       each profile. For Vortex, also for a profile that isn't in use, and after its Purge Mods.
-- [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so; #95).
+- [x] REDmods are loaded (`games/cyberpunk-2077/frameworks.md`; #95).
 
 **Skyrim from Steam** (`steam_start.rs`; nothing of it has met the real Steam yet, and the user is open to another way, Stroma writing the
 Launch Options itself too)
@@ -103,8 +103,7 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
 
 - [ ] Each game: do its "Your First Mod" step by step as a new user, and compare "At a Glance" with the app.
 - [ ] Skyrim: the menu texts of a marked plugin and of Load ... After, LOOT's take-over, the tools Add Tool... finds.
-- [x] Cyberpunk 2077: the example in Who Wins in Archives. A REDmod installs like any other, and nothing in the list says that it does
-      nothing (#95).
+- [x] Cyberpunk 2077: the example in Who Wins in Archives. A REDmod installs like any other and is loaded (#95).
 
 **Saving a mod list**
 

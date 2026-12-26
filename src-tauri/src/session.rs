@@ -139,6 +139,8 @@ pub struct Prepared {
     /// The broken mods left out, what of the others the plugin couldn't use, and their files nothing can bring into the
     /// game, in words for the user.
     pub notes: Vec<String>,
+    /// What the game has to be started with for them, besides its usual arguments.
+    pub arguments: Vec<&'static str>,
 }
 
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
@@ -167,7 +169,7 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, notes } = match plugin {
+    let Making { made, unready, notes, arguments } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -226,7 +228,7 @@ pub fn prepare(
             unready.len()
         ));
     }
-    Ok(Prepared { index, notes: left })
+    Ok(Prepared { index, notes: left, arguments })
 }
 
 /// The enabled mods of `order` that bring programs (ASI plugins, DLLs): the ones a game update breaks, as they are

@@ -1,5 +1,5 @@
 //! A game described by a file: the plugin of a game whose mods are files for the game's own folder, where only what
-//! goes where is the game's own. `src-tauri\plugins\cyberpunk2077.toml` is the one to copy.
+//! goes where is the game's own. `src-tauri\plugins\witcher.toml` is the one to copy.
 //!
 //! ```toml
 //! [game]                                  # which game it is ([`Game`])
@@ -277,7 +277,11 @@ pub struct Described {
     plugin_files: Option<PluginFiles>,
     needs: Option<Needs>,
     tools: Vec<KnownTool>,
+    make: Option<Make>,
 }
+
+/// A part of [`GamePlugin::make`] that is the game's own, and code.
+pub type Make = fn(&Path, &[ModFile], &Path, Progress) -> Result<Making>;
 
 /// Moves the file `from` to `to`. What is there already gives way, but a readme or a picture: both are kept, the one that
 /// comes with a number (`Readme (2).txt`).
@@ -513,7 +517,14 @@ impl Described {
                 by_file: r.by_file.into_iter().collect(),
             }),
             tools: file.tools.into_iter().map(known_tool).collect::<std::result::Result<_, _>>()?,
+            make: None,
         })
+    }
+
+    /// The same, for a game whose mods also need `make` before it gets them: what a file can't say.
+    #[must_use]
+    pub fn with_make(self, make: Make) -> Self {
+        Self { make: Some(make), ..self }
     }
 }
 
@@ -831,10 +842,11 @@ impl GamePlugin for Described {
         self.packed.as_ref()?.names.as_ref()
     }
 
-    /// The order of the mods' archives, where the user chose another than the game's.
-    fn make(&self, game: &Path, files: &[ModFile], _: &Path, _: Progress) -> Result<Making> {
-        let made = self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)).into_iter().collect();
-        Ok(Making { made, ..Making::default() })
+    /// The order of the mods' archives, where the user chose another than the game's, and what the game's own code makes.
+    fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
+        let mut making = self.make.map_or_else(|| Ok(Making::default()), |make| make(game, files, into, progress))?;
+        making.made.extend(self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)));
+        Ok(making)
     }
 
     fn by_name(&self, path: &str) -> bool {

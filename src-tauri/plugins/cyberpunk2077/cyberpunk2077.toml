@@ -1,5 +1,5 @@
 # Cyberpunk 2077 for Stroma. A game whose mods are files for the game's own folder needs nothing but a file like this
-# one: what is in it is explained in src-tauri\game-api\src\described.rs.
+# one: what is in it is explained in src-tauri\game-api\src\described.rs. (Cyberpunk's REDmods need more: src\redmod.rs.)
 
 [game]
 name = "Cyberpunk 2077"
@@ -17,9 +17,10 @@ arguments = ["--launcher-skip", "-skipStartScreen"]
 folder-dll = 'bin\x64\powrprof.dll'
 
 # The game's folders that mods add to: archives, programs (Cyber Engine Tweaks, RED4ext), script tools, REDmods,
-# scripts and tweaks. A mod with a file in none of them needs fixing.
+# scripts and tweaks; tools has the REDmod DLC's files, which some REDmods correct. A mod with a file in none of them needs
+# fixing.
 [mods]
-folders = ["archive", "bin", "engine", "mods", "r6", "red4ext"]
+folders = ["archive", "bin", "engine", "mods", "r6", "red4ext", "tools"]
 
 # Files that lie loose in a mod's archive, and the folder they belong in.
 [mods.loose-files]

@@ -498,6 +498,8 @@ pub struct Making {
     pub unready: Vec<String>,
     /// What of the mods couldn't be used, in words for the user (`<mod>: <file>: <what>`): the game starts without it.
     pub notes: Vec<String>,
+    /// What the game has to be started with to load them, besides its usual arguments ([`Start::Exe`]).
+    pub arguments: Vec<&'static str>,
 }
 
 /// What is in a made file.

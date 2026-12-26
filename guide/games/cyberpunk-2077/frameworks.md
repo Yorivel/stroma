@@ -21,7 +21,15 @@ A mod's page lists what it needs under requirements, and Stroma shows which of t
 
 ## REDmods
 
-REDmods are a kind of their own: a folder inside `mods`, with an `info.json`. Stroma keeps them, but the game doesn't load them yet. Many pages offer a second download with a plain `.archive`. Take that one.
+REDmods are a kind of their own: a folder inside `mods`, with an `info.json`. Install them like any other mod and press **Launch**. Stroma puts them together with the game's own REDmod tool first, which takes up to half a minute after you changed something about them.
+
+| What you need                                              | For which REDmods                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| The free **REDmod** DLC, in the game's properties in Steam | All of them                                                                                       |
+| **REDmod 2.5 Deploy Fix** from Nexus Mods                  | Those with scripts. The game's own scripts for them are broken since version 2.5, for everyone    |
+| **RED4ext**                                                | Those with scripts, when you also use **redscript** mods. Otherwise the redscript mods don't play |
+
+The lowest one in the mod list wins. When the tool can't use a REDmod, Stroma leaves it out, plays the others and tells you which one it was and why.
 
 {% content-ref url="problems.md" %}
 [Cyberpunk 2077 Problems](problems.md)

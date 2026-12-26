@@ -4,12 +4,12 @@ description: What to do when a mod or the game misbehaves
 
 # Cyberpunk 2077 Problems
 
-| What you see                               | What to do                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Cyber Engine Tweaks doesn't open           | After a game patch it needs an update of its own. The same goes for RED4ext                       |
-| A mod's script gives an error at the start | Something it needs is missing or too old. Look at its requirements                                |
-| New clothes or items aren't there          | Check that ArchiveXL, TweakXL and RED4ext are on, and that you got the item the way its page says |
-| A REDmod does nothing                      | The game doesn't load them from Stroma yet: see [Frameworks](frameworks.md#redmods)               |
+| What you see                               | What to do                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Cyber Engine Tweaks doesn't open           | After a game patch it needs an update of its own. The same goes for RED4ext                                              |
+| A mod's script gives an error at the start | Something it needs is missing or too old. Look at its requirements                                                       |
+| New clothes or items aren't there          | Check that ArchiveXL, TweakXL and RED4ext are on, and that you got the item the way its page says                        |
+| A REDmod does nothing                      | After a launch, Stroma's message names each REDmod it had to leave out, and why: see [Frameworks](frameworks.md#redmods) |
 
 ## Known Issues
 

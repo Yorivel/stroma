@@ -375,16 +375,20 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
 }
 
 /// Gets the default profile's mods (`order`) ready in the note's index, when the game has a folder DLL; a mod list that
-/// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
+/// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list. `progress` may
+/// stop it: the index stays as it was then.
 pub fn keep_current(
     setup: &GameSetup,
     order: &crate::library::load_order::LoadOrder,
     profile: &Path,
     plugin: Option<&dyn GamePlugin>,
+    progress: stroma_game_api::Progress,
 ) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     let index = crate::session::INDEX;
-    if let Err(e) = crate::session::prepare(setup, order, profile, &record.game, plugin, index, &|_, _| Ok(())) {
+    let ready = crate::session::prepare(setup, order, profile, &record.game, plugin, index, progress);
+    // (stopped: asked for again meanwhile, or by who waits for it, and they make it ready)
+    if let Err(e) = ready.map(drop).or_else(|e| if matches!(e, Error::Stopped) { Ok(()) } else { Err(e) }) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }

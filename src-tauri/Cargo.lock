@@ -4260,6 +4260,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "stroma-crimson-desert",
+ "stroma-cyberpunk2077",
  "stroma-embed",
  "stroma-game-api",
  "stroma-vfs",
@@ -4303,6 +4304,14 @@ dependencies = [
  "tauri-winres",
  "tempfile",
  "windows",
+]
+
+[[package]]
+name = "stroma-cyberpunk2077"
+version = "0.1.0"
+dependencies = [
+ "stroma-game-api",
+ "tempfile",
 ]
 
 [[package]]

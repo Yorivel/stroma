@@ -1,7 +1,7 @@
 # The app, the virtual file system's crate (vfs/: shared later with its hook DLL and other managers' launchers), the
 # game plugin interface (game-api/) and the game plugins (plugins/: linked in until Stroma fetches them).
 [workspace]
-members = [".", "embed", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-desert", "plugins/crimson-desert/loader"]
+members = [".", "embed", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-desert", "plugins/crimson-desert/loader", "plugins/cyberpunk2077"]
 
 [package]
 name = "stroma"
@@ -32,6 +32,7 @@ stroma-game-api = { path = "game-api" }
 # The game plugin interface, and the plugins linked in until Stroma fetches them (plugins.rs)
 stroma-game-api = { path = "game-api" }
 stroma-crimson-desert = { path = "plugins/crimson-desert" }
+stroma-cyberpunk2077 = { path = "plugins/cyberpunk2077" }
 # The virtual file system's index: what wins each path, compiled at every launch (session.rs)
 stroma-vfs = { path = "vfs" }
 tauri = { version = "2", features = [] }

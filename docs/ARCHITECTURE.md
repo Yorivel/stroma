@@ -91,10 +91,15 @@ archive out at game paths and reports what its metadata said (`Prepared`, with t
 `ManagedGame::plugin`). Plugin errors become the core's (`From<stroma_game_api::Error>`).
 
 **A game described by a file** (`game-api/src/described.rs`): where mods are files for the game's own folder, a TOML file
-in `plugins/` is all a game needs (`cyberpunk2077.toml`): its facts, the folders mods add to, where loose files belong,
+in `plugins/` is all a game needs (`witcher.toml`): its facts, the folders mods add to, where loose files belong,
 what its exe is given, and the caches an update makes wrong (dropped from `Game Output` when the game was updated).
 Stroma starts such a game's exe itself (`GamePlugin::start`, `Start::Exe`; `folder_dll::start_exe`) with the virtual
 file system in it, puts nothing into its folder, and follows the process until it ends (`running.rs`).
+
+`plugins/cyberpunk2077/` (crate `stroma-cyberpunk2077`) is such a file and one step in code (`Described::with_make`): the
+deploy of the enabled REDmods with the game's own tool (`redmod.rs`), in a folder of its own with hard links to what the tool
+reads. What it makes is kept in `Generated\REDmod\` by what it was made from, and `Making::arguments` starts the game with
+`-modded`.
 
 `plugins/crimson-desert/` (crate `stroma-crimson-desert`) is Crimson Desert's: its `Game` and DMM's format (`dmm.rs`:
 wrapper folders, manifests, packs of modules, variants, native files to `bin64\`), where each file belongs
