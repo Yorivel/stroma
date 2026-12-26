@@ -3,7 +3,7 @@
  * then every two mods that share files, who wins of them, and those files by folder. Made of what the core says of the
  * conflicts (conflicts.rs) and of the profile's rules.
  */
-import { aboutTheSame, ruleWhere, scopeOf } from './rules';
+import { aboutTheSame, ruleInWords, ruleWhere, scopeOf } from './rules';
 import { contestRow, fileCount, type ConflictRow } from './tree';
 import type { Contest, Entry, ModConflicts, Rule } from './types';
 
@@ -23,6 +23,10 @@ export interface RuleState {
   says: string;
   /** Something about it isn't as it was meant. */
   check: boolean;
+  /** It lets a mod win loose files that the list's order would give the other one. */
+  against: boolean;
+  /** It stands idle because a mod or the files it names are gone (an update, a rename outside Stroma, a deletion). */
+  lost: boolean;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -51,13 +55,19 @@ export function ruleStates(rules: Rule[], conflicts: ModConflicts[], entries: En
         decided.set(key, (decided.get(key) ?? 0) + fileCount([c]));
       }
   return rules.map((rule) => {
-    const state = (says: string, check = false, files = 0): RuleState => ({ rule, files, says, check });
+    const state = (says: string, more: Partial<RuleState> = {}): RuleState => ({
+      ...{ rule, files: 0, says, check: false, against: false, lost: false },
+      ...more,
+    });
     const [winner, loser] = [known.get(rule.winner.toLowerCase()), known.get(rule.loser.toLowerCase())];
     const gone = [!winner && rule.winner, !loser && rule.loser].filter((name) => name !== false);
     if (gone.length)
-      return state(`${gone.map((n) => `'${n}'`).join(' and ')} ${gone.length > 1 ? "aren't" : "isn't"} here`, true);
+      return state(`${gone.map((n) => `'${n}'`).join(' and ')} ${gone.length > 1 ? "aren't" : "isn't"} here`, {
+        check: true,
+        lost: true,
+      });
     if (rules.some((r) => aboutTheSame(r, rule) && !same(r.winner, rule.winner)))
-      return state('another rule says the opposite, so neither counts', true);
+      return state('another rule says the opposite, so neither counts', { check: true });
     const off = [!winner!.on && rule.winner, !loser!.on && rule.loser].filter((name) => name !== false);
     if (off.length)
       return state(`waits: ${off.map((n) => `'${n}'`).join(' and ')} ${off.length > 1 ? 'are' : 'is'} off`);
@@ -67,18 +77,46 @@ export function ruleStates(rules: Rule[], conflicts: ModConflicts[], entries: En
     if (files) {
       const loose = other?.loses.every((c) => c.decided?.by !== 'rule' || !c.inside) ?? true;
       const listed = loose && winner!.at > loser!.at;
-      return state(listed ? `${count}, as the list has it now too` : count, false, files);
+      return state(listed ? `${count}, as the list has it now too` : count, { files, against: loose && !listed });
     }
     const has = (m: ModConflicts | undefined, name: string) =>
       [...(m?.wins ?? []), ...(m?.loses ?? [])].some((c) => c.mods.some((n) => same(n, name)) && covers(rule, c));
-    if (has(own, rule.loser) || has(other, rule.winner)) return state('another rule decides there', true);
+    if (has(own, rule.loser) || has(other, rule.winner)) return state('another rule decides there', { check: true });
     const lost = new Set((own?.loses ?? []).filter((c) => covers(rule, c)).map(contestKey));
-    if ((other?.loses ?? []).some((c) => lost.has(contestKey(c)))) return state('a third mod wins there', true);
-    return state('no file in common there now', true);
+    if ((other?.loses ?? []).some((c) => lost.has(contestKey(c))))
+      return state('not needed now: a third mod wins there');
+    // (a folder or a file is named because it was there; two whole mods may share something again after an update)
+    if (scopeOf(rule) === 'folder' || scopeOf(rule) === 'file')
+      return state('no longer in both mods', { check: true, lost: true });
+    return state('not needed now: no file in common');
   });
 }
 
-const ruleKey = (r: Rule) => [r.winner, r.loser, scopeOf(r), ruleWhere(r)].join('|').toLowerCase();
+/** The rules of `now` that stopped working since `before` because what they name is gone. */
+export function rulesLost(before: RuleState[], now: RuleState[]): RuleState[] {
+  const worked = new Set(before.filter((s) => !s.lost).map((s) => ruleKey(s.rule)));
+  return now.filter((s) => s.lost && worked.has(ruleKey(s.rule)));
+}
+
+/** The rules that keep one of the mods `moved` in the list from winning, or losing, as its new place says. */
+export const rulesAgainst = (now: RuleState[], moved: string[]): RuleState[] =>
+  now.filter((s) => s.against && moved.some((name) => same(name, s.rule.winner) || same(name, s.rule.loser)));
+
+/** What is said of rules that hold against a move. */
+export function againstInWords(states: RuleState[]): string {
+  const [{ rule, files }] = states;
+  if (states.length > 1) return `${states.length} conflict rules still decide, whatever the new order is.`;
+  return `'${rule.winner}' still wins ${files} ${files === 1 ? 'file' : 'files'} over '${rule.loser}' by a rule, whatever the new order is.`;
+}
+/** What is said of rules that stopped working. */
+export function lostInWords(states: RuleState[]): string {
+  const [{ rule, says }] = states;
+  return states.length > 1
+    ? `${states.length} conflict rules do nothing any more: what they name is gone.`
+    : `The rule ${ruleInWords(rule)} does nothing any more: ${says}.`;
+}
+
+export const ruleKey = (r: Rule) => [r.winner, r.loser, scopeOf(r), ruleWhere(r)].join('|').toLowerCase();
 const contestKey = (c: Contest) => (c.inside ? `in ${c.inside.name}` : c.path).toLowerCase();
 
 /** A row of the tab: a file's is that of the mod that loses it (the Conflicts view's, with its menu). */

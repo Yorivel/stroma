@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { conflictPage, pairsOf, ruleStates, type ConflictPageRow } from './conflicttab';
+import {
+  againstInWords,
+  conflictPage,
+  lostInWords,
+  pairsOf,
+  rulesAgainst,
+  rulesLost,
+  ruleStates,
+  type ConflictPageRow,
+} from './conflicttab';
 import type { Contest, Entry, ModConflicts, Rule } from './types';
 
 const rule = (winner: string, loser: string, more: Partial<Rule> = {}): Rule => ({ winner, loser, ...more });
@@ -67,8 +76,22 @@ describe('the Conflicts tab', () => {
       Array(2).fill('! another rule says the opposite, so neither counts'),
     );
     expect(says([rule('C', 'A')])).toEqual(['! another rule decides there']);
-    expect(says([rule('A', 'C', { folder: 'dat' })])).toEqual(['! no file in common there now']);
-    expect(says([rule('A', 'C')], third)).toEqual(['! a third mod wins there']);
+    expect(says([rule('A', 'C', { folder: 'dat' })])).toEqual(['! no longer in both mods']);
+    expect(says([rule('A', 'C')], third)).toEqual(['not needed now: a third mod wins there']);
+  });
+
+  it('tells which rules stopped working, and which hold against a move', () => {
+    const states = (of: ModConflicts[], entries: Entry[]) => ruleStates([byRule], of, entries);
+    const before = states(conflicts, list('A', 'B', 'C'));
+    expect(rulesLost(before, before)).toEqual([]);
+    const now = states([], list('A', 'B', 'C'));
+    expect(rulesLost(before, now)).toEqual(now);
+    expect(rulesLost(now, now)).toEqual([]);
+    expect(lostInWords(now)).toBe("The rule 'A' wins over 'C' (data) does nothing any more: no longer in both mods.");
+    expect(rulesLost(before, states([], list('A', '-C')))).toEqual([]);
+    expect(rulesAgainst(before, ['B'])).toEqual([]);
+    expect(againstInWords(rulesAgainst(before, ['c']))).toMatch(/^'A' still wins 2 files over 'C' by a rule/);
+    expect(rulesAgainst(states(conflicts, list('C', 'A')), ['C'])).toEqual([]);
   });
 
   it('is quick with ten thousand files', () => {

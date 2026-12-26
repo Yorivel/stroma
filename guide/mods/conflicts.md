@@ -60,6 +60,14 @@ To change or remove a rule, right-click one of the two mods and look under **Con
 
 If two rules fit the same file, the more exact one counts: a file over a folder, a folder over all files.
 
+## See Everything at Once
+
+The button at the top of the **Conflicts** view, **Open in Editor**, opens all conflicts in a tab: every two mods that share files, the files by folder, and what decides each one. Type in the search to find a mod or a file.
+
+Your rules are at the top, each with what it does now. A yellow one does nothing as it is, for example because its mod is gone. **Enter** changes a rule, **Delete** removes it.
+
+The **...** menu takes rules over from another profile, or clears them all.
+
 ## Files Inside Archives
 
 Some games pack mods' files into archives of their own, and there the game's own rules decide, not your list. The **Conflicts** view shows these conflicts too, and for some games a rule for all files settles them. How it works for your game is in its guide: see [Choose Your Game](../games/README.md).

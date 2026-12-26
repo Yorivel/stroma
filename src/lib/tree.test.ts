@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRows,
   changedBetween,
+  movedBetween,
   anyIgnored,
   conflictRows,
   landingAt,
@@ -436,6 +437,15 @@ describe('a place for something new', () => {
     };
     expect(rows({})).toEqual(['0 m:A', '0 s:X', '1 m:B', '1 a:1', '1 m:C', '0 s:Y', '1 m:D']);
     expect(rows({ X: true })).toEqual(['0 m:A', '0 s:X', '0 s:Y', '1 m:D']);
+  });
+});
+
+describe('movedBetween', () => {
+  it('names the mods moved, and none when more than that changed', () => {
+    const [a, b, c] = ['A', 'B', 'C'].map((name) => ({ name, enabled: true, isSeparator: false }) as Entry);
+    expect(movedBetween([a, b, c], [b, c, a])).toEqual(['A']);
+    expect(movedBetween([a, b, c], [b, c])).toEqual([]);
+    expect(movedBetween([a, b, c], [b, c, { ...a, enabled: false }])).toEqual([]);
   });
 });
 

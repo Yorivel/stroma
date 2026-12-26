@@ -609,6 +609,29 @@ pub fn remove_rules(state: State, game: String, profile: Option<String>, rules: 
     })
 }
 
+/// Adds conflict rules, each in the place of the one about the same files (another profile's; #89).
+#[tauri::command(async)]
+pub fn add_rules(state: State, game: String, profile: Option<String>, rules: Vec<Rule>) -> Answer<GameView> {
+    let said: Vec<String> = rules.iter().map(ToString::to_string).collect();
+    edit_order(&state, &game, profile.as_deref(), &format!("rules added: {}", said.join("; ")), |_, o| {
+        for rule in &rules {
+            o.set_rule(rule.clone(), None);
+        }
+        Ok(())
+    })
+}
+
+/// The conflict rules of a game's profile (#89): to take some of them into another.
+#[tauri::command(async)]
+pub fn profile_rules(state: State, game: String, profile: String) -> Answer<Vec<Rule>> {
+    let read = || {
+        let mut managed = ManagedGame::open(state.user_data()?, &game)?;
+        managed.show_profile(&profile)?;
+        Ok(managed.load_order()?.0.rules)
+    };
+    answer(read())
+}
+
 /// A conflict: mod `name` and each of `others` share `file`.
 #[derive(Debug, serde::Deserialize)]
 pub struct Conflict {

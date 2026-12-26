@@ -524,6 +524,16 @@ export function changedBetween(before: Entry[], after: Entry[]): Entry[] {
   return after.filter((_, i) => !kept.has(i));
 }
 
+/** The mods moved between `before` and `after`; none when mods came, went or were switched meanwhile. */
+export function movedBetween(before: Entry[], after: Entry[]): string[] {
+  const is = (e: Entry) => `${keyOf(e)}|${e.enabled}`;
+  const was = new Set(before.map(is));
+  if (before.length !== after.length || !after.every((e) => was.has(is(e)))) return [];
+  return changedBetween(before, after)
+    .filter((e) => !e.isSeparator)
+    .map((e) => e.name);
+}
+
 /** The place at `to` in the load order, by its neighbours. */
 export const placeAt = (entries: Entry[], to: number): ListPlace => ({
   above: entries[to] ? entryRef(entries[to]) : null,

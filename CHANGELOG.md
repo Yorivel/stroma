@@ -8,6 +8,8 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - Conflict rules: let one mod always win over another, whatever their places in the list are, for all files, a folder or a single file (#89). *Always Win Over...* in the Conflicts view and the mod list opens a window that shows which files change before you add the rule. Rules belong to the profile and can be undone. Who wins inside archives (*Let This Mod Win*) is such a rule now; the winners picked so far are kept. Going back to an earlier version of Stroma loses the rules once it saves the mod list
+- A Conflicts tab (the button at the top of the Conflicts view): every two mods that share files, who wins and why, by folder, with a search. Above them all conflict rules, each with what it does now. Import Rules from Another Profile and Clear Rules are in its menu (#89)
+- Stroma says when a rule stops working because a mod or its files are gone, and when a rule still decides after you moved a mod. Mods with rules have a flag in the mod list (#89)
 
 ## [0.52.0] - 2026-12-26
 

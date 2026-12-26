@@ -2,7 +2,7 @@
  * A profile's conflict rules (#89; core: library/rules.rs): "Alpha wins over Gamma", for all files both have, a folder of the
  * game's, a single file, or only inside archives. What the rule window (RuleDialog.svelte) offers and says of them.
  */
-import type { ModConflicts, Rule, RuleFile } from './types';
+import type { ModConflicts, PickItem, Rule, RuleFile } from './types';
 
 /** What a rule is about. */
 export type RuleScope = 'mod' | 'folder' | 'file' | 'archives';
@@ -32,6 +32,27 @@ export function rulesChanged(before: Rule[] = [], after: Rule[] = [], redo = fal
     gone.length && `${named(gone)} ${gone.length > 1 ? 'are' : 'is'} gone`,
   ];
   return `${redo ? 'Redone' : 'Undone'}: ${said.filter(Boolean).join(', ')}.`;
+}
+
+/** The rows to pick rules of another profile from: those this one has are left out; those that would take the place of one
+ *  it has say so, and with a mod it doesn't have, or in such a place, they start unticked. */
+export function rulePicks(theirs: Rule[], own: Rule[], mods: string[]): (PickItem & { rule: Rule })[] {
+  return theirs.flatMap((rule, at) => {
+    const known = own.find((r) => aboutTheSame(r, rule));
+    if (known && same(known.winner, rule.winner)) return [];
+    const gone = [rule.winner, rule.loser].filter((name) => !mods.some((m) => same(m, name)));
+    const says = [
+      gone.length > 0 && `${gone.map((n) => `'${n}'`).join(' and ')} not installed`,
+      known && `takes the place of '${known.winner}' over '${known.loser}'`,
+    ].filter(Boolean);
+    return {
+      id: `${at}`,
+      label: `${rule.winner} over ${rule.loser}`,
+      description: [ruleWhere(rule), ...says].join(' · '),
+      picked: !says.length,
+      rule,
+    };
+  });
 }
 
 /** Whether it names mod `name`. */

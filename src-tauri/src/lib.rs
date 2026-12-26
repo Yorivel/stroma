@@ -190,6 +190,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::save_editor_file,
         commands::set_rule,
         commands::remove_rules,
+        commands::add_rules,
+        commands::profile_rules,
         commands::rule_files,
         commands::ignore_conflicts,
         commands::plugin_files,

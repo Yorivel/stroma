@@ -107,6 +107,8 @@ export interface Flags {
   needs?: Requirement[];
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number; overridden?: boolean };
+  /** The conflict rules that name it, in words (#89). */
+  rules?: string[];
   tracked: boolean;
   endorsed: boolean;
 }

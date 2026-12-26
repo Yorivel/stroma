@@ -7,6 +7,7 @@ import {
   rivalsOf,
   ruleFolders,
   ruleWhere,
+  rulePicks,
   rulesChanged,
   scopeOf,
 } from './rules';
@@ -58,6 +59,17 @@ describe('conflict rules', () => {
     ];
     expect(rivalsOf('Beta', conflicts, 'Game Output')).toEqual(['Gamma', 'Alpha']);
     expect(rivalsOf('Other', conflicts, 'Game Output')).toEqual([]);
+  });
+
+  it('offers the rules of another profile, but for those this one has', () => {
+    const own = [rule(), rule({ file: 'a.dds' })];
+    const theirs = [rule(), rule({ winner: 'Gamma', loser: 'Alpha', file: 'A.dds' }), rule({ loser: 'Other' })];
+    const picks = rulePicks([...theirs, rule({ folder: 'x' })], own, ['alpha', 'gamma']);
+    expect(picks.map((p) => [p.label, p.picked, p.description])).toEqual([
+      ['Gamma over Alpha', false, "A.dds · takes the place of 'Alpha' over 'Gamma'"],
+      ['Alpha over Other', false, "all files · 'Other' not installed"],
+      ['Alpha over Gamma', true, 'x'],
+    ]);
   });
 
   it('says what undoing did to the rules', () => {

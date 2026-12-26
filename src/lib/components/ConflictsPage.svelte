@@ -19,6 +19,7 @@
   } from '#lib/conflicttab.ts';
   import { finds } from '#lib/finds.ts';
   import { plural } from '#lib/format.ts';
+  import { hover } from '#lib/hover.ts';
   import { Folds } from '#lib/list.svelte.ts';
   import type { Loaded } from '#lib/loaded.ts';
   import { menuButton } from '#lib/menubutton.ts';
@@ -36,6 +37,7 @@
     ignored = $bindable(),
     someIgnored,
     menu,
+    more,
     onopen,
     onkey,
     place,
@@ -57,6 +59,8 @@
     ignored: boolean;
     someIgnored: boolean;
     menu: (row: ConflictPageRow, picked: ConflictPageRow[]) => MenuEntry[] | null;
+    /** More Actions: what is done to the rules as a whole. */
+    more: () => MenuEntry[];
     /** Enter or a double click on a rule or a file. */
     onopen: (row: ConflictPageRow) => void;
     onkey: (e: KeyboardEvent, row: ConflictPageRow, picked: ConflictPageRow[]) => boolean;
@@ -100,11 +104,11 @@
 
   let tree = $state<Tree<ConflictPageRow>>();
   let searchBox = $state<SearchBox>();
-  let open = $state<{ x: number; y: number; above: number; keyboard: boolean }>();
-  function drop(button: HTMLElement, keyboard: boolean) {
-    if (open) return void (open = undefined);
+  let open = $state<{ of: string; entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean }>();
+  function drop(of: string, button: HTMLElement, keyboard: boolean, entries: MenuEntry[]) {
+    if (open?.of === of) return void (open = undefined);
     const r = button.getBoundingClientRect();
-    open = { x: r.left, y: r.bottom, above: r.top, keyboard };
+    open = { of, entries, x: r.left, y: r.bottom, above: r.top, keyboard };
   }
   const showEntries = (): MenuEntry[] => [
     ...CONFLICT_SHOWS.map(({ id, label }) => ({ label, checked: show === id, run: () => (show = id) })),
@@ -130,13 +134,26 @@
       <div class="search">
         <SearchBox bind:this={searchBox} label="Search Conflicts" bind:value={search} ondown={() => tree?.focus()} />
       </div>
-      <button class="monaco-button secondary tool" aria-haspopup="menu" {@attach menuButton(drop)}>
+      <button
+        class="monaco-button secondary tool"
+        aria-haspopup="menu"
+        {@attach menuButton((b, keyboard) => drop('show', b, keyboard, showEntries()))}
+      >
         <span class="codicon codicon-filter"></span>Show<span class="codicon codicon-chevron-down"></span>
       </button>
       <button class="monaco-button secondary tool" disabled={!page.pairs || !!searched} onclick={foldAll}>
         <span class="codicon codicon-{allFolded ? 'expand' : 'collapse'}-all"></span>{allFolded
           ? 'Expand All'
           : 'Collapse All'}
+      </button>
+      <button
+        class="icon-button"
+        aria-label="More Actions..."
+        aria-haspopup="menu"
+        {@attach hover({ text: 'More Actions...' })}
+        {@attach menuButton((b, keyboard) => drop('more', b, keyboard, more()))}
+      >
+        <span class="codicon codicon-ellipsis"></span>
       </button>
     </div>
   </header>
@@ -174,7 +191,7 @@
 
 {#if open}
   <Menu
-    entries={showEntries()}
+    entries={open.entries}
     x={open.x}
     y={open.y}
     above={open.above}

@@ -40,7 +40,7 @@
   import { copyText, selectAllHere } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
-  import { aboutMod, rivalsOf, ruleInWords, ruleWhere } from '#lib/rules.ts';
+  import { aboutMod, rivalsOf, ruleInWords, rulePicks, ruleWhere } from '#lib/rules.ts';
   import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
   import ModList from '#lib/components/ModList.svelte';
@@ -60,6 +60,7 @@
     folderOf,
     pathIn,
     shownPath,
+    movedBetween,
     withoutIgnored,
     type ConflictRow,
   } from '#lib/tree.ts';
@@ -78,7 +79,16 @@
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { ConflictTabs, tabId as conflictTabId } from '#lib/workbench/conflicttabs.svelte.ts';
-  import type { ConflictPageRow, ConflictShow } from '#lib/conflicttab.ts';
+  import {
+    againstInWords,
+    lostInWords,
+    rulesAgainst,
+    rulesLost,
+    ruleStates,
+    type ConflictPageRow,
+    type ConflictShow,
+    type RuleState,
+  } from '#lib/conflicttab.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
   import { focusPart } from '#lib/parts.ts';
@@ -649,6 +659,9 @@
         .map((u) => [u.modName, u.file?.version ?? '']),
     );
     const flags: Record<string, Flags> = {};
+    const ruleTexts: Record<string, string[]> = {};
+    for (const rule of current?.rules ?? [])
+      for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
     for (const e of current?.entries ?? []) {
       if (e.isSeparator) continue;
       flags[e.name] = {
@@ -657,6 +670,7 @@
         broken: !!e.trouble || !!e.brokenRecord,
         needs: unmet(e),
         conflicts: conflictCounts[e.name],
+        rules: ruleTexts[e.name.toLowerCase()],
         tracked: e.nexusId != null && downloads.trackedIds.has(e.nexusId),
         endorsed: e.nexusId != null && !!downloads.endorsed?.has(e.nexusId),
       };
@@ -989,11 +1003,12 @@
 
   // --- The Conflicts tab (#89, lib/conflicttab.ts)
   const conflictTabs = new ConflictTabs();
-  /** Opens the shown game's Conflicts tab. */
-  function openConflicts(show: ConflictShow = 'all') {
+  /** Opens the shown game's Conflicts tab, with `search` typed in it. */
+  function openConflicts(show: ConflictShow = 'all', search = '') {
     if (!current) return;
     const { game } = current;
     conflictTabs.shows[game.id] = show;
+    conflictTabs.searches[game.id] = search;
     openTab(conflictTabs.tab(game));
     void tick().then(() => focusContent());
   }
@@ -1113,6 +1128,49 @@
       target,
     );
   }
+  /** Clear Rules...: all of the profile's go, after a question that says how many. */
+  async function clearRules() {
+    const target = targetOf(current);
+    const rules = current?.rules ?? [];
+    if (!target || !rules.length) return;
+    const question = `Remove ${rules.length === 1 ? 'the conflict rule' : `all ${rules.length} conflict rules`} of '${target.profile}'?`;
+    const detail = 'The mod list alone decides then. Undo brings them back until Stroma is closed.';
+    if (await confirm(question, detail, 'Remove')) await removeRules(rules, target);
+  }
+  /** Import Rules from Another Profile...: which profile, then which of its rules. */
+  async function importRules() {
+    const target = targetOf(current);
+    if (!target || !current) return;
+    const others = current.profiles.filter((p) => p.name !== target.profile);
+    if (!others.length) return notify('info', `${current.game.name} has no other profile to import rules from.`);
+    quick = {
+      title: 'Import Conflict Rules',
+      placeholder: 'Select the profile to import from',
+      items: others.map((p) => ({ id: p.name, label: p.name, icon: 'layers' })),
+      onpick: ({ id }) => void pickRules(target, id),
+    };
+  }
+  async function pickRules(target: Target, from: string) {
+    const theirs = await call<Rule[]>('profile_rules', { game: target.game, profile: from });
+    // (another profile shows meanwhile: what it has says nothing of this one)
+    if (!theirs || !current || profileTab !== profileTabId(target.game, target.profile)) return;
+    if (!theirs.length) return notify('info', `'${from}' has no conflict rules.`);
+    const mods = current.entries.filter((e) => !e.isSeparator && !e.missing).map((e) => e.name);
+    const items = rulePicks(theirs, current.rules ?? [], mods);
+    if (!items.length) return notify('info', `'${target.profile}' has all rules of '${from}' already.`);
+    quick = {
+      title: `Import Conflict Rules from '${from}'`,
+      placeholder: 'Tick the rules to import',
+      canPickMany: true,
+      matchOnDescription: true,
+      items,
+      onaccept: async (picked) => {
+        const rules = items.filter((i) => picked.some((p) => p.id === i.id)).map((i) => i.rule);
+        if (rules.length && (await edit('add_rules', { rules }, target)))
+          offerUndo(`${plural(rules.length, 'conflict rule')} imported from '${from}'.`, target);
+      },
+    };
+  }
   /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
    *  files it opens), and the rules there are with the mod. */
   function ruleEntries(name: string, over: string[], more: Partial<Rule> = {}): MenuEntry[] {
@@ -1193,7 +1251,39 @@
       () => invoke<ModConflicts[]>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
-    if (asked === viewsAsked) conflictsRead = found;
+    if (asked !== viewsAsked) return;
+    conflictsRead = found;
+    checkRules(of);
+  }
+
+  /** The rules as they last stood, in the profile whose tab is `of`. */
+  let rulesStood: { of: string; states: RuleState[]; entries: Entry[] } | null = null;
+  const RULES_NOTICE = 'conflict-rules';
+  /** Says what became of the rules with a change (#89): those that stopped working because a mod or its files are gone, and
+   *  those that hold against a move in the list, which would look as if it did nothing. */
+  function checkRules(of: string) {
+    const all = valueOf(conflictsRead);
+    if (!all || !current || profileTabId(current.game.id, current.game.profile) !== of) return;
+    const before = rulesStood?.of === of ? rulesStood : null;
+    const { entries } = current;
+    const states = ruleStates(current.rules ?? [], all, entries);
+    rulesStood = { of, states, entries };
+    if (!before) return;
+    const lost = rulesLost(before.states, states);
+    const against = lost.length ? [] : rulesAgainst(states, movedBetween(before.entries, entries));
+    if (!lost.length && !against.length) return;
+    notifications.clear(RULES_NOTICE);
+    notifications.add({
+      id: RULES_NOTICE,
+      severity: lost.length ? 'warning' : 'info',
+      message: lost.length ? lostInWords(lost) : againstInWords(against),
+      suggestion: '',
+      actions: [
+        lost.length
+          ? { label: 'Show Rules', run: () => openConflicts('check') }
+          : { label: 'Show Rules', run: () => openConflicts('all', against.length > 1 ? '' : against[0].rule.winner) },
+      ],
+    });
   }
 
   // --- The Plugins view (Skyrim's .esp): lib/workbench/plugins.svelte.ts
@@ -4102,6 +4192,8 @@
       return [
         ...of('open-conflicts'),
         'separator',
+        ...of('import-rules', 'clear-rules'),
+        'separator',
         {
           label: 'Show Ignored Conflicts',
           checked: listState['show-ignored-conflicts'],
@@ -4691,6 +4783,20 @@
       icon: 'go-to-file',
       enabled: () => hasGame,
       run: () => openConflicts(),
+    },
+    {
+      id: 'import-rules',
+      label: 'Conflicts: Import Rules from Another Profile...',
+      menuLabel: 'Import Rules from Another Profile...',
+      enabled: () => hasGame,
+      run: () => void importRules(),
+    },
+    {
+      id: 'clear-rules',
+      label: 'Conflicts: Clear Rules...',
+      menuLabel: 'Clear Rules...',
+      enabled: () => hasGame && !!current?.rules?.length,
+      run: () => void clearRules(),
     },
     {
       id: 'plugins-view',
@@ -5750,6 +5856,7 @@
             ondelete={(list) => void modActions.delete(list)}
             onreveal={(entry) => modActions.reveal(entry)}
             onconflicts={(e) => void showConflicts(e.name)}
+            onrules={(e) => openConflicts('all', e.name)}
             onupdate={(e) => modUpdate(e.name)[0]?.run()}
             onopen={openModWindow}
             output={current.output}
@@ -5830,6 +5937,7 @@
               bind:ignored={listState['show-ignored-conflicts']}
               {someIgnored}
               menu={conflictPageMenu}
+              more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
               onopen={openConflictRow}
               onkey={conflictPageKey}
               place={`conflictpage|${profileTab}`}
