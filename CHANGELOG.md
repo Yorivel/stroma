@@ -23,6 +23,20 @@ All notable changes to Stroma are recorded here. The format follows
 - **Import Backup...** always offers your libraries. Right after a start, from the command palette, the list was empty
 - Importing a backup of a game with Mods Outside Stroma on says so when its mods couldn't be made ready for that, with the reason and Try Again. Until now only the log had it
 - A game whose Steam overlay you turned off in Steam no longer gets it when Stroma starts it (#106)
+- Crimson Desert mods whose changes Stroma passed over without a word now work: those that change a single table and say so in a shorter form (Immersive Private Storage, Grey-0 Fast Production)
+- Crimson Desert mods that change the DLC's own shops, items and storage work (Equipment Storage, Specialized Bags): each change goes where the mod means it
+- More mods that add items, bags and shop goods work in full (#98): Specialized Bags adds all of its bags with what they do, Alden Shop its shop, Calphade Food Shop all it sells
+- Mods that change a character's skeleton or animations by name change the right field. Stroma took some of those names for others
+- Crimson Desert mods made of byte changes work again when the game now keeps the same data in another order (Unlimited Dragon Flying, Deep Wells). A change
+  that no longer fits is left out instead of being put in the first place that looks alike
+- Mods that change single values of the game's XML files by name work (Pywel Follow Camera)
+- Large mods that add weapons with skills of their own work in full (Stormsteel Crystal), and so do those that change missions (Quest Givers On Map)
+- Mods that add or change buffs work (Boss Gems), and so do those with conditions for when an item can be used or shown (Lace Veil), with renamed items, or
+  with texts under their full path
+- Shops that mods add goods to keep the game's order, first what they sell to you, then what they buy, and new goods no longer count as something you sold
+- Many more names mods use for the game's data are known (Pack Leader, Pirate Bounty Markers, Assassin Katana, Ring of Wonders, Trust100), and clothes from
+  Frenoa's mods show all of their parts
+- A mod made for an older version of Crimson Desert is called that, and one with nothing Stroma knows is named. Until now the first was said to be missing a file, and the second got no word at all
 
 ## [0.58.0] - 2026-12-27
 

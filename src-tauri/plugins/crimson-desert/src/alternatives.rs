@@ -104,8 +104,8 @@ fn changes(json: &Value) -> (HashMap<u64, u64>, HashSet<u64>) {
             let record = ["key", "entry", "match"].iter().map(|name| &each[*name]).find(|v| !v.is_null());
             let value = ["new", "value", "patches", "template"].map(|name| each[name].to_string());
             let op = each["op"].as_str().unwrap_or("set");
-            let place =
-                of((&file, record.map(Value::to_string), each["new_key"].to_string(), each["field"].to_string()));
+            let of_it = ["new_key", "field", "where"].map(|name| each[name].to_string());
+            let place = of((&file, record.map(Value::to_string), of_it));
             let adds = !["set", "new_record", "clone_record"].contains(&op);
             all.insert(of((place, adds.then_some((op, &value)))), of(&value));
             places.insert(place);

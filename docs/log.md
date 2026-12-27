@@ -17,10 +17,24 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **#104, unreleased:** the status bar takes a pastel of the open game's artwork (`tint.ts`), on by default, in Settings and the bar's menu.
 - **Closed after a check against the code:** #6 and #11, long built.
 - **#98 stays open** for what is still refused (see its comment).
-- **Next:** compare with DMM 5.6.5 on the same mod lists (back-alley shops, bag and storage tables, two mods on one character); release 0.59.0; then the
-  installed Stroma updated and tried with The Witcher (#106) and Crimson Desert (#44). Then the audit #77 again.
+- **Crimson Desert against DMM 5.6.5, unreleased (#98, #50):** see the day below.
+- **Next:** release 0.59.0; then the installed Stroma updated and tried with The Witcher (#106) and Crimson Desert (#44). Then the audit #77 again.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, Crimson Desert compared with DMM 5.6.5 (#98, #50)
+
+- Both programs made the same mods in a copy of the game of their own; every file and table was compared. DMM only watched from outside.
+- **TESTED**, 102 mods alone, 6 lists of six to eight together and 9 more picked for being refused: what DMM makes, Stroma makes, byte for byte in the game's
+  own part of the tables. Beside that, Stroma puts new items and drops in the DLC's tables too. 159 mods before and after: none lost anything.
+  In the tables made for four of the lists and for Stormsteel Crystal, the game's own readers read all but the 26 records they can't read in the untouched game either.
+- Built from it: byte changes for the tables' older layout (`tables/older.rs`), XML fields by path (`partial.rs`), buffs (`buffs.rs`), decoded conditions and item
+  uses (`forms.rs`), conditions by number, renaming, shops in the game's order, texts by path, many field names.
+- **Differs on purpose:** a shop row's save number stays unique (DMM can give one twice); XML `[n]` goes by the element's own number, not its place.
+- **Known limit:** conditions the game itself no longer has are refused by name (13 shop rows of one mod, the dye colors of two, 27 of Useful Loot's 273 drops); DMM carries its own list.
+- **This PC:** the maker (safe code, the same number of threads each time) crashed in 20 of 24 runs spread over several P-cores, in none of 28 on the E-cores
+  and none of 12 on one P-core, and once gave a wrong table without a word. Compare only results made on the E-cores.
+- Not tried: these mods in the running game.
 
 ## 2026-12-27, adult content
 

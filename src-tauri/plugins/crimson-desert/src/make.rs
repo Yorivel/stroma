@@ -26,7 +26,7 @@ use stroma_game_api::order::arrange;
 use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::packs::{self, hash, Packed, SEED};
-use crate::partial::{self, Changed};
+use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
 use crate::tables::{self, Change};
 use crate::xml::{Doc, TOP};
@@ -49,8 +49,10 @@ pub(crate) enum Does {
     Merge,
     /// DMM's `.patch`.
     Patch,
-    /// The changes a JSON file has for the game file it names so.
-    Bytes(std::rc::Rc<Value>, String),
+    /// The changes a JSON file has for it.
+    Bytes(std::rc::Rc<Patches>),
+    /// The changes a JSON file has for the fields of it, an XML file that it names so.
+    Fields(std::rc::Rc<Value>, String),
 }
 
 /// What the mods do to one packed file.
@@ -101,7 +103,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let (given, changes) = given(files, &mut making)?;
     let places =
         Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
-    let mut targets = targets(given, &places, &mut making);
+    let mut targets = targets(given, &places, &mut making)?;
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
@@ -130,7 +132,11 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
 }
 
 /// The packed files that `given` are for, by path, lower case; the files the game has no place for go into `making`.
-pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut Making) -> BTreeMap<String, Target<'a>> {
+pub(crate) fn targets<'a>(
+    given: Vec<Given<'a>>,
+    places: &Places,
+    making: &mut Making,
+) -> Result<BTreeMap<String, Target<'a>>> {
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -143,7 +149,40 @@ pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut M
         entry.files.push((copy, path, does));
     }
     making.unready.dedup();
-    targets
+    place_patches(&mut targets, places)?;
+    Ok(targets)
+}
+
+/// Puts the byte patches of the game's tables where they belong ([`tables::placed`]). (Those of a mod's own copy of one
+/// are for that.)
+fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Places) -> Result<()> {
+    let is_whole = |target: &Target| target.files.iter().any(|f| matches!(f.2, Does::Replace));
+    let named = |name: &str| places.0.get(name).map_or(&[][..], Vec::as_slice);
+    let game = tables::Game { exe: Path::new(""), named: &named, now: &|file| file.read() };
+    let mut copies = Vec::new();
+    for (key, target) in targets.iter_mut().filter(|(_, target)| !is_whole(target)) {
+        for (copy, path, does) in &mut target.files {
+            let Does::Bytes(patches) = does else { continue };
+            let mut here = None;
+            for (body, of_it) in tables::placed(key, patches, &game)? {
+                if body.eq_ignore_ascii_case(key) {
+                    here = Some(of_it);
+                } else {
+                    copies.push((body, (*copy, *path, Does::Bytes(of_it.into()))));
+                }
+            }
+            if let Some(of_it) = here {
+                *patches = of_it.into();
+            }
+        }
+    }
+    for (body, file) in copies {
+        let target = targets.entry(body.to_ascii_lowercase()).or_insert_with(|| Target { path: body, files: vec![] });
+        if !is_whole(target) {
+            target.files.push(file);
+        }
+    }
+    Ok(())
 }
 
 /// The tables the mods change, with their changes, go into `making`.
@@ -217,10 +256,23 @@ pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result
                             continue;
                         };
                         let json = std::rc::Rc::new(json);
-                        let Changed { bytes, tables } = partial::changed(&json).unwrap_or_default();
+                        let found = partial::changed(&json);
+                        if json["format"] == 3
+                            && found.as_ref().is_none_or(|c| c.bytes.is_empty() && c.tables.is_empty())
+                        {
+                            let what = "it names nothing to change that this version of Stroma knows";
+                            making.notes.push(format!("{}: {}: {what}", copy.from, file.path));
+                        }
+                        let Changed { bytes, tables } = found.unwrap_or_default();
                         given.extend(bytes.into_iter().map(|target| {
-                            let does = Does::Bytes(json.clone(), target.clone());
+                            let does = Does::Bytes(partial::patches(&json, &target).into());
                             (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
+                        }));
+                        let (documents, tables): (Vec<String>, Vec<String>) =
+                            tables.into_iter().partition(|t| is_xml(t));
+                        given.extend(documents.into_iter().map(|target| {
+                            let path = target.trim_start_matches('/').replace('/', "\\");
+                            (copy, file.path, path, Does::Fields(json.clone(), target))
                         }));
                         changes.extend(tables.into_iter().map(|target| Change {
                             order: copy.order,
@@ -276,6 +328,8 @@ impl Places {
     /// Looks them up in the packs of `game`.
     pub fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
         let names = given.iter().flat_map(|(_, _, target, _)| spellings(target));
+        let patched = given.iter().filter(|g| matches!(g.3, Does::Bytes(_)));
+        let names = names.chain(patched.flat_map(|(_, _, target, _)| tables::parts(target)));
         Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
     }
 
@@ -298,7 +352,9 @@ impl Places {
     /// The game's own file at `path`.
     pub fn own(&self, path: &str) -> Option<&Packed> {
         let path = path.to_ascii_lowercase();
-        self.0.get(name_of(&path))?.iter().find(|p| p.path == path)
+        // (a table's files were looked up together, by another name)
+        let named = self.0.get(name_of(&path)).into_iter().flatten();
+        named.chain(self.0.values().flatten()).find(|p| p.path == path)
     }
 
     /// Where the packs have the file a mod puts at `path` (there, when they don't), and what it does to it.
@@ -421,19 +477,25 @@ pub(crate) fn content(
         from_game = true;
         own.read()?
     } else {
-        for (_, (copy, file, _)) in changes() {
-            note(copy.from, file, "the game has no such file, and no mod brings it");
+        for (_, (copy, file, does)) in changes() {
+            // (the tables' files had these names once)
+            let old = matches!(does, Does::Bytes(p) if [".pabgb", ".pabgh"].iter().any(|e| p.file.ends_with(e)));
+            let why = if old {
+                "it is made for an older version of the game, whose files were others"
+            } else {
+                "the game has no such file, and no mod brings it"
+            };
+            note(copy.from, file, why);
         }
         return Ok(None);
     };
     let start = bytes.clone();
     for (at, (copy, file, does)) in changes() {
         let mut said = Vec::new();
-        if let Does::Bytes(json, game_file) = does {
-            partial::patch_bytes(&mut bytes, json, game_file, &mut said);
+        if let Does::Bytes(patches) = does {
+            partial::patch_bytes(&mut bytes, patches, &mut said);
         } else {
-            let change = read(&copy.source)?;
-            match changed_text(key, &bytes, &change, matches!(does, Does::Patch), &mut said) {
+            match changed_text(key, &bytes, copy, does, &mut said)? {
                 Ok(text) => bytes = text,
                 Err(why) => {
                     said.push(format!("{why}, so it isn't used"));
@@ -458,22 +520,36 @@ pub(crate) fn content(
 pub(crate) fn changed_text(
     key: &str,
     text: &[u8],
+    copy: &ModCopy,
+    does: &Does,
+    notes: &mut Vec<String>,
+) -> Result<std::result::Result<Vec<u8>, String>> {
+    let change = if matches!(does, Does::Fields(..)) { Vec::new() } else { read(&copy.source)? };
+    Ok(with_change(key, text, &change, does, notes))
+}
+
+fn with_change(
+    key: &str,
+    text: &[u8],
     change: &[u8],
-    patch: bool,
+    does: &Does,
     notes: &mut Vec<String>,
 ) -> std::result::Result<Vec<u8>, String> {
+    let patch = matches!(does, Does::Patch);
     if !is_xml(key) {
         let of = |bytes: &[u8]| String::from_utf8_lossy(bytes.strip_prefix(BOM).unwrap_or(bytes)).into_owned();
         return Ok(partial::change_css(&of(text), &of(change), patch).into_bytes());
     }
     let mut doc = Doc::parse(text).map_err(|why| format!("the file it changes isn't XML ({why})"))?;
-    let changes = Doc::parse(change).map_err(|why| format!("it isn't XML ({why})"))?;
     let before = doc.clone();
     let overfull = key.ends_with("palette.xml") && partial::overfull_palettes(&doc).is_empty();
-    if patch {
-        partial::patch_xml(&mut doc, &changes, key.ends_with(".app_xml"), notes)?;
+    let changes = || Doc::parse(change).map_err(|why| format!("it isn't XML ({why})"));
+    if let Does::Fields(json, file) = does {
+        partial::set_fields(&mut doc, &json["targets"], file, notes);
+    } else if patch {
+        partial::patch_xml(&mut doc, &changes()?, key.ends_with(".app_xml"), notes)?;
     } else {
-        partial::merge_xml(&mut doc, &changes, notes);
+        partial::merge_xml(&mut doc, &changes()?, notes);
     }
     let over = if overfull { partial::overfull_palettes(&doc) } else { Vec::new() };
     if doc.same(TOP, &before, TOP) {
@@ -900,6 +976,20 @@ mod tests {
         assert!(making.notes[0].contains("read"), "no exe: {}", making.notes[0]);
         assert!(making.notes[1].contains("its change to iteminfo can't be made (how the game reads the table"));
         assert!(making.notes[2].contains("1 of its 3 changes to localizationstring_eng"), "{}", making.notes[2]);
+    }
+
+    #[test]
+    fn a_file_that_changes_nothing_says_why() {
+        let mut mods = Mods::new();
+        crate::packs::tests::group(&mods.game().join("0000"), &[("ui/menu.xml", b"<M/>", 2)]);
+        mods.file(1, "Old.json", r#"{"patches":[{"game_file":"gamedata/inventory.pabgb","changes":[]}]}"#);
+        mods.file(1, "Odd.json", r#"{"format":3,"changes":[]}"#);
+        mods.file(1, "settings.json", r#"{"format":2}"#);
+        let mut notes = mods.make().unwrap().notes;
+        notes.sort();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("Odd.json: it names nothing to change"), "{notes:?}");
+        assert!(notes[1].contains("Old.json: it is made for an older version of the game"), "{notes:?}");
     }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).

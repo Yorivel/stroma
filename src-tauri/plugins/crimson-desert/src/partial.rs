@@ -130,6 +130,74 @@ pub fn patch_xml(target: &mut Doc, changes: &Doc, whole: bool, notes: &mut Vec<S
     Ok(())
 }
 
+/// Makes the changes that `targets` of a JSON file (DMM's format 3) have for `file`, which is XML, in `target`:
+///
+/// ```text
+/// { "entry": "CameraPreset", "field": "Player_Climb.ZoomLevelInfo.ZoomLevel[2].UpOffset", "op": "set", "new": "0.36" }
+/// { "entry": "CameraPreset", "field": "Player_Climb.ZoomLevelInfo.ZoomLevel", "op": "add", "new": { "Level": "4" } }
+/// ```
+///
+/// The entry is the element at the top; the path the elements in it by their tags, with which of several
+/// ([`numbered`]), and at its end the attribute, or the element to add.
+pub fn set_fields(target: &mut Doc, targets: &Value, file: &str, notes: &mut Vec<String>) {
+    let of_it = targets.as_array().into_iter().flatten().filter(|t| t["file"].as_str() == Some(file));
+    let all: Vec<&Value> = of_it.filter_map(|t| t["intents"].as_array()).flatten().collect();
+    let failed: Vec<String> = all.iter().filter_map(|change| set_field(target, change).err()).collect();
+    if let Some(first) = failed.first() {
+        notes.push(format!(
+            "{} of its {} changes to {file} don't fit the game's file (the first: {first})",
+            failed.len(),
+            all.len()
+        ));
+    }
+}
+
+/// The one of `like` elements with the number `which`: their own (`Level="4"`, what the first of them has first, when all
+/// have another there), else by their order, from 0. (DMM 5.6.5 goes by the order alone, which puts what Pywel Follow
+/// Camera has for the levels 2 to 4 one too far where the game has none with 1.)
+fn numbered(target: &Doc, like: &[Id], which: &str) -> Option<Id> {
+    let (name, _) = target.attributes(*like.first()?).first()?;
+    let number = |id: Id| target.attribute(id, name).filter(|value| value.parse::<u32>().is_ok());
+    let own: HashMap<&str, Id> = like.iter().filter_map(|&id| Some((number(id)?, id))).collect();
+    if own.len() == like.len() {
+        return own.get(which).copied();
+    }
+    like.get(which.parse::<usize>().ok()?).copied()
+}
+
+fn set_field(target: &mut Doc, change: &Value) -> Result<(), String> {
+    fn text(value: &Value) -> Option<String> {
+        match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
+            _ => None,
+        }
+    }
+    let path = change["field"].as_str().ok_or("one doesn't say which field")?;
+    let (within, last) = path.rsplit_once('.').unwrap_or(("", path));
+    let mut at = TOP;
+    for step in change["entry"].as_str().into_iter().chain(within.split('.')).filter(|step| !step.is_empty()) {
+        let (tag, which) = step.split_once('[').map_or((step, "0"), |(tag, which)| (tag, which.trim_end_matches(']')));
+        let like: Vec<Id> = target.children(at).iter().copied().filter(|&id| target.name(id) == tag).collect();
+        let found = if step.len() > tag.len() { numbered(target, &like, which) } else { like.first().copied() };
+        at = found.ok_or_else(|| format!("{path}: there is no {step}"))?;
+    }
+    if at == TOP {
+        return Err(format!("{path}: it doesn't say in which element"));
+    }
+    let new = change.get("new").or_else(|| change.get("value")).unwrap_or(&Value::Null);
+    match (change["op"].as_str().unwrap_or("set"), new) {
+        ("set", new) => target.set(at, last, &text(new).ok_or_else(|| format!("{path}: it has no value"))?),
+        ("add", Value::Object(new)) => {
+            let attributes: Option<Vec<_>> =
+                new.iter().map(|(name, value)| Some((name.clone(), text(value)?))).collect();
+            target.push(at, last, attributes.ok_or_else(|| format!("{path}: it has no values"))?, String::new());
+        }
+        (op, _) => return Err(format!("{path}: {op} isn't a change this version of Stroma knows")),
+    }
+    Ok(())
+}
+
 fn patch_step(target: &mut Doc, changes: &Doc, step: Id) -> Result<(), String> {
     let of = |name: &str| changes.attribute(step, name);
     let found = if let Some(path) = of("target") {
@@ -339,10 +407,18 @@ pub struct Changed {
     pub tables: Vec<String>,
 }
 
-/// Reads a mod's JSON file. As in DMM, it may have comments, and a comma after the last of a list.
+/// Reads a mod's JSON file. As in DMM, it may have comments, and a comma after the last of a list; and one that changes a
+/// single table may name it beside its changes (`"target": "iteminfo.pabgb", "intents": [...]`): it is given as those that
+/// list theirs.
 pub fn read_json(bytes: &[u8]) -> Option<Value> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    serde_json::from_slice(bytes).or_else(|_| serde_json::from_slice(&strict_json(bytes))).ok()
+    let mut json: Value =
+        serde_json::from_slice(bytes).or_else(|_| serde_json::from_slice(&strict_json(bytes))).ok()?;
+    if json["format"] == 3 && json["target"].is_string() && json["intents"].is_array() && !json["targets"].is_array() {
+        let (file, intents) = (json["target"].take(), json["intents"].take());
+        json["targets"] = serde_json::json!([{ "file": file, "intents": intents }]);
+    }
+    Some(json)
 }
 
 /// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket.
@@ -403,8 +479,8 @@ pub fn changed(json: &Value) -> Option<Changed> {
 pub struct Hunk {
     /// Where in the game's own file.
     pub offset: i64,
-    original: Vec<u8>,
-    patched: Vec<u8>,
+    pub original: Vec<u8>,
+    pub patched: Vec<u8>,
     /// What its author calls it.
     pub label: Option<String>,
 }
@@ -417,8 +493,21 @@ impl Hunk {
     }
 }
 
-/// The patches `json` has for `game_file`, in the order they are made in, and how many it lists (some can't be read).
-pub fn hunks(json: &Value, game_file: &str) -> (Vec<Hunk>, usize) {
+/// The patches a JSON file has for one game file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Patches {
+    /// In the order they are made in.
+    pub hunks: Vec<Hunk>,
+    /// How many it lists (some can't be read).
+    pub all: usize,
+    /// Whether they are only for where they say (`autorelocate_disable`).
+    pub fixed: bool,
+    /// The file, as it names it.
+    pub file: String,
+}
+
+/// The patches `json` has for `game_file`.
+pub fn patches(json: &Value, game_file: &str) -> Patches {
     let patches = json["patches"].as_array().into_iter().flatten();
     let (mut found, mut all) = (Vec::new(), 0);
     for patch in patches.filter(|p| p["game_file"].as_str() == Some(game_file)) {
@@ -440,11 +529,24 @@ pub fn hunks(json: &Value, game_file: &str) -> (Vec<Hunk>, usize) {
         readable.sort_by_key(|c| c.offset);
         found.extend(readable);
     }
-    (found, all)
+    Patches { hunks: found, all, fixed: json["autorelocate_disable"] == true, file: game_file.to_owned() }
 }
 
-/// Makes `hunks` in `target`, and says which (by their place among them) don't fit it. `fixed`: only where they say.
-pub fn patch(target: &mut Vec<u8>, hunks: &[Hunk], fixed: bool) -> Vec<usize> {
+/// Makes `patches` in `target`, and says which (by their place among them) don't fit it. One whose original bytes aren't
+/// at its offset (the file changed since the mod was made) goes where they are, when they are there once and most of the
+/// others fit too: a few of many that do are there by chance.
+pub fn patch(target: &mut Vec<u8>, patches: &Patches) -> Vec<usize> {
+    let mut moved = target.clone();
+    let failed = patch_at(&mut moved, &patches.hunks, patches.fixed);
+    if failed.len() * 2 > patches.hunks.len() && !patches.fixed {
+        return patch_at(target, &patches.hunks, true);
+    }
+    *target = moved;
+    failed
+}
+
+/// [`patch`]; `fixed`: only where they say.
+fn patch_at(target: &mut Vec<u8>, hunks: &[Hunk], fixed: bool) -> Vec<usize> {
     let (mut failed, mut grown) = (Vec::new(), 0_i64);
     for (i, Hunk { offset, original, patched, .. }) in hunks.iter().enumerate() {
         let at = usize::try_from(offset + grown).ok().filter(|&at| at <= target.len());
@@ -471,14 +573,12 @@ pub fn patch(target: &mut Vec<u8>, hunks: &[Hunk], fixed: bool) -> Vec<usize> {
     failed
 }
 
-/// Makes the byte changes `json` has for `game_file` in `target`. A change whose original bytes aren't at its offset
-/// (the file changed since the mod was made) goes where they are, when they are there once and the mod doesn't forbid
-/// it (`autorelocate_disable`).
-pub fn patch_bytes(target: &mut Vec<u8>, json: &Value, game_file: &str, notes: &mut Vec<String>) {
-    let (hunks, all) = hunks(json, game_file);
-    let failed = all - hunks.len() + patch(target, &hunks, json["autorelocate_disable"] == true).len();
+/// Makes `patches` in `target`; how many don't fit is said in `notes`.
+pub fn patch_bytes(target: &mut Vec<u8>, patches: &Patches, notes: &mut Vec<String>) {
+    let failed = patches.all - patches.hunks.len() + patch(target, patches).len();
     if failed > 0 {
-        notes.push(format!("{failed} of its {all} changes to {game_file} don't fit the game's file"));
+        let Patches { all, file, .. } = patches;
+        notes.push(format!("{failed} of its {all} changes to {file} don't fit the game's file"));
     }
 }
 
@@ -563,6 +663,31 @@ mod tests {
     }
 
     #[test]
+    fn fields_of_xml_are_set_by_their_path() {
+        let mut target = doc("<C><Climb Fov='50'><Z><L n='1'/><L n='2' v='a'/></Z><M v='7'/><M/></Climb></C><D/>");
+        let targets: Value = serde_json::from_str(
+            r#"[{"file":"b.xml","intents":[{"entry":"C","field":"Climb.Fov","new":"9"}]},{"file":"a.xml","intents":[
+            {"entry":"C","field":"Climb.Fov","op":"set","new":"48"},
+            {"entry":"C","field":"Climb.Z.L[2].v","op":"set","new":0.5},
+            {"entry":"C","field":"Climb.Z.L","op":"add","new":{"a":0,"n":"3","v":true}},
+            {"entry":"C","field":"Climb.Z.L[3].w","op":"set","new":"x"},
+            {"entry":"C","field":"Climb.M[1].v","op":"set","new":"8"},
+            {"entry":"C","field":"Climb.Z.L[0].v","op":"set","new":"x"},
+            {"entry":"C","field":"Climb.Y.v","op":"set","new":"x"},{"field":"v","new":"x"},
+            {"entry":"C","field":"Climb.Fov","op":"scale","new":2}]}]"#,
+        )
+        .unwrap();
+        let mut notes = Vec::new();
+        set_fields(&mut target, &targets, "a.xml", &mut notes);
+        let after = "<C><Climb Fov='48'><Z><L n='1'/><L n='2' v='0.5'/><L a='0' n='3' v='true' w='x'/></Z>\
+                     <M v='7'/><M v='8'/></Climb></C><D/>";
+        assert_eq!(tight(&target), after);
+        let says =
+            "4 of its 9 changes to a.xml don't fit the game's file (the first: Climb.Z.L[0].v: there is no L[0])";
+        assert_eq!(notes, [says]);
+    }
+
+    #[test]
     fn changes_css() {
         let game =
             "/* a */\r\n.a { color: red; left: 1px; }\r\n.b  .c{top:0}\r\n@keyframes k { from { x: 1 } }\r\n\r\n";
@@ -594,7 +719,7 @@ mod tests {
         };
         let patched = |json: &Value| {
             let (mut bytes, mut notes) = ((0..10).collect::<Vec<u8>>(), Vec::new());
-            patch_bytes(&mut bytes, json, "a", &mut notes);
+            patch_bytes(&mut bytes, &patches(json, "a"), &mut notes);
             (bytes, notes.join("; "))
         };
         let bytes = vec!["a".into(), "b".into()];
@@ -608,10 +733,18 @@ mod tests {
             changed(&read_json(br#"{"format":3,"targets":[{"file":"iteminfo.pabgb"}]}"#).unwrap()),
             Some(Changed { tables: vec!["iteminfo.pabgb".into()], ..Changed::default() })
         );
+        // (3 of 4 don't fit: that the fourth's bytes are somewhere is chance)
+        let old = br#"{"patches":[{"game_file":"a","changes":[{"offset":1,"original":"08","patched":"00"},
+            {"offset":2,"original":"77","patched":"00"},{"offset":3,"original":"77","patched":"00"},
+            {"offset":4,"original":"77","patched":"00"}]}]}"#;
+        assert_eq!(patched(&read_json(old).unwrap()).0, (0..10).collect::<Vec<u8>>());
         let both = br#"{"format":3,"patches":[{"game_file":"a"}],"targets":[{"file":"b"}]}"#;
         let want = Changed { bytes: vec!["a".into()], tables: vec!["b".into()] };
         assert_eq!(changed(&read_json(both).unwrap()), Some(want));
         assert_eq!(changed(&read_json(b"[1]").unwrap()), None);
+        let one = br#"{"format":3,"target":"iteminfo.pabgb","intents":[{"key":1}]}"#;
+        let same = br#"{"format":3,"targets":[{"file":"iteminfo.pabgb","intents":[{"key":1}]}]}"#;
+        assert_eq!(read_json(one).unwrap()["targets"], read_json(same).unwrap()["targets"], "a single table");
         let loose = br#"{ // a
             "a//": ["\" /* no */", 1, /* yes */ ], "b": {"c": 2,}, }"#;
         assert_eq!(read_json(loose).unwrap(), serde_json::json!({"a//": ["\" /* no */", 1], "b": {"c": 2}}));

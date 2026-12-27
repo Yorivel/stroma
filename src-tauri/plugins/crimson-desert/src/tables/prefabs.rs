@@ -9,7 +9,7 @@
 //! text     u8 bytes with the 0 at its end, then those
 //! ```
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const HEADER: usize = 8;
 
@@ -79,7 +79,9 @@ pub fn entry(new: &Value) -> Result<Vec<u8>, String> {
     bytes.push(byte(new, "flag")?);
     bytes.push(u8::try_from(children.len()).map_err(|_| format!("{name} has too many parts"))?);
     for child in children {
-        bytes.extend(text(child, "sub_key")?);
+        // (the game's own have no `CD_` before them)
+        let part = child["sub_key"].as_str().unwrap_or_default();
+        bytes.extend(text(&json!({ "sub_key": part.strip_prefix("CD_").unwrap_or(part) }), "sub_key")?);
         bytes.push(byte(child, "sub_flag")?);
     }
     Ok(bytes)
@@ -88,12 +90,11 @@ pub fn entry(new: &Value) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn entries_are_added_once() {
         let head = json!({"key_a": "head", "key_b": "1/head", "key_c": "", "bool_flag": 1, "asset_id": "", "flag": 0,
-                          "children": [{"sub_key": "Eye", "sub_flag": 1}]});
+                          "children": [{"sub_key": "CD_Eye", "sub_flag": 1}]});
         let bytes = entry(&head).unwrap();
         assert_eq!(bytes, b"\x05head\x00\x071/head\x00\x01\x00\x01\x01\x00\x00\x01\x04Eye\x00\x01");
         let table = [&[9; 8][..], &[1, 0, 0, 0], &bytes, b"the second list"].concat();

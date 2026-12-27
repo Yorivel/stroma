@@ -9,17 +9,23 @@
 //! - `localizationstring_<language>.paloc`: the game's texts ([`texts`]);
 //! - a path ending in `.pappt`: the part prefabs ([`prefabs`]).
 //!
+//! A DLC has tables of its own beside the game's ([`info`]). A change to `iteminfo.pabgb` is made in both, one to
+//! `iteminfo.dlc_01.pabgb` in the DLC's alone.
+//!
 //! The mods' changes are made in the order of the mod list, each in what the ones before it left. One that can't be
 //! made is said and left out; the others are made, but for those that name a record the same mod couldn't add: a shop
 //! would sell, or an enemy carry, an item the game doesn't have ([`Missing`]).
 
+pub mod buffs;
+pub mod forms;
 pub mod info;
+pub mod older;
 pub mod prefabs;
 pub mod record;
 pub mod texts;
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -30,9 +36,12 @@ use stroma_game_api::{step, Progress, Result};
 use crate::exe::{run, Exe};
 use crate::packs::Packed;
 use info::{Editor, Table};
+pub use older::placed;
 
 /// Every text file of the game, as [`crate::packs::find`] is asked for it.
 const ALL_TEXTS: &str = "*.paloc";
+/// What mods call a language's texts, before the language.
+const TEXTS: &str = "localizationstring_";
 
 /// The changes one mod's file has for one of the game's.
 pub struct Change<'a> {
@@ -54,6 +63,43 @@ impl Change<'_> {
         let targets = self.json["targets"].as_array().into_iter().flatten();
         let own = targets.filter(|t| t["file"].as_str() == Some(&self.target));
         own.flat_map(|t| t["intents"].as_array().into_iter().flatten())
+    }
+
+    /// The table it names, as the user knows it: without its folder and ending.
+    fn table(&self) -> String {
+        let short = file_of(&self.target);
+        short.rsplit_once('.').map_or(&*short, |(name, _)| name).to_owned()
+    }
+}
+
+/// The name of the file `target` names, without its folder. The texts of a language are one however a mod names them: by the
+/// language, or by one of the game's files in its folder (`…/eng/item.paloc`). The kind each change gives says which.
+fn file_of(target: &str) -> String {
+    let target = target.to_ascii_lowercase();
+    let mut parts = target.rsplit(['/', '\\']);
+    let name = parts.next().unwrap_or_default();
+    match parts.next() {
+        Some(language) if name.rsplit_once('.').is_some_and(|n| n.1 == "paloc") && !name.starts_with(TEXTS) => {
+            format!("{TEXTS}{language}.paloc")
+        }
+        _ => name.to_owned(),
+    }
+}
+
+/// A table's name without the DLC it is of, and that: `iteminfo.dlc_01` is `iteminfo` and `dlc_01`.
+fn of_dlc(table: &str) -> (&str, Option<&str>) {
+    match table.split_once('.') {
+        Some((base, dlc)) if dlc.starts_with("dlc") => (base, Some(dlc)),
+        _ => (table, None),
+    }
+}
+
+/// The table `target` is for, its DLCs' too: what changes one name meet in. (A file of texts is one with its ending.)
+pub fn whole(target: &str) -> String {
+    let short = file_of(target);
+    match short.rsplit_once('.') {
+        Some((_, "paloc")) | None => short,
+        Some((table, _)) => of_dlc(table).0.to_owned(),
     }
 }
 
@@ -94,7 +140,8 @@ impl Missing {
         let Some(key) = added(change) else { return };
         if let Some(keys) = self.0.borrow_mut().get_mut(from) {
             if let Some(of_it) = keys.get_mut(&key) {
-                of_it.retain(|failed| failed.table != table);
+                // (made in the game's own or a DLC's, there is one)
+                of_it.retain(|failed| of_dlc(&failed.table).0 != of_dlc(table).0);
                 if of_it.is_empty() {
                     keys.remove(&key);
                 }
@@ -141,9 +188,11 @@ enum Stopped {
 /// The changes one after the other, and why some can't be made: for each mod's file the first reason stands for all.
 struct Changes<'c> {
     of: Vec<&'c Change<'c>>,
-    /// The game's file, as the user knows it.
+    /// The game's file, as the user knows it. (Each change may name a DLC's of it: [`Change::table`].)
     name: String,
     missing: &'c Missing,
+    /// The keys of the items the mods add.
+    items: &'c HashSet<u64>,
 }
 
 impl Changes<'_> {
@@ -160,6 +209,7 @@ impl Changes<'_> {
     ) {
         for change in &self.of {
             let all: Vec<&Value> = change.each().collect();
+            let table = change.table();
             // (what stands for all is a change's own reason, before that it needs another)
             let (mut failed, mut own, mut need) = (0, None, None);
             for run in all.chunk_by(|one, other| go(one, other)) {
@@ -175,14 +225,14 @@ impl Changes<'_> {
                         None => {
                             let outcome = tried.next();
                             if matches!(outcome, Some(Ok(()))) {
-                                self.missing.made(change.from, &self.name, each);
+                                self.missing.made(change.from, &table, each);
                             }
                             outcome.and_then(Made::err)
                         }
                     };
                     let Some(why) = why else { continue };
                     if needs {
-                        self.missing.note(change.from, &self.name, each, &why);
+                        self.missing.note(change.from, &table, each, &why);
                     }
                     // (the mod expects an optional one not to fit every version of the game)
                     if each["optional"] != true {
@@ -196,8 +246,7 @@ impl Changes<'_> {
             if let Some(first) = first {
                 let many = if all == 1 { "its change".into() } else { format!("{failed} of its {all} changes") };
                 let first = if failed == 1 { first } else { format!("the first: {first}") };
-                notes
-                    .push(format!("{}: {}: {many} to {} can't be made ({first})", change.from, change.file, self.name));
+                notes.push(format!("{}: {}: {many} to {table} can't be made ({first})", change.from, change.file));
             }
         }
     }
@@ -205,14 +254,14 @@ impl Changes<'_> {
     /// None of them can be made.
     fn refuse(&self, notes: &mut Vec<String>, why: &str) {
         self.make(notes, |change, each| {
-            self.missing.note(change.from, &self.name, each, why);
+            self.missing.note(change.from, &change.table(), each, why);
             Err(why.to_owned())
         });
     }
 
     /// Why `each` of `change` isn't even tried.
     fn stopped(&self, change: &Change, each: &Value) -> Option<Stopped> {
-        let refused = self.missing.refused(change.from, &self.name, each).map(Stopped::Refused);
+        let refused = self.missing.refused(change.from, &change.table(), each).map(Stopped::Refused);
         refused.or_else(|| self.missing.needed(change.from, each).map(Stopped::Needs))
     }
 
@@ -229,11 +278,29 @@ pub fn names(target: &str) -> Vec<String> {
     let target = target.to_ascii_lowercase().replace('\\', "/");
     let name = target.rsplit('/').next().unwrap_or_default();
     match name.rsplit_once('.') {
-        Some((table, "pabgb" | "staticinfobody")) => ["header", "body"].map(|part| pattern(table, part)).into(),
+        Some((table, "pabgb" | "staticinfobody")) => {
+            // (a change to any table may name a condition)
+            let tables = [of_dlc(table).0, CONDITIONS];
+            tables.iter().flat_map(|table| ["header", "body"].map(|part| pattern(table, part))).collect()
+        }
         Some((_, "paloc")) => vec![ALL_TEXTS.to_owned()],
         _ => vec![name.to_owned()],
     }
 }
+
+/// The files of the data table whose body is `target`, by name; none when it is something else.
+pub fn parts(target: &str) -> Vec<String> {
+    let target = target.to_ascii_lowercase();
+    match name_of_path(&target).rsplit_once('.') {
+        Some((table, "staticinfobody")) => ["header", "body"].map(|part| pattern(of_dlc(table).0, part)).into(),
+        _ => Vec::new(),
+    }
+}
+
+/// The table of the game's conditions.
+const CONDITIONS: &str = "conditioninfo";
+/// The table of its items.
+const ITEMS: &str = "iteminfo";
 
 /// The files of a data table, its DLCs' too, as [`crate::packs::find`] is asked for them.
 fn pattern(table: &str, part: &str) -> String {
@@ -242,17 +309,21 @@ fn pattern(table: &str, part: &str) -> String {
 
 /// A packed file's name without its folder.
 fn name_of(file: &Packed) -> &str {
-    file.path.rsplit('\\').next().unwrap_or(&file.path)
+    name_of_path(&file.path)
+}
+
+fn name_of_path(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
 /// The game, for [`make`].
-pub struct Game<'a> {
+pub struct Game<'a, 'n> {
     /// Its exe.
     pub exe: &'a Path,
     /// Its packed files by name.
     pub named: &'a dyn Fn(&str) -> &'a [Packed],
     /// A packed file as the mods have it so far.
-    pub now: &'a dyn Fn(&Packed) -> Result<Vec<u8>>,
+    pub now: &'n dyn Fn(&Packed) -> Result<Vec<u8>>,
 }
 
 /// The files that `changes` (in the order they are made in) change, by path. What can't be changed is said in `notes`.
@@ -267,15 +338,24 @@ pub fn make(
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let mut targets: BTreeMap<String, Vec<&Change>> = BTreeMap::new();
     for change in changes {
-        targets.entry(change.target.to_ascii_lowercase()).or_default().push(change);
+        // (a table is changed in one go, however mods name it, its DLCs' parts too: in the order of the list)
+        let target = change.target.to_ascii_lowercase();
+        let target = match (of_dlc(&change.table()), target.rsplit_once('.')) {
+            ((base, _), Some((_, "pabgb" | "staticinfobody"))) => format!("{base}.pabgb"),
+            (_, Some((_, "paloc"))) => file_of(&target),
+            _ => target,
+        };
+        targets.entry(target).or_default().push(change);
     }
     let missing = Missing::default();
+    let of_items = targets.iter().filter(|(target, _)| whole(target) == ITEMS).flat_map(|(_, of)| of);
+    let items: HashSet<u64> = of_items.flat_map(|change| change.each().filter_map(added)).collect();
     let targets: Vec<(String, Changes)> = targets
         .into_iter()
         .map(|(target, of)| {
             let short = target.rsplit(['/', '\\']).next().unwrap_or(&target).to_owned();
             let name = short.rsplit_once('.').map_or(&*short, |(name, _)| name).to_owned();
-            (short, Changes { of, name, missing: &missing })
+            (short, Changes { of, name, missing: &missing, items: &items })
         })
         .collect();
     // (those that add records first, as the others may name them; and once more, each that had a change made which names
@@ -283,6 +363,14 @@ pub fn make(
     let adds = |changes: &Changes| changes.of.iter().any(|change| change.each().any(|each| added(each).is_some()));
     let (mut next, others): (Vec<usize>, Vec<usize>) = (0..targets.len()).partition(|&at| adds(&targets[at].1));
     next.extend(others);
+    // (and the conditions before all, as any other may name one of those mods add)
+    next.sort_by_key(|&at| targets[at].1.name != CONDITIONS);
+    let conditions: RefCell<HashMap<String, Vec<u8>>> = RefCell::default();
+    let now = |file: &Packed| match conditions.borrow().get(&file.path) {
+        Some(made) => Ok(made.clone()),
+        None => (game.now)(file),
+    };
+    let game = &Game { exe: game.exe, named: game.named, now: &now };
     let mut done: BTreeMap<usize, (usize, Files, Vec<String>)> = BTreeMap::new();
     let (mut exe, mut kinds) = (None, HashMap::new());
     while !next.is_empty() {
@@ -296,7 +384,14 @@ pub fn make(
                 &format!("Editing {}", changes.name),
             )?;
             let (in_need, mut said) = (changes.in_need(), Vec::new());
+            // (made again, it is made of the game's own once more)
+            if changes.name == CONDITIONS {
+                conditions.borrow_mut().clear();
+            }
             let files = table(short, changes, game, (&mut exe, &mut kinds), &mut said, progress)?;
+            if changes.name == CONDITIONS {
+                conditions.borrow_mut().extend(files.iter().cloned());
+            }
             done.insert(at, (in_need, files, said));
         }
         next.extend(done.iter().filter(|(at, (in_need, ..))| targets[**at].1.in_need() > *in_need).map(|(at, _)| *at));
@@ -327,7 +422,7 @@ fn table(
     let (name, end) = short.rsplit_once('.').unwrap_or((short, ""));
     match end {
         "pabgb" | "staticinfobody" => info(name, changes, game, exe, notes, progress),
-        "paloc" => texts(name.rsplit('_').next().unwrap_or_default(), changes, game, kinds, notes),
+        "paloc" => texts(name.strip_prefix(TEXTS).unwrap_or(name), changes, game, kinds, notes),
         "pappt" => {
             let Some(file) = (game.named)(short).first() else {
                 changes.refuse(notes, "the game has no such table");
@@ -346,15 +441,17 @@ fn table(
 /// The game's exe and what is known of its code, read when the first table needs it; None when it can't be.
 type Code = Option<Option<(Exe, run::Known, Vec<(String, u64)>)>>;
 
-/// A data table's two files with the changes.
-fn info(
-    table: &str,
-    changes: &Changes,
-    game: &Game,
-    code: &mut Code,
-    notes: &mut Vec<String>,
-    progress: Progress,
-) -> Result<Files> {
+/// A data table as the mods have it so far: the game's own part, then the DLCs'.
+struct Opened {
+    parts: Vec<Table>,
+    /// What each is called: `iteminfo`, `iteminfo.dlc_01`.
+    named: Vec<String>,
+    /// The paths of its header and body.
+    pairs: Vec<[String; 2]>,
+}
+
+/// Reads the parts of `table`, or says why they can't be.
+fn open(table: &str, game: &Game) -> Result<std::result::Result<Opened, &'static str>> {
     // (the game's own part, then the DLCs'; a DLC that has nothing for it has no body)
     let files = |part| {
         let start = format!("{table}.");
@@ -366,34 +463,60 @@ fn info(
     let (headers, bodies) = (files("header"), files("body"));
     let mut pairs = Vec::new();
     let mut parts: Vec<Table> = Vec::new();
+    let mut named: Vec<String> = Vec::new();
     for body in bodies {
         let of_it = body.path.strip_suffix("body").map(|p| format!("{p}header"));
         let Some(header) = headers.iter().find(|h| Some(&h.path) == of_it.as_ref()) else { continue };
         let part = Table::read(&(game.now)(header)?, &(game.now)(body)?);
-        let Some(part) = part.filter(|part| parts.first().map_or(part.counts(), |first| first.like(part))) else {
-            changes.refuse(notes, "the table isn't laid out as this version of Stroma knows");
-            return Ok(Vec::new());
+        let of = name_of(body).rsplit_once('.').map_or("", |(name, _)| name).to_ascii_lowercase();
+        let own = of_dlc(&of).1.is_none();
+        let fits = |part: &Table| parts.first().map_or(!own || part.counts(), |first| first.like(part));
+        let Some(part) = part.filter(fits) else {
+            return Ok(Err("the table isn't laid out as this version of Stroma knows"));
         };
         parts.push(part);
+        named.push(of);
         pairs.push([header.path.clone(), body.path.clone()]);
     }
     if parts.is_empty() {
-        changes.refuse(notes, "the game has no such table");
-        return Ok(Vec::new());
+        return Ok(Err("the game has no such table"));
     }
+    Ok(Ok(Opened { parts, named, pairs }))
+}
+
+/// A data table's two files with the changes.
+fn info(
+    table: &str,
+    changes: &Changes,
+    game: &Game,
+    code: &mut Code,
+    notes: &mut Vec<String>,
+    progress: Progress,
+) -> Result<Files> {
+    let opened = match open(table, game)? {
+        Ok(opened) => opened,
+        Err(why) => {
+            changes.refuse(notes, why);
+            return Ok(Vec::new());
+        }
+    };
+    let Opened { parts, named: dlcs, pairs } = opened;
     let code = code.get_or_insert_with(|| {
         let exe = Exe::read(game.exe).map_err(|why| notes.push(why.to_string())).ok()?;
         let readers = exe.record_readers();
         Some((exe, run::Known::default(), readers))
     });
-    let reader = code.as_mut().and_then(|(exe, known, readers)| {
-        let reader = reader_of(table, readers, |at| {
-            parts.iter().flat_map(Table::samples).all(|r| run::read(exe, known, at, r).is_ok())
-        })?;
-        Some((exe, known, reader))
+    let unknown = "how the game reads the table isn't known";
+    let Some((exe, known, readers)) = code else {
+        changes.refuse(notes, unknown);
+        return Ok(Vec::new());
+    };
+    let (exe, readers) = (&*exe, &readers[..]);
+    let reader = reader_of(table, readers, |at| {
+        parts.iter().flat_map(Table::samples).all(|r| run::read(exe, known, at, r).is_ok())
     });
-    let Some((exe, known, reader)) = reader else {
-        changes.refuse(notes, "how the game reads the table isn't known");
+    let Some(reader) = reader else {
+        changes.refuse(notes, unknown);
         return Ok(Vec::new());
     };
     // (each thread that reads takes what one before it learned of the exe)
@@ -407,40 +530,25 @@ fn info(
         of_exe().push(known);
         read
     };
+    let known = Conditions { game, exe, readers, open: OnceCell::new() };
+    let condition = |key| known.in_place(key);
     let mut editor = Editor::new(parts, &read);
-    let name = |change: &Value| change["field"].as_str().map(str::to_owned);
-    let are_newer = |by: &Change| by.each().filter_map(name).any(|n| record::are_newer([&*n].into_iter()));
-    let newer: Vec<bool> = changes.of.iter().map(|by| table == "characterinfo" && are_newer(by)).collect();
-    let edit = |editor: &mut Editor, by: &Change, run: &[&Value]| -> Vec<Made> {
-        if !changes.of.iter().zip(&newer).any(|(of, newer)| *newer && std::ptr::eq(*of, by)) {
-            return editor.edit_all(by.from, run);
-        }
-        let named = |change: &Value| {
-            let mut change = change.clone();
-            if let Some(name) = name(&change) {
-                change["field"] = record::newer(&name)?.into();
-            }
-            if let Some(asked) = change["match"].as_object() {
-                let newer = asked.iter().map(|(path, asked)| {
-                    let own = path.starts_with('$') || path == "key" || path == "string_key";
-                    Ok((if own { path.clone() } else { record::newer(path)?.to_owned() }, asked.clone()))
-                });
-                change["match"] = newer.collect::<std::result::Result<serde_json::Map<_, _>, String>>()?.into();
-            }
-            Ok(change)
-        };
-        let named: Vec<std::result::Result<Value, String>> = run.iter().map(|change| named(change)).collect();
-        if named.iter().all(std::result::Result::is_ok) {
-            return editor.edit_all(by.from, &named.iter().flatten().collect::<Vec<_>>());
-        }
-        named.into_iter().map(|change| editor.edit(by.from, &change?)).collect()
-    };
+    editor.conditions = Some(&condition);
+    editor.items = Some(changes.items);
     changes.make_runs(notes, Editor::go_together, |by, run| {
-        let made = edit(&mut editor, by, run);
+        let named = by.table();
+        let only = of_dlc(&named).1.map(|_| dlcs.iter().position(|of| *of == named));
+        let made = match only {
+            Some(None) => vec![Err(format!("the game has no {named} here")); run.len()],
+            only => {
+                editor.only = only.flatten();
+                editor.edit_all(by.from, run)
+            }
+        };
         for (each, why) in run.iter().zip(&made).filter_map(|(each, made)| Some((each, made.as_ref().err()?))) {
             // (the game may have one of that key: then that is what the others name)
             if !added(each).is_some_and(|key| editor.has(key)) {
-                changes.missing.note(by.from, table, each, why);
+                changes.missing.note(by.from, &named, each, why);
             }
         }
         made
@@ -461,6 +569,40 @@ fn info(
     Ok(pairs.into_iter().zip(written).flat_map(|(paths, files)| paths.into_iter().zip(files)).collect())
 }
 
+/// The game's conditions, read when the first is asked for.
+struct Conditions<'c, 'a, 'n> {
+    game: &'c Game<'a, 'n>,
+    exe: &'c Exe,
+    readers: &'c [(String, u64)],
+    /// The table's parts and its reader.
+    open: OnceCell<std::result::Result<(Vec<Table>, u64), String>>,
+}
+
+impl Conditions<'_, '_, '_> {
+    /// The condition `key` as the game has one in place, where before 2.06 it had the number ([`record::Elsewhere`]).
+    fn in_place(&self, key: u64) -> std::result::Result<Vec<u8>, String> {
+        let open = self.open.get_or_init(|| {
+            let opened = open(CONDITIONS, self.game).map_err(|why| why.to_string())??;
+            let reader = reader_of(CONDITIONS, self.readers, |at| {
+                let mut samples = opened.parts.iter().flat_map(Table::samples);
+                samples.all(|record| run::read(self.exe, &mut run::Known::default(), at, record).is_ok())
+            });
+            Ok((opened.parts, reader.ok_or("how the game reads its conditions isn't known")?))
+        });
+        let (parts, reader) = open.as_ref().map_err(Clone::clone)?;
+        let record = parts.iter().rev().find_map(|part| part.record(key));
+        let record = record.ok_or_else(|| format!("the game has no condition {key} any more"))?;
+        let nodes = run::read(self.exe, &mut run::Known::default(), *reader, record)?;
+        let place = record::parts(&nodes);
+        let bytes = &record[record::find("game_condition", &place, record)?.range()];
+        Ok(match bytes {
+            // (one that asks nothing, `CheckNone()`, is none there, as DMM has it)
+            [0] | [1, 3, 2, 0, ..] => vec![0],
+            _ => [&[1], bytes].concat(),
+        })
+    }
+}
+
 /// The reader of `table`: the one for a class named like it, else the only one that `reads` its records.
 fn reader_of(table: &str, readers: &[(String, u64)], mut reads: impl FnMut(u64) -> bool) -> Option<u64> {
     // (this one is named like none)
@@ -478,7 +620,7 @@ fn reader_of(table: &str, readers: &[(String, u64)], mut reads: impl FnMut(u64) 
 }
 
 /// A file of texts, as it is in the game and read.
-type Opened<'f> = (&'f Packed, Vec<u8>, Vec<texts::Text>);
+type OpenTexts<'f> = (&'f Packed, Vec<u8>, Vec<texts::Text>);
 
 /// The text files of a language with the changes. `kinds`: which files have which kind of text, the game's own first, then
 /// the DLCs'.
@@ -501,7 +643,7 @@ fn texts(
         }
     }
     // (by kind, the files open: as they were, and their texts)
-    let mut open: BTreeMap<u64, Vec<Opened>> = BTreeMap::new();
+    let mut open: BTreeMap<u64, Vec<OpenTexts>> = BTreeMap::new();
     let mut failed = None;
     changes.make(notes, |_, change| {
         let op = change["op"].as_str().unwrap_or("set");
@@ -550,7 +692,7 @@ fn texts(
 fn prefabs(table: &[u8], changes: &Changes, notes: &mut Vec<String>) -> Option<Vec<u8>> {
     let mut entries = Vec::new();
     changes.make(notes, |_, change| {
-        if change["op"] != "list_append" || change["field"] != "primary" {
+        if !["list_append", "list_union"].iter().any(|op| change["op"] == **op) || change["field"] != "primary" {
             return Err("it isn't a list_append to primary".into());
         }
         let new = change.get("new").or_else(|| change.get("value")).ok_or("it has no entry")?;
@@ -580,7 +722,7 @@ mod tests {
         let change =
             |from| Change { order: 0, from, file: "a.json", target: "shops".into(), json: Rc::new(json.clone()) };
         let (one, two, missing) = (change("One"), change("Two"), Missing::default());
-        let changes = Changes { of: vec![&one, &two], name: "shops".into(), missing: &missing };
+        let changes = Changes { of: vec![&one, &two], name: "shops".into(), missing: &missing, items: &HashSet::new() };
         let clone = |key: u64| serde_json::json!({"op": "clone_record", "new_key": key});
         missing.note("One", "items", &clone(7), "why");
         assert_eq!(changes.in_need(), 0, "an amount");
@@ -601,6 +743,16 @@ mod tests {
     }
 
     #[test]
+    fn the_texts_of_a_language_are_one_however_named() {
+        for named in
+            ["localizationstring_spa-es.paloc", "gamedata/stringtable/binary__/spa-es/item.paloc", "SPA-ES\\Item.paloc"]
+        {
+            assert_eq!(whole(named), "localizationstring_spa-es.paloc", "{named}");
+        }
+        assert_eq!(whole("gamedata/binarystaticinfo__/bin/iteminfo.dlc_01.staticinfobody"), "iteminfo");
+    }
+
+    #[test]
     fn a_record_added_in_another_way_isnt_missing() {
         let clone = |source: u64| serde_json::json!({"op": "clone_record", "source_key": source, "new_key": 5000});
         let json = serde_json::json!({"targets": [{"file": "items", "intents": [
@@ -608,7 +760,7 @@ mod tests {
             {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
         let change = Change { order: 0, from: "One", file: "a.json", target: "items".into(), json: Rc::new(json) };
         let missing = Missing::default();
-        let changes = Changes { of: vec![&change], name: "items".into(), missing: &missing };
+        let changes = Changes { of: vec![&change], name: "items".into(), missing: &missing, items: &HashSet::new() };
         for _again in 0..2 {
             let (mut notes, mut made) = (Vec::new(), Vec::new());
             changes.make(&mut notes, |by, each| {
@@ -686,9 +838,9 @@ mod tests {
             let table = Table::read(&read(&body.with_extension("staticinfoheader")), &read(&body)).expect(name);
             let reads = |at| table.samples().all(|r| run::read(&exe, &mut known, at, r).is_ok());
             let reader = reader_of(name.split('.').next().unwrap(), &readers, reads).expect(name);
-            let bad = table.all().filter(|(_, record)| run::read(&exe, &mut known, reader, record).is_err());
-            let failed: Vec<_> = bad.map(|(record, _)| String::from_utf8_lossy(record).into_owned()).collect();
-            println!("{name}: {} records, {} not read", table.all().count(), failed.len());
+            let bad = table.each().filter(|(.., record)| run::read(&exe, &mut known, reader, record).is_err());
+            let failed: Vec<_> = bad.map(|(_, record, _)| String::from_utf8_lossy(record).into_owned()).collect();
+            println!("{name}: {} records, {} not read", table.each().count(), failed.len());
             wrong.extend(failed);
         }
         assert!(wrong.is_empty(), "{wrong:?}");

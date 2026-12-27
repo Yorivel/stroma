@@ -25,7 +25,7 @@ use crate::make::{self, Does, Places, Target};
 use crate::merge::{keys, Key};
 use crate::packs::Packed;
 use crate::partial;
-use crate::tables::{info, record, Change};
+use crate::tables::{self, info, record, Change};
 use crate::xml::{plain, Doc, Id, TOP};
 
 /// The longest value that is shown whole.
@@ -51,13 +51,13 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     let packs = game.join(crate::packs::GROUPS);
     let places =
         if packs.is_file() { Places::find(game, &given, &changes, &|_, _| Ok(())) } else { Ok(Places::default()) };
-    let places = match places {
-        Ok(places) => places,
+    let targets = places.and_then(|places| Ok((make::targets(given, &places, &mut Making::default())?, places)));
+    let (targets, places) = match targets {
+        Ok(found) => found,
         Err(why) => {
             return Clashes { found: tables, unread: vec![why.to_string()] };
         }
     };
-    let targets = make::targets(given, &places, &mut Making::default());
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut before = known.take().unwrap_or_default();
     let mut now = HashMap::new();
@@ -169,10 +169,9 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
     let base = game.as_ref().or(copies.last()).and_then(|base| Some((base, doc(key, base)?)));
     let mut tried = Tried { key, target, own, made: HashMap::new() };
     for (at, file) in target.files.iter().enumerate() {
-        let (Some((bytes, base)), Does::Merge | Does::Patch) = (&base, &file.2) else { continue };
-        let change = make::read(&file.0.source)?;
+        let (Some((bytes, base)), Does::Merge | Does::Patch | Does::Fields(..)) = (&base, &file.2) else { continue };
         // (one that fits nothing is told when the game starts)
-        let alone = make::changed_text(key, bytes, &change, matches!(file.2, Does::Patch), &mut Vec::new());
+        let alone = make::changed_text(key, bytes, file.0, &file.2, &mut Vec::new())?;
         let Some(alone) = alone.ok().and_then(|text| doc(key, &text)) else { continue };
         if refused.contains(&at) {
             let earlier = target.files[..at].iter().rev().filter(|f| !matches!(f.2, Does::Replace));
@@ -557,20 +556,20 @@ fn shown(at: &[Key], what: &What, all: bool) -> String {
 /// The byte patches that don't fit any more after another mod's. `start`: what they are made in.
 fn of_patches(target: &Target, start: Option<&[u8]>, whole: Option<&File>) -> Vec<Clash> {
     let patches = target.files.iter().filter_map(|f| match &f.2 {
-        Does::Bytes(json, name) => Some((f, partial::hunks(json, name).0, json["autorelocate_disable"] == true)),
+        Does::Bytes(patches) => Some((f, &**patches)),
         _ => None,
     });
-    let patches: Vec<(&File, Vec<partial::Hunk>, bool)> = patches.collect();
+    let patches: Vec<(&File, &partial::Patches)> = patches.collect();
     let Some(start) = start else { return Vec::new() };
     let copy = whole.and_then(|w| make::read(&w.0.source).ok());
     let mut now = copy.unwrap_or_else(|| start.to_vec());
     let mut found = Vec::new();
-    for (at, (file, hunks, fixed)) in patches.iter().enumerate() {
-        let alone = partial::patch(&mut start.to_vec(), hunks, *fixed);
-        for lost in partial::patch(&mut now, hunks, *fixed).into_iter().filter(|lost| !alone.contains(lost)) {
-            let hunk = &hunks[lost];
+    for (at, (file, own)) in patches.iter().enumerate() {
+        let alone = partial::patch(&mut start.to_vec(), own);
+        for lost in partial::patch(&mut now, own).into_iter().filter(|lost| !alone.contains(lost)) {
+            let hunk = &own.hunks[lost];
             let before = patches[..at].iter().rev().filter(|(other, ..)| other.0.order != file.0.order);
-            let over = before.clone().find(|(_, others, _)| others.iter().any(|other| other.meets(hunk)));
+            let over = before.clone().find(|(_, others)| others.hunks.iter().any(|other| other.meets(hunk)));
             let of_whole = whole.filter(|w| w.0.order != file.0.order);
             let Some(winner) = over.map(|o| o.0).or(of_whole).or_else(|| before.clone().next().map(|b| b.0)) else {
                 continue;
@@ -625,13 +624,9 @@ fn asked(of: &Value) -> String {
 
 /// The clashes among the changes to the game's tables.
 fn of_tables(changes: &[Change]) -> Vec<Clash> {
-    let short = |by: &Change| by.target.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     let mut tables: BTreeMap<String, Vec<&Change>> = BTreeMap::new();
     for by in changes {
-        let short = short(by);
-        let texts = make::extension(&short) == "paloc";
-        let table = if texts { &short } else { short.rsplit_once('.').map_or(&*short, |(table, _)| table) };
-        tables.entry(table.to_owned()).or_default().push(by);
+        tables.entry(tables::whole(&by.target)).or_default().push(by);
     }
     let mut found = Vec::new();
     for (table, changes) in &tables {
@@ -657,8 +652,6 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
     let mut records: BTreeMap<String, Vec<Told>> = BTreeMap::new();
     let mut added: HashMap<u64, (&Change, [&Value; 5])> = HashMap::new();
     for by in changes {
-        let fields = by.each().filter_map(|change| change["field"].as_str());
-        let newer = table == "characterinfo" && record::are_newer(fields);
         for change in by.each() {
             let op = change["op"].as_str().unwrap_or("set");
             if matches!(op, "clone_record" | "new_record") && !texts {
@@ -689,10 +682,8 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
                 }
             };
             let field = change["field"].as_str().filter(|_| !texts).unwrap_or_default();
-            // (one whose field isn't known isn't made)
-            let Ok(path) = (if newer { record::newer(field) } else { Ok(field) }) else { continue };
             let value = ["new", "value", "factor"].iter().find_map(|name| change.get(*name)).unwrap_or(&Value::Null);
-            let path = record::path_in(table, path);
+            let path = record::path_in(table, field);
             records.entry(id).or_default().push(Told { by, op, entry, record, field, path, value });
         }
     }
@@ -844,13 +835,21 @@ mod tests {
         let expected = [1, 2].map(|c| format!("0<1 records with category = {c}: max_count 6/5"));
         assert_eq!(table(&[(0, &one), (1, &other)]), expected);
 
-        // (fields under DMM's own names, and those of its newer builder)
+        let in_dlc = |order, target: &str, new| {
+            let json =
+                serde_json::json!({"targets": [{"file": target, "intents": [{"key": 5, "field": "a", "new": new}]}]});
+            Change { order, from: "", file: "a.json", target: target.into(), json: std::rc::Rc::new(json) }
+        };
+        let both = [in_dlc(0, "iteminfo.pabgb", 1), in_dlc(1, "iteminfo.dlc_01.pabgb", 2)];
+        assert_eq!(of_tables(&both).len(), 1, "the DLC's copy of a record is the one the game takes");
+
+        // (fields under DMM's own names)
         let set = |field: &str, new: u8| format!(r#"{{"key":1,"field":"{field}","new":{new}}}"#);
         let characters = |one: &str, other: &str| table_of("characterinfo.pabgb", &[(0, one), (1, other)]);
         assert_eq!(characters(&set("f36", 1), &set("gender", 2)), ["0<1 1: f36 2/1"]);
-        let newer = [set("appearance_name", 1), set("skeleton_name", 1)].join(",");
-        assert_eq!(characters(&newer, &set("skeleton_name", 2)), [""; 0], "it means another field");
-        assert_eq!(characters(&newer, &set("character_game_play_data_name", 2)), ["0<1 1: skeleton_name 2/1"]);
+        assert_eq!(characters(&set("appearance_name", 1), &set("lookup_22", 2)), [""; 0], "it means another field");
+        let own = set("upper_action_chart_package_group_name", 2);
+        assert_eq!(characters(&set("appearance_name", 1), &own), ["0<1 1: appearance_name 2/1"]);
         let shop = |field: &str, new| {
             table_of("storeinfo.pabgb", &[(0, &set(field, new)), (1, &set("stock_data_list[0].min_price_percent", 9))])
         };
