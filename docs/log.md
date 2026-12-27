@@ -9,10 +9,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   games that run through Vulkan (#106, closed).
   TESTED before publishing: the genuine 0.59.0 updated to the real files on test data, nothing lost or changed; The Witcher 30 s with all mods, no overlay in it; Crimson Desert 60 s up
   to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
-- The audit #77 and #79 are done, not released yet (entries below).
+- The audit #77 and #79 are done, not released yet (entries below). **Before a release:** the run of #79 in the game once more, after the review's repairs.
 - **Next:** #107 (several mods with whole copies of one table) once the user says yes to the plan in it, and the conditions the game removed once they decide on the list.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
-- **Download history (#108):** the user's idea, kept for later: not to be worked on yet.
+- **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
 - **Conditions the game removed (#98), waits for the user:** worked out from the game's table of 6 November against today's. Real mods use about 50 of the 2,747 that are gone. 970 of 976
   simple conditions both versions have translate byte for byte (in the other 6 the game changed the content). Open: whether a short list of what those numbers meant may be in this repo.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
@@ -25,7 +25,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 ## 2026-12-27, script mods find their own folder (#79)
 
 - A mod whose `.asi` names a folder with its pack group's number gets one among the made files (`plugins/crimson-desert/src/by_group.rs`): its packed files as copies, which are also what the
-  game is given, the folders beside its plugin as links. Every other mod is as before.
+  game is given, the folders beside its plugin as copies too. Every other mod is as before.
+- The review found seven more points, all repaired: links to the mod's own files that a script could have written into, a drive without hard links, a scene of another length, files Stroma
+  changes for the game, the closest of several named folders, memory with large mods; and old DLLs cleared while a Steam library's drive is away. Tested by the suites; the run in the game
+  below was before these and has to be repeated.
 - TESTED in the running game (75 s, hidden desktop, a test profile with Loading Screen Character Idle on): the mod found its folder and its 76 variants, put other scenes in up to 13 times, and
   what the game is given was the same each time; the mod's own files didn't change. Not seen: a loading scene on the screen, as no save was loaded.
 
