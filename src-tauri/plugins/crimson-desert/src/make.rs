@@ -28,6 +28,7 @@ use stroma_game_api::order::arrange;
 use stroma_game_api::{io, mod_of, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::by_group;
+use crate::packages;
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
@@ -72,7 +73,7 @@ impl Target<'_> {
     /// What is done for it, in words for the user: what takes a moment by its name.
     fn doing(&self) -> String {
         let whole = self.files.iter().filter(|f| matches!(f.2, Does::Replace)).count();
-        if is_xml(&self.path) && whole > 1 || self.files.iter().any(|f| matches!(f.2, Does::Merge)) {
+        if merges(&self.path) && whole > 1 || self.files.iter().any(|f| matches!(f.2, Does::Merge)) {
             format!("Merging {}", self.path)
         } else if whole < self.files.len() {
             format!("Patching {}", self.path)
@@ -82,14 +83,14 @@ impl Target<'_> {
     }
 
     /// Puts the mods' files in the order of the mod list, and whole ones, where the last is the game's, in that of the
-    /// user's rules: as they stand among one path's, or as their mods do among those of different paths. (`key`: its path; an
-    /// XML file is merged from all of them.)
+    /// user's rules: as they stand among one path's, or as their mods do among those of different paths. (`key`: its path; one
+    /// that [`merges`] is made from all of them.)
     pub fn arrange(&mut self, key: &str) {
         let mut files: Vec<_> = self.files.drain(..).enumerate().collect();
         files.sort_by_key(|(_, f)| f.0.order);
         let order = arrange(files.len(), |a, b| {
             let ((a_at, a), (b_at, b)) = (&files[a], &files[b]);
-            let whole = matches!((&a.2, &b.2), (Does::Replace, Does::Replace)) && !is_xml(key);
+            let whole = matches!((&a.2, &b.2), (Does::Replace, Does::Replace)) && !merges(key);
             let turned = a.0.order < b.0.order && a_at > b_at;
             whole && if a.1 == b.1 { turned } else { a.0.over.contains(&b.0.order) }
         });
@@ -444,7 +445,7 @@ pub(crate) fn shares(path: &str) -> bool {
     match place::of(path) {
         Place::GameFolder => false,
         Place::Document => true,
-        Place::Packed => is_xml(path) || tables::merges(path),
+        Place::Packed => merges(path) || tables::merges(path),
         Place::Unready => ["merge", "patch", "json"].contains(&extension(path).as_str()),
     }
 }
@@ -541,6 +542,19 @@ pub(crate) fn extension(path: &str) -> String {
 /// Whether it is XML by its name (`.xml`, `.pac_xml`, `.app_xml` ...).
 pub(crate) fn is_xml(path: &str) -> bool {
     extension(path).ends_with("xml")
+}
+
+/// Whether mods' whole copies of it are merged as documents ([`merging`]).
+pub(crate) fn merges(path: &str) -> bool {
+    is_xml(path) || packages::is_list(path)
+}
+
+/// A copy of a file that [`merges`], as a document; what is wrong with it when it can't be read.
+pub(crate) fn merging(path: &str, bytes: &[u8]) -> std::result::Result<Doc, String> {
+    if is_xml(path) {
+        return Doc::parse(bytes).map_err(|why| format!("one isn't XML: {why}"));
+    }
+    packages::read(bytes).ok_or_else(|| "one isn't laid out as this version of Stroma knows".into())
 }
 
 /// Whether it is one of the interface's pages by its name.
@@ -679,8 +693,8 @@ pub(crate) fn content(
         .rev()
         .find(|f| matches!(f.2, Does::Replace))
         .is_some_and(|f| !f.1.eq_ignore_ascii_case(key));
-    let merges = is_xml(key) && whole.len() > 1;
-    if !merges && changes().next().is_none() {
+    let merged = merges(key) && whole.len() > 1;
+    if !merged && changes().next().is_none() {
         // (one mod's file, or the last one's)
         let Some(winner) = whole.last() else { return Ok(None) };
         let made = if extension(key) == "dds" && made_by_gimp(&winner.source)? {
@@ -695,7 +709,7 @@ pub(crate) fn content(
     }
     let mut from_game = moved;
     let mut note = |from: &str, file: &str, what: &str| notes.push(format!("{from}: {}: {what}", name_of(file)));
-    let mut bytes = if merges {
+    let mut bytes = if merged {
         let copies = whole.iter().map(|c| read(&c.source)).collect::<Result<Vec<_>>>()?;
         let winner = copies.last().cloned().unwrap_or_default();
         if copies.iter().all(|c| *c == winner) {
@@ -704,15 +718,22 @@ pub(crate) fn content(
             let game = own.map(Packed::read).transpose()?;
             from_game |= game.is_some();
             let docs: std::result::Result<Vec<Doc>, String> =
-                game.iter().chain(&copies).map(|c| Doc::parse(c)).collect();
-            match docs {
-                Ok(docs) => crate::merge::merge(&docs[0], &docs[1..]).write().into_bytes(),
+                game.iter().chain(&copies).map(|copy| merging(key, copy)).collect();
+            let all = docs.and_then(|docs| {
+                let all = crate::merge::merge(&docs[0], &docs[1..]);
+                if is_xml(key) {
+                    return Ok(all.write().into_bytes());
+                }
+                packages::write(&all).ok_or_else(|| "together they are more than it can hold".into())
+            });
+            match all {
+                Ok(all) => all,
                 Err(why) => {
                     let from = whole.last().map_or("", |c| c.from);
                     note(
                         from,
                         key,
-                        &format!("other mods' changes to it are left out, as a copy of it isn't XML ({why})"),
+                        &format!("other mods' changes to it are left out, as the copies can't be merged ({why})"),
                     );
                     winner
                 }
@@ -1295,6 +1316,36 @@ mod tests {
         std::fs::remove_dir_all(mods.game().join("dlc")).unwrap();
         mods.file(0, "One.json", format!(r#"{{"requires_dlc":false,{change}}}"#));
         assert_eq!(mods.make().unwrap().made.len(), 1);
+    }
+
+    #[test]
+    fn lists_of_action_packages_come_together() {
+        use crate::packages::tests::list;
+        let path = r"actionchart\bin__\description\characteractionpackagedescription.paacdesc";
+        let mut mods = Mods::new();
+        let game = list(&[("Kliff", "kliff", &["sword", "bow"]), ("Oongka", "oongka", &[])]);
+        crate::packs::tests::group(&mods.game().join("0000"), &[(&path.replace('\\', "/"), &game, 2)]);
+        let one =
+            [("Kliff", "kliff", &["sword", "bow", "axe"][..]), ("Mine", "mine", &["fist"]), ("Oongka", "one", &[])];
+        mods.file(0, path, list(&one));
+        mods.file(
+            1,
+            path,
+            list(&[("Kliff", "kliff", &["bow", "pistol"]), ("Oongka", "two", &[]), ("Yours", "yours", &[])]),
+        );
+        let making = mods.make().unwrap();
+        let expected = [
+            ("Kliff", "kliff", &["bow", "pistol", "axe"][..]),
+            ("Mine", "mine", &["fist"]),
+            ("Oongka", "two", &[]),
+            ("Yours", "yours", &[]),
+        ];
+        let shown = |bytes: &[u8]| packages::read(bytes).unwrap().write();
+        assert_eq!(shown(bytes(&making.made[0])), shown(&list(&expected)), "{:?}", making.notes);
+
+        mods.file(0, path, "another game's");
+        let making = mods.make().unwrap();
+        assert!(making.notes[0].contains("can't be merged (one isn't laid out"), "{:?}", making.notes);
     }
 
     #[test]

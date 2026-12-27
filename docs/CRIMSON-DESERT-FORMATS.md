@@ -51,7 +51,7 @@ With a new DMM version, go through its release notes and add what is new.
 | A look patch that misses part of its target is left out whole (4.5.0)                                                   | Same: left out whole, the start says why. In other files both make what fits                                                                                                                                                                 |
 | Lists merged from two mods declare their real number of entries (3.1.1)                                                 | Same for whole copies. Stroma does more: the number is right after a `.merge`, a `.patch` and a field JSON too, where DMM leaves the old one                                                                                                 |
 | Palettes with more than 255 colours (4.5.0)                                                                             | Same                                                                                                                                                                                                                                         |
-| Action package lists of two mods (5.2.3)                                                                                | Open                                                                                                                                                                                                                                         |
+| Action package lists of two mods (5.2.3)                                                                                | Same, and more: DMM takes each package from the later mod as a whole, Stroma also brings together what two mods put beside the same one (a file of actions for a weapon). The packages stay in the order of their names, as in the game      |
 
 ## What a mod says about itself
 
@@ -115,6 +115,7 @@ mod uses a form is no reason to stop.
 - Shops (`tables/shops.rs`: what the game keeps to in all of its shops, kept in changed ones; probes `s0.py`, `s1.py`, `s2.py`, `sres.py`).
 - XML by parts, counts of lists (`Doc::recount`), look patches, typed changes (probes `x1.py`, `xres.py`; `counts.py` finds what counts entries). DMM's copy of the game got the archives
   with most looks and sockets for it: what lies elsewhere DMM takes for missing.
+- Action package lists (`packages.rs`; probes `pkg.py`, `p2.py`): the layout is from the game's own file beside its XML version.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work

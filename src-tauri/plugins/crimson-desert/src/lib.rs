@@ -17,6 +17,7 @@ pub mod dmm;
 pub mod exe;
 pub mod make;
 mod merge;
+mod packages;
 pub mod packs;
 mod pages;
 mod partial;

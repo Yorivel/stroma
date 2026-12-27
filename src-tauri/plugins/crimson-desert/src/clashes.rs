@@ -257,7 +257,7 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
     };
     let others = || whole.split_last().into_iter().flat_map(|(winner, all)| all.iter().map(move |f| (*f, *winner)));
     let others = || others().filter(|(loser, winner)| loser.0.order != winner.0.order);
-    if !make::is_xml(key) {
+    if !make::merges(key) {
         found.extend(others().map(|(loser, winner)| as_a_whole(loser, winner)));
         if whole.len() == target.files.len() {
             return Ok(found);
@@ -266,13 +266,13 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
     let Some((last, refused)) = made(key, target, own)? else { return Ok(found) };
     let game = own.map(Packed::read).transpose()?;
     // (of whole style sheets only the last is in the game)
-    let used = if make::is_xml(key) { &whole[..] } else { &whole[whole.len().saturating_sub(1)..] };
+    let used = if make::merges(key) { &whole[..] } else { &whole[whole.len().saturating_sub(1)..] };
     let copies = used.iter().map(|f| make::read(&f.0.source)).collect::<Result<Vec<_>>>()?;
     found.extend(of_patches(target, game.as_deref().or(copies.last().map(Vec::as_slice)), whole.last().copied()));
     let game_doc = game.as_deref().and_then(|bytes| doc(key, bytes));
     let mut docs: Vec<Option<Doc>> = copies.iter().map(|c| doc(key, c)).collect();
-    if make::is_xml(key) && (docs.iter().any(Option::is_none) || game.is_some() && game_doc.is_none()) {
-        // (one that isn't XML can't be merged: the last one's copy is used whole)
+    if make::merges(key) && (docs.iter().any(Option::is_none) || game.is_some() && game_doc.is_none()) {
+        // (one that can't be read can't be merged: the last one's copy is used whole)
         let unlike = whole.iter().zip(&copies).filter(|(_, copy)| Some(*copy) != copies.last());
         let unlike = unlike.filter_map(|(loser, _)| Some((loser, whole.last()?)));
         let unlike = unlike.filter(|(loser, winner)| loser.0.order != winner.0.order);
@@ -283,7 +283,7 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
     let empty = Doc::default();
     let mut steps = Vec::new();
     for (file, copy) in used.iter().zip(docs) {
-        if let Some(copy) = copy.filter(|_| make::is_xml(key) || game_doc.is_some()) {
+        if let Some(copy) = copy.filter(|_| make::merges(key) || game_doc.is_some()) {
             steps.push(Step::new(file, game_doc.as_ref().unwrap_or(&empty), copy));
         }
     }
@@ -373,10 +373,10 @@ fn clash(
     Clash { file: file.to_owned(), at, gets, instead, lost, won, settled }
 }
 
-/// The packed file `key` as a document: XML, a style sheet's rules or a page's elements. None for others.
+/// The packed file `key` as a document: XML, the action packages, a style sheet's rules or a page's elements. None for others.
 fn doc(key: &str, bytes: &[u8]) -> Option<Doc> {
-    if make::is_xml(key) {
-        Doc::parse(bytes).ok()
+    if make::merges(key) {
+        make::merging(key, bytes).ok()
     } else if make::extension(key) == "css" {
         let text = bytes.strip_prefix(make::BOM).unwrap_or(bytes);
         Some(partial::css_doc(&String::from_utf8_lossy(text)))
