@@ -10,12 +10,13 @@
    * page's picture fades in (0.3 s) over the placeholder, and the line names the page, the file, its endorsements and
    * a newer version when there is one.
    */
+  import { pictured } from '#lib/adult.ts';
   import { choiceKeys } from '#lib/keys.ts';
   import { partNote, ticked } from '#lib/modules.ts';
   import Dialog from '#lib/components/Dialog.svelte';
   import PackageMeta from '#lib/components/PackageMeta.svelte';
   import PackagePicture from '#lib/components/PackagePicture.svelte';
-  import type { Choice, NexusFound, Part, PartsView } from '#lib/types.ts';
+  import type { AdultContent, Choice, NexusFound, Part, PartsView } from '#lib/types.ts';
 
   let {
     title,
@@ -25,6 +26,7 @@
     parts,
     verb,
     nexus,
+    adult,
     onlink,
     onanswer,
   }: {
@@ -37,6 +39,8 @@
     verb: 'Install' | 'Save';
     /** The Nexus Mods lookup: under way, its answer (null: nothing found), or none asked (choosing again). */
     nexus?: 'busy' | NexusFound | null;
+    /** What the account shows of adult content. */
+    adult: AdultContent;
     /** Opens a link in the browser (the Nexus page). */
     onlink: (url: string) => void;
     /** The choice (Install / Save), or null (Cancel, Escape, the close button). */
@@ -71,7 +75,7 @@
         }`,
   );
 
-  const found = $derived(nexus && nexus !== 'busy' ? nexus : null);
+  const found = $derived(nexus && nexus !== 'busy' ? pictured(nexus, adult) : null);
   const page = $derived(found?.gameDomain ? `https://www.nexusmods.com/${found.gameDomain}/mods/${found.modId}` : '');
   const newer = $derived(
     found?.latestVersion && found.fileVersion && found.latestVersion !== found.fileVersion ? found.latestVersion : null,

@@ -15,6 +15,7 @@ import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
 import type {
+  AdultContent,
   Arriving,
   Download,
   DownloadArchive,
@@ -31,6 +32,7 @@ import type {
   NexusPage,
   TrackedMod,
 } from '#lib/types.ts';
+import { pictured } from '#lib/adult.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Installed, Installing, InstallSubject } from './installing.svelte';
 import { placeBefore, type NeededMods } from './needed';
@@ -54,6 +56,8 @@ export interface DownloadsHost extends Workbench {
   pagesRead(game: string, changed: boolean): void;
   /** The account is Premium: files download from here (a free one gets them on their page). */
   readonly premium: boolean;
+  /** What the account shows of adult content. */
+  readonly adult: AdultContent;
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
   readonly installing: Installing;
@@ -192,7 +196,15 @@ export class Downloads {
   // Its parts, each followed by itself: files that came, or didn't, leave what shows the pages alone.
   view = $derived(this.#open.view);
   read = $derived(this.#open.read);
-  pages = $derived(this.#open.pages);
+  #pages = $derived(this.#open.pages);
+  /** The pages as they show: adult ones without pictures the account doesn't show. */
+  pages = $derived.by(() => {
+    const { adult } = this.#host;
+    return Object.fromEntries(Object.entries(this.#pages).map(([id, page]) => [id, pictured(page, adult)])) as Record<
+      number,
+      NexusPage
+    >;
+  });
   files = $derived(this.#open.files);
   #filesFailed = $derived(this.#open.filesFailed);
   descriptions = $derived(this.#open.descriptions);

@@ -854,7 +854,10 @@ fn write_object(
         };
         fits.dedup();
         match fits[..] {
-            [value] => bytes.extend(write(value, part.inside(), record, part.field.as_ref(), like)?),
+            [value] => {
+                let name = given.iter().find(|g| std::ptr::eq(g.2, value)).map_or("", |g| g.1);
+                bytes.extend(write(&for_place(name, value), part.inside(), record, part.field.as_ref(), like)?);
+            }
             [] if what.is_empty() => bytes.extend(&record[part.start..part.end]),
             [] if of_class(UNSAID, class).contains(&&*plain(what)) => bytes.extend(vec![0; part.len()]),
             [] => return Err(format!("{named} lacks {what}")),
@@ -882,8 +885,8 @@ fn write_group(
     record: &[u8],
     like: Like,
 ) -> Result<Vec<u8>, Why> {
-    if let Some((.., value)) = given.iter().find(|g| g.0 == name) {
-        return write(value, part.inside(), record, part.field.as_ref(), like);
+    if let Some((_, own, value)) = given.iter().find(|g| g.0 == name) {
+        return write(&for_place(own, value), part.inside(), record, part.field.as_ref(), like);
     }
     let within = |sign: char| given.iter().any(|g| g.0.strip_prefix(name).is_some_and(|rest| rest.starts_with(sign)));
     let (numbered, grouped) = (within('['), within('.'));
@@ -1530,6 +1533,17 @@ pub(crate) mod tests {
         assert_eq!(find("use_dye_grime_4", &shape, &record).unwrap().range(), 7..8);
         given.as_object_mut().unwrap().remove("use_dye_grime_4");
         assert!(put(&given).is_err(), "each is given");
+    }
+
+    #[test]
+    fn whole_numbers_of_a_place_are_written_as_decimals() {
+        let mut at = 0;
+        let place = call("MissionUIDesc._pivotPosition", (0..3).map(|_| one("", &mut at, 4)).collect());
+        let nodes = vec![place, one("MissionUIDesc._uiType", &mut at, 1)];
+        let (shape, record) = (parts(&nodes), vec![0; at]);
+        let made = write(&json!({"vec3": [120, 5, -40], "flag_a": 3}), &shape, &record, None, &Alone).unwrap();
+        let want: Vec<u8> = [120f32, 5.0, -40.0].iter().flat_map(|n| n.to_le_bytes()).chain([3]).collect();
+        assert_eq!(made, want);
     }
 
     #[test]

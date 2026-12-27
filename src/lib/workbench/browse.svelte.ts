@@ -6,6 +6,7 @@
  * mods, updates, tracking and endorsing come from the Downloads area, so the tab, the Downloads view and the mod list
  * always agree.
  */
+import { pictured } from '#lib/adult.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { byName } from '#lib/format.ts';
 import { PAGE_SIZE, PAGE_SIZES } from '#lib/pages.ts';
@@ -458,8 +459,7 @@ export class NexusBrowse {
 
   /** A card's picture: none for an adult mod whose pictures the account doesn't show. */
   picture(card: NexusCard): string | null {
-    const { shown, blurred } = this.#host.adult;
-    return card.adult && (!shown || blurred) ? null : card.thumbnailUrl;
+    return pictured(card, this.#host.adult).thumbnailUrl;
   }
 
   /** A card as the Downloads area's row: its page in the right card, its menu. */

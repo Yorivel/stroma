@@ -103,7 +103,10 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let (given, changes) = given(files, &mut making)?;
     let places =
         Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
-    let mut targets = targets(given, &places, &mut making)?;
+    let mut targets = targets(given, &places, &mut making);
+    if let Some(why) = place_patches(&mut targets, &places, &game.join(packs::GROUPS)).into_iter().next() {
+        return Err(why);
+    }
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
@@ -132,11 +135,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
 }
 
 /// The packed files that `given` are for, by path, lower case; the files the game has no place for go into `making`.
-pub(crate) fn targets<'a>(
-    given: Vec<Given<'a>>,
-    places: &Places,
-    making: &mut Making,
-) -> Result<BTreeMap<String, Target<'a>>> {
+pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut Making) -> BTreeMap<String, Target<'a>> {
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -149,13 +148,27 @@ pub(crate) fn targets<'a>(
         entry.files.push((copy, path, does));
     }
     making.unready.dedup();
-    place_patches(&mut targets, places)?;
-    Ok(targets)
+    targets
 }
 
 /// Puts the byte patches of the game's tables where they belong ([`tables::placed`]). (Those of a mod's own copy of one
-/// are for that.)
-fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Places) -> Result<()> {
+/// are for that.) `packs`: the file that says what the game's packs are.
+///
+/// # Errors
+/// The tables that couldn't be read: their patches stay as they are.
+pub(crate) fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Places, packs: &Path) -> Vec<Error> {
+    /// The patches of a mod's file for a table, by both: where they belong, as long as neither changes.
+    type Placed = HashMap<(String, PathBuf), ([Option<(SystemTime, u64)>; 2], Vec<(String, Patches)>)>;
+    // (every change in the mod list asks, and a table takes a moment to read)
+    static PLACED: Mutex<Option<Placed>> = Mutex::new(None);
+    let mut kept = PLACED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut before, mut now) = (kept.take().unwrap_or_default(), Placed::new());
+    let (mut seen, mut unread) = (tables::Seen::default(), Vec::new());
+    let written = |path: &Path| {
+        let of = std::fs::metadata(path).ok()?;
+        Some((of.modified().ok()?, of.len()))
+    };
+    let game_is = written(packs);
     let is_whole = |target: &Target| target.files.iter().any(|f| matches!(f.2, Does::Replace));
     let named = |name: &str| places.0.get(name).map_or(&[][..], Vec::as_slice);
     let game = tables::Game { exe: Path::new(""), named: &named, now: &|file| file.read() };
@@ -163,8 +176,18 @@ fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Places) -> Res
     for (key, target) in targets.iter_mut().filter(|(_, target)| !is_whole(target)) {
         for (copy, path, does) in &mut target.files {
             let Does::Bytes(patches) = does else { continue };
+            let (id, stamp) = ((key.clone(), copy.source.clone()), [written(&copy.source), game_is]);
+            let known = before.remove(&id).filter(|(was, _)| *was == stamp && !stamp.contains(&None));
+            let found = match known.map_or_else(|| tables::placed(key, patches, &game, &mut seen), |(_, of)| Ok(of)) {
+                Ok(found) => found,
+                Err(why) => {
+                    unread.push(why);
+                    continue;
+                }
+            };
+            now.insert(id, (stamp, found.clone()));
             let mut here = None;
-            for (body, of_it) in tables::placed(key, patches, &game)? {
+            for (body, of_it) in found {
                 if body.eq_ignore_ascii_case(key) {
                     here = Some(of_it);
                 } else {
@@ -182,7 +205,8 @@ fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Places) -> Res
             target.files.push(file);
         }
     }
-    Ok(())
+    *kept = Some(now);
+    unread
 }
 
 /// The tables the mods change, with their changes, go into `making`.
@@ -545,7 +569,7 @@ fn with_change(
     let overfull = key.ends_with("palette.xml") && partial::overfull_palettes(&doc).is_empty();
     let changes = || Doc::parse(change).map_err(|why| format!("it isn't XML ({why})"));
     if let Does::Fields(json, file) = does {
-        partial::set_fields(&mut doc, &json["targets"], file, notes);
+        partial::set_fields(&mut doc, &json["targets"], file, key.ends_with(".app_xml"), notes)?;
     } else if patch {
         partial::patch_xml(&mut doc, &changes()?, key.ends_with(".app_xml"), notes)?;
     } else {

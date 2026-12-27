@@ -76,7 +76,9 @@ pub fn tree(of: &Value) -> Result<Vec<u8>, Why> {
             let kind = data["variant"]["type"].as_str().unwrap_or("one without a type");
             let asked = ASKED.iter().find(|asked| asked.0 == kind);
             let (_, names) = asked.ok_or_else(|| format!("{kind} isn't a condition this version of Stroma knows"))?;
-            if data["option_block"]["option_present"].as_u64().unwrap_or_default() != 0 {
+            if !matches!(&data["option_block"]["option_present"], Value::Null | Value::Bool(false))
+                && data["option_block"]["option_present"].as_u64() != Some(0)
+            {
                 return Err(format!("the option of a {kind} isn't known to this version of Stroma"));
             }
             let tag = numbers(&data["base"], &[("tag", 2)], &[])?;
@@ -97,7 +99,7 @@ pub fn joined(whole: &Map<String, Value>) -> Result<Cow<'_, Map<String, Value>>,
     let [kind, base, tail] = PARTS.map(|name| &whole[name]);
     let mut bytes = kind.as_number().and_then(|kind| number_bytes(kind, 1)).ok_or("its discriminator isn't a kind")?;
     bytes.extend(numbers(base, USE, &["elements"])?);
-    let elements = base["elements"].as_array().map_or(&[][..], Vec::as_slice);
+    let elements = base["elements"].as_array().ok_or("its elements aren't a list")?;
     bytes.extend(u32::try_from(elements.len()).map_err(|_| "it has too many elements")?.to_le_bytes());
     for element in elements {
         match &element["key_lookup"] {
@@ -138,8 +140,10 @@ mod tests {
             assert_eq!(condition(&whole(&both)).unwrap(), [&[kind][..], &worn, &[2], &had, &[2, 3, 4]].concat());
         }
         let mut option = equip.clone();
-        option["data"]["option_block"]["option_present"] = 1.into();
-        assert!(condition(&whole(&option)).unwrap_err().contains("the option of"));
+        for there in [json!(1), json!(true), json!("1")] {
+            option["data"]["option_block"]["option_present"] = there;
+            assert!(condition(&whole(&option)).unwrap_err().contains("the option of"));
+        }
         assert!(condition(&whole(&asks("CheckMoon", 9, &json!({})))).unwrap_err().contains("CheckMoon"));
         assert_eq!(condition(&whole(&asks("CheckEquipItem", 11, &json!({"f0": 1})))).unwrap_err(), "it lacks f1");
 
@@ -155,6 +159,9 @@ mod tests {
         let last = [17, 0x64, 0x63, 0x62, 0x61];
         let each = [&[2, 0, 0, 0, 1, 1][..], &worn, &[2, 3, 4], &last, &[0], &last, &[1, 0x77]].concat();
         assert_eq!(bytes, [&base[..], &each].concat());
+        let mut other = item.clone();
+        other["base"]["elements"] = item["base"]["elements"][0].clone();
+        assert!(joined(other.as_object().unwrap()).unwrap_err().contains("elements"));
         item["base"]["flag_g"] = 1.into();
         assert!(joined(item.as_object().unwrap()).unwrap_err().contains("flag_g"));
     }

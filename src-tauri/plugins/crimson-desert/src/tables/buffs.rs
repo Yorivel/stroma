@@ -83,17 +83,34 @@ const ASKS: &str = "lookup_a_60";
 type Kind = (&'static str, u64, fn(&Value) -> Result<Vec<u8>, Why>);
 
 /// The kinds mods add. (Any other the game has can be changed in place.)
-const KINDS: &[Kind] =
-    &[("VoidPassiveBuffData", 17, |_| Ok(Vec::new())), ("AdditionalUseResourceStatBuffData", 114, resources)];
+const KINDS: &[Kind] = &[("VoidPassiveBuffData", 17, nothing), ("AdditionalUseResourceStatBuffData", 114, resources)];
 
 /// The kinds with lists among what only they have, and how many values come before the first: in all others of the game's
 /// 2.07 each value is always in the same place.
 const LISTS: &[(u64, usize)] = &[(103, 2), (114, 0)];
 
+/// Of a kind that has nothing more than all have.
+fn nothing(body: &Value) -> Result<Vec<u8>, Why> {
+    match body {
+        Value::Null => Ok(Vec::new()),
+        Value::Object(all) if all.is_empty() => Ok(Vec::new()),
+        _ => Err(format!("{body} isn't known to this version of Stroma")),
+    }
+}
+
+/// Every name in `all` is one of `names`.
+fn known(all: &Map<String, Value>, names: &[&str]) -> Result<(), Why> {
+    match all.keys().find(|name| !names.contains(&&***name)) {
+        Some(other) => Err(format!("{other} isn't known to this version of Stroma")),
+        None => Ok(()),
+    }
+}
+
 /// What a use of `f00` (skills) takes more or less of (`f01_entries`).
 fn resources(body: &Value) -> Result<Vec<u8>, Why> {
     const ENTRY: &[(&str, usize)] =
         &[("kind", 1), ("resource_stat", 4), ("flag", 1), ("d", 8), ("lookup_a", 4), ("lookup_b", 4)];
+    known(body.as_object().ok_or("it lacks what it is for")?, &["f00", "f01_entries"])?;
     let (skills, entries) = (body["f00"].as_array(), body["f01_entries"].as_array());
     let (skills, entries) = skills.zip(entries).ok_or("it lacks what it is for")?;
     let mut bytes = numbers(skills, 4)?;
@@ -131,10 +148,6 @@ fn numbers(values: &[Value], size: usize) -> Result<Vec<u8>, Why> {
 /// # Errors
 /// Something of it is missing or isn't known.
 pub fn buff(given: &Value, of: Of, elsewhere: Like) -> Result<Vec<u8>, Why> {
-    let known = |all: &Map<String, Value>, names: &[&str]| match all.keys().find(|name| !names.contains(&&***name)) {
-        Some(other) => Err(format!("{other} isn't known to this version of Stroma")),
-        None => Ok(()),
-    };
     let given = given.as_object().ok_or("it isn't given by its values")?;
     let (mut bytes, data) = match of {
         Of::Level => {
@@ -169,8 +182,9 @@ pub fn buff(given: &Value, of: Of, elsewhere: Like) -> Result<Vec<u8>, Why> {
         };
         bytes.extend(made.map_err(|why| format!("{name}: {why}"))?);
     }
-    let own = data.get("variant").ok_or("it lacks what is its kind's")?;
-    let name = own["type"].as_str().unwrap_or("one without a type");
+    let own = data.get("variant").and_then(Value::as_object).ok_or("it lacks what is its kind's")?;
+    known(own, &["type", "body"])?;
+    let name = own.get("type").and_then(Value::as_str).unwrap_or("one without a type");
     let (_, tag, body) = KINDS
         .iter()
         .find(|kind| kind.0 == name)
@@ -178,7 +192,7 @@ pub fn buff(given: &Value, of: Of, elsewhere: Like) -> Result<Vec<u8>, Why> {
     if base["tag"].as_u64() != Some(*tag) {
         return Err(format!("{name} has another tag in this version of the game"));
     }
-    bytes.extend(body(&own["body"])?);
+    bytes.extend(body(own.get("body").unwrap_or(&Value::Null))?);
     Ok(bytes)
 }
 
@@ -253,6 +267,14 @@ mod tests {
         assert_eq!((&made[..6], made.len()), (&[0, 17, 5, 0, 0, 0][..], 107));
         assert_eq!((&made[36..42], &made[70..78]), (&[2, 0, 0, 0, b'a', b'b'][..], &[1, 0, 0, 0, 6, 0, 0, 0][..]));
         assert_eq!(made[103..], [8, 0, 0, 0]);
+        for (name, more) in [("body", json!({"f00": 5})), ("more", json!(1))] {
+            let mut other = void.clone();
+            other["variant"][name] = more;
+            assert!(
+                buff(&other, Of::Skill, &Alone).unwrap_err().contains("isn't known"),
+                "nothing is left out silently"
+            );
+        }
         let level = json!({"leading_lookup": 3, "absent_flag": 0, "data": void});
         assert_eq!(buff(&level, Of::Level, &Alone).unwrap(), [&[3, 0, 0, 0][..], &made].concat());
         let entry = json!({"kind": 1, "resource_stat": 2, "flag": 1, "d": -1, "lookup_a": 0, "lookup_b": 0});

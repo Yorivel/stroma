@@ -138,18 +138,53 @@ pub fn patch_xml(target: &mut Doc, changes: &Doc, whole: bool, notes: &mut Vec<S
 /// ```
 ///
 /// The entry is the element at the top; the path the elements in it by their tags, with which of several
-/// ([`numbered`]), and at its end the attribute, or the element to add.
-pub fn set_fields(target: &mut Doc, targets: &Value, file: &str, notes: &mut Vec<String>) {
+/// ([`numbered`]), and at its end the attribute, or the element to add. `whole`: as in [`patch_xml`].
+///
+/// # Errors
+/// Not all could be made of a `whole` one: why. `target` is of no use then.
+pub fn set_fields(
+    target: &mut Doc,
+    targets: &Value,
+    file: &str,
+    whole: bool,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
     let of_it = targets.as_array().into_iter().flatten().filter(|t| t["file"].as_str() == Some(file));
     let all: Vec<&Value> = of_it.filter_map(|t| t["intents"].as_array()).flatten().collect();
     let failed: Vec<String> = all.iter().filter_map(|change| set_field(target, change).err()).collect();
-    if let Some(first) = failed.first() {
-        notes.push(format!(
-            "{} of its {} changes to {file} don't fit the game's file (the first: {first})",
-            failed.len(),
-            all.len()
-        ));
+    let Some(first) = failed.first() else { return Ok(()) };
+    let (failed, all) = (failed.len(), all.len());
+    let count = format!("{failed} of its {all} changes to {file} don't fit the game's file (the first: {first})");
+    if whole {
+        return Err(count);
     }
+    notes.push(count);
+    Ok(())
+}
+
+/// Whether an element or an attribute can be called `name`: what a JSON file gives is written as it is.
+fn is_name(name: &str) -> bool {
+    let mut signs = name.chars();
+    signs.next().is_some_and(|first| first.is_alphabetic() || first == '_')
+        && signs.all(|sign| sign.is_alphanumeric() || "_-.:".contains(sign))
+}
+
+/// `text` as an attribute's value in XML. (What is written as XML in it already, `&amp;`, stays.)
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (at, sign) in text.char_indices() {
+        match sign {
+            '<' => out.push_str("&lt;"),
+            '"' => out.push_str("&quot;"),
+            '&' => {
+                let name = text[at + 1..].split_once(';').map(|(name, _)| name.strip_prefix('#').unwrap_or(name));
+                let is_one = name.is_some_and(|n| !n.is_empty() && n.chars().all(|sign| sign.is_ascii_alphanumeric()));
+                out.push_str(if is_one { "&" } else { "&amp;" });
+            }
+            sign => out.push(sign),
+        }
+    }
+    out
 }
 
 /// The one of `like` elements with the number `which`: their own (`Level="4"`, what the first of them has first, when all
@@ -168,7 +203,7 @@ fn numbered(target: &Doc, like: &[Id], which: &str) -> Option<Id> {
 fn set_field(target: &mut Doc, change: &Value) -> Result<(), String> {
     fn text(value: &Value) -> Option<String> {
         match value {
-            Value::String(text) => Some(text.clone()),
+            Value::String(text) => Some(escaped(text)),
             Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
             _ => None,
         }
@@ -185,12 +220,15 @@ fn set_field(target: &mut Doc, change: &Value) -> Result<(), String> {
     if at == TOP {
         return Err(format!("{path}: it doesn't say in which element"));
     }
+    if !is_name(last) {
+        return Err(format!("{path}: {last} can't be a name"));
+    }
     let new = change.get("new").or_else(|| change.get("value")).unwrap_or(&Value::Null);
     match (change["op"].as_str().unwrap_or("set"), new) {
         ("set", new) => target.set(at, last, &text(new).ok_or_else(|| format!("{path}: it has no value"))?),
         ("add", Value::Object(new)) => {
             let attributes: Option<Vec<_>> =
-                new.iter().map(|(name, value)| Some((name.clone(), text(value)?))).collect();
+                new.iter().map(|(name, value)| Some((name.clone(), text(value).filter(|_| is_name(name))?))).collect();
             target.push(at, last, attributes.ok_or_else(|| format!("{path}: it has no values"))?, String::new());
         }
         (op, _) => return Err(format!("{path}: {op} isn't a change this version of Stroma knows")),
@@ -678,13 +716,29 @@ mod tests {
         )
         .unwrap();
         let mut notes = Vec::new();
-        set_fields(&mut target, &targets, "a.xml", &mut notes);
+        set_fields(&mut target, &targets, "a.xml", false, &mut notes).unwrap();
         let after = "<C><Climb Fov='48'><Z><L n='1'/><L n='2' v='0.5'/><L a='0' n='3' v='true' w='x'/></Z>\
                      <M v='7'/><M v='8'/></Climb></C><D/>";
         assert_eq!(tight(&target), after);
         let says =
             "4 of its 9 changes to a.xml don't fit the game's file (the first: Climb.Z.L[0].v: there is no L[0])";
         assert_eq!(notes, [says]);
+        let whole = set_fields(&mut target, &targets, "a.xml", true, &mut notes).unwrap_err();
+        assert!(whole.starts_with("4 of its 9") && notes.len() == 1, "all or none: {whole}");
+
+        // (what they give is no XML of its own)
+        let targets: Value = serde_json::from_str(
+            r#"[{"file":"a.xml","intents":[{"entry":"D","field":"v","new":"a \"b\" 'c' <d> & &amp; &#38; e;"},
+            {"entry":"D","field":"v[2]","new":"1"},{"entry":"D","field":"a b","new":"1"},
+            {"entry":"D","field":"<x/>","op":"add","new":{}},{"entry":"D","field":"x","op":"add","new":{"n=":1}}]}]"#,
+        )
+        .unwrap();
+        let (mut target, mut notes) = (doc("<D/>"), Vec::new());
+        set_fields(&mut target, &targets, "a.xml", false, &mut notes).unwrap();
+        let after = "<D v=\"a &quot;b&quot; 'c' &lt;d> &amp; &amp; &#38; e;\"/>\n";
+        assert_eq!(target.write(), after);
+        assert_eq!(doc(&target.write()).write(), after, "it reads as it was written");
+        assert!(notes[0].starts_with("4 of its 5"), "{notes:?}");
     }
 
     #[test]

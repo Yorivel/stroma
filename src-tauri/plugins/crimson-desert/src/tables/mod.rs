@@ -36,7 +36,7 @@ use stroma_game_api::{step, Progress, Result};
 use crate::exe::{run, Exe};
 use crate::packs::Packed;
 use info::{Editor, Table};
-pub use older::placed;
+pub use older::{placed, Seen};
 
 /// Every text file of the game, as [`crate::packs::find`] is asked for it.
 const ALL_TEXTS: &str = "*.paloc";
@@ -530,7 +530,14 @@ fn info(
         of_exe().push(known);
         read
     };
-    let known = Conditions { game, exe, readers, open: OnceCell::new() };
+    let known = Conditions {
+        game,
+        exe,
+        readers,
+        open: OnceCell::new(),
+        learned: RefCell::default(),
+        found: RefCell::default(),
+    };
     let condition = |key| known.in_place(key);
     let mut editor = Editor::new(parts, &read);
     editor.conditions = Some(&condition);
@@ -576,23 +583,35 @@ struct Conditions<'c, 'a, 'n> {
     readers: &'c [(String, u64)],
     /// The table's parts and its reader.
     open: OnceCell<std::result::Result<(Vec<Table>, u64), String>>,
+    /// What is known of the exe's code by now, and the conditions asked for so far: one shop asks for the same ones often.
+    learned: RefCell<run::Known>,
+    found: RefCell<HashMap<u64, std::result::Result<Vec<u8>, String>>>,
 }
 
 impl Conditions<'_, '_, '_> {
     /// The condition `key` as the game has one in place, where before 2.06 it had the number ([`record::Elsewhere`]).
     fn in_place(&self, key: u64) -> std::result::Result<Vec<u8>, String> {
+        if let Some(found) = self.found.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self.read(key);
+        self.found.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    fn read(&self, key: u64) -> std::result::Result<Vec<u8>, String> {
         let open = self.open.get_or_init(|| {
             let opened = open(CONDITIONS, self.game).map_err(|why| why.to_string())??;
             let reader = reader_of(CONDITIONS, self.readers, |at| {
                 let mut samples = opened.parts.iter().flat_map(Table::samples);
-                samples.all(|record| run::read(self.exe, &mut run::Known::default(), at, record).is_ok())
+                samples.all(|record| run::read(self.exe, &mut self.learned.borrow_mut(), at, record).is_ok())
             });
             Ok((opened.parts, reader.ok_or("how the game reads its conditions isn't known")?))
         });
         let (parts, reader) = open.as_ref().map_err(Clone::clone)?;
         let record = parts.iter().rev().find_map(|part| part.record(key));
         let record = record.ok_or_else(|| format!("the game has no condition {key} any more"))?;
-        let nodes = run::read(self.exe, &mut run::Known::default(), *reader, record)?;
+        let nodes = run::read(self.exe, &mut self.learned.borrow_mut(), *reader, record)?;
         let place = record::parts(&nodes);
         let bytes = &record[record::find("game_condition", &place, record)?.range()];
         Ok(match bytes {

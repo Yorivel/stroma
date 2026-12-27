@@ -12,7 +12,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
-- Adult mods and collections show only when your Nexus Mods account shows adult content, and their pictures only when it doesn't blur them. The Nexus Mods tab says how many are hidden. Mods you have installed always show
+- Adult mods and collections show only when your Nexus Mods account shows adult content, and their pictures only when it doesn't blur them. This goes for the Downloads view, a mod's page and the install dialog too. The Nexus Mods tab says how many are hidden. Mods you have installed always show
 - Mods with an update come first in the Downloads view, however it is sorted
 - Stroma doesn't look for its own updates while a game runs. It does once the game has ended
 

@@ -619,6 +619,7 @@ export interface NexusFound {
   endorsements: number | null;
   pictureUrl: string | null;
   thumbnailUrl: string | null;
+  adult: boolean;
   gameDomain: string | null;
 }
 
@@ -1325,6 +1326,7 @@ export interface NexusPage {
   pictureUrl: string | null;
   thumbnailUrl: string | null;
   status: string | null;
+  adult: boolean;
 }
 
 /** One file of a Nexus Mods page (`nexus/files.rs`). */

@@ -1810,6 +1810,9 @@
     get premium() {
       return !!nexus.account?.account?.premium;
     },
+    get adult() {
+      return nexus.adult;
+    },
     get nexusDomain() {
       return nexusDomain;
     },
@@ -1943,13 +1946,8 @@
 
   /** The download whose page the Secondary Side Bar shows: the selected one. */
   const openDownload = $derived(downloads.open);
-  /** Its page on Nexus Mods, without the picture where the account doesn't show it (an adult mod's). */
-  const openPage = $derived.by(() => {
-    const id = openDownload?.modId;
-    const page = id == null ? undefined : downloads.pages[id];
-    const card = page && current && browse.catalogues[current.game.id]?.cards.find((c) => c.modId === id);
-    return card && !browse.picture(card) ? { ...page, pictureUrl: null, thumbnailUrl: null } : page;
-  });
+  /** Its page on Nexus Mods. */
+  const openPage = $derived(openDownload?.modId == null ? undefined : downloads.pages[openDownload.modId]);
   /** The page's open tab, kept from one download to the next. */
   let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
@@ -5983,6 +5981,7 @@
     parts={installing.dialog.parts}
     verb={installing.dialog.verb}
     nexus={installing.dialog.nexus}
+    adult={nexus.adult}
     onlink={openLink}
     onanswer={installing.dialog.answer}
   />
@@ -6504,6 +6503,7 @@
             <CollectionPage
               card={open.card}
               details={open.details}
+              adult={nexus.adult}
               read={open.read}
               standing={(m) => collections.memberState(m, open.game)}
               getLabel={downloads.getLabel}

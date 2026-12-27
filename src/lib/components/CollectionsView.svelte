@@ -6,6 +6,7 @@
    * a profile was installed from a collection, the list is two sections as the Extensions view's Installed and
    * Popular: the profiles' collections (each with its revision, and Update when a newer one is out) above Nexus's.
    */
+  import { adultPictures } from '#lib/adult.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
@@ -123,7 +124,7 @@
           version: plural(r.mods, 'mod'),
           summary: r.summary,
           publisher: [r.author, bytes(r.size), r.adult ? 'Adult content' : ''].filter(Boolean).join(' · '),
-          picture: r.adult && adult.blurred ? null : r.picture,
+          picture: r.adult && !adultPictures(adult) ? null : r.picture,
           icon: 'extensions',
         };
 

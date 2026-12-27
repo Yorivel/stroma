@@ -22,6 +22,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-27, the review before 0.59.0
+
+- `/code-review` of everything since 0.58.0: 17 findings, all right, all fixed. In the Crimson Desert plugin (none of it released before): one mod's unreadable table no
+  longer stops the others' conflicts or changes; a change is made whole or not at all where half of one breaks the game (look files); byte changes go into a DLC's copy of a record
+  only where it is the same up to them; a renamed record is found by either name; what isn't known is refused instead of left out; shops that mods add are numbered as the game's.
+- **The PC restarted by itself (blue screen 0x0A) at 07:33** in a comparison spread over P-cores and E-cores. One source file came back empty and was put together again from the session's
+  record. Heavy runs only on the E-cores.
+
 ## 2026-12-27, Crimson Desert compared with DMM 5.6.5 (#98, #50)
 
 - Both programs made the same mods in a copy of the game of their own; every file and table was compared. DMM only watched from outside.
@@ -41,7 +49,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - Nexus's API returns adult pages to anyone and leaves the filtering to the app. The account's own setting (behind their age check) decides now; no switch in
   Stroma. Nexus Mods tab, Choose Nexus Page and Collections; installed mods always show. Not known, or no one signed in: hidden.
 - **TESTED** live with the real account's answer, and with "hidden" and "blurred" put in its place: Crimson Desert 252 of 2,693 mods, Cyberpunk's collections.
-- Left: a collection opened by its link shows whatever it is; a mod's own page in the mod window shows its picture.
+- One rule for pictures (`src/lib/adult.ts`): the Downloads view, a mod's page and window, the install dialog and a collection opened by its link follow the
+  account too (found by the review before 0.59.0). A collection opened by its link still shows, without its picture. Unit tests; not looked at live there.
 
 ## 2026-12-27, the status bar's colour (#104)
 

@@ -51,6 +51,8 @@ pub struct Found {
     /// The mod page's picture, and its small copy.
     pub picture_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    /// It has adult content: its pictures show as the account has it ([`super::adult`]).
+    pub adult: bool,
     /// The game's Nexus name (`crimsondesert`), for the page's address.
     pub game_domain: Option<String>,
 }
@@ -68,6 +70,7 @@ impl Found {
             endorsements: None,
             picture_url: None,
             thumbnail_url: None,
+            adult: false,
             game_domain: None,
         }
     }
@@ -100,7 +103,8 @@ pub async fn all_by_hash(client: &Client, md5: &str, game_domain: &str) -> Resul
 
 /// [`all_by_hash`] for several MD5s, in order: up to [`HASH_BATCH`] in one request (as aliases of one query).
 pub async fn all_by_hashes(client: &Client, md5s: &[String], game_domain: &str) -> Result<Vec<Vec<Found>>> {
-    const FIELDS: &str = "modFile { fileId version mod { modId name version endorsements pictureUrl thumbnailUrl \
+    const FIELDS: &str =
+        "modFile { fileId version mod { modId name version endorsements pictureUrl thumbnailUrl adultContent \
                           game { domainName } } }";
     let mut all = Vec::with_capacity(md5s.len());
     for batch in md5s.chunks(HASH_BATCH) {
@@ -142,6 +146,7 @@ fn found_in(hit: &serde_json::Value, game_domain: &str) -> Option<Found> {
         endorsements: page.get("endorsements").and_then(serde_json::Value::as_u64),
         picture_url: text(page.get("pictureUrl")),
         thumbnail_url: text(page.get("thumbnailUrl")),
+        adult: page.get("adultContent").and_then(serde_json::Value::as_bool).unwrap_or_default(),
         game_domain: Some(domain.to_owned()),
     })
 }

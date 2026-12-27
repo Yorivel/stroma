@@ -9,18 +9,15 @@
 //! ```
 //!
 //! A DLC has copies of its own of many of the game's records, and those are what the game uses: a patch of one of the
-//! game's records is made in the copy too, where that has the same bytes there.
+//! game's records is made in the copy too, where that is the same up to and with the bytes it is for.
 
 use std::collections::HashMap;
 
 use stroma_game_api::Result;
 
 use super::info::Table;
-use super::{name_of_path, of_dlc, open, Game};
+use super::{name_of_path, of_dlc, open, Game, Opened};
 use crate::partial::{Hunk, Patches};
-
-/// A patch this short in a DLC's copy of a record says little by its bytes: the copy has to be as long as the game's.
-const TELLING: usize = 4;
 
 /// A record, and where it starts.
 struct Row<'a> {
@@ -70,14 +67,22 @@ fn within(rows: &[Row], hunk: &Hunk, once: bool) -> Option<Found> {
     (fits && hunk.original.len() == hunk.patched.len()).then_some((which, within, hunk))
 }
 
+/// The tables opened so far, by name; None: one that isn't as Stroma knows it.
+#[derive(Default)]
+pub struct Seen(HashMap<String, Option<Opened>>);
+
 /// The patches for the packed file `path` where they belong, by file, when that is elsewhere or more than they say.
 /// `game`: as it is without mods.
 ///
 /// # Errors
 /// The game's files can't be read.
-pub fn placed(path: &str, patches: &Patches, game: &Game) -> Result<Vec<(String, Patches)>> {
+pub fn placed(path: &str, patches: &Patches, game: &Game, seen: &mut Seen) -> Result<Vec<(String, Patches)>> {
     let Some((table, "staticinfobody")) = name_of_path(path).rsplit_once('.') else { return Ok(Vec::new()) };
-    let Ok(opened) = open(of_dlc(table).0, game)? else { return Ok(Vec::new()) };
+    let table = of_dlc(table).0;
+    if !seen.0.contains_key(table) {
+        seen.0.insert(table.to_owned(), open(table, game)?.ok());
+    }
+    let Some(Some(opened)) = seen.0.get(table) else { return Ok(Vec::new()) };
     let Some(part) = opened.pairs.iter().position(|[_, body]| body.eq_ignore_ascii_case(path)) else {
         return Ok(Vec::new());
     };
@@ -115,8 +120,11 @@ fn in_parts(parts: &[Table], part: usize, patches: &Patches) -> Vec<(usize, Patc
         let mut hunks: Vec<Hunk> = Vec::new();
         for (row, at, hunk) in &found {
             let Some(copy) = by_key.get(&own[*row].key) else { continue };
-            let same = copy.bytes.get(*at..).is_some_and(|bytes| bytes.starts_with(&hunk.original));
-            if same && (hunk.original.len() >= TELLING || copy.bytes.len() == own[*row].bytes.len()) {
+            // (after a text of another length, say, the same place is another field's)
+            let (own, end) = (&own[*row], at + hunk.original.len());
+            let same =
+                |from: usize| copy.bytes.get(from..end).is_some_and(|bytes| own.bytes.get(from..end) == Some(bytes));
+            if same(own.skip) || same(*at) && copy.bytes.len() == own.bytes.len() {
                 hunks.extend(moved(hunk, copy, *at));
             }
         }
@@ -180,9 +188,10 @@ mod tests {
         assert_eq!(found(&parts, 0, &[(14, &whole, &with)]), [(0, vec![19], 1), (1, vec![8], 1)]);
         assert_eq!(found(&parts, 0, &[(14, &whole, &renamed)]), []);
         assert_eq!(found(&parts, 1, &[(14, &[5], &[0])]), [(1, vec![9], 1)], "a DLC's own patch is for it alone");
-        // (one byte says little: a copy of another length is another record)
-        let other = [own(), table(&[(9, "Other", &[4, 5, 6, 7, 8])])];
-        assert_eq!(found(&other, 0, &[(28, &[5], &[0])]), [(0, vec![20], 1)]);
-        assert_eq!(found(&other, 0, &[(27, &[4, 5, 6, 7], &[0; 4])]), [(0, vec![19], 1), (1, vec![8], 1)]);
+        // (a copy of another length has another field there, but for what is alike from its start)
+        let other = |rest: &[u8]| [own(), table(&[(9, "Other", rest)])];
+        assert_eq!(found(&other(&[4, 5, 6, 7, 8]), 0, &[(28, &[5], &[0])]), [(0, vec![20], 1), (1, vec![9], 1)]);
+        assert_eq!(found(&other(&[9, 5, 6, 7, 8]), 0, &[(28, &[5, 6, 7], &[0; 3])]), [(0, vec![20], 1)]);
+        assert_eq!(found(&other(&[9, 5, 6, 7]), 0, &[(28, &[5], &[0])]), [(0, vec![20], 1), (1, vec![9], 1)]);
     }
 }

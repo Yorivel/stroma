@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::browse::or_default;
 use super::client::Client;
 use crate::error::{Error, Result};
 use crate::library::mod_info::{one_of_many, Requirement};
@@ -42,6 +43,9 @@ pub struct Page {
     /// Nexus's state of the page: `published`, `hidden`, `removed`...
     #[serde(default)]
     pub status: Option<String>,
+    /// Adult content: its pictures show as the account has it ([`super::adult`]).
+    #[serde(default, alias = "adultContent", deserialize_with = "or_default")]
+    pub adult: bool,
     /// What it lists as required (the interface has them from the mods' `Mod.toml`).
     #[serde(default, rename = "modRequirements", deserialize_with = "requirements", skip_serializing)]
     pub requirements: Vec<Requirement>,
@@ -115,7 +119,7 @@ pub async fn fetch(client: &Client, domain: &str, ids: &[u64]) -> Result<Vec<Pag
     // (the answer comes in pages, 20 by default: `count` asks for the whole batch)
     const QUERY: &str = "query($ids: [CompositeDomainWithIdInput!]!, $count: Int) { legacyModsByDomain(ids: $ids, \
                          count: $count) { nodes { \
-                         modId name summary author endorsements version pictureUrl thumbnailUrl status \
+                         modId name summary author endorsements version pictureUrl thumbnailUrl status adultContent \
                          modRequirements { nexusRequirements { nodes { modId modName notes url externalRequirement } } \
                          dlcRequirements { gameExpansion { name } notes } } } } }";
     let plugin = crate::plugins::installed().find(|p| p.game().nexus_domain == domain);
@@ -188,5 +192,16 @@ mod tests {
         );
         let none: Page = serde_json::from_value(serde_json::json!({ "modId": 1, "name": "X" })).unwrap();
         assert_eq!(none.requirements, []);
+    }
+
+    #[test]
+    fn a_page_says_whether_it_is_adult() {
+        let adult = |given: serde_json::Value| {
+            let mut node = serde_json::json!({ "modId": 1, "name": "X" });
+            node["adultContent"] = given;
+            let page: Page = serde_json::from_value(node).unwrap();
+            serde_json::to_value(page).unwrap()["adult"].clone()
+        };
+        assert_eq!([adult(true.into()), adult(false.into()), adult(serde_json::Value::Null)], [true, false, false]);
     }
 }

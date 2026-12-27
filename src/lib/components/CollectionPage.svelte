@@ -7,6 +7,7 @@
    * Update instead of Install, and the Mods tab marks what the latest adds, changes and removes (#64), to be seen
    * before it is applied.
    */
+  import { adultPictures } from '#lib/adult.ts';
   import PageFind from './PageFind.svelte';
   import WorkButton from './WorkButton.svelte';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
@@ -25,6 +26,7 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { CollectionChanges } from '#lib/collections.ts';
   import type {
+    AdultContent,
     CollectionCard,
     CollectionDetails,
     CollectionMember,
@@ -36,6 +38,7 @@
   let {
     card,
     details,
+    adult,
     read = READING,
     nexusDomain,
     onlink,
@@ -58,6 +61,8 @@
     card: CollectionCard;
     /** Its details; undefined while read, null when Nexus has no such collection any more. */
     details: CollectionDetails | null | undefined;
+    /** What the account shows of adult content. */
+    adult: AdultContent;
     /** How the reading of them stands. */
     read?: Loaded<unknown>;
     nexusDomain: string | null;
@@ -98,6 +103,7 @@
   let tab = $state<'mods' | 'description'>('mods');
   let pictureFailed = $state(false);
   const shown = $derived(details ?? card);
+  const picture = $derived(shown.adult && !adultPictures(adult) ? null : shown.picture);
   const pageUrl = $derived(
     nexusDomain ? `https://www.nexusmods.com/games/${nexusDomain}/collections/${card.slug}` : null,
   );
@@ -156,14 +162,8 @@
 <PageFind>
   <div class="mod-page collection-page" tabindex="-1" {@attach scrollbar({ smooth: 125 })} {@attach takesFocus()}>
     <header>
-      {#if shown.picture && !pictureFailed}
-        <img
-          class="picture"
-          src={shown.picture}
-          alt=""
-          {@attach fadeIn(shown.picture)}
-          onerror={() => (pictureFailed = true)}
-        />
+      {#if picture && !pictureFailed}
+        <img class="picture" src={picture} alt="" {@attach fadeIn(picture)} onerror={() => (pictureFailed = true)} />
       {/if}
       <h1>{shown.name}</h1>
       <div class="subtitle">

@@ -51,13 +51,14 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     let packs = game.join(crate::packs::GROUPS);
     let places =
         if packs.is_file() { Places::find(game, &given, &changes, &|_, _| Ok(())) } else { Ok(Places::default()) };
-    let targets = places.and_then(|places| Ok((make::targets(given, &places, &mut Making::default())?, places)));
-    let (targets, places) = match targets {
+    let places = match places {
         Ok(found) => found,
         Err(why) => {
             return Clashes { found: tables, unread: vec![why.to_string()] };
         }
     };
+    let mut targets = make::targets(given, &places, &mut Making::default());
+    all.unread.extend(make::place_patches(&mut targets, &places, &packs).iter().map(ToString::to_string));
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut before = known.take().unwrap_or_default();
     let mut now = HashMap::new();
@@ -597,6 +598,8 @@ struct Told<'a> {
     /// Under the game's names.
     path: String,
     value: &'a Value,
+    /// Which items of the lists it goes through it is for (its `where`).
+    asked: &'a Value,
 }
 
 /// The record a change of a table is for: its name (none: ""), and its key.
@@ -684,7 +687,16 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
             let field = change["field"].as_str().filter(|_| !texts).unwrap_or_default();
             let value = ["new", "value", "factor"].iter().find_map(|name| change.get(*name)).unwrap_or(&Value::Null);
             let path = record::path_in(table, field);
-            records.entry(id).or_default().push(Told { by, op, entry, record, field, path, value });
+            records.entry(id).or_default().push(Told {
+                by,
+                op,
+                entry,
+                record,
+                field,
+                path,
+                value,
+                asked: &change["where"],
+            });
         }
     }
     let mut told = HashSet::new();
@@ -692,7 +704,10 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
         for (at, one) in changes.iter().enumerate() {
             let same_record = |other: &Told| one.entry.is_empty() || other.entry.is_empty() || one.entry == other.entry;
             let mut later = changes[at + 1..].iter().rev().filter(|l| matches!(l.op, "set" | "new_record"));
-            let Some(last) = later.find(|l| same_record(l) && meet(&l.path, &one.path)) else { continue };
+            let Some(last) = later.find(|l| same_record(l) && meet(&l.path, &one.path) && !apart(l.asked, one.asked))
+            else {
+                continue;
+            };
             let same = last.op == one.op && last.path == one.path && last.value == one.value;
             if last.by.order == one.by.order || same || !told.insert((one.by.order, one.by.file, id, &one.path)) {
                 continue;
@@ -712,10 +727,20 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
     }
 }
 
-/// Whether one of the fields is the other, or is in it.
+/// Whether one of the fields is the other, or is in it. (`list[*]` is every item of the list.)
 fn meet(one: &str, other: &str) -> bool {
-    let (short, long) = if one.len() <= other.len() { (one, other) } else { (other, one) };
-    long.strip_prefix(short).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+    let steps = |path: &'_ str| path.replace('[', ".[");
+    let (one, other) = (steps(one), steps(other));
+    let each = |step: &str| step == "[*]";
+    let same = |(a, b): (&str, &str)| a == b || each(a) && b.starts_with('[') || each(b) && a.starts_with('[');
+    one.split('.').zip(other.split('.')).all(same)
+}
+
+/// Whether two changes ask for one field to be something else (`where`): then they are for other items of the list.
+fn apart(one: &Value, other: &Value) -> bool {
+    let (Value::Object(one), Value::Object(other)) = (one, other) else { return false };
+    let is_plain = |value: &Value| !value.is_object() && !value.is_array();
+    one.iter().any(|(name, value)| other.get(name).is_some_and(|o| o != value && is_plain(o) && is_plain(value)))
 }
 
 #[cfg(test)]
@@ -816,6 +841,21 @@ mod tests {
         let new = |to| format!(r#"{{"op":"clone_record","source_key":{to},"new_key":7000}}"#);
         assert_eq!(table(&[(0, &new(1)), (1, &new(2))]), ["1<0 new record 7000 the winner's record/the loser's"]);
         assert_eq!(table(&[(0, &new(1)), (1, &new(1))]), [""; 0]);
+    }
+
+    #[test]
+    fn changes_of_a_lists_items_meet_where_they_are_for_the_same() {
+        let of = |rows: &str, asked: &str, new: u8| {
+            format!(r#"{{"key":1,"field":"stock_data_list[{rows}].max_refill_count","where":{asked},"new":{new}}}"#)
+        };
+        let clashes = |one: &str, other: &str| table(&[(0, one), (1, other)]).len();
+        let (one, two) = (r#"{"stock_index":1}"#, r#"{"stock_index":2}"#);
+        assert_eq!(clashes(&of("*", one, 1), &of("*", two, 2)), 0, "other rows");
+        assert_eq!(clashes(&of("*", one, 1), &of("*", one, 2)), 1);
+        assert_eq!(clashes(&of("*", one, 1), &of("*", r#"{"stock_index":{"$in":[1]}}"#, 2)), 1, "they may be the same");
+        assert_eq!(clashes(&of("3", "null", 1), &of("*", "null", 2)), 1);
+        assert_eq!(clashes(&of("3", "null", 1), &of("4", "null", 2)), 0);
+        assert!(!meet("list_a", "list") && meet("list[2].a.b", "list[2].a") && !meet("list[2].a", "list[2].b"));
     }
 
     #[test]

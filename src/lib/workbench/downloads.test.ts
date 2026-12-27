@@ -34,6 +34,7 @@ import type {
   GameView,
   MenuEntry,
   ModFile,
+  NexusPage,
   QuickRequest,
 } from '#lib/types.ts';
 
@@ -63,6 +64,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     moveTo: async (names, place) => void log.push(`move ${names} above ${place.above?.name}`),
     pagesRead: (game, changed) => void (changed && noted.push(game)),
     premium,
+    adult: { shown: false, blurred: false },
     nexusDomain: 'alba',
     installing: {
       install: async (files: string[], options?: { replace?: string }) =>
@@ -120,6 +122,24 @@ describe('Downloads', () => {
     expect(d.rowOf(2).key).toBe('beta');
     expect(d.rowOf(1)).toMatchObject({ name: 'Alpha', installed: [{ name: 'Alpha', version: '1.2' }] });
     expect([d.rowOf(7).name, d.rowOf(7, 'Gamma').name]).toEqual(['Mod 7', 'Gamma']);
+  });
+
+  it("shows an adult page's pictures only as the account does", () => {
+    const h = host();
+    const page = (modId: number, adult: boolean) =>
+      ({ modId, name: 'P', adult, pictureUrl: 'large.png', thumbnailUrl: 'small.png' }) as NexusPage;
+    const pictures = (shown: boolean, blurred: boolean) => {
+      const d = new Downloads({ ...h, adult: { shown, blurred } });
+      d.learn('lib/Alba', { pages: { 1: page(1, false), 2: page(2, true) } });
+      return [1, 2].map((id) => [d.pages[id].pictureUrl, d.pages[id].thumbnailUrl]);
+    };
+    const [all, none] = [
+      ['large.png', 'small.png'],
+      [null, null],
+    ];
+    expect(pictures(false, false)).toEqual([all, none]);
+    expect(pictures(true, true)).toEqual([all, none]);
+    expect(pictures(true, false)).toEqual([all, all]);
   });
 
   it('downloads nothing when the question about what the mod needs is cancelled', async () => {

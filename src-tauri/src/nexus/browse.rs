@@ -65,7 +65,7 @@ pub struct Card {
 }
 
 /// A value Nexus may answer `null` for, as its default (`serde(default)` only covers a missing one).
-fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
+pub(super) fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
     d: D,
 ) -> std::result::Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
