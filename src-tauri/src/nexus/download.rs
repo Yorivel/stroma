@@ -466,4 +466,24 @@ mod tests {
         assert_eq!(seen.last(), Some(&(100, 100)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Not a test: gets files for the live tests (`tools/live/README.md`) with the signed-in account. `STROMA_GET`: a file
+    /// with `game/mod/file` per line; `STROMA_GET_TO`: the folder, one in it per mod.
+    #[tokio::test]
+    #[ignore = "downloads from Nexus Mods, for the live tests"]
+    async fn get_files() {
+        let named = |name| std::path::PathBuf::from(std::env::var_os(name).expect(name));
+        let (wanted, to) = (std::fs::read_to_string(named("STROMA_GET")).unwrap(), named("STROMA_GET_TO"));
+        let nexus = crate::nexus::Nexus::new().unwrap();
+        let credential = nexus.credential().await.unwrap();
+        for line in wanted.lines() {
+            let parts: Vec<&str> = line.split_whitespace().next().unwrap_or("").split('/').collect();
+            let [game, mod_id, file_id] = parts[..] else { continue };
+            let (game, of, file_id) = (game.into(), mod_id.parse().unwrap(), file_id.parse().unwrap());
+            let link = FileLink { game, mod_id: of, file_id, key: None };
+            let (folder, cancel) = (to.join(mod_id), AtomicBool::new(false));
+            let done = file(nexus.client(), &credential, &link, &folder, &cancel, |_, _| {}).await;
+            println!("{line}: {done:?}");
+        }
+    }
 }

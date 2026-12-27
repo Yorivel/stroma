@@ -137,6 +137,11 @@ fn unknown(path: &Path) -> Error {
     Error::Refused { what: "Game file", name: path.display().to_string(), reason: reason.into() }
 }
 
+/// Whether the game in `game` has a DLC.
+pub fn has_dlc(game: &Path) -> bool {
+    subfolders(&game.join("dlc")).is_ok_and(|dlcs| dlcs.iter().any(|dlc| dlc.to_ascii_lowercase().starts_with("dlc")))
+}
+
 /// The groups in the order the game asks them: the DLCs', then its own, the newest first.
 fn groups(game: &Path) -> Result<Vec<PathBuf>> {
     let dlcs = game.join("dlc");

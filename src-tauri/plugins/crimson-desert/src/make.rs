@@ -103,7 +103,7 @@ impl Target<'_> {
 /// A file that can't be read, or packs or a texture table laid out in a way this version doesn't know.
 pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
-    let (given, mut changes) = given(files, &mut making)?;
+    let (given, mut changes) = given(files, game, &mut making)?;
     let places =
         Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
     let mut targets = targets(given, &places, &mut making);
@@ -439,8 +439,13 @@ pub(crate) type Given<'a> = (&'a ModCopy<'a>, &'a str, String, Does);
 
 /// The mods' files that are or change packed data, and the changes they have for the game's tables, in the order of
 /// the mod list; the ones Stroma can't use yet go into `making`.
-pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given<'a>>, Vec<Change<'a>>)> {
+pub(crate) fn given<'a>(
+    files: &'a [ModFile<'a>],
+    game: &Path,
+    making: &mut Making,
+) -> Result<(Vec<Given<'a>>, Vec<Change<'a>>)> {
     let (mut given, mut changes) = (Vec::new(), Vec::new());
+    let has_dlc = std::cell::LazyCell::new(|| packs::has_dlc(game));
     for file in files {
         let mut each = |does: Does, target: &str| {
             given.extend(file.copies.iter().map(|copy| (copy, file.path, target.to_owned(), does.clone())));
@@ -463,6 +468,11 @@ pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result
                             making.notes.push(format!("{}: {}: it isn't written as JSON", copy.from, file.path));
                             continue;
                         };
+                        if partial::needs_dlc(&json) && !*has_dlc {
+                            let what = "it needs the DLC, which isn't installed, so it isn't used";
+                            making.notes.push(format!("{}: {}: {what}", copy.from, file.path));
+                            continue;
+                        }
                         let json = std::rc::Rc::new(json);
                         let found = partial::changed(&json);
                         if json["format"] == 3

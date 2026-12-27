@@ -45,7 +45,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     // (kept from one asking to the next: every change in the mod list asks, and most files stay as they are)
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
     let mut all = Clashes::default();
-    let (given, mut changes) = match make::given(files, &mut Making::default()) {
+    let (given, mut changes) = match make::given(files, game, &mut Making::default()) {
         Ok(given) => given,
         Err(why) => return Clashes { unread: vec![why.to_string()], ..all },
     };
@@ -815,8 +815,12 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
     }
     let mut told = HashSet::new();
     for (id, changes) in &records {
+        of_deleted(changes, found);
         for (at, one) in changes.iter().enumerate() {
             let same_record = |other: &Told| one.entry.is_empty() || other.entry.is_empty() || one.entry == other.entry;
+            if one.op == info::DELETE {
+                continue;
+            }
             let mut later = changes[at + 1..].iter().rev().filter(|l| matches!(l.op, "set" | "new_record"));
             let Some(last) = later.find(|l| same_record(l) && meet(&l.path, &one.path) && !apart(l.asked, one.asked))
             else {
@@ -832,12 +836,29 @@ fn of_table(table: &str, changes: &[&Change], found: &mut Vec<Clash>) {
                 if matches!(of.op, "set" | "new_record") {
                     value
                 } else {
-                    format!("{} {value}", of.op)
+                    let items = if of.asked.is_null() { String::new() } else { cut(&of.asked.to_string()) + " " };
+                    let value = if of.value.is_null() { "" } else { &*value };
+                    format!("{} {items}{value}", of.op).trim_end().to_owned()
                 }
             };
             let what = (Some(place.join(": ")), says(last), says(one));
             found.push(clash(&one.by.target, what, (of(one.by), of(last.by)), Settled::Later));
         }
+    }
+}
+
+/// What the other mods do to a record that one of them takes out: nothing is left of it, or there is none any more.
+fn of_deleted(changes: &[Told], found: &mut Vec<Clash>) {
+    let Some(gone) = changes.iter().position(|change| change.op == info::DELETE) else { return };
+    let (mut told, by) = (HashSet::from([changes[gone].by.order]), &changes[gone]);
+    for (at, one) in changes.iter().enumerate().filter(|(_, one)| one.op != info::DELETE) {
+        if !told.insert(one.by.order) {
+            continue;
+        }
+        let settled = if at < gone { Settled::Later } else { Settled::First };
+        let what = (Some(one.record.clone()), "removed".into(), "changed".into());
+        let side = |of: &Told| ClashSide { order: of.by.order, path: of.by.file.to_owned() };
+        found.push(clash(&one.by.target, what, (side(one), side(by)), settled));
     }
 }
 

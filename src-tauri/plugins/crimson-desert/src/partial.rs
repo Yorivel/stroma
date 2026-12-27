@@ -459,6 +459,16 @@ pub fn read_json(bytes: &[u8]) -> Option<Value> {
     Some(json)
 }
 
+/// Whether the mod's file says that it needs the game's DLC (`requires_dlc`: yes, or which).
+pub fn needs_dlc(json: &Value) -> bool {
+    [&json["modinfo"]["requires_dlc"], &json["requires_dlc"]].iter().any(|needs| match needs {
+        Value::Bool(needs) => *needs,
+        Value::String(which) => !which.is_empty(),
+        Value::Array(which) => !which.is_empty(),
+        _ => false,
+    })
+}
+
 /// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket.
 fn strict_json(json: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(json.len());

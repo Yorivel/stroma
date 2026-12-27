@@ -769,6 +769,55 @@ pub fn add(
     write_list(&[], &all, shape, record, field, like)
 }
 
+/// The list with only the items `kept`.
+///
+/// # Errors
+/// It isn't a list.
+pub fn keep(kept: &[&[u8]], shape: &[Part], record: &[u8], field: Option<&Field>, like: Like) -> Result<Vec<u8>, Why> {
+    match shape {
+        [only] if !only.single() => keep(kept, &only.parts, record, only.field.as_ref().or(field), like),
+        _ => write_list(&[], kept, shape, record, field, like),
+    }
+}
+
+/// The list with `values` in it: each in the place of the first item with the same `by`, or after the others.
+///
+/// # Errors
+/// It isn't a list, or something in it or in `values` has no `by`.
+pub fn merge(
+    values: &[Value],
+    by: &str,
+    shape: &[Part],
+    record: &[u8],
+    field: Option<&Field>,
+    like: Like,
+) -> Result<Vec<u8>, Why> {
+    if let [only] = shape {
+        if !only.single() {
+            return merge(values, by, &only.parts, record, only.field.as_ref().or(field), like);
+        }
+    }
+    let lacks = || format!("what is in {} has no {by}", shown(field));
+    let own = list(shape, record).ok_or_else(|| format!("{} isn't a list", shown(field)))?;
+    let mut all: Vec<(Value, Vec<u8>)> = Vec::new();
+    for item in &own.items {
+        let read = Finder::new(item, record);
+        let key = read.number(by).map(Value::from).or_else(|| read.text(by).map(Value::from));
+        all.push((key.ok_or_else(lacks)?, record[range(item)].to_vec()));
+    }
+    for value in values {
+        let key = value.get(by).filter(|key| key.is_u64() || key.is_string()).ok_or_else(lacks)?;
+        let alone = write_list(std::slice::from_ref(value), &[], shape, record, field, like)?;
+        let new = alone[if own.optional { 5 } else { 4 }..].to_vec();
+        match all.iter_mut().find(|(other, _)| other == key) {
+            Some((_, item)) => *item = new,
+            None => all.push((key.clone(), new)),
+        }
+    }
+    let all: Vec<&[u8]> = all.iter().map(|(_, item)| &item[..]).collect();
+    write_list(&[], &all, shape, record, field, like)
+}
+
 /// A value made of fields.
 fn write_object(
     values: &Map<String, Value>,
