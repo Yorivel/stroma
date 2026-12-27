@@ -96,6 +96,10 @@ impl GamePlugin for CrimsonDesert {
         is_leftover(path) || make::shares(path)
     }
 
+    fn ordered(&self, path: &str) -> bool {
+        place::of(path) == place::Place::Packed && tables::merges(path)
+    }
+
     /// The values that merging leaves to one mod, and files at different paths that are the same one to the game
     /// ([`clashes`]).
     fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {

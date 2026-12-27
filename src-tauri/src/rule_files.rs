@@ -136,7 +136,8 @@ fn contested(
         let decided = if one { Decided::List } else { Decided::Mods };
         add((key, 0), sides[0].path.clone(), decided, sides.iter().map(|side| mod_of(side.order)).collect(), paths);
     }
-    for file in index.conflicts().filter(|f| !shared(&f.path) && !whole.contains(&f.path.to_lowercase())) {
+    let ruled = |path: &str| !shared(path) || plugin.is_some_and(|p| p.ordered(path));
+    for file in index.conflicts().filter(|f| ruled(&f.path) && !whole.contains(&f.path.to_lowercase())) {
         let others = file.losers.iter().copied().chain(file.named.iter().map(|(layer, _)| *layer));
         let mods = std::iter::once(file.winner).chain(others).map(mod_of).collect();
         let by_name = plugin.is_some_and(|p| p.by_name(&file.path));

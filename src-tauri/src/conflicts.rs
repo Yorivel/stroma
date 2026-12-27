@@ -227,14 +227,19 @@ pub fn find(
         clashes.iter().filter(|c| c.at.is_none()).map(|c| (c.lost.order, c.lost.path.to_lowercase())).collect();
     // (all copies of the files told whole, by the game's file: a rule about one can decide between two others)
     let mut copies: HashMap<&str, Vec<&ClashSide>> = HashMap::new();
-    for clash in clashes.iter().filter(|c| c.at.is_none()) {
+    // (and of those that are merged, where the last one's counts)
+    let ordered = |clash: &Clash| {
+        clash.settled == Settled::Later
+            && plugin.is_some_and(|p| p.ordered(&clash.lost.path) && p.ordered(&clash.won.path))
+    };
+    for clash in clashes.iter().filter(|c| c.at.is_none() || ordered(c)) {
         copies.entry(&clash.file).or_default().extend([&clash.lost, &clash.won]);
     }
     for clash in clashes.iter().filter(|c| mods[c.lost.order] != mods[c.won.order]) {
         let (lost, won) = (&clash.lost, &clash.won);
         let merged = clash.at.is_some() || shared(&lost.path);
         let decided = match clash.settled {
-            _ if !merged => rule_over(clash, &copies[&*clash.file], &mods, by_rule),
+            _ if !merged || ordered(clash) => rule_over(clash, &copies[&*clash.file], &mods, by_rule),
             Settled::Later => None,
             settled => Some(Decided::Merging { first: settled == Settled::First }),
         };

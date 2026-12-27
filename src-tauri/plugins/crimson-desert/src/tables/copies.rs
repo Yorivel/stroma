@@ -15,11 +15,14 @@ use std::ops::Range;
 
 use super::info::{Editor, Reader, Record, Table, AT_ONCE, READERS};
 use super::record::{self, Part, Why};
+use super::TELLING;
 
 /// A mod's own copy of one of the game's files.
 pub struct Copy<'a> {
     /// The mod's place in the load order.
     pub order: usize,
+    /// Its place among the mods that have something for the table, the user's rules in it.
+    pub rank: usize,
     /// The mod.
     pub from: &'a str,
     /// Its file.
@@ -240,7 +243,7 @@ impl Editor<'_> {
                 let made = read.map_err(|why| format!("this version of the game couldn't read it so ({why})"));
                 let made = made.and_then(|parts| {
                     if let Some(was) = was {
-                        return self.put_over((game, part), was, (new, &parts), &missing);
+                        return self.put_over(from, (game, part), was, (new, &parts), &missing);
                     }
                     let own = copy.width() + 4;
                     let after: Vec<Part> = parts.into_iter().filter(|part| part.end > own).collect();
@@ -252,7 +255,7 @@ impl Editor<'_> {
                 });
                 if let Err(why) = made {
                     let key = was.is_none().then_some(new.key);
-                    missing.extend(key);
+                    missing.extend(key.filter(|key| *key >= TELLING));
                     laid.failed.push((key, format!("{}: {why}", name_of(new))));
                 }
             }
@@ -265,17 +268,23 @@ impl Editor<'_> {
     /// out, the rest made.
     fn put_over(
         &mut self,
+        from: &str,
         (game, part): (&[Table], usize),
         was: &Record,
         (new, parts): (&Record, &[Part]),
         missing: &[u64],
     ) -> Result<(), Why> {
         let rest = game[part].width() + 4;
-        let every = if part == 0 { 0..self.parts.len() } else { part..part + 1 };
+        let is_there = |at: &usize| self.parts[*at].keys.contains_key(&new.key);
+        let every: Vec<usize> = if part == 0 { (0..self.parts.len()).filter(is_there).collect() } else { vec![part] };
+        // (a DLC's part gets a record of its own over the game's: made from that)
+        let is_added = part > 0 && !is_there(&part);
         let (mut left, mut made) = (None, Vec::new());
-        for at_part in every.clone() {
-            let Some(&at) = self.parts[at_part].keys.get(&new.key) else { continue };
-            let now = &self.parts[at_part].records[at];
+        for at_part in every {
+            let from_part = if is_added { (0..self.parts.len()).rev().find(is_there) } else { Some(at_part) };
+            let Some(from_part) = from_part else { continue };
+            let at = self.parts[from_part].keys[&new.key];
+            let now = &self.parts[from_part].records[at];
             let whole = || [&now.bytes[..rest], &new.bytes[rest..]].concat();
             let bytes = if missing.is_empty() && now.bytes[rest..] == was.bytes[rest..] {
                 Ok(whole())
@@ -298,6 +307,19 @@ impl Editor<'_> {
                 // (a DLC's record can be another kind)
                 Err(_) => {}
             }
+        }
+        if is_added {
+            for (.., bytes) in made {
+                self.only = Some(part);
+                self.put_new(from, new.key, &new.name, &bytes)?;
+            }
+            return left.map_or(Ok(()), |key| Err(needs(key)));
+        }
+        // (a shop's rows can be of one mod and what counts them of another)
+        let samples = self.parts[part].samples().next();
+        if samples.is_some_and(|other| self.has_rows(other)) && made.iter().any(|(.., bytes)| self.has_rows(bytes)) {
+            made.iter().try_for_each(|(.., bytes)| self.numbered(bytes).map(|_| ()))?;
+            self.shops.extend(made.iter().map(|(at_part, at, _)| (*at_part, *at)));
         }
         for (at_part, at, bytes) in made {
             self.parts[at_part].records[at].bytes = bytes;
@@ -571,6 +593,51 @@ mod tests {
     }
 
     #[test]
+    fn a_low_key_that_cant_be_added_is_also_an_amount() {
+        let one = plus(game(), 9, "Mine", 1);
+        let two = plus(with(&[(USE, 9)]), 9, "Other", 2);
+        let (after, wrong) = made(&[("One", one), ("Two", two)], vec![game()], &[]);
+        assert_eq!((full(&after[0])[2], wrong.len()), (9, 1), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_dlcs_copy_can_bring_a_record_over_the_games() {
+        // (the DLC's part has only `Empty`; the mod's copy of it has `Full` too)
+        let mut dlc = game();
+        dlc.records.truncate(1);
+        let own = vec![game(), Table::of(2, 4, dlc.records)];
+        let mut editor = Editor::new(own.clone(), &read);
+        assert_eq!(editor.lay("One", &own, 0, &with(&[(SIZE, 5)]), &[]).unwrap().failed.len(), 0);
+        assert_eq!(editor.lay("Two", &own, 1, &with(&[(ON, 1)]), &[]).unwrap().failed.len(), 0);
+        assert_eq!(editor.lay("Three", &own, 1, &with(&[(MEMO, b'H')]), &[]).unwrap().failed.len(), 0);
+        let after = editor.done().unwrap();
+        assert_eq!((full(&after[0]), after[1].records.len()), ([0, b'h', 3, 5], 2));
+        assert_eq!(full(&after[1]), [1, b'H', 3, 5], "with what other mods changed in the game's");
+    }
+
+    #[test]
+    fn a_shop_of_two_mods_is_counted_again() {
+        use crate::tables::info::tests::shop;
+        // (number, save number, sold, bought, to be bought back, item)
+        let shop_of = |bought: u8, rows: &[[u8; 6]]| {
+            let count = u8::try_from(rows.len()).unwrap();
+            let bytes = [&[1, 0, 0, 0, 0, 0, 0, 0, bought, 0, count, 0, 0, 0][..], &rows.concat()].concat();
+            Table::of(2, 4, vec![Record { key: 1, name: b"Shop".to_vec(), bytes }])
+        };
+        let row = |at: u8, item: u8| [at, at, 0, 1, 0, item];
+        let own = vec![shop_of(1, &[row(0, 7)])];
+        let mut editor = Editor::new(own.clone(), &shop);
+        assert_eq!(editor.lay("One", &own, 0, &shop_of(2, &[row(0, 7), row(1, 8)]), &[]).unwrap().failed.len(), 0);
+        assert_eq!(editor.lay("Two", &own, 0, &shop_of(1, &[row(0, 9)]), &[]).unwrap().failed.len(), 0);
+        let after = editor.done().unwrap().remove(0);
+        assert_eq!(
+            after.records[0].bytes,
+            shop_of(1, &[row(0, 9)]).records[0].bytes,
+            "the last one's goods, and their count"
+        );
+    }
+
+    #[test]
     fn a_copy_for_another_version_isnt_used() {
         let mut old = game();
         for record in &mut old.records {
@@ -607,6 +674,7 @@ mod tests {
         let [header, body] = with(&[(ON, 1)]).write().unwrap();
         let copy = |order, path: &str, bytes: &[u8]| Copy {
             order,
+            rank: order,
             from: "",
             file: "",
             path: path.to_owned(),

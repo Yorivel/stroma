@@ -274,8 +274,8 @@ pub fn compile(
     Ok((index, layers))
 }
 
-/// The index of `layers` over the game in `folder`, with `rules` in it (not where the plugin merges the mods' files: all of
-/// them count there); where `plugin` says that only a file's name counts, with one mod's copies of each name.
+/// The index of `layers` over the game in `folder`, with `rules` in it (not where the plugin merges the mods' files and all of
+/// them count); where `plugin` says that only a file's name counts, with one mod's copies of each name.
 fn index_of(layers: &[Layer], rules: &[Rule], folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Index> {
     let mut index = Index::compile(folder, layers).map_err(io("read the mods for", folder))?;
     let mods = &mods_of(layers);
@@ -288,7 +288,7 @@ fn index_of(layers: &[Layer], rules: &[Rule], folder: &Path, plugin: Option<&dyn
         Some(order.into_iter().flat_map(its).collect())
     };
     if rules.any_loose() {
-        index.arrange(layers, |path| !plugin.is_some_and(|p| p.shares(path)), &order);
+        index.arrange(layers, |path| plugin.is_none_or(|p| !p.shares(path) || p.ordered(path)), &order);
     }
     if let Some(plugin) = plugin {
         index.one_of_each_name(layers, |path| plugin.by_name(path), |at| mods[at], &order);

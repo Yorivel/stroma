@@ -17,6 +17,7 @@ use super::copies::Said;
 const HEADER: usize = 512;
 
 /// A text in the game.
+#[derive(Clone)]
 pub struct Text {
     /// What kind of text it is, the same for all in a file.
     pub kind: u64,
@@ -100,22 +101,25 @@ fn set_words(texts: &mut Vec<Text>, kind: u64, number: &str, words: Vec<u8>) -> 
 }
 
 /// Makes what a mod's `copy` of the game's file `own` has otherwise, in the files as they are by now: the one it is of
-/// (`true`), and those of the DLCs with the same wording. A text the copy doesn't have stays. The texts that can't be added.
-pub fn lay(now: &mut [(bool, &mut Vec<Text>)], own: &[Text], copy: Vec<Text>) -> Vec<String> {
+/// (`true`), and those of the DLCs where the game has the same wording in both (each with its texts as the game has them). A
+/// text the copy doesn't have stays. The texts that can't be added.
+pub fn lay(now: &mut [(bool, &mut Vec<Text>, &[Text])], own: &[Text], copy: Vec<Text>) -> Vec<String> {
     let was = by_number(own);
     let there: Vec<HashMap<Vec<u8>, usize>> = now
         .iter()
-        .map(|(_, texts)| by_number(texts).into_iter().map(|(number, (at, _))| (number.to_vec(), at)).collect())
+        .map(|(_, texts, _)| by_number(texts).into_iter().map(|(number, (at, _))| (number.to_vec(), at)).collect())
         .collect();
+    let before: Vec<_> = now.iter().map(|(.., game)| by_number(game)).collect();
     let (mut new, mut wrong) = (Vec::new(), Vec::new());
     for text in copy {
         let own = was.get(&text.number[..]).map(|(_, text)| *text);
         if own.is_some_and(|own| own.words == text.words) {
             continue;
         }
-        for ((is, texts), there) in now.iter_mut().zip(&there) {
+        for (((is, texts, _), there), before) in now.iter_mut().zip(&there).zip(&before) {
+            let alike = || own.zip(before.get(&text.number[..])).is_some_and(|(own, (_, its))| own.words == its.words);
             match there.get(&text.number) {
-                Some(&at) if *is || own.is_some_and(|own| own.words == texts[at].words) => {
+                Some(&at) if *is || alike() => {
                     texts[at].words.clone_from(&text.words);
                 }
                 None if *is => new.push((String::from_utf8_lossy(&text.number).into_owned(), text.words.clone())),
@@ -123,7 +127,7 @@ pub fn lay(now: &mut [(bool, &mut Vec<Text>)], own: &[Text], copy: Vec<Text>) ->
             }
         }
     }
-    let Some((_, texts)) = now.iter_mut().find(|(is, _)| *is) else { return wrong };
+    let Some((_, texts, _)) = now.iter_mut().find(|(is, ..)| *is) else { return wrong };
     let Some(kind) = own.first().map(|text| text.kind) else { return wrong };
     for (number, words) in new {
         wrong.extend(set_words(texts, kind, &number, words).err());
@@ -185,8 +189,11 @@ pub(crate) mod tests {
         let own = read(&file(7, &[("5", "five"), ("6", "six"), ("7", "seven")])).unwrap();
         let (mut now, mut dlc) = (read(&file(7, &[("5", "five"), ("6", "six"), ("7", "seven")])).unwrap(), Vec::new());
         dlc.extend(read(&file(7, &[("5", "five"), ("6", "its own")])).unwrap());
+        let of_dlc = dlc.clone();
+        let first = read(&file(7, &[("5", "cinq")])).unwrap();
+        assert_eq!(lay(&mut [(true, &mut now, &own), (false, &mut dlc, &of_dlc)], &own, first), [""; 0]);
         let copy = read(&file(7, &[("5", "V"), ("6", "VI"), ("8", "VIII")])).unwrap();
-        assert_eq!(lay(&mut [(true, &mut now), (false, &mut dlc)], &own, copy), [""; 0]);
+        assert_eq!(lay(&mut [(true, &mut now, &own), (false, &mut dlc, &of_dlc)], &own, copy), [""; 0]);
         let words =
             |texts: &[Text]| texts.iter().map(|t| String::from_utf8_lossy(&t.words).into_owned()).collect::<Vec<_>>();
         assert_eq!(words(&now), ["V", "VI", "seven", "VIII"]);

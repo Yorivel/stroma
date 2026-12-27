@@ -221,7 +221,7 @@ pub struct Editor<'a> {
     /// The number the next record gets that a mod adds, once one has.
     next: Option<u32>,
     /// The shops whose rows changed.
-    shops: BTreeSet<(usize, usize)>,
+    pub(super) shops: BTreeSet<(usize, usize)>,
     /// The records added to one part alone, by part and key: there they stand over one for all parts.
     alone: HashSet<(usize, u64)>,
     /// The only part the next changes are for; None: they are for all.
@@ -347,7 +347,7 @@ impl<'a> Editor<'a> {
     /// A shop with its rows numbered as in every shop of the game, whatever the mods that added some say: a row's
     /// stock index is its place, the index saves know it by is its own, and the shop knows how many can be bought and
     /// sold. First come those that can be bought, as in all 441 shops of the game's 2.07.
-    fn numbered(&self, shop: &[u8]) -> Result<Vec<u8>, Why> {
+    pub(super) fn numbered(&self, shop: &[u8]) -> Result<Vec<u8>, Why> {
         let parts = self.read(shop)?;
         let places = record::items(ROWS, &parts, shop);
         let is_bought = |row: &usize| {
@@ -953,7 +953,7 @@ impl<'a> Editor<'a> {
     }
 
     /// Whether `record` is one with goods, or could be.
-    fn has_rows(&self, record: &[u8]) -> bool {
+    pub(super) fn has_rows(&self, record: &[u8]) -> bool {
         self.read(record).is_ok_and(|parts| record::find(ROWS, &parts, record).is_ok())
     }
 
@@ -1235,7 +1235,7 @@ pub(crate) mod tests {
 
     /// Reads a shop: its key and number, how many can be bought and sold, and rows of what is in [`row`].
     #[allow(clippy::unnecessary_wraps)]
-    fn shop(record: &[u8]) -> Result<Vec<Node>, String> {
+    pub(crate) fn shop(record: &[u8]) -> Result<Vec<Node>, String> {
         let field = |name: &str| {
             let (class, name) = name.split_once('.')?;
             Some(Field { class: class.into(), name: name.into() })

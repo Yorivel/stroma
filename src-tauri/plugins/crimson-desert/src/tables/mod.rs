@@ -52,6 +52,10 @@ const TEXTS: &str = "localizationstring_";
 pub struct Change<'a> {
     /// The mod's place in the load order.
     pub order: usize,
+    /// Its place among the mods that have something for the table: another where a mod has a whole copy and the user a rule.
+    pub rank: usize,
+    /// The mods the user's rules let it win over.
+    pub over: &'a [usize],
     /// The mod.
     pub from: &'a str,
     /// Its file.
@@ -312,6 +316,21 @@ pub fn merges(path: &str) -> bool {
 /// Whether it is a file of texts by its name.
 fn is_texts(path: &str) -> bool {
     path.rsplit('.').next().is_some_and(|end| end.eq_ignore_ascii_case("paloc"))
+}
+
+/// Puts `copies` in the order they are made in: mod by mod, each one's of the game's own part before those of the DLCs', and the
+/// file with the records before its header (it is the one to name).
+pub fn sort(copies: &mut [Copy]) {
+    copies.sort_by_cached_key(|copy| {
+        let name = file_name(&copy.path);
+        let (stem, end) = name.rsplit_once('.').unwrap_or((&name, ""));
+        (copy.rank, stem.len(), stem.to_owned(), end == "staticinfoheader")
+    });
+}
+
+/// A path's name without its folder, lower case.
+fn file_name(path: &str) -> String {
+    name_of_path(path).to_ascii_lowercase()
 }
 
 /// The files of the data table whose body is `target`, by name; none when it is something else.
@@ -590,7 +609,7 @@ fn info(
     let mut said = Vec::new();
     changes.make_runs(notes, Editor::go_together, |by, run| {
         // (a mod's copy first, then what it changes besides)
-        while let Some(whole) = wholes.pop_front_if(|whole| whole.by.order <= by.order) {
+        while let Some(whole) = wholes.pop_front_if(|whole| whole.by.rank <= by.rank) {
             lay(&mut editor, &whole, &own, &dlcs, changes.missing, &mut said);
         }
         let named = by.table();
@@ -724,8 +743,8 @@ fn reader_of(table: &str, readers: &[(String, u64)], mut reads: impl FnMut(u64) 
     fit.all(|other| other.0 == only.0).then_some(only.1)
 }
 
-/// A file of texts, as it is in the game and read.
-type OpenTexts<'f> = (&'f Packed, Vec<u8>, Vec<texts::Text>);
+/// A file of texts, as it is in the game, and read: as the mods have it so far, and as it was.
+type OpenTexts<'f> = (&'f Packed, Vec<u8>, Vec<texts::Text>, Vec<texts::Text>);
 
 /// The texts of a language.
 struct Texts<'f> {
@@ -758,7 +777,7 @@ impl Texts<'_> {
                 }
             };
             let texts = texts::read(&bytes).ok_or("the texts aren't laid out as this version of Stroma knows")?;
-            of_kind.push((file, bytes, texts));
+            of_kind.push((file, bytes, texts.clone(), texts));
         }
         self.open.insert(kind, of_kind);
         Ok(())
@@ -772,7 +791,8 @@ impl Texts<'_> {
         let kind = own.first()?.kind;
         self.read(kind).ok()?;
         let of_kind = self.open.get_mut(&kind).into_iter().flatten();
-        let mut now: Vec<(bool, &mut Vec<texts::Text>)> = of_kind.map(|(file, _, texts)| (is(file), texts)).collect();
+        let mut now: Vec<(bool, &mut Vec<texts::Text>, &[texts::Text])> =
+            of_kind.map(|(file, _, texts, was)| (is(file), texts, &was[..])).collect();
         let Some(copy) = texts::read(&by.bytes).filter(|copy| copy.iter().all(|text| text.kind == kind)) else {
             return Some(older(by, name_of_path(&by.path)));
         };
@@ -806,7 +826,7 @@ fn texts(
     let mut copies = VecDeque::from(changes.copies.clone());
     let mut said = Vec::new();
     changes.make(notes, |by, change| {
-        while let Some(copy) = copies.pop_front_if(|copy| copy.order <= by.order) {
+        while let Some(copy) = copies.pop_front_if(|copy| copy.rank <= by.rank) {
             said.extend(open.lay(copy));
         }
         let op = change["op"].as_str().unwrap_or("set");
@@ -819,7 +839,7 @@ fn texts(
         open.read(kind)?;
         let of_kind = open.open.get_mut(&kind).into_iter().flatten();
         let mut none = true;
-        for (i, (_, _, texts)) in of_kind.enumerate() {
+        for (i, (_, _, texts, _)) in of_kind.enumerate() {
             none = false;
             // (a DLC has its own wording of some of the game's)
             if i == 0 || texts::has(texts, entry) {
@@ -839,7 +859,7 @@ fn texts(
     }
     notes.append(&mut said);
     let files = open.open.into_values().flatten();
-    Ok(files.filter_map(|(file, bytes, texts)| Some((file.path.clone(), texts::write(&bytes, &texts)?))).collect())
+    Ok(files.filter_map(|(file, bytes, texts, _)| Some((file.path.clone(), texts::write(&bytes, &texts)?))).collect())
 }
 
 /// Who has a copy of a table, or changes for it, in the order those are made in.
@@ -853,6 +873,7 @@ struct Mods<'m, 'a> {
 struct One {
     /// Its place in the load order.
     order: usize,
+    rank: usize,
     /// Counted through the copies, then the changes.
     at: usize,
     is_change: bool,
@@ -866,13 +887,16 @@ impl<'m, 'a> Mods<'m, 'a> {
         let mut each: Vec<One> = Vec::new();
         for (at, copy) in copies.iter().enumerate() {
             if !each.iter().any(|one| one.order == copy.order) {
-                each.push(One { order: copy.order, at, is_change: false });
+                each.push(One { order: copy.order, rank: copy.rank, at, is_change: false });
             }
         }
         for (at, change) in changes.iter().enumerate() {
             if !each.iter().any(|one| one.is_change && one.order == change.order) {
-                let place = each.iter().position(|one| one.order > change.order).unwrap_or(each.len());
-                each.insert(place, One { order: change.order, at: copies.len() + at, is_change: true });
+                let place = each.iter().position(|one| one.rank > change.rank).unwrap_or(each.len());
+                each.insert(
+                    place,
+                    One { order: change.order, rank: change.rank, at: copies.len() + at, is_change: true },
+                );
             }
         }
         Self { copies, changes, each }
@@ -1056,6 +1080,8 @@ mod tests {
             {"op": "set", "key": 3, "field": "count", "new": 7, "label": "beside 5000"}]}]});
         let change = |from| Change {
             order: 0,
+            rank: 0,
+            over: &[],
             from,
             file: "a.json",
             source: Path::new(""),
@@ -1107,6 +1133,8 @@ mod tests {
             {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
         let change = Change {
             order: 0,
+            rank: 0,
+            over: &[],
             from: "One",
             file: "a.json",
             source: Path::new(""),

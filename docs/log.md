@@ -11,7 +11,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
 - The audit #77 and #79 are done, not released yet (entries below). **Before a release:** the run of #79 in the game once more, after the review's repairs.
 - #107 (several mods with whole copies of one table) is built as DMM does it, not released yet (entry below).
-- **Next:** a code review of #107, the run of #79 in the game, then the release. Then the conditions the game removed, once the user decides on the list.
+- **Next:** the run of #79 in the game, with #107 in it, then the release. Then the conditions the game removed, once the user decides on the list.
 - **To clean up after #107:** the test copy with DMM in `D:\DMMCompare` (its results are what Stroma's are compared with).
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
@@ -34,7 +34,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - The Conflicts view shows the entry and the field two mods disagree on, or the text, instead of the whole file. It takes about 0.4 s and is kept until one of the files changes.
 - TESTED on the real game files, without starting the game, against what DMM 5.6.5 made of the same mods: nine sets of item tables and texts in both orders. Every record both have is the same
   byte for byte, but for the set with the clash above; all texts are the same. Also tried: a refused new item that the mod's shop sells, and a table brought without its header.
-- Not tried: such a table in the running game, and a real mod of this kind (none is installed; the sets were made for the test).
+- The review found seven faults, all repaired, each with a test but the rule in the fallback: the mods had no common order over a table's files (its DLC part, patches, the user's rules), a
+  DLC's wording kept the first mod's, a shop put together from two mods wasn't counted again, a record a DLC copy adds over the game's was dropped, a refused low number was taken for
+  an amount elsewhere, and a rule for a file didn't count where the copies can't be put together. The sets above were compared again after it, with the same result.
+- Not tried: such a table in the running game, a rule for one in the Conflicts view, and a real mod of this kind (none is installed; the sets were made for the test).
 
 ## 2026-12-27, script mods find their own folder (#79)
 

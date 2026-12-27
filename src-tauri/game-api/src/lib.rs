@@ -95,6 +95,13 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// Whether, of several mods' files at `path` that are merged ([`shares`](Self::shares)), the last mod's counts where they
+    /// contradict each other: the user's rules for the file say which that is. False by default.
+    fn ordered(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+
     /// Where the mods' files still contradict each other once they are what [`make`](Self::make) makes of them: a value in a
     /// merged file that two mods change, or files at different paths that are one to the game. `game` and `files` as
     /// `make` gets them. The Conflicts view shows them beside the files that several mods have at one path. None by
