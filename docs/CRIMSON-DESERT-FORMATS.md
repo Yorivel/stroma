@@ -119,8 +119,6 @@ mod uses a form is no reason to stop.
 
 ### Remaining work
 
-**No release** before the rework of the Crimson Desert support is agreed and built (the user, 2026-12-27).
-
 1. Voices, head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
    its field names; not from the probes `a1.py` and `a2.py`, which began with DMM's parser's documents.
 2. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
