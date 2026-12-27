@@ -281,6 +281,35 @@ describe('ModListActions', () => {
       'ignore_requirement {"name":"Needs","nexusId":2,"ignore":true}',
     ]);
   });
+  it('ignores what a page and the files both ask for as one', async () => {
+    const both = (state: string, ignored: boolean) => {
+      const log: string[] = [];
+      const needs = mod('Needs', {
+        enabled: true,
+        requirements: [{ name: 'Beta', state, installed: 'Beta', optional: false, nexusId: 2 }],
+        asks: [{ kind: 'needs', name: 'beta', with: 'Beta', left: false, ignored }],
+      } as Partial<Entry>);
+      const menu = new ModListActions(host(log).h).menu(needs, [needs]);
+      const entry = menu.find((e) => typeof e === 'object' && e.label === 'Ignore Requirements') as {
+        submenu: { label: string; checked: boolean; run: () => void }[];
+      };
+      expect(entry.submenu).toHaveLength(1);
+      return { log, ...entry.submenu[0] };
+    };
+    const page = (ignore: boolean) => `ignore_requirement {"name":"Needs","nexusId":2,"ignore":${ignore}}`;
+    const files = (ignore: boolean) => `ignore_relation {"name":"Needs","other":"beta","ignore":${ignore}}`;
+    for (const [state, ignored, checked, expected] of [
+      ['off', false, false, [page(true), files(true)]],
+      ['ignored', false, false, [files(true)]],
+      ['off', true, false, [page(true)]],
+      ['ignored', true, true, [page(false), files(false)]],
+    ] as const) {
+      const one = both(state, ignored);
+      expect(one.checked).toBe(checked);
+      one.run();
+      await vi.waitFor(() => expect(one.log).toEqual(expected));
+    }
+  });
   it('offers what puts right what its author asks for of other mods, and to ignore it (#111)', async () => {
     const log: string[] = [];
     const { h, list } = host(log);
@@ -288,6 +317,7 @@ describe('ModListActions', () => {
       kind,
       name: `${other ?? 'Gone'}!`,
       with: other,
+      left: false,
       ignored,
     });
     const { name } = list[0];

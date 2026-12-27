@@ -196,8 +196,8 @@ describe('requirements', () => {
     expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off']);
     expect(unmet(mod('A', { requirements, enabled: false }))).toEqual([]);
     const asks: Ask[] = [
-      { kind: 'needs', name: 'O', with: 'Off', ignored: false },
-      { kind: 'below', name: 'B', with: null, ignored: true },
+      { kind: 'needs', name: 'O', with: 'Off', left: false, ignored: false },
+      { kind: 'below', name: 'B', with: null, left: false, ignored: true },
     ];
     expect(openAsks(mod('A', { asks })).map(askText)).toEqual(['']);
     expect(askText({ ...asks[1], with: 'Bags' })).toBe("Its author wants it below 'Bags' in the load order");

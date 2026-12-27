@@ -434,6 +434,8 @@ export interface Ask {
   name: string;
   /** The installed mod that is. */
   with: string | null;
+  /** That one is on, but launches leave it out. */
+  left: boolean;
   /** The user said not to mind it. */
   ignored: boolean;
 }

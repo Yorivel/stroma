@@ -236,12 +236,18 @@ pub(super) fn entry_views(
         })
         .collect();
     let pages = pages_of(order, |name| ids.get(name).copied());
-    let mods: Vec<Listed> = (order.entries.iter().zip(&infos))
-        .filter_map(|(entry, info)| match (entry, info) {
-            (Entry::Mod { name, enabled, .. }, Some(info)) => Some(Listed { name: name.as_str(), on: *enabled, info }),
-            _ => None,
-        })
-        .collect();
+    let mut troubles: std::collections::HashMap<&str, Trouble> = std::collections::HashMap::new();
+    let mut mods: Vec<Listed> = Vec::new();
+    for (entry, info) in order.entries.iter().zip(&infos) {
+        let (Entry::Mod { name, enabled, .. }, Some(info)) = (entry, info) else { continue };
+        troubles.extend(trouble_of(name, info).map(|trouble| (name.as_str(), trouble)));
+        // (what a launch leaves out: `GameSetup::without_broken`)
+        let on = *enabled
+            && info.tool != Some(crate::library::mod_info::ToolFiles::Own)
+            && !troubles.contains_key(name.as_str());
+        mods.push(Listed { name: name.as_str(), enabled: *enabled, on, info });
+    }
+    relations::leave_out(&mut mods);
     let mut asks: std::collections::HashMap<String, Vec<relations::Ask>> =
         mods.iter().enumerate().map(|(at, one)| (one.name.to_owned(), relations::asks(&mods, at))).collect();
     let mut priority = 0;
@@ -281,7 +287,7 @@ pub(super) fn entry_views(
                 EntryView {
                     changes: info.changes(),
                     broken_record: broken.remove(name.as_str()),
-                    trouble: if missing { None } else { trouble_of(name, &info).or_else(needs) },
+                    trouble: if missing { None } else { troubles.remove(name.as_str()).or_else(needs) },
                     asks,
                     requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
                     name: name.to_string(),

@@ -20,6 +20,8 @@ pub struct Ask {
     pub name: String,
     /// The installed mod that is (the one that is on, else the first in the load order).
     pub with: Option<String>,
+    /// That one is on, but launches leave it out.
+    pub left: bool,
     /// The user said not to mind it.
     pub ignored: bool,
 }
@@ -41,6 +43,8 @@ pub enum AskKind {
 #[derive(Debug, Clone, Copy)]
 pub struct Listed<'a> {
     pub name: &'a str,
+    pub enabled: bool,
+    /// Whether the game gets it: not when it is enabled and launches leave it out.
     pub on: bool,
     pub info: &'a ModInfo,
 }
@@ -57,7 +61,7 @@ impl Listed<'_> {
 pub fn asks(mods: &[Listed], at: usize) -> Vec<Ask> {
     let this = &mods[at];
     let Relations { needs, after, before, conflicts, .. } = &this.info.relations;
-    if !this.on {
+    if !this.enabled {
         return Vec::new();
     }
     let called = |title: &str| {
@@ -68,13 +72,15 @@ pub fn asks(mods: &[Listed], at: usize) -> Vec<Ask> {
         kind,
         name: title.to_owned(),
         with: with.map(|with| mods[with].name.to_owned()),
+        left: with.is_some_and(|with| mods[with].enabled && !mods[with].on),
         ignored: this.info.ignored_relations.iter().any(|one| name_key(one) == name_key(title)),
     };
     let mut found = Vec::new();
     for title in needs {
         let all = called(title);
         if !all.iter().any(|&other| mods[other].on) {
-            found.push(ask(AskKind::Needs, title, all.first().copied()));
+            let with = all.iter().find(|&&other| mods[other].enabled).or(all.first());
+            found.push(ask(AskKind::Needs, title, with.copied()));
         }
     }
     // (two that each want to be below the other: nothing puts that right)
@@ -104,37 +110,60 @@ pub fn asks(mods: &[Listed], at: usize) -> Vec<Ask> {
 /// Why a mod that asks for this is left out of launches, a sentence about it; None: it isn't.
 pub fn left_out(asks: &[Ask]) -> Option<String> {
     let need = asks.iter().find(|ask| ask.kind == AskKind::Needs && !ask.ignored)?;
-    let is = if need.with.is_some() { "is switched off" } else { "isn't installed" };
+    let is = match need.with {
+        Some(_) if need.left => "is left out too",
+        Some(_) => "is switched off",
+        None => "isn't installed",
+    };
     Some(format!("It needs '{}', which {is}.", need.with.as_ref().unwrap_or(&need.name)))
 }
 
-/// Switches off the mods of `order` that need one which isn't on, and those that need them in turn; answers with their
-/// names and why.
-pub fn without_their_mod(order: &mut LoadOrder, info_of: impl Fn(&FolderName) -> ModInfo) -> Vec<(String, String)> {
-    let infos: Vec<(usize, FolderName, ModInfo)> = (order.entries.iter().enumerate())
-        .filter_map(|(at, entry)| entry.mod_name().map(|name| (at, name.clone(), info_of(name))))
-        .collect();
+/// Takes the mods that need one which isn't on out of `mods` ([`Listed::on`]), and those that need them in turn; answers
+/// with their places there and why.
+pub fn leave_out(mods: &mut [Listed]) -> Vec<(usize, String)> {
     let mut left = Vec::new();
-    if infos.iter().all(|(_, _, info)| info.relations.needs.is_empty()) {
+    if mods.iter().all(|one| one.info.relations.needs.is_empty()) {
         return left;
     }
     loop {
-        let on = |at: usize| matches!(order.entries[at], Entry::Mod { enabled: true, .. });
-        let mods: Vec<Listed> =
-            infos.iter().map(|(at, name, info)| Listed { name: name.as_str(), on: on(*at), info }).collect();
-        let without: Vec<(usize, String)> =
-            (0..mods.len()).filter_map(|at| Some((at, left_out(&asks(&mods, at))?))).collect();
+        let on = (0..mods.len()).filter(|&at| mods[at].on);
+        let without: Vec<(usize, String)> = on.filter_map(|at| Some((at, left_out(&asks(mods, at))?))).collect();
         if without.is_empty() {
             return left;
         }
         for (at, why) in without {
-            let (entry, name, _) = &infos[at];
-            if let Entry::Mod { enabled, .. } = &mut order.entries[*entry] {
-                *enabled = false;
-            }
-            left.push((name.to_string(), why));
+            mods[at].on = false;
+            left.push((at, why));
         }
     }
+}
+
+/// Switches off the mods of `order` that [`leave_out`] takes out, and answers with their names and why. `was`: the order
+/// before others were left out of it; `info_of`: None for a mod whose folder is gone.
+pub fn without_their_mod(
+    order: &mut LoadOrder,
+    was: &LoadOrder,
+    info_of: impl Fn(&FolderName) -> Option<ModInfo>,
+) -> Vec<(String, String)> {
+    let infos: Vec<(usize, FolderName, ModInfo)> = (order.entries.iter().enumerate())
+        .filter_map(|(at, entry)| entry.mod_name().and_then(|name| Some((at, name.clone(), info_of(name)?))))
+        .collect();
+    let is_on = |entry: &Entry| matches!(entry, Entry::Mod { enabled: true, .. });
+    let mut mods: Vec<Listed> = Vec::new();
+    for (at, name, info) in &infos {
+        let (enabled, on) = (is_on(&was.entries[*at]), is_on(&order.entries[*at]));
+        mods.push(Listed { name: name.as_str(), enabled, on, info });
+    }
+    let left = leave_out(&mut mods);
+    let mut named = Vec::new();
+    for (at, why) in left {
+        let (entry, name, _) = &infos[at];
+        if let Entry::Mod { enabled, .. } = &mut order.entries[*entry] {
+            *enabled = false;
+        }
+        named.push((name.to_string(), why));
+    }
+    named
 }
 
 /// Moves the new mod `name` up to where its author, and those of the other mods, want it: right above the first mod that
@@ -145,7 +174,8 @@ pub fn without_their_mod(order: &mut LoadOrder, info_of: impl Fn(&FolderName) ->
 pub fn settle(order: &mut LoadOrder, name: &str, info_of: impl Fn(&FolderName) -> ModInfo) -> Result<()> {
     let infos: Vec<(&FolderName, ModInfo)> =
         order.entries.iter().filter_map(Entry::mod_name).map(|name| (name, info_of(name))).collect();
-    let mods: Vec<Listed> = infos.iter().map(|(name, info)| Listed { name: name.as_str(), on: true, info }).collect();
+    let mods: Vec<Listed> =
+        infos.iter().map(|(name, info)| Listed { name: name.as_str(), enabled: true, on: true, info }).collect();
     let Some(at) = mods.iter().position(|m| m.name == name) else { return Ok(()) };
     let says = |one: &Listed, titles: &[&Vec<String>], other: &Listed| {
         !titles.is_empty()
@@ -184,7 +214,7 @@ mod tests {
     fn asked(mods: &[(&str, bool, &str)], at: usize) -> Vec<String> {
         let (_, infos) = profile(mods);
         let mods: Vec<Listed> =
-            mods.iter().map(|(name, on, _)| Listed { name, on: *on, info: &infos[*name] }).collect();
+            mods.iter().map(|(name, on, _)| Listed { name, enabled: *on, on: *on, info: &infos[*name] }).collect();
         let short = |a: Ask| {
             format!(
                 "{:?} {} {}{}",
@@ -229,15 +259,38 @@ mod tests {
         let third = "relations = { needs = ['Add-On'] }";
         let (mut order, infos) =
             profile(&[("Main", false, MAIN), ("Third", true, third), ("Add-On", true, ADD_ON), ("Other", true, "")]);
-        let left = without_their_mod(&mut order, |name| infos[name.as_str()].clone());
+        let was = order.clone();
+        let left = without_their_mod(&mut order, &was, |name| infos.get(name.as_str()).cloned());
         assert_eq!(
             left,
             [
                 ("Add-On".to_owned(), "It needs 'Main', which is switched off.".to_owned()),
-                ("Third".to_owned(), "It needs 'Add-On', which is switched off.".to_owned()),
+                ("Third".to_owned(), "It needs 'Add-On', which is left out too.".to_owned()),
             ]
         );
         assert_eq!(order.enabled_count(), 1);
+    }
+
+    #[test]
+    fn a_mod_that_was_left_out_is_not_called_switched_off() {
+        let (was, infos) = profile(&[("Main", true, MAIN), ("Add-On", true, ADD_ON)]);
+        let mut order = was.clone();
+        order.set_enabled("Main", false).unwrap(); // (it is broken, say)
+        let left = without_their_mod(&mut order, &was, |name| infos.get(name.as_str()).cloned());
+        assert_eq!(left, [("Add-On".to_owned(), "It needs 'Main', which is left out too.".to_owned())]);
+        let left = without_their_mod(&mut was.clone(), &was, |name| {
+            infos.get(name.as_str()).filter(|_| name.as_str() != "Main").cloned()
+        });
+        assert_eq!(left, [("Add-On".to_owned(), "It needs 'Boss Gems', which isn't installed.".to_owned())]);
+        // (the list says the same)
+        let on = |name: &str| name != "Main";
+        let mut mods: Vec<Listed> = (infos.iter())
+            .map(|(name, info)| Listed { name: name.as_str(), enabled: true, on: on(name.as_str()), info })
+            .collect();
+        leave_out(&mut mods);
+        let at = mods.iter().position(|one| one.name == "Add-On").unwrap();
+        assert!(!mods[at].on);
+        assert!(asks(&mods, at).iter().any(|ask| ask.kind == AskKind::Needs && ask.left));
     }
 
     #[test]

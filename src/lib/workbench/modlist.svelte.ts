@@ -326,8 +326,11 @@ export class ModListActions {
     if (action === 'switch-on' && installed) this.setEnabled([installed], true);
     else if (action === 'get' && r.nexusId != null) void host.downloads.getMod(r.nexusId);
     else if (action === 'open' && r.url) void host.call('open_link', { url: r.url });
-    else if ((action === 'ignore' || action === 'warn') && r.nexusId != null)
-      void host.edit('ignore_requirement', { name, nexusId: r.nexusId, ignore: action === 'ignore' });
+    else if (action === 'ignore' || action === 'warn') void this.#ignoreRequirement(name, r, action === 'ignore');
+  }
+
+  async #ignoreRequirement(name: string, { nexusId }: Requirement, ignore: boolean) {
+    if (nexusId != null) await this.#host.edit('ignore_requirement', { name, nexusId, ignore });
   }
 
   /** A download's installed mod in the open profile (its page's requirements stand as they do for it). */
@@ -518,9 +521,9 @@ export class ModListActions {
   }
 
   /** What puts right something a mod's author asks for: switching the other mod on or off, or a move beside it. */
-  #askFix(mod: Entry, { kind, with: other }: Ask): MenuEntry[] {
+  #askFix(mod: Entry, { kind, with: other, left }: Ask): MenuEntry[] {
     const entry = this.#host.current?.entries.find((e) => !e.isSeparator && e.name === other);
-    if (!entry) return []; // (it isn't installed)
+    if (!entry || (kind === 'needs' && left)) return []; // (it isn't installed, or it is on and left out itself)
     if (kind === 'needs') return [{ label: `Switch On ${entry.name}`, run: () => this.setEnabled([entry], true) }];
     if (kind === 'conflicts')
       return [{ label: `Switch Off ${entry.name}`, run: () => this.setEnabled([entry], false) }];
@@ -539,15 +542,22 @@ export class ModListActions {
       label: `Switch On ${r.name}`,
       run: () => this.runRequirement(mod.name, r, 'switch-on'),
     }));
-    const ignore = off.map((r) => ({
-      label: r.name,
-      checked: r.state === 'ignored',
-      run: () => this.runRequirement(mod.name, r, r.state === 'ignored' ? 'warn' : 'ignore'),
-    }));
-    for (const { name, ignored } of asks) {
-      if (ignore.some((one) => one.label === name)) continue;
-      const run = () => void this.#host.edit('ignore_relation', { name: mod.name, other: name, ignore: !ignored });
-      ignore.push({ label: name, checked: ignored, run });
+    const ignoreAsk = ({ name }: Ask, ignore: boolean) =>
+      this.#host.edit('ignore_relation', { name: mod.name, other: name, ignore });
+    const isNamed = (name: string) => (one: { name: string }) => one.name.toLowerCase() === name.toLowerCase();
+    // (one its page and its files both ask for is one entry, which sees to both)
+    const ignore = off.map((r) => {
+      const ask = asks.find(isNamed(r.name));
+      const checked = r.state === 'ignored' && (ask?.ignored ?? true);
+      const run = async () => {
+        if ((r.state === 'ignored') === checked) await this.#ignoreRequirement(mod.name, r, !checked);
+        if (ask && ask.ignored === checked) await ignoreAsk(ask, !checked);
+      };
+      return { label: r.name, checked, run: () => void run() };
+    });
+    for (const ask of asks) {
+      if (ignore.some((one) => one.label.toLowerCase() === ask.name.toLowerCase())) continue;
+      ignore.push({ label: ask.name, checked: ask.ignored, run: () => void ignoreAsk(ask, !ask.ignored) });
     }
     return [
       'separator',

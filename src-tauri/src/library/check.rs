@@ -169,12 +169,13 @@ impl GameSetup {
     /// `order` with its broken mods off, as a launch takes it, and those left out with the reason, in words for the user.
     /// Tool mods whose files stay in their own folder are off too, without a word: the game is to get none of them.
     pub fn without_broken(&self, order: &LoadOrder, judge: Judge) -> (LoadOrder, Vec<String>) {
-        let (mut order, mut left) = (order.clone(), Vec::new());
+        let (was, mut order, mut left) = (order, order.clone(), Vec::new());
         for entry in &mut order.entries {
             let Entry::Mod { name, enabled: enabled @ true, .. } = entry else { continue };
             let dir = self.mods_dir().join(&*name);
             if !dir.is_dir() {
-                continue; // (the mod list says it is gone)
+                *enabled = false; // (the mod list says it is gone)
+                continue;
             }
             let info = self.mod_info(name);
             if info.tool == Some(mod_info::ToolFiles::Own) {
@@ -184,7 +185,9 @@ impl GameSetup {
                 left.push(format!("{name} was left out. {}", trouble.why));
             }
         }
-        let without = relations::without_their_mod(&mut order, |name| self.mod_info(name));
+        let without = relations::without_their_mod(&mut order, was, |name| {
+            self.mods_dir().join(name).is_dir().then(|| self.mod_info(name))
+        });
         left.extend(without.into_iter().map(|(name, why)| format!("{name} was left out. {why}")));
         (order, left)
     }
@@ -254,6 +257,20 @@ mod tests {
         assert_eq!(on(&kept), ["Good"]);
         assert_eq!(left.len(), 1);
         assert!(left[0].starts_with("Bad was left out. It only has files"), "{left:?}");
+
+        // (an add-on of a mod whose folder is gone)
+        crate::testing::files(
+            &setup.mods_dir(),
+            &[("Add\\bin64\\y.asi", ""), ("Add\\Mod.toml", "relations = { needs = ['Good'] }")],
+        );
+        let mut order = setup.load_order(&FolderName::new("Default").unwrap()).unwrap().0;
+        order.set_enabled("Add", true).unwrap();
+        order.set_enabled("Good", true).unwrap();
+        assert_eq!(on(&setup.without_broken(&order, JUDGE).0).len(), 2);
+        std::fs::remove_dir_all(setup.mods_dir().join("Good")).unwrap();
+        let (kept, left) = setup.without_broken(&order, JUDGE);
+        assert_eq!((on(&kept).len(), left.len()), (0, 1), "{left:?}");
+        assert!(left[0].contains("'Good', which isn't installed"), "{left:?}");
     }
 
     #[test]
