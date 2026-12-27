@@ -644,4 +644,51 @@ mod tests {
             }
         }
     }
+
+    /// Brings the Mod Organizer instance `STROMA_MO2` into the library folder `STROMA_LIBRARY` for the game `STROMA_GAME`
+    /// (its Steam app id `STROMA_APP_ID`), says what came of it, and gets its profile ready as a launch does.
+    #[test]
+    #[ignore = "copies a real setup"]
+    fn real_import() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let (folder, game) = (PathBuf::from(var("STROMA_GAME")), GameSetup::at(var("STROMA_LIBRARY")));
+        game.create_folders().unwrap();
+        let judge =
+            Judge { plugin: crate::games::plugin_for(var("STROMA_APP_ID").parse().unwrap()), game: Some(&folder) };
+        let setup = mo2::read(Path::new(&var("STROMA_MO2"))).unwrap();
+        let turn: &'static std::sync::Mutex<()> = Box::leak(Box::default());
+        let stop = AtomicBool::new(false);
+        let target =
+            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| turn.lock().unwrap() };
+        let main = setup.main.clone().unwrap();
+        let start = std::time::Instant::now();
+        let done = bring_in(&setup, &target, &[main], &mut |_, _| ()).unwrap();
+        println!(
+            "{} mods in {:?}; to fix {:#?}; failed {:#?}",
+            done.mods.len(),
+            start.elapsed(),
+            done.to_fix,
+            done.failed
+        );
+        let profile = FolderName::new(&done.profiles[0]).unwrap();
+        let order = game.saved_load_order(&profile).unwrap();
+        order.rules.iter().for_each(|rule| println!("{rule}"));
+        let start = std::time::Instant::now();
+        let found = crate::conflicts::find(&game, &order, &folder, judge.plugin, None).unwrap();
+        println!("conflicts in {:?}; unread {:#?}", start.elapsed(), found.unread);
+        for of in &found.mods {
+            for lost in of.loses.iter().filter(|c| c.inside.is_none()) {
+                println!("{} loses {} to {:?} {:?}", of.name, lost.path, lost.mods, lost.values);
+            }
+            let packed = of.loses.iter().filter_map(|c| c.inside.as_ref().map(|i| i.files)).sum::<usize>();
+            if packed > 0 {
+                println!("{} loses {packed} packed files", of.name);
+            }
+        }
+        let start = std::time::Instant::now();
+        let dir = game.profile_dir(&profile);
+        let name = crate::session::INDEX;
+        let ready = crate::session::prepare(&game, &order, &dir, &folder, judge.plugin, name, &|_, _| Ok(())).unwrap();
+        println!("ready in {:?}; {:#?}", start.elapsed(), ready.notes);
+    }
 }
