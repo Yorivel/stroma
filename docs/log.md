@@ -9,8 +9,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   overlay left off where the user has it off (#106), Crimson Desert's mods as DMM 5.6.5 makes them (#98, #50), the backup import (#77).
   TESTED before publishing: the genuine 0.58.0 updated to the real files on test data, nothing lost or changed. After: an installed copy with three real games
   updated through its Update button, no file in its libraries written, all profiles and tabs there.
-- **Next:** try 0.59.0 with real games: The Witcher (#106) and Crimson Desert (#44), in test profiles, saves copied first. Then a plan for #107 (several mods with whole copies of
-  one file; the user sees it first), then the conditions the game removed (below), then the audit #77.
+- **A fault in every version up to 0.59.0, repaired on `main`, to be released as 0.59.1:** The Witcher crashed at every start once a run had written a log into Game Output (entry
+  below). TESTED in the game with the first repair; the version after the review only by the tests, as the user was playing something else then.
+- **Next:** the last version of the repair in The Witcher, then through a whole Stroma build (this also ends #106), then 0.59.1. Then Crimson Desert's start (#44) in a test profile,
+  saves copied first. Then a plan for #107 (several mods with whole copies of one file; the user sees it first), then the conditions the game removed (below), then the audit #77.
+- **Download history (#108):** the user's idea, kept for later: not to be worked on yet.
 - **Conditions the game removed (#98):** to be worked out from the game's own tables, old against new; the launch version's and those of 2026-11-06 are at hand. DMM isn't opened up for
   it (it is closed; the user agrees).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
@@ -19,6 +22,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **#98 stays open** for what is still refused (see its comment).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, The Witcher crashed at every start
+
+- Found while trying #106: `witcher.exe` crashed about 2 s after the start, with any mods or none, with or without the overlay. The one thing that mattered: a folder `System` in Game
+  Output, which the first run's log makes. The game runs in its own `System`; its handle for that was Game Output's, and its own files weren't found by relative names.
+- **Repaired in the shared lookup** (`vfs-hook`: `from_game`, `make`, `listing::on_disk`), with tests that failed before: the game's own files by relative name; an empty folder in Game Output
+  that hid the game's; a folder without mods that listed only what the game had written there.
+- **The review of it found seven more points, all repaired.** One was older: when Game Output couldn't be written, a game replacing one of its files reached the real file.
+- NOT TESTED: a real folder that can't be read, handles closed by another way than usual, files opened by their number (repaired by reading the code).
 
 ## 2026-12-27, the review before 0.59.0
 
