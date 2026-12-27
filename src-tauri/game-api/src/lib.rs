@@ -511,12 +511,20 @@ impl ModFile<'_> {
     }
 }
 
+/// Between a mod's name and that of one of its parts, in [`ModCopy::from`] (`Mod > Part`); `>` can't be in a folder name.
+pub const PART: &str = " > ";
+
+/// The mod that `from` ([`ModCopy::from`]) is, or is a part of.
+pub fn mod_of(from: &str) -> &str {
+    from.split(PART).next().unwrap_or_default()
+}
+
 /// One mod's file at a game path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModCopy<'a> {
     /// The mod's place in the load order (a later mod's is higher), to put files of different paths in order.
     pub order: usize,
-    /// The mod's name.
+    /// The mod's name; a part of it has its own after that ([`mod_of`]).
     pub from: &'a str,
     /// The file.
     pub source: PathBuf,

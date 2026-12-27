@@ -17,7 +17,7 @@
 //! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in. A mod
 //!   that looks for its folder there gets one (`by_group.rs`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -25,7 +25,7 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 use stroma_game_api::order::arrange;
-use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
+use stroma_game_api::{io, mod_of, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::by_group;
 use crate::packs::{self, hash, Packed, SEED};
@@ -274,8 +274,11 @@ fn change_tables(
                 format!("{}: {file}: it isn't used, but {}'s copy is, {why}", copy.from, winner.from)
             }));
         }
-        // (what of the patches doesn't fit is told already)
-        let made = content(key, target, places.own(key), &mut Vec::new(), &mut Vec::new())?;
+        // (what of the patches doesn't fit the game's own is told already)
+        let mut notes = Vec::new();
+        let made = content(key, target, places.own(key), &mut notes, &mut Vec::new())?;
+        notes.retain(|note| !making.notes.contains(note));
+        making.notes.extend(notes);
         making.made.extend(made.map(|(content, from_game)| Made {
             path: target.path.clone(),
             content,
@@ -285,49 +288,36 @@ fn change_tables(
     Ok(())
 }
 
-/// The order of the mods for each table, and for the texts of each language, that one of them has a whole copy of: these come
-/// together as [`tables::copies`] has it, with what the others patch in any of its files. By table, the place of each mod
-/// (its `order`). As everywhere the mod list's order, with the user's rules for any of the files, or for the mods.
+/// The order of the mods for each table, and for each file of texts, that one of them has a whole copy of: these come
+/// together as [`tables::copies`] has it, with what the others patch in any of its files. By [`tables::together`], the place
+/// of each mod (its `order`). As everywhere the mod list's order, with the user's rules for any of the files, or for the mods.
 pub(crate) struct Ranks(HashMap<String, HashMap<usize, usize>>);
 
 impl Ranks {
     /// For `targets`, each arranged; `changes` are put in that order too, table by table.
     pub fn of(targets: &BTreeMap<String, Target>, changes: &mut [Change]) -> Self {
-        let mut of_table: BTreeMap<String, Vec<&Target>> = BTreeMap::new();
+        let mut of_table: BTreeMap<String, Vec<(&String, &Target)>> = BTreeMap::new();
         for (key, target) in targets.iter().filter(|(key, _)| tables::merges(key)) {
-            of_table.entry(tables::whole(key)).or_default().push(target);
+            of_table.entry(tables::together(key)).or_default().push((key, target));
         }
-        of_table.retain(|_, all| all.iter().any(|t| t.files.iter().any(|f| matches!(f.2, Does::Replace))));
-        let mut ranks = HashMap::new();
-        for (table, targets) in of_table {
+        of_table.retain(|_, all| all.iter().any(|(_, t)| t.files.iter().any(|f| matches!(f.2, Does::Replace))));
+        let (mut ranks, mut sorted) = (HashMap::new(), HashSet::new());
+        for (table, all) in of_table {
+            let whole = tables::whole(all[0].0);
             let its: Vec<usize> =
-                (0..changes.len()).filter(|&at| tables::whole(&changes[at].target) == table).collect();
-            let of_files = targets.iter().flat_map(|target| &target.files).map(|f| f.0.order);
-            let mods: BTreeSet<usize> = of_files.chain(its.iter().map(|&at| changes[at].order)).collect();
-            let mods: Vec<usize> = mods.into_iter().collect();
-            // (which wins over which: a file's order says so where it isn't the list's)
-            let mut over: HashSet<(usize, usize)> = HashSet::new();
-            for &at in &its {
-                over.extend(changes[at].over.iter().map(|&other| (changes[at].order, other)));
-            }
-            for target in targets {
-                for (at, file) in target.files.iter().enumerate() {
-                    let before = target.files[..at].iter().map(|other| other.0.order);
-                    over.extend(before.filter(|&other| file.0.order < other).map(|other| (file.0.order, other)));
-                    over.extend(file.0.over.iter().map(|&other| (file.0.order, other)));
-                }
-            }
-            let order = arrange(mods.len(), |a, b| over.contains(&(mods[a], mods[b])));
-            let place: HashMap<usize, usize> =
-                order.into_iter().enumerate().map(|(rank, at)| (mods[at], rank)).collect();
-            for &at in &its {
-                changes[at].rank = place[&changes[at].order];
-            }
-            // (the others of the list stay where they are)
-            for end in (1..its.len()).rev() {
-                for at in 0..end {
-                    if changes[its[at]].rank > changes[its[at + 1]].rank {
-                        changes.swap(its[at], its[at + 1]);
+                (0..changes.len()).filter(|&at| tables::whole(&changes[at].target) == whole).collect();
+            let of_it = || its.iter().map(|&at| &changes[at]);
+            let targets: Vec<&Target> = all.iter().map(|(_, target)| *target).collect();
+            let place = Self::places(&targets, of_it());
+            if sorted.insert(whole.clone()) {
+                // (a change for a language can be for several of its files: only the rules for whole mods put those in order)
+                let places = if table == whole { place.clone() } else { Self::places(&[], of_it()) };
+                // (the others of the list stay where they are)
+                for end in (1..its.len()).rev() {
+                    for at in 0..end {
+                        if places[&changes[its[at]].order] > places[&changes[its[at + 1]].order] {
+                            changes.swap(its[at], its[at + 1]);
+                        }
                     }
                 }
             }
@@ -336,14 +326,60 @@ impl Ranks {
         Self(ranks)
     }
 
-    /// Whether the mods' files for the packed file `key` come together.
-    pub fn come_together(&self, key: &str) -> bool {
-        tables::merges(key) && self.0.contains_key(&tables::whole(key))
+    /// The place of each mod that has something in `targets` or among `changes`. A mod's own files and its parts stay
+    /// together, in their own order.
+    fn places<'c>(targets: &[&Target], changes: impl Iterator<Item = &'c Change<'c>>) -> HashMap<usize, usize> {
+        let of_files = targets.iter().flat_map(|target| &target.files).map(|f| (f.0.order, f.0.from, f.0.over));
+        let all: BTreeMap<usize, (&str, &[usize])> = of_files
+            .chain(changes.map(|c| (c.order, c.from, c.over)))
+            .map(|(at, from, over)| (at, (from, over)))
+            .collect();
+        let mut mods: Vec<(&str, Vec<usize>)> = Vec::new();
+        for (order, (from, _)) in &all {
+            let from = mod_of(from);
+            match mods.iter_mut().find(|(name, _)| *name == from) {
+                Some((_, its)) => its.push(*order),
+                None => mods.push((from, vec![*order])),
+            }
+        }
+        let by_mod = |a: usize, b: usize| mods[a].1.iter().any(|at| all[at].1.iter().any(|o| mods[b].1.contains(o)));
+        // (which of two wins by a rule, the earlier one of the list first)
+        let ruled = |earlier: usize, later: usize| {
+            let expected = by_mod(earlier, later);
+            // (a file both have is in its order already: where that is another, a rule for the file says so)
+            let last = |target: &Target, of: usize| {
+                target.files.iter().rposition(|f| matches!(f.2, Does::Replace) && mods[of].1.contains(&f.0.order))
+            };
+            let shared = targets.iter().filter_map(|t| Some(last(t, earlier)? > last(t, later)?));
+            if shared.into_iter().any(|wins| wins != expected) {
+                return Some(!expected);
+            }
+            if expected {
+                Some(true)
+            } else {
+                by_mod(later, earlier).then_some(false)
+            }
+        };
+        let order =
+            arrange(mods.len(), |a, b| if a < b { ruled(a, b) == Some(true) } else { ruled(b, a) == Some(false) });
+        order.into_iter().flat_map(|at| &mods[at].1).enumerate().map(|(rank, order)| (*order, rank)).collect()
     }
 
-    /// The place of the mod `order` among those for the packed file `key`'s table.
+    /// Whether the mods' files for the packed file `key` come together.
+    pub fn come_together(&self, key: &str) -> bool {
+        tables::merges(key) && self.0.contains_key(&tables::together(key))
+    }
+
+    /// The place of the mod `order` among those for the packed file `key`.
     pub fn rank(&self, key: &str, order: usize) -> usize {
-        self.0.get(&tables::whole(key)).and_then(|of_it| of_it.get(&order)).copied().unwrap_or(order)
+        self.0.get(&tables::together(key)).and_then(|of_it| of_it.get(&order)).copied().unwrap_or(order)
+    }
+
+    /// The mods whose changes come after what the mod `order` has for the packed file `key`, its own too.
+    fn after(&self, key: &str, order: usize) -> Vec<usize> {
+        let rank = self.rank(key, order);
+        let all = self.0.get(&tables::together(key)).into_iter().flatten();
+        all.filter(|(_, its)| **its >= rank).map(|(order, _)| *order).collect()
     }
 }
 
@@ -361,6 +397,7 @@ pub(crate) fn copies_of<'a>(
     let new = |copy: &ModCopy<'a>, file: &'a str, bytes| Copy {
         order: copy.order,
         rank: ranks.rank(&target.path, copy.order),
+        after: ranks.after(&target.path, copy.order),
         from: copy.from,
         file,
         path: target.path.clone(),
@@ -447,7 +484,6 @@ pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result
                         }));
                         changes.extend(tables.into_iter().map(|target| Change {
                             order: copy.order,
-                            rank: copy.order,
                             over: copy.over,
                             from: copy.from,
                             file: file.path,
@@ -1232,13 +1268,22 @@ mod tests {
             "{:?}",
             making.notes
         );
+
+        // (it fits the game's file, and not that mod's)
+        let [a, b, c, d] = [0, 1, 2, 3].map(|at| body[at]);
+        let change = format!(r#"{{"offset":0,"original":"{a:02x}{b:02x}{c:02x}{d:02x}","patched":"01020304"}}"#);
+        let patch =
+            format!(r#"{{"patches":[{{"game_file":"gamedata/bin/iteminfo.staticinfobody","changes":[{change}]}}]}}"#);
+        mods.file(1, "p.json", patch);
+        let making = mods.make().unwrap();
+        assert!(making.notes.iter().any(|n| n.starts_with("Two: p.json: ")), "{:?}", making.notes);
     }
 
     #[test]
     fn the_mods_for_a_table_have_one_order_whatever_files_they_bring() {
         let path = |part: &str| format!(r"gamedata\iteminfo{part}.staticinfobody");
-        let copy = |order: usize, over: &'static [usize]| ModCopy { order, from: "", source: PathBuf::new(), over };
-        let (one, two, three) = (copy(1, &[]), copy(2, &[]), copy(3, &[]));
+        let copy = |order: usize, from: &'static str| ModCopy { order, from, source: PathBuf::new(), over: &[] };
+        let (one, two, three) = (copy(1, "One"), copy(2, "Two"), copy(3, "Three"));
         let target = |files: &[(&'static str, usize, Does)]| {
             let of = |order| [&one, &two, &three][order - 1];
             let files = files.iter().map(|(path, order, does)| (of(*order), *path, does.clone())).collect();
@@ -1256,9 +1301,8 @@ mod tests {
         }
         let change = |order: usize, table: &str| Change {
             order,
-            rank: order,
             over: &[],
-            from: "",
+            from: ["One", "Two", "Three"][order - 1],
             file: "",
             source: Path::new(""),
             target: format!("{table}.pabgb"),
@@ -1271,11 +1315,65 @@ mod tests {
         assert_eq!([2, 3, 1].map(|order| ranks.rank(&path(""), order)), [0, 1, 2]);
         assert_eq!(changes.iter().map(|c| c.order).collect::<Vec<_>>(), [3, 1, 1], "the changes too");
 
-        let new = |rank: usize, path: String| Copy { order: rank, rank, from: "", file: "", path, bytes: Vec::new() };
+        let new = |rank: usize, path: String| Copy {
+            order: rank,
+            rank,
+            after: Vec::new(),
+            from: "",
+            file: "",
+            path,
+            bytes: Vec::new(),
+        };
         let mut copies = vec![new(1, path(".dlc_01")), new(3, path(".dlc_01")), new(1, path("")), new(3, path(""))];
         tables::sort(&mut copies);
         let order: Vec<_> = copies.iter().map(|c| (c.rank, c.path.contains("dlc"))).collect();
         assert_eq!(order, [(1, false), (1, true), (3, false), (3, true)]);
+    }
+
+    /// The mods' places among those for each packed file: `files`: its path, and the mods that have it in its order; `over`: the
+    /// mods each one's rules let it win over.
+    fn places(mods: &[(&str, &[usize])], files: &[(&str, &[usize])]) -> Vec<Vec<usize>> {
+        let copies: Vec<ModCopy> = mods
+            .iter()
+            .enumerate()
+            .map(|(order, &(from, over))| ModCopy { order, from, source: PathBuf::new(), over })
+            .collect();
+        let of = |(path, its): &(&str, &[usize])| {
+            let files = its.iter().map(|&at| (&copies[at], "a", Does::Replace)).collect();
+            (path.to_string(), Target { path: path.to_string(), files })
+        };
+        let mut targets: BTreeMap<String, Target> = files.iter().map(of).collect();
+        for (key, target) in &mut targets {
+            target.arrange(key);
+        }
+        let ranks = Ranks::of(&targets, &mut []);
+        files
+            .iter()
+            .map(|(path, _)| {
+                let mut order: Vec<usize> =
+                    (0..mods.len()).filter(|at| ranks.0[&tables::together(path)].contains_key(at)).collect();
+                order.sort_by_key(|at| ranks.rank(path, *at));
+                order
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_rule_for_a_file_counts_over_one_for_the_mods_and_for_that_file_alone() {
+        const TABLE: &str = r"gamedata\iteminfo.staticinfobody";
+        const DLC: &str = r"gamedata\iteminfo.dlc_01.staticinfobody";
+        const ITEMS: &str = r"text\eng\item.paloc";
+        const QUESTS: &str = r"text\eng\quest.paloc";
+        // (A wins over B with all its files, but the file's order has B last: by a rule for it)
+        assert_eq!(places(&[("A", &[1]), ("B", &[])], &[(TABLE, &[0, 1])]), [[0, 1]]);
+        assert_eq!(places(&[("B", &[]), ("A", &[0])], &[(TABLE, &[1, 0])]), [[1, 0]]);
+        assert_eq!(places(&[("A", &[1]), ("B", &[])], &[(TABLE, &[1, 0])]), [[1, 0]]);
+        // (a rule for one file of texts, and none for the other)
+        let texts = [(ITEMS, &[1, 0][..]), (QUESTS, &[0, 1][..])];
+        assert_eq!(places(&[("A", &[]), ("B", &[])], &texts), [[1, 0], [0, 1]]);
+        // (a table's files have one order, and a mod's part stays after its own files)
+        let mods: &[(&str, &[usize])] = &[("A", &[]), ("A > Extra", &[]), ("B", &[])];
+        assert_eq!(places(mods, &[(TABLE, &[2, 0]), (DLC, &[1])]), [[2, 0, 1], [2, 0, 1]]);
     }
 
     #[test]

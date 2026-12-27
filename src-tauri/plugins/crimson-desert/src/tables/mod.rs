@@ -53,8 +53,6 @@ const TEXTS: &str = "localizationstring_";
 pub struct Change<'a> {
     /// The mod's place in the load order.
     pub order: usize,
-    /// Its place among the mods that have something for the table: another where a mod has a whole copy and the user a rule.
-    pub rank: usize,
     /// The mods the user's rules let it win over.
     pub over: &'a [usize],
     /// The mod.
@@ -112,6 +110,16 @@ pub fn whole(target: &str) -> String {
     match short.rsplit_once('.') {
         Some((_, "paloc")) | None => short,
         Some((table, _)) => of_dlc(table).0.to_owned(),
+    }
+}
+
+/// What the mods' files for the packed file `path` come together with, in one order: a table's, its DLCs' too; for texts, one
+/// file with its DLCs'.
+pub fn together(path: &str) -> String {
+    let name = file_name(path);
+    match name.rsplit_once('.') {
+        Some((stem, "paloc")) => format!("{} {}", file_of(path), of_dlc(stem).0),
+        _ => whole(path),
     }
 }
 
@@ -600,6 +608,7 @@ fn info(
         exe,
         readers,
         open: OnceCell::new(),
+        own: OnceCell::new(),
         learned: RefCell::default(),
         found: RefCell::default(),
     };
@@ -610,7 +619,7 @@ fn info(
     let mut said = Vec::new();
     changes.make_runs(notes, Editor::go_together, |by, run| {
         // (a mod's copy first, then what it changes besides)
-        while let Some(whole) = wholes.pop_front_if(|whole| whole.by.rank <= by.rank) {
+        while let Some(whole) = wholes.pop_front_if(|whole| whole.by.after.contains(&by.order)) {
             lay(&mut editor, &whole, &own, &dlcs, changes.missing, &mut said);
         }
         let named = by.table();
@@ -689,6 +698,8 @@ struct Conditions<'c, 'a, 'n> {
     readers: &'c [(String, u64)],
     /// The table's parts and its reader.
     open: OnceCell<std::result::Result<(Vec<Table>, u64), String>>,
+    /// The parts without what the mods do to them.
+    own: OnceCell<Vec<Table>>,
     /// What is known of the exe's code by now, and the conditions asked for so far: one shop asks for the same ones often.
     learned: RefCell<run::Known>,
     found: RefCell<HashMap<u64, std::result::Result<Vec<u8>, String>>>,
@@ -706,7 +717,7 @@ impl Conditions<'_, '_, '_> {
     }
 
     fn read(&self, key: u64) -> std::result::Result<Vec<u8>, String> {
-        let open = self.open.get_or_init(|| {
+        let known = self.open.get_or_init(|| {
             let opened = open(CONDITIONS, self.game).map_err(|why| why.to_string())??;
             let reader = reader_of(CONDITIONS, self.readers, |at| {
                 let mut samples = opened.parts.iter().flat_map(Table::samples);
@@ -714,7 +725,7 @@ impl Conditions<'_, '_, '_> {
             });
             Ok((opened.parts, reader.ok_or("how the game reads its conditions isn't known")?))
         });
-        let (parts, reader) = open.as_ref().map_err(Clone::clone)?;
+        let (parts, reader) = known.as_ref().map_err(Clone::clone)?;
         let asks = |record: &[u8]| {
             let nodes = run::read(self.exe, &mut self.learned.borrow_mut(), *reader, record)?;
             let place = record::parts(&nodes);
@@ -723,7 +734,13 @@ impl Conditions<'_, '_, '_> {
         let bytes = if let Some(record) = parts.iter().rev().find_map(|part| part.record(key)) {
             asks(record)?
         } else {
-            let records = parts.iter().flat_map(Table::each).map(|(.., record)| record);
+            // (one a mod changed may ask something else than its text says)
+            let own = self.own.get_or_init(|| {
+                let game = Game { exe: self.game.exe, named: self.game.named, now: &|file| file.read() };
+                let opened = open(CONDITIONS, &game).ok().and_then(std::result::Result::ok);
+                opened.map_or_else(Vec::new, |opened| opened.parts)
+            });
+            let records = own.iter().flat_map(Table::each).map(|(.., record)| record);
             gone::condition(key, records, |record| asks(record).ok())
                 .ok_or_else(|| format!("the game has no condition {key} any more"))?
         };
@@ -831,10 +848,11 @@ fn texts(
         }
     }
     let mut open = Texts { files: &files, kinds, now: game.now, open: BTreeMap::new(), failed: None };
-    let mut copies = VecDeque::from(changes.copies.clone());
+    let mut copies = changes.copies.clone();
     let mut said = Vec::new();
     changes.make(notes, |by, change| {
-        while let Some(copy) = copies.pop_front_if(|copy| copy.rank <= by.rank) {
+        // (each file has an order of its own)
+        for copy in copies.extract_if(.., |copy| copy.after.contains(&by.order)) {
             said.extend(open.lay(copy));
         }
         let op = change["op"].as_str().unwrap_or("set");
@@ -881,7 +899,6 @@ struct Mods<'m, 'a> {
 struct One {
     /// Its place in the load order.
     order: usize,
-    rank: usize,
     /// Counted through the copies, then the changes.
     at: usize,
     is_change: bool,
@@ -895,25 +912,17 @@ impl<'m, 'a> Mods<'m, 'a> {
         let mut each: Vec<One> = Vec::new();
         for (at, copy) in copies.iter().enumerate() {
             if !each.iter().any(|one| one.order == copy.order) {
-                each.push(One { order: copy.order, rank: copy.rank, at, is_change: false });
+                each.push(One { order: copy.order, at, is_change: false });
             }
         }
         for (at, change) in changes.iter().enumerate() {
             if !each.iter().any(|one| one.is_change && one.order == change.order) {
-                let place = each.iter().position(|one| one.rank > change.rank).unwrap_or(each.len());
-                each.insert(
-                    place,
-                    One { order: change.order, rank: change.rank, at: copies.len() + at, is_change: true },
-                );
+                let later = |one: &One| !one.is_change && !copies[one.at].after.contains(&change.order);
+                let place = each.iter().position(later).unwrap_or(each.len());
+                each.insert(place, One { order: change.order, at: copies.len() + at, is_change: true });
             }
         }
         Self { copies, changes, each }
-    }
-
-    /// The copies of `one`.
-    fn copies_of(&self, one: &One) -> impl Iterator<Item = &'m Copy<'a>> {
-        let order = one.order;
-        self.copies.iter().filter(move |copy| copy.order == order)
     }
 
     /// The changes of `one`.
@@ -922,10 +931,11 @@ impl<'m, 'a> Mods<'m, 'a> {
         self.changes.iter().copied().filter(move |change| change.order == order)
     }
 
-    /// What they say of the texts of `language`. None: the game's can't be read.
-    fn of_texts(&self, language: &str, game: &Game) -> Result<Option<Says>> {
+    /// What they say of the texts. None: the game's can't be read.
+    fn of_texts(&self, game: &Game) -> Result<Option<Says>> {
         let mut own: HashMap<String, Vec<texts::Text>> = HashMap::new();
-        for file in (game.named)(ALL_TEXTS).iter().filter(|p| p.path.rsplit('\\').nth(1) == Some(language)) {
+        let copied = |file: &&Packed| self.copies.iter().any(|copy| copy.path.eq_ignore_ascii_case(&file.path));
+        for file in (game.named)(ALL_TEXTS).iter().filter(copied) {
             let Some(texts) = texts::read(&file.read()?) else { return Ok(None) };
             own.insert(file.path.to_ascii_lowercase(), texts);
         }
@@ -937,13 +947,13 @@ impl<'m, 'a> Mods<'m, 'a> {
                     if let (Some(kind), Some(entry), Some(text)) =
                         (change["key"].as_u64(), change["entry"].as_str(), text)
                     {
-                        said.insert(texts::id(kind, entry.as_bytes()), texts::says(entry, text));
+                        said.insert(texts::id(kind, entry.as_bytes()), texts::says(one.at, entry, text));
                     }
                 }
             } else {
-                for copy in self.copies_of(one) {
+                for (at, copy) in self.copies.iter().enumerate().filter(|(_, copy)| copy.order == one.order) {
                     let own = own.get(&copy.path.to_ascii_lowercase()).map_or(&[][..], Vec::as_slice);
-                    texts::said(own, &texts::read(&copy.bytes).unwrap_or_default(), &mut said);
+                    texts::said(own, at, &texts::read(&copy.bytes).unwrap_or_default(), &mut said);
                 }
             }
             said
@@ -992,13 +1002,14 @@ impl<'m, 'a> Mods<'m, 'a> {
                     let of = |path: &String| made.iter().find(|m| m.0 == *path).map(|m| &m.1[..]);
                     let [header, body] = pair.each_ref().map(of);
                     if let Some(copy) = header.zip(body).and_then(|(header, body)| Table::read(header, body)) {
-                        copies::said(&parts, part, &copy, &read, &mut said);
+                        copies::said(&parts, (one.at, part), &copy, &read, &mut said);
                     }
                 }
             } else {
                 for whole in wholes.iter().filter(|whole| whole.by.order == one.order) {
-                    if let Some(copy) = &whole.table {
-                        copies::said(&parts, whole.part, copy, &read, &mut said);
+                    let at = self.copies.iter().position(|copy| std::ptr::eq(copy, whole.by));
+                    if let Some((copy, at)) = whole.table.as_ref().zip(at) {
+                        copies::said(&parts, (at, whole.part), copy, &read, &mut said);
                     }
                 }
             }
@@ -1020,7 +1031,7 @@ impl<'m, 'a> Mods<'m, 'a> {
     }
 }
 
-/// Where the mods contradict each other in one table, or in the texts of one language, as far as their whole copies go.
+/// Where the mods contradict each other in one table, or in one file of texts and its DLCs', as far as their whole copies go.
 /// `copies` and `changes`: all of them for it, in the order they are made in; the sides of what is found are counted through
 /// the copies, then the changes. None: it can't be told, as the game's own can't be read.
 ///
@@ -1030,12 +1041,7 @@ pub fn contrary(copies: &[Copy], changes: &[&Change], game: &Game) -> Result<Opt
     let Some(first) = copies.first() else { return Ok(Some(Vec::new())) };
     let mods = Mods::new(copies, changes);
     let (table, texts) = (whole(&first.path), is_texts(&first.path));
-    let says = if texts {
-        let language = table.strip_prefix(TEXTS).and_then(|table| table.strip_suffix(".paloc"));
-        mods.of_texts(language.unwrap_or(&table), game)?
-    } else {
-        mods.of_table(&table, game)?
-    };
+    let says = if texts { mods.of_texts(game)? } else { mods.of_table(&table, game)? };
     let Some(says) = says else { return Ok(None) };
     // (the changes among themselves are compared as they are written)
     let compared = |one: usize, other: usize| {
@@ -1050,9 +1056,7 @@ pub fn contrary(copies: &[Copy], changes: &[&Change], game: &Game) -> Result<Opt
             copies::number(value)
         }
     };
-    let found = copies::contrary(&says, compared, adds, show).into_iter();
-    let of = |at: usize| mods.each[at].at;
-    Ok(Some(found.map(|c| Contrary { loser: of(c.loser), winner: of(c.winner), ..c }).collect()))
+    Ok(Some(copies::contrary(&says, compared, adds, show)))
 }
 
 /// The part prefab table with the changes.
@@ -1088,7 +1092,6 @@ mod tests {
             {"op": "set", "key": 3, "field": "count", "new": 7, "label": "beside 5000"}]}]});
         let change = |from| Change {
             order: 0,
-            rank: 0,
             over: &[],
             from,
             file: "a.json",
@@ -1141,7 +1144,6 @@ mod tests {
             {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
         let change = Change {
             order: 0,
-            rank: 0,
             over: &[],
             from: "One",
             file: "a.json",

@@ -9,18 +9,27 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   games that run through Vulkan (#106, closed).
   TESTED before publishing: the genuine 0.59.0 updated to the real files on test data, nothing lost or changed; The Witcher 30 s with all mods, no overlay in it; Crimson Desert 60 s up
   to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
-- The audit #77 and #79 are done, not released yet (entries below). **Before a release:** the run of #79 in the game once more, after the review's repairs.
-- #107 (several mods with whole copies of one table) is built as DMM does it, not released yet (entry below).
-- **Next:** the run of #79 in the game, with #107 in it, then the release.
-- **To clean up after #107:** the test copy with DMM in `D:\DMMCompare` (its results are what Stroma's are compared with).
+- #77, #79, #98 and #107 are done, reviewed twice and not released yet (entries below).
+- **Next:** the release of 0.60.0.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
-- **Conditions the game removed (#98):** built, not released yet (entry below).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the run in the game and the second review, before 0.60.0
+
+- TESTED in the game (hidden desktop, a test profile that is gone again): 75 s with all mods, 939 packed files and 20 plugins, nothing failed. Loading Screen Character Idle finds its folder and
+  swaps its scenes (#79), its files and the game's stay as they were, and so do the saves and the other profiles. No mod there has a whole copy of a table or names a dropped condition:
+  #107 and #98 are compared on the game's files only, not seen in the running game.
+- The review of #107's repairs and of #98 found ten faults, all repaired. Most were in the order of the mods. It is one per mod now, its parts after its own files; a rule for a file counts over one
+  for the mods; each file of texts (with its DLCs') has its own order, so a rule for one leaves the others alone. The Conflicts view names the file a clash is in, and the rule that decides it
+  also where the other side is a partial file. Also: two DLCs' records over one of the game's are no clash and keep a new name another mod gave it, a patch that doesn't fit the copy
+  used whole is told, and dropped conditions are made from the game's own, not from ones a mod changed.
+- Known: where one mod changes a record in the game's part of a table and another in the DLC's, and a rule for the one file decides, the Conflicts view says the mod list does.
+- Checked again: DMM's results as before, byte for byte.
 
 ## 2026-12-27, conditions the game removed (#98)
 

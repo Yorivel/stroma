@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{step, Content, GamePlugin, Making, ModCopy, ModFile, Progress, Start};
+use stroma_game_api::{mod_of, step, Content, GamePlugin, Making, ModCopy, ModFile, Progress, Start, PART};
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
@@ -256,9 +256,6 @@ pub fn mods_with_code(setup: &GameSetup, order: &LoadOrder) -> Result<Vec<String
     Ok(mods)
 }
 
-/// Between a layer's mod and its part in [`layers`]' names (`Mod > Part`); `>` can't be in a folder name.
-const PART: &str = " > ";
-
 /// The index a launch builds of the enabled mods of `order` over the game in `folder` (a broken mod left out, as a
 /// launch leaves it out), with its layers: what the Conflicts view and the Explorer show.
 pub fn compile(
@@ -310,7 +307,7 @@ pub fn rules_over(rules: &[Rule], layers: &[Layer], mods: &[usize]) -> Rules {
 
 /// The mod a layer is of.
 pub fn owner(layer: &Layer) -> &str {
-    layer.name.split(PART).next().unwrap_or_default()
+    mod_of(&layer.name)
 }
 
 /// For each of `layers`, the layers of the mods `order`'s rules let its mod win over with all its files, or inside packed

@@ -146,12 +146,12 @@ struct Together<'t, 'a> {
 }
 
 impl<'a> Together<'_, 'a> {
-    /// By table, or language: the packed files of it that mods have copies of or patch.
+    /// By [`tables::together`]: the packed files of it that mods have copies of or patch.
     fn tables(&self) -> BTreeMap<String, Vec<String>> {
         let mut tables: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for key in self.targets.keys() {
             if self.ranks.come_together(key) && self.places.own(key).is_some() {
-                tables.entry(tables::whole(key)).or_default().push(key.clone());
+                tables.entry(tables::together(key)).or_default().push(key.clone());
             }
         }
         tables
@@ -207,8 +207,9 @@ impl<'a> Together<'_, 'a> {
             };
             ClashSide { order: mods.binary_search(&order).unwrap_or_default(), path: path.to_owned() }
         };
-        let file = &copies[0].path;
+        let file = |at: usize| copies.get(at).map(|copy| &*copy.path);
         let each = found.into_iter().map(|c| {
+            let file = file(c.winner).or(file(c.loser)).unwrap_or(&copies[0].path);
             let settled = if c.first { Settled::First } else { Settled::Later };
             clash(file, (Some(c.at), c.gets, c.instead), (of(c.loser), of(c.winner)), settled)
         });
@@ -933,7 +934,6 @@ mod tests {
             let json = std::rc::Rc::new(serde_json::from_str(&json).unwrap());
             Change {
                 order: *order,
-                rank: *order,
                 over: &[],
                 from: "",
                 file: "a.json",
@@ -1002,7 +1002,6 @@ mod tests {
                 serde_json::json!({"targets": [{"file": target, "intents": [{"key": 5, "field": "a", "new": new}]}]});
             Change {
                 order,
-                rank: order,
                 over: &[],
                 from: "",
                 file: "a.json",
@@ -1102,6 +1101,62 @@ mod tests {
             assert_eq!(sides, [(first, first + 2)]);
             assert!(found.unread.len() == 1 && found.unread[0].contains("gone"), "{:?}", found.unread);
         }
+    }
+
+    #[test]
+    fn a_text_two_mods_word_differently_is_told_under_the_file_it_is_in() {
+        use crate::tables::texts::tests::file;
+        let tmp = tempfile::tempdir().unwrap();
+        let game: &[(&str, &[u8], u16)] = &[
+            ("text/eng/item.paloc", &file(7, &[("5", "Sword")]), 2),
+            ("text/eng/quest.paloc", &file(8, &[("5", "Go")]), 2),
+        ];
+        crate::packs::tests::group(&tmp.path().join("0000"), game);
+        std::fs::create_dir(tmp.path().join("meta")).unwrap();
+        std::fs::write(tmp.path().join(crate::packs::GROUPS), "").unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let item = |name: &str, words: &str| write(name, &file(7, &[("5", words)]));
+        let quest = |name: &str, words: &str| write(name, &file(8, &[("5", words)]));
+        let json = r#"{"format":3,"targets":[{"file":"localizationstring_eng.paloc","intents":[{"entry":"5","key":8,"new":"Run"}]}]}"#;
+        let copy = |order: usize, source: PathBuf, over: &'static [usize]| ModCopy {
+            order,
+            from: ["One", "Two", "Three"][order],
+            source,
+            over,
+        };
+        // (a rule lets the first win over the third in the quests alone, and over the second with all its files)
+        let files = [
+            ModFile {
+                path: r"text\eng\item.paloc",
+                copies: vec![copy(0, item("a", "Blade"), &[1]), copy(2, item("b", "Knife"), &[])],
+            },
+            ModFile {
+                path: r"text\eng\quest.paloc",
+                copies: vec![copy(2, quest("c", "Walk"), &[]), copy(0, quest("d", "Leave"), &[1])],
+            },
+            ModFile { path: "x.json", copies: vec![copy(1, write("x.json", json.as_bytes()), &[])] },
+        ];
+        let found = find(tmp.path(), &files);
+        assert_eq!(found.unread, [""; 0]);
+        let told = |c: Clash| {
+            let at = c.at.unwrap_or_default();
+            format!(
+                "{}: {} {}<{} {} {at} {}/{}",
+                c.file, c.lost.order, c.lost.path, c.won.order, c.won.path, c.gets, c.instead
+            )
+        };
+        let mut found: Vec<String> = found.found.into_iter().map(told).collect();
+        found.sort();
+        let expected = [
+            r#"text\eng\item.paloc: 0 text\eng\item.paloc<2 text\eng\item.paloc 5 "Knife"/"Blade""#,
+            r#"text\eng\quest.paloc: 1 x.json<0 text\eng\quest.paloc 5 "Leave"/"Run""#,
+            r#"text\eng\quest.paloc: 2 text\eng\quest.paloc<0 text\eng\quest.paloc 5 "Leave"/"Walk""#,
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

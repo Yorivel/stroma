@@ -226,20 +226,23 @@ pub fn find(
     let lost: HashSet<(usize, String)> =
         clashes.iter().filter(|c| c.at.is_none()).map(|c| (c.lost.order, c.lost.path.to_lowercase())).collect();
     // (all copies of the files told whole, by the game's file: a rule about one can decide between two others)
-    let mut copies: HashMap<&str, Vec<&ClashSide>> = HashMap::new();
     // (and of those that are merged, where the last one's counts)
+    let by_order = |path: &str| plugin.is_some_and(|p| p.ordered(path));
     let ordered = |clash: &Clash| {
+        let sides = [&clash.lost, &clash.won];
+        // (one that wins from higher up in the list does by a rule, whatever it brings)
         clash.settled == Settled::Later
-            && plugin.is_some_and(|p| p.ordered(&clash.lost.path) && p.ordered(&clash.won.path))
+            && (sides.iter().any(|side| by_order(&side.path)) || clash.won.order < clash.lost.order)
     };
-    for clash in clashes.iter().filter(|c| c.at.is_none() || ordered(c)) {
-        copies.entry(&clash.file).or_default().extend([&clash.lost, &clash.won]);
-    }
+    let copies = sides(clashes.iter().filter(|c| c.at.is_none() || ordered(c)));
     for clash in clashes.iter().filter(|c| mods[c.lost.order] != mods[c.won.order]) {
         let (lost, won) = (&clash.lost, &clash.won);
         let merged = clash.at.is_some() || shared(&lost.path);
         let decided = match clash.settled {
-            _ if !merged || ordered(clash) => rule_over(clash, &copies[&*clash.file], &mods, by_rule),
+            _ if !merged || ordered(clash) => {
+                let by_path = !merged || by_order(&lost.path);
+                rule_over(clash, by_path, &copies[&*clash.file], &mods, by_rule)
+            }
             Settled::Later => None,
             settled => Some(Decided::Merging { first: settled == Settled::First }),
         };
@@ -291,6 +294,20 @@ pub fn find(
     Ok(Found { mods: found.into_values().collect(), unread, unfit })
 }
 
+/// The sides of `clashes` by the game's file, each once: two copies can differ in thousands of values.
+fn sides<'c>(clashes: impl Iterator<Item = &'c Clash>) -> HashMap<&'c str, Vec<&'c ClashSide>> {
+    let mut all: HashMap<&str, Vec<&ClashSide>> = HashMap::new();
+    for clash in clashes {
+        let sides = all.entry(&clash.file).or_default();
+        for side in [&clash.lost, &clash.won] {
+            if !sides.contains(&side) {
+                sides.push(side);
+            }
+        }
+    }
+    all
+}
+
 /// Puts `contest` with those of a mod's side. An archive's files without names are counted together, when they are between the
 /// same mods.
 fn put(side: &mut Vec<Contest>, contest: Contest) {
@@ -323,9 +340,11 @@ fn put(side: &mut Vec<Contest>, contest: Contest) {
 }
 
 /// The rule that decides `clash`, one over whole files, among all their `copies`. `by_rule`: the rule by which a layer's mod wins
-/// over another's, for these copies or (None) with all its files. `mods`: each layer's.
+/// over another's, for these copies or (None) with all its files. `mods`: each layer's; `by_path`: rules for files count between
+/// two at one path.
 fn rule_over(
     clash: &Clash,
+    by_path: bool,
     copies: &[&ClashSide],
     mods: &[usize],
     by_rule: impl Fn(usize, usize, Option<&[(usize, &str)]>) -> Option<Decided>,
@@ -334,7 +353,7 @@ fn rule_over(
     // (a rule can lift a mod over another it isn't about: those between them come along)
     let through = || copies.iter().find_map(|side| by_rule(won.order, side.order, None));
     let through = || (won.order < lost.order).then(through).flatten();
-    if lost.path.eq_ignore_ascii_case(&won.path) {
+    if by_path && lost.path.eq_ignore_ascii_case(&won.path) {
         let at_path = copies.iter().filter(|side| side.path.eq_ignore_ascii_case(&won.path));
         let at_path: Vec<_> = at_path.map(|side| (mods[side.order], side.path.as_str())).collect();
         return by_rule(won.order, lost.order, Some(&at_path)).or_else(through);
@@ -637,9 +656,16 @@ mod tests {
             won: won.clone(),
             settled: Settled::Later,
         };
-        let decided = |lost, won| rule_over(&clash(lost, won), &[&a, &b, &c], &[0, 1, 2], by_rule);
+        let of = |by_path, lost, won| rule_over(&clash(lost, won), by_path, &[&a, &b, &c], &[0, 1, 2], by_rule);
+        let decided = |lost, won| of(true, lost, won);
         assert_eq!(decided(&b, &a), Some(Decided::Rule { rule: rule.clone() }), "A is over B because of it");
         assert_eq!(decided(&a, &b), None, "that way round it is the list");
+        // (changes for a table beside whole copies of it: only a rule for the mods counts, also at one path)
+        let json = side(2, "x.json");
+        assert!(of(false, &json, &a).is_some());
+        let for_files = |_, _, copies: Option<&[(usize, &str)]>| copies.and_then(|_| by_rule(0, 2, None));
+        let same = |by_path| rule_over(&clash(&b, &a), by_path, &[&a, &b], &[0, 1], for_files);
+        assert_eq!([same(true).is_some(), same(false).is_some()], [true, false]);
     }
 
     #[test]

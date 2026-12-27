@@ -920,6 +920,12 @@ impl<'a> Editor<'a> {
             return if same { Ok(()) } else { Err(format!("{other} adds another {key} already")) };
         }
         self.added.insert(key, from.to_owned());
+        self.put(key, name, bytes)
+    }
+
+    /// The same for a record the game or a mod can have already: it takes its place, or stands over it in a DLC's part.
+    pub(super) fn put(&mut self, key: u64, name: &[u8], bytes: &[u8]) -> Result<(), Why> {
+        let own = self.parts.first().map_or(0, |part| part.key);
         // (in every part, as the game has its own: the last one's is what counts)
         let next = self.next.or_else(|| self.next_number());
         let last = self.only.unwrap_or(self.parts.len() - 1);

@@ -151,18 +151,18 @@ pub fn id(kind: u64, number: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// A mod's wording of a text.
-pub fn says(number: &str, words: &str) -> Said {
-    Said { name: number.to_owned(), new: false, fields: vec![(Vec::new(), words.into())] }
+/// A mod's wording of a text, in its file `at`.
+pub fn says(at: usize, number: &str, words: &str) -> Said {
+    Said { at, name: number.to_owned(), new: false, fields: vec![(Vec::new(), words.into())] }
 }
 
-/// What a mod's `copy` of the game's file `own` says, by [`id`].
-pub(super) fn said(own: &[Text], copy: &[Text], said: &mut HashMap<u64, Said>) {
+/// What a mod's `copy` of the game's file `own`, the file `at`, says, by [`id`].
+pub(super) fn said(own: &[Text], at: usize, copy: &[Text], said: &mut HashMap<u64, Said>) {
     let was = by_number(own);
     for text in copy {
         if was.get(&text.number[..]).is_none_or(|(_, own)| own.words != text.words) {
             let of = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-            said.entry(id(text.kind, &text.number)).or_insert_with(|| says(&of(&text.number), &of(&text.words)));
+            said.entry(id(text.kind, &text.number)).or_insert_with(|| says(at, &of(&text.number), &of(&text.words)));
         }
     }
 }

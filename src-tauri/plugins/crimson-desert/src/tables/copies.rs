@@ -23,6 +23,8 @@ pub struct Copy<'a> {
     pub order: usize,
     /// Its place among the mods that have something for the table, the user's rules in it.
     pub rank: usize,
+    /// The mods (their `order`s) whose changes to single values are made after it.
+    pub after: Vec<usize>,
     /// The mod.
     pub from: &'a str,
     /// Its file.
@@ -243,7 +245,7 @@ impl Editor<'_> {
                 let made = read.map_err(|why| format!("this version of the game couldn't read it so ({why})"));
                 let made = made.and_then(|parts| {
                     if let Some(was) = was {
-                        return self.put_over(from, (game, part), was, (new, &parts), &missing);
+                        return self.put_over((game, part), was, (new, &parts), &missing);
                     }
                     let own = copy.width() + 4;
                     let after: Vec<Part> = parts.into_iter().filter(|part| part.end > own).collect();
@@ -268,7 +270,6 @@ impl Editor<'_> {
     /// out, the rest made.
     fn put_over(
         &mut self,
-        from: &str,
         (game, part): (&[Table], usize),
         was: &Record,
         (new, parts): (&Record, &[Part]),
@@ -302,16 +303,18 @@ impl Editor<'_> {
                 }
             };
             match bytes {
-                Ok(bytes) => made.push((at_part, at, bytes)),
+                Ok(bytes) => made.push((from_part, at, bytes)),
                 Err(why) if at_part == part => return Err(why),
                 // (a DLC's record can be another kind)
                 Err(_) => {}
             }
         }
         if is_added {
-            for (.., bytes) in made {
+            for (from_part, at, bytes) in made {
+                let now = &self.parts[from_part].records[at].name;
+                let name = if new.name == was.name { now.clone() } else { new.name.clone() };
                 self.only = Some(part);
-                self.put_new(from, new.key, &new.name, &bytes)?;
+                self.put(new.key, &name, &bytes)?;
             }
             return left.map_or(Ok(()), |key| Err(needs(key)));
         }
@@ -386,6 +389,8 @@ fn value_in(parts: &[Part], record: &[u8], range: &Range<usize>, missing: &[u64]
 
 /// What a mod has otherwise in one record.
 pub struct Said {
+    /// In which of the mods' files, as they are counted.
+    pub at: usize,
     /// The record's name.
     pub name: String,
     /// Whether the game has none of that key.
@@ -394,8 +399,14 @@ pub struct Said {
     pub fields: Vec<(Vec<String>, Vec<u8>)>,
 }
 
-/// What a mod's `copy` of the part number `part` says, by the records' keys (into `said`, where those there stay).
-pub(super) fn said(game: &[Table], part: usize, copy: &Table, reader: &Reader, said: &mut HashMap<u64, Said>) {
+/// What a mod's `copy` of the part number `part`, the file `at`, says, by the records' keys (into `said`, where those there stay).
+pub(super) fn said(
+    game: &[Table],
+    (at, part): (usize, usize),
+    copy: &Table,
+    reader: &Reader,
+    said: &mut HashMap<u64, Said>,
+) {
     let changed = changed(game, part, copy);
     if is_older(copy, &changed, reader) {
         return;
@@ -421,14 +432,14 @@ pub(super) fn said(game: &[Table], part: usize, copy: &Table, reader: &Reader, s
                 }
                 _ => whole(),
             };
-            said.entry(new.key).or_insert(Said { name: name_of(new), new: was.is_none(), fields });
+            said.entry(new.key).or_insert(Said { at, name: name_of(new), new: was.is_none(), fields });
         }
     }
 }
 
 /// Two mods that have a place of a table otherwise, and each says something else.
 pub struct Contrary {
-    /// Whose isn't in the game: which of the mods, as they were given.
+    /// Whose isn't in the game: which of the mods' files ([`Said::at`]).
     pub loser: usize,
     /// Whose is.
     pub winner: usize,
@@ -468,8 +479,8 @@ pub(super) fn contrary(
                 let other = |at: &usize| mods[*at].get(key).filter(|other| other.new && other.fields != own.fields);
                 let first = (0..loser).filter(|&at| compared(at, loser)).find(|at| other(at).is_some());
                 found.extend(first.map(|winner| Contrary {
-                    loser,
-                    winner,
+                    loser: own.at,
+                    winner: mods[winner][key].at,
                     at: format!("new record {key} ({})", own.name),
                     gets: format!("the winner's {}", mods[winner][key].name),
                     instead: "left out".into(),
@@ -494,6 +505,7 @@ pub(super) fn contrary(
                     if names.is_empty() { own.name.clone() } else { format!("{}: {}", own.name, names.join(".")) };
                 let numbers = show(gets).zip(show(value)).filter(|_| its == names);
                 let (gets, instead) = numbers.unwrap_or_else(|| ("the winner's".into(), "the loser's".into()));
+                let (loser, winner) = (own.at, mods[winner][key].at);
                 found.push(Contrary { loser, winner, at: place, gets, instead, first: false });
             }
         }
@@ -616,6 +628,25 @@ mod tests {
     }
 
     #[test]
+    fn two_dlcs_records_over_the_games_are_no_new_ones_and_keep_its_new_name() {
+        let mut dlc = game();
+        dlc.records.truncate(1);
+        let dlc = Table::of(2, 4, dlc.records);
+        let own = vec![game(), dlc.clone(), dlc];
+        let mut editor = Editor::new(own.clone(), &read);
+        let mut renamed = game();
+        renamed.records[1].name = b"New".to_vec();
+        for (from, part, copy) in [("One", 0, renamed), ("Two", 1, with(&[(ON, 1)])), ("Three", 2, with(&[(SIZE, 5)]))]
+        {
+            let laid = editor.lay(from, &own, part, &copy, &[]).unwrap();
+            assert!(laid.failed.is_empty(), "{:?}", laid.failed);
+        }
+        let after = editor.done().unwrap();
+        assert_eq!([full(&after[1]), full(&after[2])], [[1, b'h', 3, 0], [1, b'h', 3, 5]]);
+        assert!(after.iter().all(|part| part.records[1].name == b"New"), "as the first mod calls it");
+    }
+
+    #[test]
     fn a_shop_of_two_mods_is_counted_again() {
         use crate::tables::info::tests::shop;
         // (number, save number, sold, bought, to be bought back, item)
@@ -650,13 +681,13 @@ mod tests {
 
     #[test]
     fn mods_contradict_each_other_by_the_field() {
-        let says = |copy: &Table| {
+        let says = |at: usize, copy: &Table| {
             let mut all = HashMap::new();
-            said(&[game()], 0, copy, &read, &mut all);
+            said(&[game()], (at, 0), copy, &read, &mut all);
             all
         };
-        let one = says(&plus(with(&[(ON, 1), (USE, 7), (MEMO, b'x')]), 9, "Mine", 1));
-        let two = says(&plus(with(&[(ON, 2), (USE, 7), (SIZE, 5)]), 9, "Other", 2));
+        let one = says(0, &plus(with(&[(ON, 1), (USE, 7), (MEMO, b'x')]), 9, "Mine", 1));
+        let two = says(1, &plus(with(&[(ON, 2), (USE, 7), (SIZE, 5)]), 9, "Other", 2));
         let found = |mods: &[HashMap<u64, Said>], adds: bool| -> Vec<String> {
             let found = contrary(mods, |_, _| true, |_, _, _| adds, number);
             let each = found.into_iter();
@@ -675,6 +706,7 @@ mod tests {
         let copy = |order, path: &str, bytes: &[u8]| Copy {
             order,
             rank: order,
+            after: Vec::new(),
             from: "",
             file: "",
             path: path.to_owned(),
