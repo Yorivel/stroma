@@ -1,0 +1,198 @@
+//! The Witcher 3's game plugin for Stroma. What goes where is in the game's file (`witcher3.toml`, read by [`Described`]);
+//! what a file can't say is here:
+//!
+//! - [`order`]: the mods' load order, given to the game for the run;
+//! - [`scripts`]: the scripts several mods change, made into one ([`merge`]);
+//! - [`menus`]: the mods' keys in the game's own lists of keys;
+//! - [`bundles`]: the packed files that several mods have.
+
+use std::path::Path;
+
+use stroma_game_api::described::{merge_into, Described, Own};
+use stroma_game_api::{io, subfolders, Making, ModFile, Progress, Result};
+
+pub mod bundles;
+pub mod menus;
+pub mod merge;
+pub mod order;
+pub mod scripts;
+
+/// The game's file.
+const FILE: &str = include_str!("../witcher3.toml");
+
+/// The plugin.
+///
+/// # Errors
+/// The game's file can't be read (a mistake in it).
+pub fn plugin() -> std::result::Result<Described, String> {
+    Ok(Described::read(FILE)?.with(Own {
+        make: Some(make),
+        place: Some(place),
+        shares: Some(menus::is_merged),
+        clashes: Some(scripts::clashes),
+        packed: Some(|_, files| bundles::contests(files)),
+    }))
+}
+
+/// What the game gets that no mod has: merged scripts, its lists of keys, and the load order.
+fn make(game: &Path, files: &[ModFile], _: &Path, progress: Progress) -> Result<Making> {
+    let mut making = Making::default();
+    let folders = order::folders(files);
+    progress(0.1, "Merging scripts")?;
+    let merged = scripts::make(game, files, &folders, &mut making)?;
+    progress(0.8, "Adding the mods' keys")?;
+    menus::make(game, files, &mut making)?;
+    if !folders.is_empty() {
+        making.outside.push((order::LIST, order::list(&folders, merged)));
+    }
+    Ok(making)
+}
+
+/// Puts a mod's folder that lies at the top of its archive (`modName\content`), or a DLC's, into `Mods` or `dlc`; what is in
+/// `root`, as Mod Organizer 2's Root Builder has it, to the top; and what is only the inside of a mod's folder into one.
+fn place(root: &Path) -> Result<()> {
+    for name in subfolders(root)? {
+        if name.eq_ignore_ascii_case("root") {
+            merge_into(&root.join(&name), root)?;
+        }
+    }
+    // (a folder around it all whose name happens to start as a mod's: `Modern Menus 1.2`)
+    if let [only] = &subfolders(root)?[..] {
+        let dir = root.join(only);
+        let inside = subfolders(&dir)?;
+        let known = |name: &String| {
+            let name = name.to_ascii_lowercase();
+            ["mods", "dlc", "bin"].contains(&name.as_str()) || name.starts_with("mod") || name.starts_with("dlc")
+        };
+        let around = !["mods", "dlc", "bin", "content"].iter().any(|own| only.eq_ignore_ascii_case(own));
+        if around && inside.iter().any(known) && !inside.iter().any(|name| name.eq_ignore_ascii_case("content")) {
+            merge_into(&dir, root)?;
+        }
+    }
+    for name in subfolders(root)? {
+        let (lower, dir) = (name.to_ascii_lowercase(), root.join(&name));
+        let has_content = subfolders(&dir)?.iter().any(|inside| inside.eq_ignore_ascii_case("content"));
+        let into = ["mod", "dlc"]
+            .into_iter()
+            .zip(["Mods", "dlc"])
+            .find(|(start, into)| lower.starts_with(start) && !lower.eq_ignore_ascii_case(into));
+        if let Some((_, into)) = into.filter(|_| has_content) {
+            merge_into(&dir, &root.join(into).join(&name))?;
+        } else if lower == "content" && is_inside_of_a_mod(&dir)? {
+            merge_into(&dir, &root.join("Mods").join(name_for(&dir)?).join("content"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the `content` folder at `dir` is a mod's, not the game's (which has `content0` in it).
+fn is_inside_of_a_mod(dir: &Path) -> Result<bool> {
+    let there = std::fs::read_dir(dir).map_err(io("read", dir))?.flatten();
+    Ok(there.map(|entry| entry.file_name().to_string_lossy().to_ascii_lowercase()).any(|name| {
+        name == "scripts" || [".bundle", ".store", ".cache", ".w3strings"].iter().any(|end| name.ends_with(end))
+    }))
+}
+
+/// A name for the folder of a mod that brings none, always the same for the same files.
+fn name_for(dir: &Path) -> Result<String> {
+    let mut names: Vec<(String, u64)> = std::fs::read_dir(dir)
+        .map_err(io("read", dir))?
+        .flatten()
+        .map(|entry| {
+            let size = entry.metadata().map_or(0, |facts| facts.len());
+            (entry.file_name().to_string_lossy().to_lowercase(), size)
+        })
+        .collect();
+    names.sort();
+    let all: String = names.into_iter().map(|(name, size)| format!("{name} {size}\n")).collect();
+    Ok(format!("modUnnamed_{:08x}", stroma_game_api::packed::hash(&all) & 0xFFFF_FFFF))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stroma_game_api::{GamePlugin, ModCopy, Settled};
+
+    /// What `files` become when they are installed.
+    fn laid_out(files: &[&str]) -> Vec<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = tmp.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        plugin().unwrap().prepare(tmp.path()).unwrap();
+        let (mut found, mut folders) = (Vec::new(), vec![tmp.path().to_owned()]);
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                if entry.path().is_dir() {
+                    folders.push(entry.path());
+                } else {
+                    found.push(entry.path().strip_prefix(tmp.path()).unwrap().to_string_lossy().into_owned());
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_mods_folders_go_where_the_game_looks() {
+        assert_eq!(
+            laid_out(&[r"modA\content\a.bundle", r"dlcA\content\b.bundle"]),
+            [r"Mods\modA\content\a.bundle", r"dlc\dlcA\content\b.bundle"]
+        );
+        assert_eq!(laid_out(&[r"Modern Menus 1.2\modA\content\a.ws"]), [r"Mods\modA\content\a.ws"]);
+        assert_eq!(
+            laid_out(&[r"Mods\modA\content\a.ws", r"root\bin\x64_dx12\a.dll"]),
+            [r"Mods\modA\content\a.ws", r"bin\x64_dx12\a.dll"]
+        );
+        let unnamed = laid_out(&[r"content\scripts\local\a.ws"]);
+        assert!(unnamed[0].starts_with(r"Mods\modUnnamed_"), "{unnamed:?}");
+        assert_eq!(unnamed, laid_out(&[r"content\scripts\local\a.ws"]));
+        assert_eq!(laid_out(&[r"content\content0\a.bundle"]), [r"content\content0\a.bundle"]);
+    }
+
+    #[test]
+    fn scripts_are_merged_and_the_load_order_is_told() {
+        let tmp = tempfile::tempdir().unwrap();
+        let put = |name: &str, text: &str| {
+            let path = tmp.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let own = "function A()\n{\n\tx = 1;\n\ty = 2;\n}\n";
+        put(r"content\content0\scripts\game\a.ws", own);
+        let one = put("1", &own.replace("x = 1", "x = 10"));
+        let two = put("2", &own.replace("x = 1", "x = 11").replace("y = 2", "y = 20"));
+        let file = |path, order, source: &std::path::PathBuf| ModFile {
+            path,
+            copies: vec![ModCopy { order, from: "Mod", source: source.clone(), over: &[] }],
+        };
+        let (a, b) = (r"Mods\modA\content\scripts\game\a.ws", r"mods\modB\content\Scripts\game\a.ws");
+        let mut files = vec![file(a, 0, &one), file(b, 1, &two), file(r"Mods\modA\content\scripts\new.ws", 0, &one)];
+        let plugin = plugin().unwrap();
+        let made = plugin.make(tmp.path(), &files, tmp.path(), &|_, _| Ok(())).unwrap();
+        assert_eq!(made.made.len(), 1);
+        assert_eq!(made.made[0].path, r"Mods\mod0000_StromaMerged\content\scripts\game\a.ws");
+        let expected = own.replace("x = 1", "x = 11").replace("y = 2", "y = 20").replace('\n', "\r\n");
+        assert_eq!(made.made[0].content, stroma_game_api::Content::Bytes(expected.into_bytes()));
+        let [(list, text)] = &made.outside[..] else { panic!("{:?}", made.outside) };
+        assert_eq!(*list, order::LIST);
+        let text = String::from_utf8_lossy(text);
+        let place = |name: &str| text.find(name).unwrap();
+        assert!(place("Merged") < place("modB") && place("modB") < place("modA"), "{text}");
+
+        let clashes = plugin.clashes(tmp.path(), &files);
+        let [clash] = &clashes.found[..] else { panic!("{clashes:?}") };
+        assert_eq!((clash.gets.as_str(), clash.instead.as_str()), ("x = 11;\ny = 20;", "x = 10;\ny = 2;"));
+        assert_eq!((clash.won.order, clash.lost.order, clash.settled), (1, 0, Settled::Later));
+        assert_eq!(clash.at.as_deref(), Some("A, line 3"));
+
+        // (what Script Merger made stays in use)
+        files.push(file(r"Mods\mod0000_MergedFiles\content\scripts\game\a.ws", 2, &one));
+        assert_eq!(plugin.make(tmp.path(), &files, tmp.path(), &|_, _| Ok(())).unwrap().made, []);
+        assert_eq!(plugin.clashes(tmp.path(), &files).found, []);
+    }
+}

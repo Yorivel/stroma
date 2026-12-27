@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use stroma_game_api::{mod_of, step, Content, GamePlugin, Making, ModCopy, ModFile, Progress, Start, PART};
+use stroma_vfs::launch::Mapping;
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
@@ -192,7 +193,7 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, unused, notes, arguments } = match plugin {
+    let Making { made, unready, unused, notes, arguments, outside } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -251,7 +252,18 @@ pub fn prepare(
     let listed = plugin
         .and_then(GamePlugin::plugin_files)
         .map(|files| crate::plugin_files::write(files, folder, &order, (&index, &layers), &path));
-    let (first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+    let (mut first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+    for (real, bytes) in outside {
+        let file = real.rsplit('\\').next().unwrap_or(real);
+        let own = path.with_file_name(name.replace(INDEX, file));
+        files::write_atomic(&own, &bytes)?;
+        let to = own.to_string_lossy().into_owned();
+        first.extend(crate::profile_folders::real(real).into_iter().map(|real| Mapping {
+            from: real.to_string_lossy().into_owned(),
+            to: to.clone(),
+            file: true,
+        }));
+    }
     crate::profile_folders::write(plugin, profile, first, &path)?;
     let _ = progress(1.0, "");
     left.extend(notes);

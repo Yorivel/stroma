@@ -4264,6 +4264,7 @@ dependencies = [
  "stroma-embed",
  "stroma-game-api",
  "stroma-vfs",
+ "stroma-witcher3",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
@@ -4360,6 +4361,14 @@ dependencies = [
  "stroma-vfs",
  "tauri-winres",
  "windows",
+]
+
+[[package]]
+name = "stroma-witcher3"
+version = "0.1.0"
+dependencies = [
+ "stroma-game-api",
+ "tempfile",
 ]
 
 [[package]]

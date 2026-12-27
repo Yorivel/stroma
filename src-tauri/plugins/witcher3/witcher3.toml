@@ -1,0 +1,45 @@
+# The Witcher 3 (the Remaster) for Stroma: what goes where. What is in this file is explained in
+# src-tauri\game-api\src\described.rs; the load order and the merging of scripts and menus are in src\.
+
+[game]
+name = "The Witcher 3: Wild Hunt"
+called = "The Witcher 3"
+steam-app-id = 292030
+exe = 'bin\x64_dx12\witcher3.exe'
+# Its name in Nexus Mods' addresses (nexusmods.com/witcher3), and its number there.
+nexus-mods = "witcher3"
+nexus-mods-id = 952
+
+# The game's folders that mods add to: Mods (each mod's own folder), dlc (new items and quests), bin (menus, ASI plugins,
+# ReShade) and content. A mod with a file in none of them needs fixing.
+[mods]
+folders = ["Mods", "dlc", "bin", "content"]
+
+# Files that lie loose in a mod's archive, and the folder they belong in: programs' plugins, beside the exe.
+[mods.loose-files]
+"*.asi" = 'bin\x64_dx12'
+"*.addon64" = 'bin\x64_dx12'
+"*.dll" = 'bin\x64_dx12'
+"*reshade.ini" = 'bin\x64_dx12'
+"*reshadepreset.ini" = 'bin\x64_dx12'
+
+# Folders at a mod's top that belong further in. `root` is what Mod Organizer 2's Root Builder calls the game's folder.
+[mods.top-folders]
+reshade-shaders = 'bin\x64_dx12\reshade-shaders'
+x64_dx12 = 'bin\x64_dx12'
+
+# A mod's folder, or a DLC's, packed without the folder around it.
+[mods.other-folders]
+"mod*" = 'Mods'
+"dlc*" = 'dlc'
+
+# Where it keeps its saves and its settings (a profile can have its own of each): key bindings, and what the menus set.
+[profile-folders]
+saves = ['%DOCUMENTS%\The Witcher 3\gamesaves']
+settings = ['%DOCUMENTS%\The Witcher 3\input.settings', '%DOCUMENTS%\The Witcher 3\dx12user.settings']
+# A save is one of these files, with its picture (downloaded ones are known by it).
+save-files = ['*.sav', '*.png']
+
+# What the mods' pages list as required and Stroma does itself: Script Merger, The Witcher 3 Mod Manager.
+[requirements]
+by-stroma = [484, 2678]

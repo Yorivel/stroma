@@ -16,7 +16,7 @@ const DESCRIBED: &[&str] = &[include_str!("../plugins/witcher.toml"), include_st
 static INSTALLED: LazyLock<Vec<Box<dyn GamePlugin + Send>>> = LazyLock::new(|| {
     let mut all: Vec<Box<dyn GamePlugin + Send>> = vec![Box::new(stroma_crimson_desert::CrimsonDesert)];
     let described = DESCRIBED.iter().map(|text| Described::read(text));
-    for game in described.chain([stroma_cyberpunk2077::plugin()]) {
+    for game in described.chain([stroma_cyberpunk2077::plugin(), stroma_witcher3::plugin()]) {
         match game {
             Ok(game) => all.push(Box::new(game)),
             Err(e) => log::error!("a game's file can't be read: {e}"),
@@ -45,7 +45,8 @@ mod tests {
             Described::read(text).unwrap();
         }
         stroma_cyberpunk2077::plugin().unwrap();
-        assert_eq!(installed().count(), 2 + DESCRIBED.len());
+        stroma_witcher3::plugin().unwrap();
+        assert_eq!(installed().count(), 3 + DESCRIBED.len());
     }
 
     #[test]

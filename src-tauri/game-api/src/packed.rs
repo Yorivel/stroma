@@ -129,7 +129,8 @@ impl Format {
 }
 
 /// The hash the files are compared by (the one `REDengine`'s archives index them by): of a path in lower case.
-fn hash(path: &str) -> u64 {
+#[must_use]
+pub fn hash(path: &str) -> u64 {
     path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 

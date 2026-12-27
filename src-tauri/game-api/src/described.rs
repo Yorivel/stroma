@@ -99,9 +99,10 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
-    are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
-    GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
-    ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, Clashes, FolderDll,
+    Game, GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles,
+    Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT,
+    PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -304,7 +305,23 @@ pub struct Described {
     needs: Option<Needs>,
     script_extender: Option<(ScriptExtender, String)>,
     tools: Vec<KnownTool>,
-    make: Option<Make>,
+    own: Own,
+}
+
+/// What a game's file can't say, and its plugin has code for: each a part of the [`GamePlugin`] of the same name, beside what
+/// the file says.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Own {
+    /// [`GamePlugin::make`].
+    pub make: Option<Make>,
+    /// The end of [`GamePlugin::prepare`], once the file's folders have what is theirs: for the mod in this folder.
+    pub place: Option<fn(&Path) -> Result<()>>,
+    /// [`GamePlugin::shares`].
+    pub shares: Option<fn(&str) -> bool>,
+    /// [`GamePlugin::clashes`].
+    pub clashes: Option<fn(&Path, &[ModFile]) -> Clashes>,
+    /// [`GamePlugin::packed`], in place of `[packed]`.
+    pub packed: Option<fn(&Path, &[ModFile]) -> Vec<Contest>>,
 }
 
 /// A part of [`GamePlugin::make`] that is the game's own, and code.
@@ -331,7 +348,10 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Moves the folder `from` to `to`, into what is there already ([`move_file`]).
-fn merge_into(from: &Path, to: &Path) -> Result<()> {
+///
+/// # Errors
+/// A file or folder that can't be read or moved.
+pub fn merge_into(from: &Path, to: &Path) -> Result<()> {
     if !to.exists() {
         let parent = to.parent().unwrap_or(to);
         std::fs::create_dir_all(parent).map_err(io("create", parent))?;
@@ -547,14 +567,14 @@ impl Described {
             }),
             script_extender: file.script_extender.map(|s| (s.format, s.plugins)),
             tools: file.tools.into_iter().map(known_tool).collect::<std::result::Result<_, _>>()?,
-            make: None,
+            own: Own::default(),
         })
     }
 
-    /// The same, for a game whose mods also need `make` before it gets them: what a file can't say.
+    /// The same, for a game with code of its `own`: what a file can't say.
     #[must_use]
-    pub fn with_make(self, make: Make) -> Self {
-        Self { make: Some(make), ..self }
+    pub fn with(self, own: Own) -> Self {
+        Self { own, ..self }
     }
 }
 
@@ -750,12 +770,18 @@ impl Described {
         }
         let kind = if are_variants(&each) {
             PartsKind::Variants
-        } else if each.len() > 1 && self.other_folders.is_empty() {
+        } else if each.len() > 1 && !self.other_folders.iter().any(|(start, _)| start.is_empty()) {
             PartsKind::Modules
         } else {
             return Ok(None);
         };
         Ok(Some((kind, each.into_iter().map(|(folder, _)| folder).collect())))
+    }
+
+    /// Lays out the mod at `root`: by the game's file, then by its own code.
+    fn settle_in(&self, root: &Path) -> Result<()> {
+        self.lay_out(root)?;
+        self.own.place.map_or(Ok(()), |place| place(root))
     }
 
     /// Puts the top folders, the loose files and the other folders at `root` into their folders.
@@ -840,7 +866,7 @@ impl GamePlugin for Described {
     /// Finds the archive's parts, and puts what lies at its top (each part's) into the folders the game looks in.
     fn prepare(&self, root: &Path) -> Result<Prepared> {
         let Some((kind, folders)) = self.parts(root)? else {
-            self.lay_out(root)?;
+            self.settle_in(root)?;
             return Ok(Prepared::default());
         };
         for folder in &folders {
@@ -851,7 +877,7 @@ impl GamePlugin for Described {
                 std::fs::rename(&top, &aside).map_err(io("move", &top))?;
                 merge_into(&aside, &part)?;
             }
-            self.lay_out(&part)?;
+            self.settle_in(&part)?;
         }
         let list = folders
             .into_iter()
@@ -861,11 +887,20 @@ impl GamePlugin for Described {
     }
 
     fn shares(&self, path: &str) -> bool {
-        is_leftover(path) || !path.contains('\\') && is_document(path)
+        is_leftover(path)
+            || !path.contains('\\') && is_document(path)
+            || self.own.shares.is_some_and(|shares| shares(path))
+    }
+
+    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
+        self.own.clashes.map_or_else(Clashes::default, |clashes| clashes(game, files))
     }
 
     fn packed(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<Contest> {
-        self.packed.as_ref().map_or_default(|a| a.contests(game, files, plugins))
+        match self.own.packed {
+            Some(packed) => packed(game, files),
+            None => self.packed.as_ref().map_or_default(|a| a.contests(game, files, plugins)),
+        }
     }
 
     fn packed_order(&self) -> Option<String> {
@@ -878,7 +913,8 @@ impl GamePlugin for Described {
 
     /// The order of the mods' archives, where the user chose another than the game's, and what the game's own code makes.
     fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
-        let mut making = self.make.map_or_else(|| Ok(Making::default()), |make| make(game, files, into, progress))?;
+        let mut making =
+            self.own.make.map_or_else(|| Ok(Making::default()), |make| make(game, files, into, progress))?;
         making.made.extend(self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)));
         Ok(making)
     }

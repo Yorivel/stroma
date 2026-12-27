@@ -614,6 +614,9 @@ pub struct Making {
     pub notes: Vec<String>,
     /// What the game has to be started with to load them, besides its usual arguments ([`Start::Exe`]).
     pub arguments: Vec<&'static str>,
+    /// Files in the user's own folders that the game gets otherwise for this run (its list of mods): each by a path as
+    /// [`ProfileFolders`] has them, with what is in it. The user's own files stay as they are.
+    pub outside: Vec<(&'static str, Vec<u8>)>,
 }
 
 /// What is in a made file.

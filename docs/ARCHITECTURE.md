@@ -88,10 +88,16 @@ what its exe is given, and the caches an update makes wrong (dropped from `Game 
 Stroma starts such a game's exe itself (`GamePlugin::start`, `Start::Exe`; `folder_dll::start_exe`) with the virtual
 file system in it, puts nothing into its folder, and follows the process until it ends (`running.rs`).
 
-`plugins/cyberpunk2077/` (crate `stroma-cyberpunk2077`) is such a file and one step in code (`Described::with_make`): the
+`plugins/cyberpunk2077/` (crate `stroma-cyberpunk2077`) is such a file and one step in code (`described::Own`): the
 deploy of the enabled REDmods with the game's own tool (`redmod.rs`), in a folder of its own with hard links to what the tool
 reads. What it makes is kept in `Generated\REDmod\` by what it was made from, and `Making::arguments` starts the game with
 `-modded`.
+
+`plugins/witcher3/` (crate `stroma-witcher3`) has more of them. The order of the folders in `Mods` follows from the mod list and
+the user's rules (`order.rs`) and is given to the game for the run as its `mods.settings` (`Making::outside`: a file in the user's
+folders that the game gets otherwise; the user's own stays as it is). Scripts that several mods change are merged against the
+game's own (`merge.rs`, `scripts.rs`) into a folder that comes first, the mods' keys go into the game's own lists of them
+(`menus.rs`), and bundles are compared by their tables (`bundles.rs`).
 
 A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.
 Steam is closed, the one value in its `localconfig.vdf` changed (`vdf::set` keeps every other byte), and Steam started again.
