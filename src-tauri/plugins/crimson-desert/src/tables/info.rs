@@ -1466,7 +1466,7 @@ pub(crate) mod tests {
         dlc.records.remove(0);
         dlc.records[0].bytes[4] = 7;
         dlc.index();
-        let (first, last) = (own.records[0].key, own.records[1].key);
+        let (first, second) = (own.records[0].key, own.records[1].key);
         let mut editor = Editor::new(vec![own.clone(), dlc.clone()], &read);
         let lists = |editor: &Editor, of: &str| {
             let table = &editor.parts[0];
@@ -1504,18 +1504,18 @@ pub(crate) mod tests {
         assert!(said.contains("merge_key"), "{said}");
         assert_eq!(lists(&editor, "Full").len(), 1);
 
-        editor.edit("Two", &json!({"op": "clone_record", "source_key": last, "new_key": 70})).unwrap();
+        editor.edit("Two", &json!({"op": "clone_record", "source_key": second, "new_key": 70})).unwrap();
         let matching = json!({"op": "delete_record", "match": {"key": [first]}});
         assert!(!Editor::go_together(&matching, &json!({"match": {"key": 1}, "field": "is_on", "new": 1})));
         assert_eq!(
             editor.edit_all("One", &[&matching, &json!({"op": "delete_record", "key": 999})]),
             [Ok(()), Err("the game has no 999".into())]
         );
-        editor.edit("One", &json!({"op": "delete_record", "entry": "Another Name", "key": last})).unwrap();
-        let said = editor.edit("Two", &json!({"key": last, "field": "is_on", "new": 1})).unwrap_err();
-        assert_eq!(said, format!("One takes {last} out of the game"));
-        let said = editor.edit("Two", &json!({"op": "clone_record", "source_key": last, "new_key": 71})).unwrap_err();
-        assert_eq!(said, format!("nothing to copy: One takes {last} out of the game"));
+        editor.edit("One", &json!({"op": "delete_record", "entry": "Another Name", "key": second})).unwrap();
+        let said = editor.edit("Two", &json!({"key": second, "field": "is_on", "new": 1})).unwrap_err();
+        assert_eq!(said, format!("One takes {second} out of the game"));
+        let said = editor.edit("Two", &json!({"op": "clone_record", "source_key": second, "new_key": 71})).unwrap_err();
+        assert_eq!(said, format!("nothing to copy: One takes {second} out of the game"));
         let made = editor.done().unwrap();
         assert!(made[0].counts(), "the game's own count from 0 up");
         assert!(made.iter().all(|part| part.records.iter().map(|r| r.key).eq([70])), "of the DLC's too");

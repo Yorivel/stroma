@@ -14,6 +14,8 @@ description: What works, and several mods in one file
 | ASI plugins (`bin64`)                        | Yes                                     |
 | Prebuilt packs (`.paz`, `.pamt`)             | No. Look for another version of the mod |
 
+Some mods need the game's DLC. Without it, Stroma leaves such a mod's changes out and tells you when the game starts.
+
 ## Several Mods, One File
 
 Two mods that change different parts of the same file can both work: Stroma puts JSON changes, `.merge` and `.patch` files, and whole copies of the game's tables and texts together. Only when they change the same thing does the lower mod win, and the **Conflicts** view shows you where.

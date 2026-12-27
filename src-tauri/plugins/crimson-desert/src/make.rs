@@ -1250,6 +1250,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_that_needs_the_dlc_is_left_out_without_it() {
+        use crate::tables::texts::tests as texts;
+        let mut mods = Mods::new();
+        let path = "gamedata/stringtable/binary__/eng/item.paloc";
+        crate::packs::tests::group(&mods.game().join("0000"), &[(path, &texts::file(7, &[("5", "Sword")]), 2)]);
+        let change = r#""format":3,"targets":[{"file":"localizationstring_eng.paloc",
+            "intents":[{"entry":"5","key":7,"new":"Blade"}]}]"#;
+        mods.file(0, "One.json", format!(r#"{{"modinfo":{{"requires_dlc":["dlc_01"]}},{change}}}"#));
+        let making = mods.make().unwrap();
+        assert!(making.made.is_empty(), "{:?}", making.made);
+        assert_eq!(making.notes, ["One: One.json: it needs the DLC, which isn't installed, so it isn't used"]);
+        std::fs::create_dir_all(mods.game().join(r"dlc\dlc_01")).unwrap();
+        let making = mods.make().unwrap();
+        assert_eq!((making.made.len(), making.notes.len()), (1, 0), "{:?}", making.notes);
+        // (one that says it needs none is used either way)
+        std::fs::remove_dir_all(mods.game().join("dlc")).unwrap();
+        mods.file(0, "One.json", format!(r#"{{"requires_dlc":false,{change}}}"#));
+        assert_eq!(mods.make().unwrap().made.len(), 1);
+    }
+
+    #[test]
     fn whole_copies_of_a_games_file_come_together_or_say_so() {
         use crate::tables::{info::tests::table, texts::tests as texts};
         let mut mods = Mods::new();

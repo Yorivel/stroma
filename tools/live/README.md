@@ -7,12 +7,16 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | ----------- | -------------------------------------------------------------------------------------------------------- |
 | `update.py` | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost  |
 | `game.py`   | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back          |
+| `dmm.py`    | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with        |
 | `live.py`   | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders |
 
 ```
 python tools/live/update.py 0.59.1 0.60.0
 python tools/live/game.py "Crimson Desert" CrimsonDesert.exe 60 --copy-of DefaultTest --saves "<its saves folder>"
 ```
+
+Mods to test with come from Nexus Mods with the signed-in account: `STROMA_GET` names a file with one `game/mod/file` per
+line, `STROMA_GET_TO` the folder for them, then `cargo test -p stroma get_files -- --ignored`.
 
 They need Python with `psutil`, `pillow`, `websocket-client` and `pycaw`.
 

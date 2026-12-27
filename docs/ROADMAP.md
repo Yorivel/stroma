@@ -205,8 +205,9 @@ machine code of the game's own record readers is played on a record, which tells
 
 The ignored test of `tables/` (run after a game update, as above) reads every record of every table: 209 of 212 are
 known; `gameplaytrigger.dlc_01`, `aieventtableinfo` and `aimemoryinfo` aren't, and no mod changes those. The `unpack` and
-`record` examples show a record of the game with its fields. Not known, for want of a mod using them: choosing records
-by `match` / `where`, `list_set`, `list_remove`, `delete_record`, and format 2's `entry` with `rel_offset`.
+`record` examples show a record of the game with its fields. What the other forms do
+(`match` / `where`, `list_set`, `list_remove`, `list_merge`, `delete_record`, `requires_dlc`) was seen with mods made for it,
+in DMM 5.6.5; DMM itself refuses byte patches with `insert` or counted from a record (`entry` with `rel_offset`).
 
 ## Milestones
 

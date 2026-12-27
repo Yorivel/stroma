@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Crimson Desert mods can take entries out of the game's tables, and replace, remove or merge single items of a list (#50). Before, such changes were left out. Where one mod removes an entry another one changes, the Conflicts view says so
+- A Crimson Desert mod whose file says it needs the DLC isn't used without it, and Stroma says why
+
 ## [0.60.0] - 2026-12-27
 
 ### Changed

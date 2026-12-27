@@ -6,9 +6,9 @@ the game, on the hidden desktop, and keeps what it made. It is watched from outs
 `lists.json`: `{"name": ["mod folder", ...]}`, the folders in `testing/games/dmm/app/mods`, first in the load order first.
 What came of each: `testing/runs/dmm/<name>` (`dmm/files`: the files it made, `mount_log.txt`: what it said about them).
 
-`testing/games/dmm` holds `app` (DMM, unpacked), `Crimson Desert` (of the game: every `.pamt`, `meta`, `bin64` without
-Stroma's files, and the pack folders the mods change, `0008` and `0020` for tables and texts; the DLC's the same) and
-`webview`. The settings DMM shares between its copies and its nxm link are put back afterwards.
+`testing/games/dmm` holds `app` (DMM, unpacked), `steamapps/common/Crimson Desert` (of the game: every `.pamt`, `meta`, `bin64` without
+Stroma's files, and the pack folders the mods change, `0008` and `0020` for tables and texts; the DLC's the same),
+`steamapps/appmanifest_3321460.acf` (DMM reads there whether the DLC is installed) and `webview`. The settings DMM shares between its copies and its nxm link are put back afterwards.
 """
 from __future__ import annotations
 

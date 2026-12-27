@@ -8,21 +8,34 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **Next:** nothing agreed is left; #44's rest needs the real screen, #45, #50 and #10 the user's decision.
+- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables (entry below).
+- **Next:** nothing agreed is left; #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
-- **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
+- **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
   if the scan isn't allowed, the download history is rethought (the user).
-- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
+- **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the last forms of table changes, from mods made for it (#50)
+
+- No mod at hand uses them, so small ones were made (the user's idea) and mounted in DMM 5.6.5 on a copy of the game, watched from outside only (`tools/live/dmm.py`).
+- Built from what it did: `list_set`, `list_remove`, `list_merge` by a `merge_key`, `delete_record`, `requires_dlc`, and `$eq $ne $gte $lt $lte` in `where`. A record one mod takes out and
+  another changes is in the Conflicts view.
+- TESTED: with every one of these mods, Stroma's tables are DMM's, record for record, but for what differs on purpose: an item with missing values is refused (DMM writes 0), and so is a
+  `merge_key` the items don't have; `list_merge` doesn't add a plain value twice; `value` counts as `new` in `list_set`; `delete_record` works by the name alone; a copy of a record that is
+  gone leaves out that copy, not the whole table; new records are put in the DLC's part too.
+- Real mods come out as before, byte for byte, with the same notes and conflicts: 56 one by one, and all at hand in 8 lists of up to 20 (554 files).
+- DMM ignores `signature` in byte patches, as Stroma does, and refuses `insert` and patches counted from a record: nothing to build there.
+- Not covered: `requires_dlc` in a mod's separate `modinfo.json` (only the changes' own file is asked), and fields only DMM has names for (`raw_12`). Not seen in the running game.
 
 ## 2026-12-27, one place for live tests
 
 - `tools/live` (its README says how): the update test for releases, a real game in a test profile, and what both share. Their data, runs, backups and copies of games are in `testing/`, which isn't
   committed. Before, they lay in temporary folders and on a drive's root (the user pointed it out).
 - Both put back what they change and end what they started, also when cut short. TESTED: 0.59.1 to 0.60.0 three times. **`game.py` hasn't run a game yet** (it refused, rightly: one was being played).
-- Not moved: scripts written for single features, and the runner for comparisons with DMM. The next comparison gets one in `tools/live`, its copies in `testing/games`.
+- Not moved: scripts written for single features. The runner for comparisons with DMM is `tools/live/dmm.py`, its copies are in `testing/games`.
 
 ## 2026-12-27, the run in the game and the second review, before 0.60.0
 

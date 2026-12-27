@@ -987,6 +987,18 @@ mod tests {
     }
 
     #[test]
+    fn a_record_one_mod_takes_out_and_another_changes_is_told() {
+        let set = r#"{"entry":"Helm","key":5,"field":"max_count","new":5}"#;
+        let delete = r#"{"op":"delete_record","key":5}"#;
+        assert_eq!(table(&[(0, set), (1, delete)]), ["0<1 Helm removed/changed"]);
+        assert_eq!(table(&[(0, delete), (1, set)]), ["1<0 Helm removed/changed"], "there is none left to change");
+        assert_eq!(table(&[(0, delete), (1, delete)]), [""; 0], "both want the same");
+        assert_eq!(table(&[(0, &format!("{set},{delete}"))]), [""; 0], "one mod's own");
+        let other = r#"{"entry":"Boots","key":6,"field":"max_count","new":5}"#;
+        assert_eq!(table(&[(0, other), (1, delete)]), [""; 0], "another record");
+    }
+
+    #[test]
     fn changes_of_a_lists_items_meet_where_they_are_for_the_same() {
         let of = |rows: &str, asked: &str, new: u8| {
             format!(r#"{{"key":1,"field":"stock_data_list[{rows}].max_refill_count","where":{asked},"new":{new}}}"#)
