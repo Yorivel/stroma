@@ -32,6 +32,9 @@ impl Default for Doc {
 /// The document itself: its children are the elements at the top.
 pub const TOP: Id = 0;
 
+/// What says how many elements a list has.
+pub const COUNT: &str = "Count";
+
 /// How deep elements may be in one another: they are copied and written by going into each, and a mod's file made of
 /// thousands would end the program.
 const DEEPEST: usize = 500;
@@ -206,6 +209,25 @@ impl Doc {
     /// [`insert`](Self::insert) at the end.
     pub fn append(&mut self, parent: Id, from: &Self, id: Id) -> Id {
         self.insert(parent, usize::MAX, from, id)
+    }
+
+    /// Whether its `Count` says how many elements are in it: it is called a list, or both are the same. (Render passes and
+    /// trees have a `Count` of other things. Of the game's lists of sockets a third say a wrong number.)
+    pub fn is_counted(&self, id: Id) -> bool {
+        let count = self.attribute(id, COUNT).and_then(|count| count.parse::<usize>().ok());
+        count.is_some_and(|count| self.name(id).ends_with("List") || count > 0 && count == self.children(id).len())
+    }
+
+    /// Puts the real number into each list that has another length, or says another, than in `before`, which this document was
+    /// made from.
+    pub fn recount(&mut self, before: &Self) {
+        for id in before.all(TOP).filter(|&id| before.is_counted(id)) {
+            let len = self.children(id).len();
+            let is_other = self.attribute(id, COUNT).is_some_and(|count| Some(count) != before.attribute(id, COUNT));
+            if self.attribute(id, COUNT).is_some() && (is_other || len != before.children(id).len()) {
+                self.set(id, COUNT, &len.to_string());
+            }
+        }
     }
 
     /// Where it stands among its parent's children.
@@ -446,5 +468,23 @@ mod tests {
         for path in ["//i[@k='a' or @k='b']", "//i/@k", "//i[not(@s)]", "", "//i/.."] {
             assert_eq!(found(path), None, "{path}");
         }
+    }
+
+    #[test]
+    fn a_list_says_how_many_it_has() {
+        let doc = |text: &str| Doc::parse(text.as_bytes()).unwrap();
+        // (a list with a wrong number, one of another name with the right one, and a number of other things)
+        let game =
+            doc("<T><SList Count='7'><s/><s/></SList><Bones Count='1'><b/></Bones><Pass Count='4'><p/></Pass></T>");
+        let mut made = game.clone();
+        made.recount(&game);
+        assert!(made.same(TOP, &game, TOP), "nothing changed");
+        let lists = made.children(made.children(TOP)[0]).to_vec();
+        for &list in &lists {
+            made.push(list, "new", Vec::new(), String::new());
+        }
+        made.recount(&game);
+        let counts: Vec<_> = lists.iter().map(|&list| made.attribute(list, COUNT).unwrap()).collect();
+        assert_eq!(counts, ["3", "2", "4"]);
     }
 }

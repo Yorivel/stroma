@@ -28,7 +28,7 @@ use crate::merge::{keys, Key};
 use crate::packs::Packed;
 use crate::partial;
 use crate::tables::{self, info, record, Change};
-use crate::xml::{plain, Doc, Id, TOP};
+use crate::xml::{plain, Doc, Id, COUNT, TOP};
 
 /// The longest value that is shown whole.
 const LONGEST: usize = 60;
@@ -433,8 +433,10 @@ impl<'a> Step<'a> {
 fn changes((game, g): (&Doc, Option<Id>), (copy, m): (&Doc, Id), at: &mut Vec<Key>, out: &mut Vec<Edit>) {
     let mut edit = |at: &[Key], what| out.push(Edit { at: at.to_vec(), what });
     let was = |name: &str| g.and_then(|g| game.attribute(g, name));
+    // (how many a list has is counted after all mods)
+    let is_counted = g.is_some_and(|g| game.is_counted(g));
     for (name, value) in copy.attributes(m) {
-        if was(name) != Some(value) {
+        if was(name) != Some(value) && !(is_counted && name == COUNT) {
             edit(at, What::Attribute(name.clone(), Some(value.clone())));
         }
     }
@@ -918,6 +920,9 @@ mod tests {
         );
         assert!(of(&[v2, w3]).is_empty(), "each changes something else");
         assert!(of(&[v2, v2]).is_empty(), "both say the same");
+        let list = |count: u8, more: &str| format!("<SList Count='{count}'><s Name='a'/>{more}</SList>");
+        let (one, two) = (list(2, "<s Name='b'/>"), list(3, "<s Name='c'/><s Name='d'/>"));
+        assert_eq!(left(Some(&list(1, "")), &[&one, &two]), [""; 0], "how many a list has is counted again");
         let v5 = "<L><i Name='a' v='5' w='1'/><i Name='b'/><i Name='c'/></L>";
         assert_eq!(of(&[v2, w3, v5]), [r#"0<2 i a: v "5"/"2""#]);
         let on = |v| format!("<L><i Name='a' v='{v}' w='1'/><i Name='b'/><i Name='c'/></L>");

@@ -8,7 +8,8 @@
 //! - added elements go after the one they follow in that mod (one that an earlier mod added too gets this one's attributes and
 //!   elements over its own), and removed ones go;
 //! - a list it put in another order takes that order, what other mods added staying behind the element it followed;
-//! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it.
+//! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it;
+//! - a list that says how many it has says the real number after it ([`Doc::recount`]).
 
 use std::collections::HashMap;
 
@@ -26,6 +27,7 @@ pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
     for copy in mods {
         change(game, TOP, copy, TOP, &mut merged, TOP);
     }
+    merged.recount(game);
     merged
 }
 

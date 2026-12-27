@@ -4,13 +4,13 @@ the game, on the hidden desktop, and keeps what it made. It is watched from outs
     python tools/live/dmm.py --setup <the game's folder> <DMM.exe's folder>
     python tools/live/dmm.py <lists.json> [name of a list ...]
 
-`--setup` makes the copy (about 9 GB, `testing/games` can be deleted after); the game is only read.
+`--setup` makes the copy, or adds what it lacks (about 17 GB, `testing/games` can be deleted after); the game is only read.
 `lists.json`: `{"name": ["mod folder", ...]}`, the folders in `testing/games/dmm/app/mods`, first in the load order first. (Changes in a
 file with the name of one about the mod are only turned on when it is listed itself: `"mod folder/modinfo.json"`.)
 What came of each: `testing/runs/dmm/<name>` (`dmm/files`: the files it made, `mount_log.txt`: what it said about them).
 
 `testing/games/dmm` holds `app` (DMM, unpacked), `steamapps/common/Crimson Desert` (of the game: every `.pamt`, `meta`, `bin64` without
-Stroma's files, and the pack folders in `PACKS`; the DLC's the same),
+Stroma's files, and the packs in `PACKS`; the DLC's the same),
 `steamapps/appmanifest_3321460.acf` (DMM reads there whether the DLC is installed) and `webview`. The settings DMM shares between its copies and its nxm link are put back afterwards.
 """
 from __future__ import annotations
@@ -31,7 +31,10 @@ HOME = TESTING / 'games' / 'dmm'
 APP, GAME, OUT = HOME / 'app', HOME / 'steamapps' / 'common' / 'Crimson Desert', RUNS / 'dmm'
 LOG = APP / 'mount_log.txt'
 KEPT = BACKUPS / 'dmm'
-PACKS = ('0008', '0010', '0012', '0020')  # tables, action charts, the interface, texts
+# Tables, action charts, the interface, texts; and of the characters the archives with most of their looks and sockets. What lies
+# elsewhere DMM takes for files the game doesn't have.
+PACKS = ('0008', '0010', '0012', '0020', *(f'0009/{n}.paz' for n in (0, 6, 12, 20, 25, 28, 31, 36)))
+A_SECOND = 200 << 20  # bytes to copy at most, as a game may be running from the same drive
 STROMAS = {'stromavfs.toml', 'pdh.dll'}  # (what Stroma put beside the game's exe)
 LONGEST = int(os.environ.get('DMM_LONGEST', 120))  # seconds for one list
 NXM = r'HKCU\Software\Classes\nxm'
@@ -42,20 +45,31 @@ SHARED = {name: Path(os.path.expandvars(at)) for name, at in {
 
 def setup(game: Path, dmm: Path) -> None:
     """Makes the copy of the game and of DMM, without what Stroma put into the game's folder."""
-    if HOME.exists():
-        sys.exit(f'{HOME} is there already')
     steam = game.parent.parent
     for path in game.rglob('*'):
         at = path.relative_to(game)
         parts = [part for part in at.parts if part not in ('dlc', 'dlc_01')]
-        wanted = parts and (path.suffix == '.pamt' or parts[0] in ('meta', *PACKS) or parts[0] == 'bin64' and len(parts) == 2)
-        if path.is_file() and wanted and path.name.lower() not in STROMAS:
-            (GAME / at).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, GAME / at)
-    shutil.copy2(steam / 'appmanifest_3321460.acf', HOME / 'steamapps')
-    APP.mkdir()
-    shutil.copy2(dmm / 'DMM.exe', APP)
-    (APP / 'mods').mkdir()
+        wanted = parts and (path.suffix == '.pamt' or parts[0] in ('meta', *PACKS) or '/'.join(parts) in PACKS
+                            or parts[0] == 'bin64' and len(parts) == 2)
+        if path.is_file() and wanted and path.name.lower() not in STROMAS and not (GAME / at).exists():
+            copy(path, GAME / at)
+    if not APP.exists():
+        shutil.copy2(steam / 'appmanifest_3321460.acf', HOME / 'steamapps')
+        APP.mkdir()
+        shutil.copy2(dmm / 'DMM.exe', APP)
+        (APP / 'mods').mkdir()
+
+
+def copy(path: Path, to: Path) -> None:
+    """Copies `path`, not too fast; only a whole one gets the name `to`."""
+    to.parent.mkdir(parents=True, exist_ok=True)
+    part = to.with_name(to.name + '.part')
+    with path.open('rb') as old, part.open('wb') as new:
+        while block := old.read(A_SECOND // 10):
+            new.write(block)
+            time.sleep(0.1)
+    shutil.copystat(path, part)
+    part.replace(to)
 
 
 def keep() -> None:

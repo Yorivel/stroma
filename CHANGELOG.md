@@ -24,6 +24,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A Crimson Desert mod's file that its author always wants used isn't offered as one of several to choose from any more (#111)
 - Goods that Crimson Desert mods add to a shop are sold there with the DLC too, when only the DLC has them (#111)
 - A one-of-a-kind item that mods add to more than one shop is one of a kind in one of them only, as in the game (#111). The others sell it as an ordinary item
+- Lists in Crimson Desert's files that several mods add to, sockets for one, say how many entries they really have (#111). Before, the number was that of one mod
 - Byte patches in a form that no longer works since a game update say so, instead of only that they don't fit (#111)
 
 ## [0.60.0] - 2026-12-27

@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, attack and action files, and shops (entries below).
+- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, attack and action files, shops, and lists in XML files (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
 - **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
   How to go on is at that file's end (Handoff).
@@ -20,6 +20,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, lists, looks and typed changes in XML files (#111)
+
+- 26 small mods in DMM 5.6.5. Its copy of the game lacked the characters' archives, so it took their files for missing: `dmm.py --setup` now adds eight of them, and what else a copy lacks.
+- Built: `Doc::recount`, the real number in a list after any change to it, which the Conflicts view doesn't take for a contradiction. TESTED: two whole copies come out as in DMM. The rest was there already.
+- Left different on purpose: `docs/CRIMSON-DESERT-FORMATS.md`. Not seen in the running game.
 
 ## 2026-12-27, shops (#111)
 

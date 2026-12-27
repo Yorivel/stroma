@@ -804,6 +804,7 @@ fn with_change(
     } else {
         partial::merge_xml(&mut doc, &changes()?, notes);
     }
+    doc.recount(&before);
     let over = if overfull { partial::overfull_palettes(&doc) } else { Vec::new() };
     if doc.same(TOP, &before, TOP) {
         Ok(text.to_vec())
