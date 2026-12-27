@@ -10,7 +10,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, voice and sound mods, and mods made for an older version of the game (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
-- **Next:** a release: `/code-review`, then the usual steps. Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
+- **Next:** the release of 0.61.0 (reviewed, the 12 findings fixed), then The Witcher 3 (#113) and Hogwarts Legacy (#114), as the user decided on 12-27, with live tests of Skyrim, Cyberpunk and The Witcher in between. Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
@@ -19,6 +19,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the review before the release
+
+- `/code-review` over everything since 0.60.0: 12 findings, all fixed, each of the program's with a test. The ones that mattered most: an outdated prefab was named as left out and still given to the game; a deletion whose test
+  asked for nothing took out every record; an add-on counted its mod as there when that was left out itself or its folder gone; byte patches on a sound bank were lost when a sound was fitted into it.
+- A live test that is cut short marks its backup, and the next run doesn't overwrite it (`game.py`, `dmm.py`).
+- Limit, on purpose: what only some of a pack's modules need of other mods isn't asked for.
 
 ## 2026-12-27, old looks, models and sounds seen in the running game (#111)
 
