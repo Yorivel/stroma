@@ -174,7 +174,8 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
 /// gets them through it (the launch put it in, with the note naming that index): the exe starts as it is, which a DRM
 /// wrapper wants (The Witcher's). Any other has the virtual file system put into it from the start, nothing in its
 /// folder. It knows its `app_id`, so Steam counts it as the game, and gets Steam's overlay before the mods' DLLs, as
-/// when Steam starts it. `loader`: the mods' program that starts the exe itself ([`mods_loader`]), run in its place.
+/// when Steam starts it, unless the user has the overlay off for it in Steam (#106). `loader`: the mods' program that
+/// starts the exe itself ([`mods_loader`]), run in its place.
 pub fn start_exe(
     data: &UserData,
     setup: &GameSetup,
@@ -198,12 +199,10 @@ pub fn start_exe(
         asi_exe: Some(game.exe.as_ref()),
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-    let overlay = crate::games::steam::overlay().map(|dll| dll.to_string_lossy().into_owned());
-    let mut vars = vec![
-        ("SteamAppId", app_id.as_str()),
-        ("SteamGameId", app_id.as_str()),
-        ("SteamOverlayGameId", app_id.as_str()),
-    ];
+    let wanted = crate::steam_options::Steam::locate().is_none_or(|steam| steam.overlay_on(game.steam_app_id));
+    let overlay = crate::games::steam::overlay().filter(|_| wanted).map(|dll| dll.to_string_lossy().into_owned());
+    let mut vars = vec![("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
+    vars.extend(wanted.then_some(("SteamOverlayGameId", app_id.as_str())));
     vars.extend(overlay.as_deref().map(|dll| (stroma_vfs::launch::OVERLAY_VAR, dll)));
     // (it lies in its mod's folder, but looks for the game beside itself)
     let place = loader.map(|l| folder.join(&l.path).to_string_lossy().into_owned());

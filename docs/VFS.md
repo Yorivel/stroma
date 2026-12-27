@@ -210,7 +210,8 @@ imports.
 - **The Steam overlay first** (`launch::OVERLAY_VAR`, `asi.rs`'s `load_overlay`): in a game Steam starts, its overlay is
   in before these DLLs; in one Stroma starts, the game's own `steam_api64.dll` brought it long after them. Cyberpunk 2077
   with ReShade then crashed in Direct3D 12 at every start (2026-12-21, 14 of 14; from Steam 0 of 3), so Stroma names the
-  overlay's DLL and it is loaded first.
+  overlay's DLL and it is loaded first. Not for a game whose overlay the user has off in Steam (#106,
+  `steam_options::Steam::overlay_on`: the game's own setting, else the one for all games).
 - **Proven with ReShade 6.8** in a Direct3D 12 test program started through the folder DLL (2026-12-17): its log reads as
   with the DLL really in the folder, up to its effect runtime. Its settings and log go to Game Output.
 - **Proven with Cyberpunk 2077's loaders** (2026-12-17), in a test program started through its import table: RED4ext's

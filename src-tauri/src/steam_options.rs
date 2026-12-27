@@ -29,6 +29,10 @@ const KEY: &str = r"Software\Valve\Steam";
 /// The keys down to the apps in `localconfig.vdf`, and the one in each app's.
 const APPS: [&str; 5] = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"];
 const OPTIONS: &str = "LaunchOptions";
+/// "Enable the Steam Overlay while in-game" (`0`: off): a game's own, in a second `apps` at the top of the file (not
+/// [`APPS`]), and the one for all games.
+const OVERLAY: &str = "OverlayAppEnable";
+const OVERLAY_ALL: &str = "EnableGameOverlay";
 /// How long Steam may take to close (it saves to its cloud first), and to be there again.
 const CLOSES: Duration = Duration::from_mins(1);
 const COMES_BACK: Duration = Duration::from_mins(1);
@@ -227,6 +231,19 @@ impl Steam {
         let file = vdf::parse(text)?;
         let apps = APPS.iter().try_fold(&file, |at, key| at.get(key))?;
         Some(apps.get(&app_id.to_string()).and_then(|app| app.str(OPTIONS)).unwrap_or_default().to_owned())
+    }
+
+    /// Whether the user has Steam's overlay on for the game `app_id`. On as well when Steam's file can't tell: Steam's default.
+    pub fn overlay_on(&self, app_id: u32) -> bool {
+        std::fs::read_to_string(self.config()).map_or(true, |text| Self::overlay_in(&text, app_id))
+    }
+
+    /// [`Self::overlay_on`] by the text of `localconfig.vdf`: the game's own setting, else the one for all games.
+    fn overlay_in(text: &str, app_id: u32) -> bool {
+        let file = vdf::parse(text);
+        let Some(store) = file.as_ref().and_then(|file| file.get(APPS[0])) else { return true };
+        let own = store.get("apps").and_then(|apps| apps.get(&app_id.to_string())?.str(OVERLAY));
+        own.or_else(|| store.get("system")?.str(OVERLAY_ALL)) != Some("0")
     }
 
     /// How `game`'s Launch Options are; None when nothing is needed there, or Steam's file can't tell.
@@ -595,6 +612,24 @@ mod tests {
     }
 
     #[test]
+    fn the_overlay_as_the_user_has_it() {
+        let text = |all: &str, own: &str| {
+            format!(
+                r#""UserLocalConfigStore" {{ "Software" {{ "Valve" {{ "Steam" {{ "apps" {{ "7" {{ "LastPlayed" "1" }} }} }} }} }}
+                "apps" {{ "7" {{ {own} }} }} "system" {{ {all} }} }}"#
+            )
+        };
+        let (off, on) = (r#""OverlayAppEnable" "0""#, r#""OverlayAppEnable" "1""#);
+        let all_off = r#""EnableGameOverlay" "0""#;
+        assert!(Steam::overlay_in(&text("", ""), 7), "Steam's default");
+        assert!(!Steam::overlay_in(&text("", off), 7));
+        assert!(Steam::overlay_in(&text("", off), 8), "another game's");
+        assert!(!Steam::overlay_in(&text(all_off, ""), 7) && !Steam::overlay_in(&text(all_off, ""), 8), "off for all");
+        assert!(Steam::overlay_in(&text(all_off, on), 7), "the game's own comes first");
+        assert!(Steam::overlay_in("\"broken", 7), "can't tell");
+    }
+
+    #[test]
     fn how_the_options_are() {
         let needs = Needs::Arguments(words(&["--launcher-skip", "-modded"]));
         let mods = words(&["-modded"]);
@@ -649,6 +684,9 @@ mod tests {
     #[ignore = "reads a copy of a real file"]
     fn a_real_file() {
         let text = std::fs::read_to_string(std::env::var("STROMA_LOCALCONFIG").unwrap()).unwrap();
+        for id in [20_900, 292_030, 1_091_500, 3_321_460] {
+            println!("overlay of {id}: {}", Steam::overlay_in(&text, id));
+        }
         let cyberpunk = [(1_091_500, Needs::Arguments(words(&["--launcher-skip", "-modded"])))];
         assert_eq!(changed(&text, 7, &cyberpunk, Change::SetUp, &mut Added::default()).unwrap(), None, "all there");
         let of = [(489_830, Needs::Line(LINE.into())), (20_900, Needs::Arguments(words(&["-x"])))];

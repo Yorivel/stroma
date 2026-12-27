@@ -8,12 +8,22 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.58.0 is released** (`main`, tag v0.58.0): #83 (Mods Outside Stroma ready before it switches on), #35 (table of contents in Settings), most of #98 (Crimson
   Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
 - **#81, unreleased:** the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
-- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, #82 is next. #104 (status bar colour) is for later.
+- **#106, unreleased:** Stroma no longer loads Steam's overlay into a game whose overlay the user has off in Steam. Not tried in a real game yet.
+- **Decided by the user:** Stroma leaves Steam's overlay alone: #82 (hide its message) and #105 (own achievement card) are closed.
+- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, #44 is next. #104 (status bar colour) is for later.
 - **Closed after a check against the code:** #6 and #11, long built.
 - **#98 stays open** for what is still refused (see its comment).
 - **Next:** the audit #77, a part at a time; then further open issues that need no decision.
-- **Waits for the user:** the issues with `needs-user` (#82, #44, #45, #50, #10);
+- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, #106
+
+- `folder_dll::start_exe` asks `steam_options::Steam::overlay_on`: the game's own setting, else the one for all games, on when Steam's file can't tell.
+  Off: neither the overlay's DLL nor `SteamOverlayGameId` goes to the game. On: as before (Cyberpunk with ReShade needs it first).
+- The setting is in a second `apps` block at the top of `localconfig.vdf`, not in the one with the Launch Options.
+- **TESTED:** unit test, and a copy of a real file (right for four games). **Not tried:** a real game, started from Stroma with the overlay off; whether the
+  game's own `steam_api` brings the overlay all the same.
 
 ## 2026-12-27, #81
 

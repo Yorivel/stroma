@@ -18,6 +18,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - In the Files tab of a mod's page, the file that is its update is marked. Until now none was
 - Auto Update installs a second update of the same mod too, without a restart of Stroma in between
+- A game whose Steam overlay you turned off in Steam no longer gets it when Stroma starts it (#106)
 
 ## [0.58.0] - 2026-12-27
 
