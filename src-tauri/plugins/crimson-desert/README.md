@@ -49,6 +49,10 @@ This plugin is Stroma's own code, and what it knows of the game comes from rever
 - **What mods contain:** from the mods themselves, and from the public description and release notes of DMM, the mod manager most of
   them are made for. `docs/CRIMSON-DESERT-FORMATS.md` has each form, how it was looked into, and what Stroma does differently.
 
+Credit for the mod formats goes to DMM's makers: Definitive Mod Manager is by AerowynX (RicePaddySoftware), and most of the game's mods
+exist in the form they set. Their parser has a licence of its own that restricts its use in other tools, so it is no source for this
+plugin: see `THIRD_PARTY_NOTICES.md`.
+
 No code of another mod manager is in it, and DMM was never opened or decompiled. Stroma isn't affiliated with DMM or with the game's
 makers. Whoever adds to this plugin keeps to these sources, and says in the code or the commit where a fact was found.
 
