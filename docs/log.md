@@ -9,7 +9,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   games that run through Vulkan (#106, closed).
   TESTED before publishing: the genuine 0.59.0 updated to the real files on test data, nothing lost or changed; The Witcher 30 s with all mods, no overlay in it; Crimson Desert 60 s up
   to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
-- **Next:** the audit #77. #107 (several mods with whole copies of one table) once the user says yes to the plan in it, and the conditions the game removed once they decide on the list.
+- **Next:** the audit #77 (under way: entry below). #107 (several mods with whole copies of one table) once the user says yes to the plan in it, and the conditions the game removed once they decide on the list.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Download history (#108):** the user's idea, kept for later: not to be worked on yet.
 - **Conditions the game removed (#98), waits for the user:** worked out from the game's table of 6 November against today's. Real mods use about 50 of the 2,747 that are gone. 970 of 976
@@ -20,6 +20,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **#98 stays open** for what is still refused (see its comment).
 - **Waits for the user:** the issues with `needs-user` (#107, #98, #44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the audit (#77) goes on
+
+- **Found:** each version of Stroma left its DLLs in the user data's `VFS\` for good (134 folders, 71 MB on the development PC). Cleared at a start now (`folder_dll::clear_old`): this
+  version's own and those a game's note names stay, and nothing goes while a library, a drive or a note can't be read. Tested on test data only so far.
+- Looked at without a find: every command, setting, event, export and style is used; logs, updates, tools and the generated folders are kept within bounds.
+- `ARCHITECTURE.md` still called the VFS and Nexus links planned, `VFS.md` the folder DLL 64-bit only: corrected.
 
 ## 2026-12-27, The Witcher crashed at every start
 

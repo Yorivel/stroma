@@ -400,8 +400,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    changes. The DLL (crate `stroma-vfs-hook`, MinHook compiled in) hooks ntdll's `NtCreateFile`, `NtOpenFile`,
    `NtQueryAttributesFile` and `NtQueryFullAttributesFile` and hands the original the winning mod file's name when
    the index has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,
-   GetFileAttributesExW) plainly and through the VFS. Not yet used by Stroma's launch (the session method still
-   runs games).
+   GetFileAttributesExW) plainly and through the VFS. (Stroma's launch still used the session method then.)
 3. Directory listings from the index, batched. **Done 2026-12-14**: an open of a folder a mod adds to is remembered by
    its handle (forgotten at `NtClose`); `NtQueryDirectoryFile(Ex)` on it is answered from the merged listing (`.` and
    `..` first, then NTFS's order), as many entries per call as fit, each with its real file's times, sizes and
@@ -448,7 +447,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
    it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A child of the other kind (32-bit in a 64-bit game, or the other way round) runs without the VFS.
 
-   **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.dll` in a `VFS\<hash>\` folder of its own. The launcher reads the exe's header (`launch::Machine`) and puts that folder in `PATH`; the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) is 64-bit only for now.
+   **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.dll` in a `VFS\<hash>\` folder of its own. The launcher reads the exe's header (`launch::Machine`) and puts that folder in `PATH`; the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) has a 32-bit build as well, which goes in for a 32-bit exe (`folder_dll::machine_of`).
    Names (`names.rs`, 2026-12-19): a handle opened elsewhere (a mod's file, a folder a mod has, one in `Game
 Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW` (what `std::filesystem::canonical`
    and `relative` ask) answers the game's path with a drive letter or none; a volume GUID or device name stays the
