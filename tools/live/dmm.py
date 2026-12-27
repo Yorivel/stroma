@@ -34,6 +34,7 @@ HOME = TESTING / 'games' / 'dmm'
 APP, GAME, OUT = HOME / 'app', HOME / 'steamapps' / 'common' / 'Crimson Desert', RUNS / 'dmm'
 LOG = APP / 'mount_log.txt'
 KEPT = BACKUPS / 'dmm'
+UNFINISHED = KEPT / 'not put back'  # there from the copy until all is as before
 # Rendering, sounds and the English voices (of the other languages the archive with most sound banks), tables, action charts, the interface,
 # texts; and of the characters the archives with most of their looks and sockets. What lies
 # elsewhere DMM takes for files the game doesn't have.
@@ -77,13 +78,16 @@ def copy(path: Path, to: Path) -> None:
 
 
 def keep() -> None:
-    """Copies what every DMM on this PC shares."""
+    """Copies what every DMM on this PC shares. What a run that was cut short left goes back first."""
+    if UNFINISHED.exists():
+        put_back()
     shutil.rmtree(KEPT, ignore_errors=True)
     KEPT.mkdir(parents=True)
     for name, folder in SHARED.items():
         if folder.is_dir():
             shutil.copytree(folder, KEPT / name)
     subprocess.run(['reg', 'export', NXM, str(KEPT / 'nxm.reg'), '/y'], capture_output=True)
+    UNFINISHED.touch()
 
 
 def put_back() -> None:
@@ -110,6 +114,7 @@ def put_back() -> None:
             subprocess.run(['reg', 'delete', NXM, '/f'], capture_output=True)
             subprocess.run(['reg', 'import', str(KEPT / 'nxm.reg')], capture_output=True)
         now.unlink()
+    UNFINISHED.unlink(missing_ok=True)
 
 
 def config(mods: list[str]) -> dict:
@@ -203,11 +208,7 @@ def main() -> int:
     if not os.environ.get(HIDDEN):
         if live.running('DMM.exe'):
             sys.exit('DMM is open: close it first, it shares settings with the test copy')
-        keep()
-        try:
-            live.on_hidden_desktop(560)
-        finally:
-            put_back()
+        live.on_hidden_desktop(560, keep, put_back)
     lists = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     good = True
     for name in sys.argv[2:] or lists:

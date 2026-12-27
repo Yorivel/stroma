@@ -136,6 +136,9 @@ def main() -> int:
         sys.exit(f'runs already: {busy}')
 
     backup = BACKUPS / args.game
+    unfinished = backup / 'not put back'  # there until all is as before: the next run may not overwrite the copies
+    if unfinished.exists():
+        sys.exit(f'a run was cut short: put back what is in {backup} (Profiles, Game Output), then delete "{unfinished.name}" there')
     shutil.rmtree(backup, ignore_errors=True)
     shutil.copytree(USER_DATA / 'User', backup / 'User')
     if args.saves:
@@ -152,6 +155,7 @@ def main() -> int:
         shutil.copytree(output, backup / 'Game Output')
         kept = {folder: fingerprint(folder) for folder in filter(None, (profiles, args.saves))}
         written = fingerprint(output)
+        unfinished.touch()
         source = args.copy_of or game['profile']
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=source)
         made = True
@@ -167,12 +171,16 @@ def main() -> int:
         if made:
             try:
                 stroma.ask('delete_profile', game=game['id'], profile=PROFILE, main=None)
-            except RuntimeError as error:  # (without a Recycle Bin Stroma doesn't; it is this run's own)
+            except Exception as error:  # noqa: BLE001 (no Recycle Bin, or Stroma is gone; it is this run's own)
                 print('removed by the test:', str(error)[:120])
-        print('Stroma:', stroma.close())
+        try:
+            print('Stroma:', stroma.close())
+        except Exception as error:  # noqa: BLE001 (it is gone: what comes next matters more)
+            print('Stroma could not be closed:', error)
         if made:
             shutil.rmtree(profiles / PROFILE, ignore_errors=True)
             put_back(output, backup / 'Game Output', written)
+        unfinished.unlink(missing_ok=True)
         if args.stroma != INSTALLED:
             installed_again(args.stroma)
     other = {str(folder): compared(before, fingerprint(folder)) for folder, before in kept.items()}

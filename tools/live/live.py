@@ -58,14 +58,27 @@ def _my_turn():
             time.sleep(1)
 
 
-def on_hidden_desktop(seconds: int) -> None:
+def on_hidden_desktop(seconds: int, before=None, after=None) -> None:
     """Runs the calling script once more on a desktop of its own, which the user doesn't see, and ends here with its result.
-    There, returns. Stopped after `seconds`; a program it started and left (`started`) is ended in every case."""
+    There, returns. Stopped after `seconds`; a program it started and left (`started`) is ended in every case. `before` and
+    `after`: called here, while no other run is going on."""
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if os.environ.get(HIDDEN):
         return
     RUNS.mkdir(parents=True, exist_ok=True)
     turn = _my_turn()
+    try:
+        if before:
+            before()
+        code = _run_hidden(seconds)
+    finally:
+        if after:
+            after()
+        turn.close()
+    sys.exit(code)
+
+
+def _run_hidden(seconds: int) -> int:
     STARTED.unlink(missing_ok=True)
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     user32.CreateDesktopW.restype = wt.HANDLE
@@ -105,8 +118,7 @@ def on_hidden_desktop(seconds: int) -> None:
                 process.kill()
         except psutil.Error:
             pass
-    turn.close()
-    sys.exit(code.value)
+    return code.value
 
 
 def started(pid: int) -> None:
