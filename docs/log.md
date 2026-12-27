@@ -9,8 +9,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other and older byte patches (entries below).
-- **Paused, waits for the user's decision:** the open points of #111 (`docs/CRIMSON-DESERT-FORMATS.md`). No further comparing with DMM until then.
-- **After that:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
+- **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
+- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
   How to go on is at that file's end (Handoff).
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
