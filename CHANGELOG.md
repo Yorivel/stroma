@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-27
+
 ### Changed
 
 - Several Crimson Desert mods that each bring a whole copy of the same game table or text file work together now (#107). Before, only the lowest one counted. Each change goes into the game's own table: where two mods change the same value the lower one wins, and everything else of both stays. The Conflicts view names the entry and the value
