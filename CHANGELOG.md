@@ -8,6 +8,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Every update of Stroma left its earlier DLLs in the user data for good. They are cleared at a start now, except those a game still starts with
+- Crimson Desert script mods that look for their own folder while the game runs find it (#79): Loading Screen Character Idle shows its random idles. What such a mod writes there never changes the mod itself
 
 ## [0.59.1] - 2026-12-27
 

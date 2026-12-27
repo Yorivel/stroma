@@ -13,8 +13,6 @@ description: What to do when a mod or the game misbehaves
 
 ## Known Issues
 
-- Script mods that look for their files in a numbered folder, like `0014`, don't find them. There is no way around it yet. [Follow it on GitHub](https://github.com/Yorivel/stroma/issues/79)
-
 {% hint style="warning" %}
 **Still on Stroma 0.50.0?** Don't choose **Move Them into the Shared Saves** for this game: that version can delete those saves for good. Update Stroma first, or use **Keep Them Aside**.
 {% endhint %}
