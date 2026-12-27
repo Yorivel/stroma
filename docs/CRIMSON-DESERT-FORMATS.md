@@ -2,8 +2,13 @@
 
 Every way a mod can ask something of Definitive Mod Manager (DMM), and where Stroma stands. A gap is work, also when no mod at
 hand uses the form. Sources: DMM's public description and release notes (1.1.6 to 5.6.5), the mods themselves, and mods made
-for a test and mounted in DMM, watched from outside (`tools/live/dmm.py`), and the public documents of its parser. DMM is never
-opened or decompiled, and none of its code is used. What counts is that the mods work: how is Stroma's own choice.
+for a test and mounted in DMM, watched from outside (`tools/live/dmm.py`). DMM is never opened or decompiled, and none of its
+code is used. What counts is that the mods work: how is Stroma's own choice. Where the knowledge of the game itself comes from:
+"Where it comes from" in `src-tauri/plugins/crimson-desert/README.md`.
+
+**Not a source: DMM's parser** (the `dmm-parser` repository), neither its code nor its documents. Some of its documents were opened
+on 2026-12-27. The work since then was gone through: one thing came from them, two field names for attack and action files (`5dd5528`,
+in no release), and it is taken out until the game, a mod or another free source gives them.
 
 **Same**: compared, or tried in both. **On purpose**: different, with the reason. **Open**: missing, or not looked at yet.
 With a new DMM version, go through its release notes and add what is new.

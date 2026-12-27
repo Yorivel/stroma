@@ -38,6 +38,20 @@ it does, in a few words for the user:
 `loader\` is the in-game loader, a DLL of its own which the plugin carries (`build.rs`). Most games need none: Stroma's
 virtual file system gives them mods' files as files.
 
+## Where it comes from
+
+This plugin is Stroma's own code, and what it knows of the game comes from reverse engineering and investigating the game itself:
+
+- **The game's tables:** their layouts and field names are read from the game's own exe, on the user's PC (`src/exe/`). None
+  is written down here.
+- **Its packs and files:** worked out from the game's files, and checked against all of a kind where a rule is taken from them (its
+  shops, for example).
+- **What mods contain:** from the mods themselves, and from the public description and release notes of DMM, the mod manager most of
+  them are made for. `docs/CRIMSON-DESERT-FORMATS.md` has each form, how it was looked into, and what Stroma does differently.
+
+No code of another mod manager is in it, and DMM was never opened or decompiled. Stroma isn't affiliated with DMM or with the game's
+makers. Whoever adds to this plugin keeps to these sources, and says in the code or the commit where a fact was found.
+
 ## Adding a game
 
 A game whose mods are files for its own folder needs no code: copy `src-tauri\plugins\witcher.toml`, change what it
