@@ -34,7 +34,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - `tools/live` (its README says how): the update test for releases, a real game in a test profile, and what both share. Their data, runs, backups and copies of games are in `testing/`, which isn't
   committed. Before, they lay in temporary folders and on a drive's root (the user pointed it out).
-- Both put back what they change and end what they started, also when cut short. TESTED: 0.59.1 to 0.60.0 three times. **`game.py` hasn't run a game yet** (it refused, rightly: one was being played).
+- Both put back what they change and end what they started, also when cut short. TESTED: 0.59.1 to 0.60.0 three times. `game.py` ran Crimson Desert for 30 s with
+  0.60.0 while the user played another game: 927 packed files and 19 plugins mounted, nothing failed, profiles, saves and Game Output as before.
 - Not moved: scripts written for single features. The runner for comparisons with DMM is `tools/live/dmm.py`, its copies are in `testing/games`.
 
 ## 2026-12-27, the run in the game and the second review, before 0.60.0

@@ -23,7 +23,6 @@ from live import (BACKUPS, INSTALLED, USER_DATA, Live, compared, fingerprint, mu
                   windows)
 
 PROFILE = 'Claude Test'
-BUSY = ('leonida.exe', 'leonida-native-game.exe')  # (what the user plays outside Stroma)
 
 
 def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
@@ -97,7 +96,7 @@ def main() -> int:
     parser.add_argument('--saves', type=Path)
     args = parser.parse_args()
     on_hidden_desktop(args.seconds + 300)
-    if busy := [name for name in ('Stroma.exe', args.exe, *BUSY) if running(name)]:
+    if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
 
     backup = BACKUPS / args.game

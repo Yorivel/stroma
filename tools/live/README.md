@@ -34,5 +34,5 @@ else on the PC.
 
 ## On the real setup
 
-- `game.py` refuses to start while Stroma or a game runs, never touches the user's profiles, and says so if one changed.
+- `game.py` refuses to start while Stroma or the same game runs (another game may be played meanwhile), never touches the user's profiles, and says so if one changed.
 - Test data names only libraries in `testing/`: a test on test data must never find a real library.
