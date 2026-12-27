@@ -66,6 +66,27 @@ def view(stroma: Live) -> dict:
     return shown
 
 
+def differences(was, now, at='') -> tuple[set[str], set[str]]:
+    """Where the two differ (`entries[].priority`): what is another or gone, and the fields only the new version has."""
+    other, fresh = set(), set()
+    if isinstance(was, dict) and isinstance(now, dict):
+        for name in was | now:
+            if name not in was:
+                fresh.add(f'{at}.{name}: {json.dumps(now[name])[:60]}')
+            elif name not in now:
+                other.add(f'{at}.{name} is gone')
+            else:
+                deeper = differences(was[name], now[name], f'{at}.{name}')
+                other, fresh = other | deeper[0], fresh | deeper[1]
+    elif isinstance(was, list) and isinstance(now, list) and len(was) == len(now):
+        for one, another in zip(was, now):
+            deeper = differences(one, another, f'{at}[]')
+            other, fresh = other | deeper[0], fresh | deeper[1]
+    elif was != now:
+        other.add(f'{at}: {json.dumps(was)[:80]} -> {json.dumps(now)[:80]}')
+    return other, fresh
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -102,9 +123,10 @@ def main() -> int:
         print(stroma.close())
     hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (work / 'app' / 'Stroma.exe', new / 'Stroma.exe')]
     print('it is the new one:', hashes[0] == hashes[1])
-    views = [name for name in before | after if before.get(name) != after.get(name)]
+    views, fresh = differences(before, after)
     changes = compared(files, fingerprint(work / 'lib', but=('Generated',)))
-    print('shown otherwise:', views or 'nothing')
+    print('shown otherwise:', sorted(views) or 'nothing')
+    print('fields of the new version (look at them):', sorted({one.split('.', 2)[-1] for one in fresh}) or 'none')
     print('files:', {what: found[:9] for what, found in changes.items()})
     good = hashes[0] == hashes[1] and not views and not any(changes.values())
     print('GOOD' if good else 'NOT GOOD')
