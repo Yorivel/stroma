@@ -17,10 +17,11 @@
   import { bytes, plural } from '#lib/format.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { newerRevision } from '#lib/collections.ts';
-  import type { CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '#lib/types.ts';
+  import type { AdultContent, CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '#lib/types.ts';
 
   let {
     game,
+    adult,
     browse,
     onopen,
     menu,
@@ -34,6 +35,8 @@
   }: {
     /** The game whose collections show (a new one reads them again). */
     game: string;
+    /** What the account shows of adult content (`browse` leaves the rest out; a change reads them again). */
+    adult: AdultContent;
     /** Reads a page of them (core: `collections`); null when Nexus doesn't know the game. */
     browse: (search: string | null, offset: number) => Promise<CollectionsFound | null>;
     onopen: (card: CollectionCard) => void;
@@ -93,7 +96,7 @@
   // (the game, then each search after a pause in typing: VS Code's Extensions view waits too)
   let timer = 0;
   $effect(() => {
-    void game;
+    void [game, adult.shown];
     const search = query;
     clearTimeout(timer);
     timer = window.setTimeout(
@@ -120,7 +123,7 @@
           version: plural(r.mods, 'mod'),
           summary: r.summary,
           publisher: [r.author, bytes(r.size), r.adult ? 'Adult content' : ''].filter(Boolean).join(' · '),
-          picture: r.picture,
+          picture: r.adult && adult.blurred ? null : r.picture,
           icon: 'extensions',
         };
 
@@ -207,7 +210,10 @@
   {#if unknown}
     <p class="view-message">Nexus Mods doesn't list collections for this game.</p>
   {:else if !reading && !failed && !cards.length}
-    <p class="view-message">No collections found.</p>
+    <p class="view-message">
+      No collections found.{#if !adult.shown}
+        Adult ones are hidden, as on your Nexus Mods account.{/if}
+    </p>
   {/if}
   <ExtensionList
     bind:this={list}

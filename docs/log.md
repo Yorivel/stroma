@@ -7,11 +7,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **0.58.0 is released** (`main`, tag v0.58.0): #83 (Mods Outside Stroma ready before it switches on), #35 (table of contents in Settings), most of #98 (Crimson
   Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
-- **#81, unreleased:** the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
+- **#81, unreleased, off by default** until Nexus Mods agrees to it (asked 12-27): the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
 - **#106, unreleased:** Stroma no longer loads Steam's overlay into a game whose overlay the user has off in Steam. Not tried in a real game yet.
 - **Backup import, unreleased (#77):** says when the mods aren't ready outside Stroma, with Try Again; the list of libraries is never empty by mistake.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 (hide its message) and #105 (own achievement card) are closed.
-- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, and are done but for #10 (waits for Nexus).
+- **Nexus Mods (#32):** asked again on 12-27, in the support thread: the API key during the review, the Nexus Mods tab's full scan, the daily check. The tab
+  stays as it is until they answer; if the scan isn't allowed, the download history is rethought (the user).
+- **Adult content, unreleased:** shows only as the account has it on Nexus Mods (`nexus/adult.rs`).
 - **#104, unreleased:** the status bar takes a pastel of the open game's artwork (`tint.ts`), on by default, in Settings and the bar's menu.
 - **Closed after a check against the code:** #6 and #11, long built.
 - **#98 stays open** for what is still refused (see its comment).
@@ -19,6 +21,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   installed Stroma updated and tried with The Witcher (#106) and Crimson Desert (#44). Then the audit #77 again.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, adult content
+
+- Nexus's API returns adult pages to anyone and leaves the filtering to the app. The account's own setting (behind their age check) decides now; no switch in
+  Stroma. Nexus Mods tab, Choose Nexus Page and Collections; installed mods always show. Not known, or no one signed in: hidden.
+- **TESTED** live with the real account's answer, and with "hidden" and "blurred" put in its place: Crimson Desert 252 of 2,693 mods, Cyberpunk's collections.
+- Left: a collection opened by its link shows whatever it is; a mod's own page in the mod window shows its picture.
 
 ## 2026-12-27, the status bar's colour (#104)
 

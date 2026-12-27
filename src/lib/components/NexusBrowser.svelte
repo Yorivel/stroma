@@ -65,6 +65,7 @@
   const catalogue = $derived(browse.catalogues[game]);
   const cards = $derived(browse.rows(game, searched));
   const hidden = $derived(new Set(choice.hidden));
+  const adultHidden = $derived(browse.adultHidden(game));
   /** The page that shows, and its cards. */
   const at = $derived(paged(cards.length, browse.perPage, pageOf(browse.firstOf(game, searched), browse.perPage)));
   const onPage = $derived(cards.slice(at.from, at.to));
@@ -203,6 +204,12 @@
             class={{ failed: catalogue?.failed && !catalogue.scanning }}
           >
             {freshness}
+          </span>{/if}{#if adultHidden}{' · '}<span
+            {@attach hover({
+              text: 'Your Nexus Mods account hides adult content.\nAfter a change on the site, press Rescan.',
+            })}
+          >
+            {count.format(adultHidden)} adult {adultHidden === 1 ? 'mod' : 'mods'} hidden
           </span>{/if}
       </span>
     </div>
@@ -276,7 +283,7 @@
       {#snippet card(c, selected, active)}
         {const action = $derived(browse.action(c))}
         <div class={['card', { selected, active, dimmed: hidden.has(c.modId) }]}>
-          <PackagePicture src={c.thumbnailUrl} wide />
+          <PackagePicture src={browse.picture(c)} wide />
           {#if c.gone}
             <span class="badge gone">Removed from Nexus Mods</span>
           {:else if c.update}

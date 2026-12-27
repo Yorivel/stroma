@@ -77,7 +77,7 @@ impl Default for Settings {
             notifications_position: NotificationsPosition::default(),
             auto_save_mod_lists: false,
             enable_new_mods: true,
-            check_mod_updates: true,
+            check_mod_updates: false,
             confirm_permanent_delete: true,
             lock_while_running: true,
             game_notice: true,

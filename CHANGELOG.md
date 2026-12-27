@@ -8,10 +8,11 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - The status bar takes a soft color from the game's artwork while one of the game's tabs is open (#104). Tabs without a game keep the usual one. **Games: Status Bar Color** in Settings turns it off, and so does the status bar's right-click menu
-- Stroma looks for updates of your mods by itself (#81): once a day for every game, while it is open and no game runs. One notification says which games have new ones and takes you there. What you have been told of, or have seen in the list, isn't told again. **Mods: Check for Updates** in Settings turns it off
+- Stroma looks for updates of your mods by itself, once you turn on **Mods: Check for Updates** in Settings (#81): once a day for every game, while it is open and no game runs. One notification says which games have new ones and takes you there. What you have been told of, or have seen in the list, isn't told again
 
 ### Changed
 
+- Adult mods and collections show only when your Nexus Mods account shows adult content, and their pictures only when it doesn't blur them. The Nexus Mods tab says how many are hidden. Mods you have installed always show
 - Mods with an update come first in the Downloads view, however it is sorted
 - Stroma doesn't look for its own updates while a game runs. It does once the game has ended
 

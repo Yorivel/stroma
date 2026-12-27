@@ -11,6 +11,7 @@ import { byName } from '#lib/format.ts';
 import { PAGE_SIZE, PAGE_SIZES } from '#lib/pages.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type {
+  AdultContent,
   BrowseOnly,
   BrowseShow,
   BrowseSort,
@@ -34,6 +35,9 @@ export interface BrowseHost extends Workbench {
   showDetails(): void;
   /** Whether the right card's mod details show (then they follow the selected card). */
   readonly detailsShown: boolean;
+  /** What the account shows of adult content, and reading it again. */
+  readonly adult: AdultContent;
+  readAdult(): Promise<void>;
   /** Shows a mod: beside the open tab, or in the mod list when that is the open tab. */
   showMod(name: string): void;
 }
@@ -145,6 +149,11 @@ export function withFacts(cards: NexusCard[], facts: BrowseFacts, whole: boolean
       });
   return shown;
 }
+
+/** Whether a page shows, as the account has adult content on Nexus Mods; what is installed always does (it is the
+ *  user's own by then, and its update has to be found). */
+export const allowed = (card: NexusCard, adult: AdultContent, installed: Pick<Set<number>, 'has'>) =>
+  !card.adult || adult.shown || installed.has(card.modId);
 
 /** The cards the tab shows for `choice` and `search` (hidden ones too with `showHidden`). */
 export function rows(
@@ -317,6 +326,7 @@ export class NexusBrowse {
   /** Reads what the tab of the open game shows. */
   async #fill(domain: string, game: string) {
     const downloads = this.#host.downloads;
+    void this.#host.readAdult();
     if (downloads.game !== game) void downloads.load(); // (updates and installed pages come from there)
     if (downloads.tracked === null) void downloads.loadTracked(game, false);
     if (downloads.endorsed === null) void downloads.loadEndorsed(game);
@@ -359,7 +369,10 @@ export class NexusBrowse {
 
   /** Scans a game's catalogue when it is stale, or `again` (Rescan). */
   async scan(game: string, again: boolean) {
-    if (again) this.#host.downloads.refreshLists();
+    if (again) {
+      this.#host.downloads.refreshLists();
+      void this.#host.readAdult();
+    }
     const started = await this.#host.call<boolean>('nexus_scan', { game, again });
     const catalogue = this.catalogues[game];
     if (started && catalogue && !catalogue.scanning)
@@ -417,13 +430,36 @@ export class NexusBrowse {
     const facts = this.facts();
     const whole = catalogue.scanned !== null && !catalogue.scanning;
     const pages = this.#host.downloads.pages;
+    const { adult } = this.#host;
     const cards = withFacts(
-      catalogue.cards,
+      catalogue.cards.filter((c) => allowed(c, adult, facts.installed)),
       facts,
       whole,
       (id) => facts.installed.get(id)?.[0] ?? pages[id]?.name ?? `Mod ${id}`,
     );
     return rows(cards, this.choice(game), facts, search, !!this.showHidden[game]);
+  }
+
+  /** How many of the game's mods don't show because the account hides adult content. */
+  adultHidden(game: string): number {
+    const { adult, current } = this.#host;
+    if (adult.shown || current?.game.id !== game) return 0;
+    const { installed } = this.facts();
+    return this.catalogues[game]?.cards.filter((c) => !allowed(c, adult, installed)).length ?? 0;
+  }
+
+  /** The catalogue without the pages that don't show (Choose Nexus Page...). */
+  catalogueShown(game: string): Catalogue | undefined {
+    const catalogue = this.catalogues[game];
+    if (!catalogue || !this.adultHidden(game)) return catalogue;
+    const { installed } = this.facts();
+    return { ...catalogue, cards: catalogue.cards.filter((c) => allowed(c, this.#host.adult, installed)) };
+  }
+
+  /** A card's picture: none for an adult mod whose pictures the account doesn't show. */
+  picture(card: NexusCard): string | null {
+    const { shown, blurred } = this.#host.adult;
+    return card.adult && (!shown || blurred) ? null : card.thumbnailUrl;
   }
 
   /** A card as the Downloads area's row: its page in the right card, its menu. */

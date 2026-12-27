@@ -8,8 +8,9 @@
  * key path goes before Stroma is public (docs/ROADMAP.md). Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { log } from '#lib/log.ts';
 import { confirm } from '#lib/tauri.ts';
-import type { AccountView, ActivityBadge, MenuEntry, NexusLimits } from '#lib/types.ts';
+import type { AccountView, AdultContent, ActivityBadge, MenuEntry, NexusLimits } from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Operations } from './operations.svelte';
 
@@ -42,6 +43,8 @@ export function resetAt(text: string | null): string {
     : '';
 }
 
+const ADULT_HIDDEN: AdultContent = { shown: false, blurred: false };
+
 export class NexusAccount {
   /** Null until the core answers. */
   account = $state<AccountView | null>(null);
@@ -52,6 +55,13 @@ export class NexusAccount {
   /** The API's requests left (core: nexus/client.rs Limits): read once, then from each answer that changes them.
    *  Nexus allows a number a day, then a number an hour. */
   limits = $state<NexusLimits | null>(null);
+  /** Whether adult mods and collections show: as the account has it on Nexus Mods (behind its age check), hidden until
+   *  Nexus says. */
+  adult = $state.raw<AdultContent>(ADULT_HIDDEN);
+  /** Each reading counts up: an older answer coming late (another account's) is dropped. */
+  #adultAsked = 0;
+  /** Whose choice `adult` is. */
+  #adultOf: string | undefined;
   #host: NexusAccountHost;
 
   constructor(host: NexusAccountHost) {
@@ -113,6 +123,20 @@ export class NexusAccount {
     if (!v) return;
     this.account = v;
     if (v.account) this.account = (await call<AccountView>('nexus_refresh')) ?? this.account;
+  }
+
+  /** Reads what the account shows of adult content (it is changed on the site); not known: hidden. */
+  async readAdult() {
+    const asked = ++this.#adultAsked;
+    const name = this.account?.account?.name;
+    if (name !== this.#adultOf) this.adult = ADULT_HIDDEN; // (another account: hidden until it is known)
+    this.#adultOf = name;
+    if (!name) return;
+    const read = await invoke<AdultContent>('nexus_adult').catch((e: unknown) => {
+      log.warn(`Nexus Mods' content settings: ${e}`);
+      return ADULT_HIDDEN;
+    });
+    if (asked === this.#adultAsked) this.adult = read;
   }
 
   /** Nexus refused the kept sign-in (`nexus-refused`), or took it again. */

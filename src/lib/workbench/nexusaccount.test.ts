@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const { invoke, confirm } = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
-vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, warn: () => {} } }));
 vi.mock('#lib/tauri.ts', () => ({ confirm }));
 
 import { API_ACCESS_PAGE, NexusAccount, resetAt, type NexusAccountHost } from './nexusaccount.svelte';
@@ -43,6 +43,27 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
 }
 
 describe('NexusAccount', () => {
+  it('shows adult content only as the account signed in has it, and hides it when Nexus cannot say', async () => {
+    const nexus = new NexusAccount(host({ nexus_adult: { shown: true, blurred: true } }).h);
+    await nexus.readAdult();
+    expect([nexus.adult.shown, invoke.mock.calls.some(([c]) => c === 'nexus_adult')]).toEqual([false, false]);
+    nexus.account = signedIn;
+    await nexus.readAdult();
+    expect(nexus.adult).toEqual({ shown: true, blurred: true });
+    // (another account: hidden at once, before its answer)
+    nexus.account = { ...signedIn, account: { ...signedIn.account!, name: 'Ben' } };
+    const reading = nexus.readAdult();
+    expect(nexus.adult.shown).toBe(false);
+    await reading;
+    expect(nexus.adult.shown).toBe(true);
+    invoke.mockRejectedValueOnce('offline');
+    await nexus.readAdult();
+    expect(nexus.adult.shown).toBe(false);
+    nexus.account = signedOut;
+    await nexus.readAdult();
+    expect(nexus.adult.shown).toBe(false);
+  });
+
   it("shows the browser sign-in's wait with a Cancel that ends it, as running work", async () => {
     const available = { ...signedOut, available: true };
     const { h, calls, log, cancels } = host({ nexus_account: available, nexus_sign_in: available });

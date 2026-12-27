@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   NexusBrowse,
+  allowed,
   choiceOf,
   rows,
   tabId,
@@ -100,6 +101,33 @@ describe('the Nexus Mods tab', () => {
     expect(withFacts(cards, facts, false, () => '').some((c) => c.modId === 9)).toBe(false);
     expect(names({ hidden: [2] })).toEqual(['Alpha', 'Gamma', 'Gone Mod']);
     expect(names({ hidden: [2] }, '', true)).toContain('Beta');
+  });
+
+  it('leaves adult mods out unless the account shows them, but for the installed ones, and says how many', () => {
+    const adult = card(5, 'Red', { adult: true, thumbnailUrl: 'red.png' });
+    const own = card(1, 'Alpha', { adult: true });
+    const hidden = { shown: false, blurred: false };
+    const installed = new Set([1]);
+    expect([adult, own, cards[1]].map((c) => allowed(c, hidden, installed))).toEqual([false, true, true]);
+    expect(allowed(adult, { shown: true, blurred: true }, installed)).toBe(true);
+    let account = hidden;
+    const browse = new NexusBrowse({
+      current: { game: { id: 'g' }, entries: [{ name: 'Alpha', nexusId: 1 }] },
+      downloads: { updates: {}, tracked: null, endorsed: null, pages: {} },
+      get adult() {
+        return account;
+      },
+    } as unknown as BrowseHost);
+    browse.catalogues = { g: { cards: [own, adult, cards[1]], scanned: 1, failed: null, scanning: null } };
+    const names = () => browse.rows('g', '').map((c) => c.name);
+    expect([names(), browse.adultHidden('g')]).toEqual([['Beta', 'Alpha'], 1]);
+    expect(browse.catalogueShown('g')?.cards.map((c) => c.modId)).toEqual([1, 2]);
+    const red = { ...adult, installed: [], update: false, gone: false };
+    expect(browse.picture(red)).toBeNull();
+    account = { shown: true, blurred: false };
+    expect([names().length, browse.adultHidden('g'), browse.picture(red)]).toEqual([3, 0, 'red.png']);
+    account = { shown: true, blurred: true };
+    expect(browse.picture(red)).toBeNull();
   });
 
   it('turns Installed and Not Installed off for each other, and reads State.toml with unknown names as defaults', () => {

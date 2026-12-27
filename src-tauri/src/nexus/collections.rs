@@ -83,8 +83,9 @@ const CARD: &str =
     "slug name summary endorsements totalDownloads user { name } tileImage { thumbnailUrl(size: small) } \
                     latestPublishedRevision { revisionNumber modCount totalSize adultContent }";
 
-/// `domain`'s collections, most endorsed first, `PAGE` from `offset`; with `search`, those whose name matches.
-pub async fn browse(client: &Client, domain: &str, search: Option<&str>, offset: u32) -> Result<Found> {
+/// `domain`'s collections, most endorsed first, `PAGE` from `offset`; with `search`, those whose name matches;
+/// adult ones only with `adult`.
+pub async fn browse(client: &Client, domain: &str, search: Option<&str>, offset: u32, adult: bool) -> Result<Found> {
     let query = format!(
         "query($filter: CollectionsSearchFilter, $offset: Int, $count: Int) {{ collectionsV2(filter: $filter, \
          sort: [{{ endorsements: {{ direction: DESC }} }}], offset: $offset, count: $count) {{ totalCount nodes {{ {CARD} }} }} }}"
@@ -92,6 +93,9 @@ pub async fn browse(client: &Client, domain: &str, search: Option<&str>, offset:
     let mut filter = serde_json::json!({ "gameDomain": [{ "value": domain }] });
     if let Some(search) = search.map(str::trim).filter(|s| !s.is_empty()) {
         filter["name"] = serde_json::json!([{ "value": search, "op": "WILDCARD" }]);
+    }
+    if !adult {
+        filter["adultContent"] = serde_json::json!([{ "value": false }]);
     }
     let vars = serde_json::json!({ "filter": filter, "offset": offset, "count": PAGE });
     let data = client.graphql("reading collections", &query, vars, None).await?;

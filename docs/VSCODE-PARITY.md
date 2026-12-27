@@ -1564,7 +1564,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   with every waiting mod ticked comes first, which also names those the user changed. One notification for all of them,
   one that says what came of it; one that fails leaves the others. Premium only: a free account gets each file on its
   page. The number that waits is on Downloads' icon (`extensionsViewlet.ts:1013-1056` StatusUpdater).
-- Looked for by themselves (`workbench/modupdates.svelte.ts`, #81), VS Code's `extensions.autoCheckUpdates` (on by default there too):
+- Looked for by themselves (`workbench/modupdates.svelte.ts`, #81), VS Code's `extensions.autoCheckUpdates` (on by default there; off here until Nexus Mods agrees to it, asked 2026-12-27):
   every game once a day (VS Code: every 12 hours), not while a game runs. Differs: one notification says what is new since the last time,
   as the mods of a game that isn't open show nowhere else but on Home; VS Code only counts on the icon.
 - The Downloads view lists those with an update first, as VS Code's installed extensions (`extensionsViews.ts`), but in every order: VS Code

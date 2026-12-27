@@ -38,10 +38,11 @@ Want to track everything you use? Run **Track All Installed Mods** from the Comm
 <details>
 <summary>Something isn't right</summary>
 
-| What you see              | What to do                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| A new mod isn't there yet | Press the round arrow, **Rescan Nexus Mods**                                                      |
-| No matching mods          | Look at the number on **Filter**: something may still be switched on. **Clear Filters** resets it |
+| What you see              | What to do                                                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A new mod isn't there yet | Press the round arrow, **Rescan Nexus Mods**                                                                                            |
+| "adult mods hidden"       | Your Nexus Mods account doesn't show adult content. Turn it on in your account's settings on the site, then press **Rescan Nexus Mods** |
+| No matching mods          | Look at the number on **Filter**: something may still be switched on. **Clear Filters** resets it                                       |
 
 </details>
 

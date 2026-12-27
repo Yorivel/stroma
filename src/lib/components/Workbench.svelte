@@ -419,7 +419,7 @@
     'notifications-position': 'bottom-right',
     'auto-save-mod-lists': false,
     'enable-new-mods': true,
-    'check-mod-updates': true,
+    'check-mod-updates': false,
     'confirm-permanent-delete': true,
     'lock-while-running': true,
     'game-notice': true,
@@ -1627,6 +1627,10 @@
       return viewShowing('download');
     },
     showMod,
+    get adult() {
+      return nexus.adult;
+    },
+    readAdult: () => nexus.readAdult(),
   });
   /** Choose Nexus Page... of a mod (lib/workbench/nexuspage.ts). */
   const pageHost: NexusPageHost = {
@@ -1640,7 +1644,7 @@
       return nexusDomain;
     },
     get catalogue() {
-      return current ? browse.catalogues[current.game.id] : undefined;
+      return current ? browse.catalogueShown(current.game.id) : undefined;
     },
     get reading() {
       return current ? (browse.reads[current.game.id] ?? null) : null;
@@ -1871,6 +1875,12 @@
     untrack(() => unknown.forEach((g) => void findOnNexus(g)));
   });
 
+  // (adult content shows as the account signed in has it on Nexus Mods)
+  $effect(() => {
+    void nexus.account?.account?.name;
+    untrack(() => void nexus.readAdult());
+  });
+
   // (the mod list's marks: read for the game shown once Nexus's name for it is known, and again when someone signs in
   // or out)
   let marksFor = '';
@@ -1933,6 +1943,13 @@
 
   /** The download whose page the Secondary Side Bar shows: the selected one. */
   const openDownload = $derived(downloads.open);
+  /** Its page on Nexus Mods, without the picture where the account doesn't show it (an adult mod's). */
+  const openPage = $derived.by(() => {
+    const id = openDownload?.modId;
+    const page = id == null ? undefined : downloads.pages[id];
+    const card = page && current && browse.catalogues[current.game.id]?.cards.find((c) => c.modId === id);
+    return card && !browse.picture(card) ? { ...page, pictureUrl: null, thumbnailUrl: null } : page;
+  });
   /** The page's open tab, kept from one download to the next. */
   let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
@@ -6798,10 +6815,12 @@
         {#if current}{const game = $derived(current.game.id)}<CollectionsView
             bind:this={collections.view}
             {game}
+            adult={nexus.adult}
             bind:query={() => collections.searches[game] ?? '', (typed) => (collections.searches[game] = typed)}
             bind:folded={sections}
             bind:hidden={hiddenSections}
-            browse={(search, offset) => invoke<CollectionsFound | null>('collections', { game, search, offset })}
+            browse={(search, offset) =>
+              invoke<CollectionsFound | null>('collections', { game, search, offset, adult: nexus.adult.shown })}
             onopen={(card) => void collections.open(game, card)}
             menu={(card) => collections.menu(game, card.slug, () => void collections.open(game, card))}
             installed={collections.installed}
@@ -6910,7 +6929,7 @@
     {:else if id === 'download' && openDownload}
       <ModPage
         download={openDownload}
-        page={openDownload.modId === null ? undefined : downloads.pages[openDownload.modId]}
+        page={openPage}
         {nexusDomain}
         oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onmanage={(at) => (pageMenu = at)}

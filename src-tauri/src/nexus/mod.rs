@@ -8,6 +8,7 @@
 //! - [`oauth`]: the sign-in's address, and the token requests (code exchange, refresh, revoke).
 //! - [`tokens`]: the tokens and the account details, kept in Windows' credential store, never in Stroma's files.
 //! - [`account`]: who is signed in (name, picture, Premium), from Nexus's userinfo.
+//! - [`adult`]: whether the account shows adult content on Nexus Mods; Stroma hides it otherwise.
 //! - [`client`]: the HTTP client every request goes through: Nexus's application headers, rate limits, 429s.
 //! - [`nxm`]: "Mod Manager Download" links (`nxm://`), read into what they point at.
 //! - [`lookup`]: which Nexus Mods file an archive is (its MD5, or the notes and name a download left), no sign-in.
@@ -21,6 +22,7 @@
 //! update check they asked for).
 
 pub mod account;
+pub mod adult;
 pub mod browse;
 pub mod client;
 pub mod collections;

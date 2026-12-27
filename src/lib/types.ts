@@ -1454,6 +1454,13 @@ export interface CollectionsFound {
   cards: CollectionCard[];
 }
 
+/** What the Nexus Mods account shows of adult content (core: nexus::adult). */
+export interface AdultContent {
+  shown: boolean;
+  /** Its pictures don't show. */
+  blurred: boolean;
+}
+
 /** One mod of a collection's revision (core: nexus::collections::Member). */
 export interface CollectionMember {
   modId: number;

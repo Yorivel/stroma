@@ -1318,6 +1318,14 @@ pub fn nexus_limits(nexus: NexusState) -> crate::nexus::client::Limits {
     nexus.limits()
 }
 
+/// Whether the account shows adult content on Nexus Mods (`nexus::adult`); hidden without a sign-in, or when Nexus
+/// can't say.
+#[tauri::command]
+pub async fn nexus_adult(nexus: NexusState<'_>) -> Answer<crate::nexus::adult::Adult> {
+    let Ok(credential) = nexus.credential().await else { return Ok(crate::nexus::adult::Adult::default()) };
+    answer(crate::nexus::adult::fetch(nexus.client(), &credential).await)
+}
+
 /// Cancel on a waiting sign-in.
 #[tauri::command]
 pub fn nexus_cancel_sign_in(nexus: NexusState) {
