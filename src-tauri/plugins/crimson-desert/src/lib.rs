@@ -11,6 +11,7 @@ use stroma_game_api::{
 };
 
 mod alternatives;
+mod by_group;
 mod clashes;
 pub mod dmm;
 pub mod exe;

@@ -13,7 +13,8 @@
 //!   left out.
 //! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
 //! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]).
-//! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in.
+//! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in. A mod
+//!   that looks for its folder there gets one (`by_group.rs`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -25,6 +26,7 @@ use serde_json::Value;
 use stroma_game_api::order::arrange;
 use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
+use crate::by_group;
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
@@ -129,7 +131,9 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     progress(1.0, "Fitting the game's texture tables")?;
     texture_tables(game, files, &textures, &mut making.made)?;
     if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
-        making.made.push(dmm_list(&targets, &making.made, into));
+        let listed = by_group::folders(files, &targets, &mut making.made)?;
+        by_group::serve(&listed, &targets, into, &mut making.made);
+        making.made.push(dmm_list(&targets, &making.made, &listed, into));
     }
     Ok(making)
 }
@@ -610,13 +614,15 @@ fn texture_tables(game: &Path, files: &[ModFile], textures: &HashSet<u32>, made:
 
 /// DMM's list of the packed files it serves, in its own form: `file`, the path in the packs, the real file. Heroine of
 /// Pywel's ASI, for one, finds its eyes and heads in it.
-fn dmm_list(targets: &BTreeMap<String, Target>, made: &[Made], into: &Path) -> Made {
+/// (`listed`: those in a folder of their mod's, `by_group.rs`.)
+fn dmm_list(targets: &BTreeMap<String, Target>, made: &[Made], listed: &BTreeMap<String, String>, into: &Path) -> Made {
     let made: HashSet<String> = made.iter().map(|m| m.path.to_ascii_lowercase()).collect();
     let mut text =
         "# Written by Stroma in the form DMM has, for the ASI mods that read it.\ndmm-runtime\t1\n".to_owned();
     for (key, target) in targets {
         let winner = target.files.iter().rev().find(|f| matches!(f.2, Does::Replace)).map(|f| f.0.source.clone());
-        if let Some(file) = made.contains(key).then(|| into.join(&target.path)).or(winner) {
+        let own = listed.get(key).or_else(|| made.contains(key).then_some(&target.path));
+        if let Some(file) = own.map(|path| into.join(path)).or(winner) {
             let _ = writeln!(text, "file\t{}\t{}", key.replace('\\', "/"), file.display());
             // (it can't fail)
         }
@@ -944,6 +950,40 @@ mod tests {
         assert_eq!(making.notes.len(), 2, "{:?}", making.notes);
         assert!(making.notes[0].starts_with("Two: kliff.app_xml.patch: 1 of its 2 changes"), "{:?}", making.notes);
         assert_eq!(making.notes[1], "Two: gone.css.merge: the game has no such file, and no mod brings it");
+    }
+
+    #[test]
+    fn a_script_mod_finds_its_own_folder_in_dmms_list() {
+        let mut mods = Mods::new();
+        let scene = mods.file(0, r"sequencer\fx\Loading.paseq", b"one");
+        mods.file(0, r"action\jump.paac", b"jump");
+        let pool = mods.file(0, r"bin64\LR_pool\00_loading.paseq", b"two");
+        mods.file(0, r"bin64\Idle.ini", b"");
+        let lines = |making: &Making| {
+            let list = making.made.iter().find(|m| m.path == DMM_LIST).unwrap();
+            String::from_utf8(bytes(list).to_vec()).unwrap()
+        };
+        // (a plugin that doesn't look for it: the mod's own file)
+        mods.file(0, r"bin64\Idle.asi", br"dmm\manifest.tsv");
+        let plain = mods.make().unwrap();
+        assert_eq!(plain.made.len(), 1);
+        assert!(lines(&plain).contains(&format!("file\tsequencer/fx/loading.paseq\t{}\n", scene.display())));
+
+        std::fs::write(mods.tmp.path().join(r"mod0\bin64\Idle.asi"), br"\0014\sequencer\fx\").unwrap();
+        let making = mods.make().unwrap();
+        let paths: Vec<&str> = making.made.iter().map(|m| m.path.as_str()).collect();
+        let own = r"bin64\dmm\mods\One\0014\sequencer\fx\Loading.paseq";
+        let pooled = r"bin64\dmm\mods\One\LR_pool\00_loading.paseq";
+        assert_eq!(paths, [own, pooled, r"sequencer\fx\Loading.paseq", DMM_LIST]);
+        assert_eq!(bytes(&making.made[0]), b"one", "a copy: the script writes into it");
+        assert_eq!(making.made[1].content, Content::Same(pool));
+        assert_eq!(making.made[2].content, Content::Same(Path::new(r"C:\Made").join(own)), "what the game gets");
+        let list = lines(&making);
+        assert!(list.contains(&format!("file\tsequencer/fx/loading.paseq\tC:\\Made\\{own}\n")), "{list}");
+        // (another mod's scene wins: it stays that one's)
+        let other = mods.file(1, r"sequencer\fx\loading.paseq", b"three");
+        let list = lines(&mods.make().unwrap());
+        assert!(list.contains(&other.display().to_string()) && !list.contains("0014"), "{list}");
     }
 
     #[test]
