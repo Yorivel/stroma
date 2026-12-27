@@ -613,14 +613,14 @@ impl Places {
         let patched = given.iter().filter(|g| matches!(g.3, Does::Bytes(_)));
         let names = names.chain(patched.flat_map(|(_, _, target, _)| tables::parts(target)));
         let banks = given.iter().any(|(_, _, target, _)| sounds::is_sound(target)).then(|| sounds::BANKS.to_owned());
-        let mut named = Vec::new();
+        let mut inside = Vec::new();
         for (copy, _, target, _) in given {
             let target = target.to_ascii_lowercase();
             if older::is_naming(&target) {
-                named.extend(older::names(&target, &String::from_utf8_lossy(&read(&copy.source)?)));
+                inside.extend(older::names(&target, &String::from_utf8_lossy(&read(&copy.source)?)));
             }
         }
-        let names = names.chain(banks).chain(named);
+        let names = names.chain(banks).chain(inside);
         let names = names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect();
         let brought = given.iter().map(|(_, _, target, _)| name_of(target).to_ascii_lowercase()).collect();
         Ok(Self { named: Self::named(game, names, progress)?, brought })
@@ -747,6 +747,21 @@ fn untagged(name: &str) -> Option<String> {
     (!name.is_empty() && !tag.is_empty() && !tag.contains('.')).then(|| format!("{name}.xml"))
 }
 
+/// What the packed file `key` is when only one mod's copy of it counts; None when that is right as it is.
+fn one_copy(key: &str, copy: &ModCopy, places: &Places, notes: &mut Vec<String>) -> Result<Option<Content>> {
+    let made = if extension(key) == "dds" && textures::is_mistaken(&copy.source)? {
+        Some(textures::without_lengths(read(&copy.source)?))
+    } else if older::is_known(key) {
+        let (own, now) = (read(&copy.source)?, places.whole(key, copy, notes)?);
+        packs_form(&now, true).or_else(|| (now != own).then_some(now))
+    } else if is_text(key) {
+        packs_form(&read(&copy.source)?, is_xml(key))
+    } else {
+        None
+    };
+    Ok(made.map(Content::Bytes))
+}
+
 /// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
 /// is right as it is. `refused` is told which of the target's files can't be used at all.
 pub(crate) fn content(
@@ -770,19 +785,9 @@ pub(crate) fn content(
         .is_some_and(|f| !f.1.eq_ignore_ascii_case(key));
     let merged = merges(key) && whole.len() > 1;
     if !merged && changes().next().is_none() {
-        // (one mod's file, or the last one's)
         let Some(winner) = whole.last() else { return Ok(None) };
-        let made = if extension(key) == "dds" && textures::is_mistaken(&winner.source)? {
-            Some(textures::without_lengths(read(&winner.source)?))
-        } else if older::is_known(key) {
-            let (own, now) = (read(&winner.source)?, places.whole(key, winner, notes)?);
-            packs_form(&now, true).or_else(|| (now != own).then_some(now))
-        } else if is_text(key) {
-            packs_form(&read(&winner.source)?, is_xml(key))
-        } else {
-            None
-        };
-        let made = made.map(Content::Bytes).or_else(|| moved.then(|| Content::Same(winner.source.clone())));
+        let made =
+            one_copy(key, winner, places, notes)?.or_else(|| moved.then(|| Content::Same(winner.source.clone())));
         return Ok(made.map(|content| (content, moved)));
     }
     let mut from_game = moved;

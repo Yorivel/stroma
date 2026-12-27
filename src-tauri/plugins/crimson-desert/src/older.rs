@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use stroma_game_api::Result;
 
-use crate::make::{is_same_place, Places};
+use crate::make::{extension, is_same_place, Places};
 use crate::xml::{Doc, Id, TOP};
 
 /// Every look the game has.
@@ -40,7 +40,7 @@ pub(crate) fn names(key: &str, text: &str) -> Vec<String> {
         if let Some((_, file)) = name.rsplit_once('/') {
             names.push(file.to_owned());
             names.extend(file.strip_prefix("cd_").map(str::to_owned));
-        } else if name.ends_with(".xml") {
+        } else if extension(name) == "xml" {
             names.push(name.to_owned());
         } else if name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
             names.push(part(name));
@@ -102,7 +102,7 @@ fn is_cover(key: &str) -> bool {
 }
 
 fn is_render_pass(key: &str) -> bool {
-    key.starts_with(r"renderpass\") && key.ends_with(".xml")
+    key.starts_with(r"renderpass\") && extension(key) == "xml"
 }
 
 /// `text`, a mod's packed file `key`, as it has to be for this version of the game, and what the user is told about it.
@@ -145,7 +145,7 @@ fn look(doc: &mut Doc, game: Option<&Doc>, places: &Places) -> Result<Option<Opt
             (old, changed) = (true, true);
             continue;
         }
-        let section = doc.parent(id).map(|section| doc.name(section).to_owned()).unwrap_or_default();
+        let section = doc.parent(id).map_or_default(|section| doc.name(section).to_owned());
         let of_game = game.and_then(|game| Some((game, first_part(game, &section)?)));
         if game.is_some_and(|game| parts(game).iter().any(|&id| game.attribute(id, "Name") == Some(&name))) {
             continue; // (the game names it as well)
@@ -160,7 +160,7 @@ fn look(doc: &mut Doc, game: Option<&Doc>, places: &Places) -> Result<Option<Opt
         changed = true;
     }
     for (id, name, value) in attributes(doc) {
-        let gone = value.to_ascii_lowercase().ends_with(".xml") && places.is_gone(&value.to_ascii_lowercase());
+        let gone = extension(&value) == "xml" && places.is_gone(&value.to_ascii_lowercase());
         let now = game.filter(|_| gone).and_then(|game| {
             let same = game.all(TOP).find(|&other| game.name(other) == doc.name(id))?;
             game.attribute(same, &name)
@@ -173,7 +173,7 @@ fn look(doc: &mut Doc, game: Option<&Doc>, places: &Places) -> Result<Option<Opt
     if let Some((section, head)) = head(doc).filter(|_| old && face(doc).is_empty()) {
         let mut its = faces(places)?.remove(&head).unwrap_or_default();
         if its.is_empty() {
-            its = game.map(face).unwrap_or_default();
+            its = game.map_or_default(face);
         }
         let beside = doc.parent(section).unwrap_or(TOP);
         let hair = doc.children(beside).iter().copied().find(|&id| doc.name(id) == "Hair");
