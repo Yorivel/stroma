@@ -146,70 +146,136 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         without_the_games(root)?;
         let mut own = if metadata == Prepared::default() { beside } else { metadata };
         own.parts = alternatives::split(root)?;
-        relate(root, &mut own);
+        relate(root, &mut own, &[]);
         return Ok(own);
     };
-    let mut list = Vec::new();
+    let (mut list, mut said) = (Vec::new(), Vec::new());
     for folder in folders {
         let part = prepare_part(&root.join(&folder))?;
         let required = kind == PartsKind::Modules && folder.to_lowercase().contains(REQUIRED);
         list.push(Part { folder, description: part.description, required, one_of: None, needs_dlc: part.needs_dlc });
+        said.push(part.relations);
     }
     flatten(root)?;
     // (a plugin beside them is the mod's, whichever of them is used)
     native_to_bin64(root, &list)?;
     without_the_games(root)?;
     metadata.parts = Some(Parts { kind, list });
-    relate(root, &mut metadata);
+    relate(root, &mut metadata, &said);
     Ok(metadata)
 }
 
-/// Adds what the files with a mod's changes say about other mods to what its metadata does; without metadata, also the version,
-/// author and description they agree on (its title is often that of one option, or of the tool that made it). It only needs a mod that each of
-/// its files needs, itself aside: one of several options may be for those who have another mod.
-fn relate(root: &Path, of: &mut Prepared) {
-    let parts = of.parts.iter().flat_map(|parts| &parts.list).map(|part| root.join(&part.folder));
-    let mut each = Vec::new();
-    for dir in [root.to_owned()].into_iter().chain(parts) {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|end| end.eq_ignore_ascii_case("json")) {
-                let json = std::fs::read(path).ok().and_then(|bytes| partial::read_json(&bytes));
-                each.extend(json.filter(|json| partial::changed(json).is_some()).map(|json| facts(&json)));
-            }
-        }
+/// Adds what the files with a mod's changes say about other mods, and what the metadata of its parts did (`said`, in their
+/// order), to what its own metadata does; without that, also the version, author and description they agree on (its title
+/// is often that of one option, or of the tool that made it). It only needs a mod that each of its files, and each of its
+/// parts, needs, itself aside: one of several options may be for those who have another mod.
+fn relate(root: &Path, of: &mut Prepared, said: &[Relations]) {
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
+    let own = changes_in(root);
+    let parts = of.parts.iter().flat_map(|parts| &parts.list);
+    let beside: Vec<String> = parts.map(|part| part.folder.clone()).collect();
+    let mut need_dlc = Vec::new();
+    if !own.is_empty() {
+        folders.push(together(&own));
     }
+    if !own.is_empty() || holds_more(root, &beside) {
+        need_dlc.push(only_with_dlc(root, &own, &beside));
+    }
+    files.extend(own);
+    for (at, part) in of.parts.iter_mut().flat_map(|parts| &mut parts.list).enumerate() {
+        let dir = root.join(&part.folder);
+        let changes = changes_in(&dir);
+        part.needs_dlc |= only_with_dlc(&dir, &changes, &[]);
+        need_dlc.push(part.needs_dlc);
+        let mut all = together(&changes);
+        if let Some(said) = said.get(at) {
+            add_relations(&mut all, said);
+            add(&mut all.needs, &said.needs);
+        }
+        folders.push(all);
+        files.extend(changes);
+    }
+    of.needs_dlc |= !need_dlc.is_empty() && need_dlc.iter().all(|needs| *needs);
     if of.title.is_none() && of.version.is_none() && of.author.is_none() && of.description.is_none() {
         let agreed = |fact: fn(&Prepared) -> &Option<String>| {
-            let first = fact(each.first()?).clone();
-            first.filter(|_| each.iter().all(|one| fact(one) == fact(&each[0])))
+            let first = fact(files.first()?).clone();
+            first.filter(|_| files.iter().all(|one| fact(one) == fact(&files[0])))
         };
         (of.version, of.author) = (agreed(|one| &one.version), agreed(|one| &one.author));
         (of.description, of.unsure) = (agreed(|one| &one.description), true);
     }
-    let each: Vec<Relations> = each.into_iter().map(|one| one.relations).collect();
-    let add = |to: &mut Vec<String>, more: &[String]| {
-        for one in more {
-            if !to.iter().any(|known| known.eq_ignore_ascii_case(one)) {
-                to.push(one.clone());
-            }
-        }
-    };
-    let relations = &mut of.relations;
-    for one in &each {
-        add(&mut relations.titles, &one.titles);
-        add(&mut relations.after, &one.after);
-        add(&mut relations.before, &one.before);
-        add(&mut relations.conflicts, &one.conflicts);
-    }
-    if let [first, others @ ..] = &each[..] {
-        let has = |all: &[String], one: &str| all.iter().any(|each| each.eq_ignore_ascii_case(one));
-        let shared = first.needs.iter().filter(|need| others.iter().all(|other| has(&other.needs, need)));
-        add(&mut relations.needs, &shared.cloned().collect::<Vec<_>>());
-    }
-    let Relations { titles, needs, after, before, conflicts } = relations;
+    let all = shared(&folders);
+    add_relations(&mut of.relations, &all);
+    add(&mut of.relations.needs, &all.needs);
+    let Relations { titles, needs, after, before, conflicts } = &mut of.relations;
     for others in [needs, after, before, conflicts] {
         others.retain(|one| !titles.iter().any(|own| own.eq_ignore_ascii_case(one)));
+    }
+}
+
+/// What the files with changes in the folder `dir` say of themselves.
+fn changes_in(dir: &Path) -> Vec<Prepared> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    files.filter_map(|path| changes_of(&path)).collect()
+}
+
+/// What the file at `path` says of itself; None: it has none of a mod's changes.
+fn changes_of(path: &Path) -> Option<Prepared> {
+    path.extension().filter(|end| end.eq_ignore_ascii_case("json"))?;
+    let json = partial::read_json(&std::fs::read(path).ok()?)?;
+    partial::changed(&json).map(|_| facts(&json))
+}
+
+/// Whether the folder `dir` is of no use without the DLC: each of its files with `changes` needs it, and there is nothing
+/// else in it (but for readmes, and the folders `beside`).
+fn only_with_dlc(dir: &Path, changes: &[Prepared], beside: &[String]) -> bool {
+    !changes.is_empty() && changes.iter().all(|one| one.needs_dlc) && !holds_more(dir, beside)
+}
+
+/// Whether the folder `dir` holds more than files with changes and readmes, the folders `beside` aside.
+fn holds_more(dir: &Path, beside: &[String]) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        if path.is_dir() {
+            return !beside.contains(&name) && has_content(&path, is_game_root(&name));
+        }
+        !for_people(&name, false) && changes_of(&path).is_none()
+    })
+}
+
+/// What `files` say about other mods, taken together.
+fn together(files: &[Prepared]) -> Relations {
+    shared(&files.iter().map(|one| one.relations.clone()).collect::<Vec<_>>())
+}
+
+/// All that `each` says, but of the mods it needs only those that every one of them does.
+fn shared(each: &[Relations]) -> Relations {
+    let mut all = Relations::default();
+    for one in each {
+        add_relations(&mut all, one);
+    }
+    if let [first, others @ ..] = each {
+        let has = |all: &[String], one: &str| all.iter().any(|each| each.eq_ignore_ascii_case(one));
+        let needs = first.needs.iter().filter(|need| others.iter().all(|other| has(&other.needs, need)));
+        add(&mut all.needs, &needs.cloned().collect::<Vec<_>>());
+    }
+    all
+}
+
+/// Adds what `more` says to `to`, but for the mods it needs.
+fn add_relations(to: &mut Relations, more: &Relations) {
+    add(&mut to.titles, &more.titles);
+    add(&mut to.after, &more.after);
+    add(&mut to.before, &more.before);
+    add(&mut to.conflicts, &more.conflicts);
+}
+
+/// Adds those of `more` that `to` hasn't.
+fn add(to: &mut Vec<String>, more: &[String]) {
+    for one in more {
+        if !to.iter().any(|known| known.eq_ignore_ascii_case(one)) {
+            to.push(one.clone());
+        }
     }
 }
 
@@ -773,6 +839,40 @@ mod tests {
         );
         let folder = said(&[("modinfo.json", r#"{"title": "Barber", "requires": "Heroine"}"#), ("ui/a.css", "")]);
         assert_eq!((folder.titles, folder.needs), (texts(&["Barber"]), texts(&["Heroine"])));
+        // (a pack's modules, each with a file about itself: what all of them need, the mod does)
+        let about = r#"{"title": "One", "requires": ["Heroine", "Hair"], "load_order": {"after": "Shops"}}"#;
+        let pack = |other: &str| {
+            said(&[
+                ("dmm_pack.json", r#"{"title": "Pack"}"#),
+                ("One/modinfo.json", about),
+                ("One/ui/a.css", ""),
+                ("Two/modinfo.json", other),
+                ("Two/ui/b.css", ""),
+            ])
+        };
+        let both = pack(r#"{"title": "Two", "requires": "heroine", "load_order": {"conflicts_with": "Sacks"}}"#);
+        assert_eq!((both.titles, both.needs), (texts(&["Pack", "One", "Two"]), texts(&["Heroine"])));
+        assert_eq!((both.after, both.conflicts), (texts(&["Shops"]), texts(&["Sacks"])));
+        assert_eq!(pack("{}").needs, texts(&[]), "the other does without");
+    }
+
+    #[test]
+    fn a_mod_whose_every_change_is_for_the_dlc_needs_it() {
+        let needs = |files: &[(&str, &str)]| {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), files);
+            let made = prepare(dir.path()).unwrap();
+            let parts = made.parts.map_or_default(|parts| parts.list);
+            (made.needs_dlc, parts.iter().map(|part| part.needs_dlc).collect::<Vec<_>>())
+        };
+        let ship = r#"{"modinfo": {"requires_dlc": true}, "format": 3, "targets": [{"file": "a.pabgb"}]}"#;
+        let town = r#"{"format": 3, "targets": [{"file": "b.pabgb"}]}"#;
+        assert_eq!(needs(&[("ship.json", ship), ("readme.txt", "")]), (true, vec![]));
+        assert_eq!(needs(&[("ship.json", ship), ("town.json", town)]), (false, vec![]));
+        assert_eq!(needs(&[("ship.json", ship), ("ui/a.css", "")]), (false, vec![]), "the rest is of use without");
+        let pack = |other| needs(&[("dmm_pack.json", "{}"), ("A/ship.json", ship), ("B/other.json", other)]);
+        assert_eq!(pack(town), (false, vec![true, false]));
+        assert_eq!(pack(ship), (true, vec![true, true]));
     }
 
     #[test]
