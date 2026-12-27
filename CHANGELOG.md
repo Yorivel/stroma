@@ -25,6 +25,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A one-of-a-kind item that mods add to more than one shop is one of a kind in one of them only, as in the game (#111). The others sell it as an ordinary item
 - Lists in Crimson Desert's files that several mods add to, sockets for one, say how many entries they really have (#111). Before, the number was that of one mod
 - Two Crimson Desert mods that each bring the list of characters' action packages work together (#111). Before, only the last one's was used, and the other's characters could lack their actions
+- Voice and sound mods for Crimson Desert that bring their sounds alone play them in full (#111): combat and effort sounds of another length than the game's could be silent or cut short. Several such mods work together, also where one brings sound banks of its own
 - Byte patches in a form that no longer works since a game update say so, instead of only that they don't fit (#111)
 
 ## [0.60.0] - 2026-12-27

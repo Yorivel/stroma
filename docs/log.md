@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, and action package lists (entries below).
+- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, and voice and sound mods (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
 - **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111).
   How to go on is at that file's end (Handoff).
@@ -30,6 +30,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - Changes to `.paac` and `.paatt` by a field JSON (`5dd5528`, in no release) are taken out: their field names came from the documents of DMM's parser, which are no source any more. It comes back once the
   game, a mod or another free source gives them.
+
+## 2026-12-27, voice and sound mods (#111)
+
+- Built (`sounds.rs`): the game's sound banks say how long each sound is and have some of them inside, so a mod's sound of another length was cut short or silent. The banks that name one are made anew.
+  The rules are from the game's own files, where they hold for all 3450 banks and every sound in them; what mattered wasn't written down anywhere we may read.
+- TESTED against DMM 5.6.5: nine probes and three real mods (Female Kliff Voice in English, its shout mute for all languages, Kliff Female Voice Chinese). Every bank DMM makes for a language's own sounds is
+  the same, byte for byte (308). Different on purpose: Stroma also fits the shared banks, a sound's beginning in a bank, and sounds inside one; DMM leaves those, or gives a sound inside a bank a length that isn't true.
+- Takes under a second for a mod with 2752 files. Not heard in the running game.
+- Shared by all languages and put into one language's folder, a sound inside a bank isn't found: no mod does that.
 
 ## 2026-12-27, action package lists of two mods (#111)
 

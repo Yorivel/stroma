@@ -23,6 +23,7 @@ mod pages;
 mod partial;
 pub mod place;
 mod prebuilt;
+mod sounds;
 pub mod tables;
 mod uses;
 mod xml;

@@ -39,11 +39,11 @@ pub struct Packed {
     /// Its path in the packs, `\` between parts.
     pub path: String,
     /// The `.paz` it lies in.
-    paz: PathBuf,
-    offset: u32,
-    stored: u32,
-    size: u32,
-    flags: u16,
+    pub(crate) paz: PathBuf,
+    pub(crate) offset: u32,
+    pub(crate) stored: u32,
+    pub(crate) size: u32,
+    pub(crate) flags: u16,
 }
 
 /// Every packed file whose name (no folder, lower case) is one of `names`, by that name; of those with the same path

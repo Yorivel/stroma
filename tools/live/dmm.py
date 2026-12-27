@@ -4,7 +4,7 @@ the game, on the hidden desktop, and keeps what it made. It is watched from outs
     python tools/live/dmm.py --setup <the game's folder> <DMM.exe's folder>
     python tools/live/dmm.py <lists.json> [name of a list ...]
 
-`--setup` makes the copy, or adds what it lacks (about 17 GB, `testing/games` can be deleted after); the game is only read.
+`--setup` makes the copy, or adds what it lacks (about 30 GB, `testing/games` can be deleted after); the game is only read.
 `lists.json`: `{"name": ["mod folder", ...]}`, the folders in `testing/games/dmm/app/mods`, first in the load order first. (Changes in a
 file with the name of one about the mod are only turned on when it is listed itself: `"mod folder/modinfo.json"`.)
 What came of each: `testing/runs/dmm/<name>` (`dmm/files`: the files it made, `mount_log.txt`: what it said about them).
@@ -31,9 +31,10 @@ HOME = TESTING / 'games' / 'dmm'
 APP, GAME, OUT = HOME / 'app', HOME / 'steamapps' / 'common' / 'Crimson Desert', RUNS / 'dmm'
 LOG = APP / 'mount_log.txt'
 KEPT = BACKUPS / 'dmm'
-# Tables, action charts, the interface, texts; and of the characters the archives with most of their looks and sockets. What lies
+# Sounds and the English voices (of the other languages the archive with most sound banks), tables, action charts, the interface,
+# texts; and of the characters the archives with most of their looks and sockets. What lies
 # elsewhere DMM takes for files the game doesn't have.
-PACKS = ('0008', '0010', '0012', '0020', *(f'0009/{n}.paz' for n in (0, 6, 12, 20, 25, 28, 31, 36)))
+PACKS = ('0004', '0006', '0008', '0010', '0012', '0020', '0005/0.paz', '0035/0.paz', *(f'0009/{n}.paz' for n in (0, 6, 12, 20, 25, 28, 31, 36)))
 A_SECOND = 200 << 20  # bytes to copy at most, as a game may be running from the same drive
 STROMAS = {'stromavfs.toml', 'pdh.dll'}  # (what Stroma put beside the game's exe)
 LONGEST = int(os.environ.get('DMM_LONGEST', 120))  # seconds for one list

@@ -12,6 +12,7 @@
 //!   Without its row in the table, the game reads a texture's own header. The row of each texture a mod replaces is
 //!   left out.
 //! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
+//! - **The sound banks** that name a sound a mod replaces, with its length and what they have of it ([`sounds`]).
 //! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]), and so is
 //!   what mods' whole copies of tables and texts have otherwise than the game's.
 //! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in. A mod
@@ -32,6 +33,7 @@ use crate::packages;
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
+use crate::sounds;
 use crate::tables::{self, copies::Copy, Change};
 use crate::xml::{Doc, TOP};
 
@@ -135,6 +137,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
         }));
     }
+    sounds::fit(&targets, &places, &mut making)?;
     tables::sort(&mut copies);
     change_tables(game, &places, &targets, (&changes, &copies), &mut making, &|done, doing| {
         progress(PLACED + done * (1.0 - PLACED), doing)
@@ -571,6 +574,8 @@ impl Places {
         let names = names.chain(copied.flat_map(|(_, _, target, _)| tables::names(target)));
         let patched = given.iter().filter(|g| matches!(g.3, Does::Bytes(_)));
         let names = names.chain(patched.flat_map(|(_, _, target, _)| tables::parts(target)));
+        let banks = given.iter().any(|(_, _, target, _)| sounds::is_sound(target)).then(|| sounds::BANKS.to_owned());
+        let names = names.chain(banks);
         Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
     }
 
@@ -1098,6 +1103,46 @@ mod tests {
 
         Mods::put(&game.join(TABLE), b"another layout");
         assert!(mods.make().unwrap_err().to_string().contains("layout"));
+    }
+
+    #[test]
+    fn the_sound_banks_fit_the_mods_sounds() {
+        use crate::sounds::tests::bank;
+        let mut mods = Mods::new();
+        let korean = |length| bank(&[], &[(1, 0, length, true), (2, 0, 20, false)]);
+        let shared = |length| bank(&[(3, b"inside")], &[(3, 0, 6, false), (2, 0, length, false)]);
+        let english = bank(&[], &[(1, 0, 30, true)]);
+        let group: &[(&str, &[u8], u16)] = &[
+            ("sound/windows/korean/7.bnk", &korean(10), 0),
+            ("sound/windows/english(us)/7.bnk", &english, 2),
+            ("sound/windows/8.bnk", &shared(20), 0),
+            ("sound/windows/media/korean/1.wem", &[0; 10], 0),
+            ("sound/windows/media/2.wem", &[0; 20], 0),
+        ];
+        crate::packs::tests::group(&mods.game().join("0000"), group);
+        let made = |mods: &Mods| -> Vec<(String, Vec<u8>)> {
+            let making = mods.make().unwrap();
+            assert_eq!(making.notes, [""; 0]);
+            making.made.iter().map(|m| (m.path.clone(), bytes(m).to_vec())).collect()
+        };
+        mods.file(0, r"sound\windows\korean\line.wem", [0; 5]);
+        assert_eq!(made(&mods), [], "no bank names a line");
+        mods.file(0, r"sound\windows\media\korean\1.wem", [0; 11]);
+        assert_eq!(made(&mods), [(r"sound\windows\korean\7.bnk".into(), korean(11))], "only that language's");
+        mods.file(1, r"sound\windows\media\korean\1.wem", [0; 12]);
+        assert_eq!(made(&mods)[0].1, korean(12), "the last mod's is the one played");
+
+        // (a mod's own bank, for a sound of its own: another's fits into it)
+        mods.file(0, r"sound\windows\korean\7.bnk", bank(&[], &[(1, 0, 11, true), (2, 0, 77, false)]));
+        assert_eq!(made(&mods)[0].1, bank(&[], &[(1, 0, 12, true), (2, 0, 77, false)]));
+
+        let mut mods = Mods { tmp: mods.tmp, files: Vec::new() };
+        mods.file(0, r"sound\windows\media\2.wem", [0; 21]);
+        let of_all = bank(&[], &[(1, 0, 10, true), (2, 0, 21, false)]);
+        let (first, second) = (r"sound\windows\8.bnk".to_owned(), r"sound\windows\korean\7.bnk".to_owned());
+        let mut both = made(&mods);
+        both.sort();
+        assert_eq!(both, [(first, shared(21)), (second, of_all)], "one that all languages have");
     }
 
     #[test]

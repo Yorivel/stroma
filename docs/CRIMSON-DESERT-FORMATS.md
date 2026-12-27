@@ -73,13 +73,14 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## Textures, sound and looks
 
-| Form                                                                                                        | State                                                                                              |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Textures of another size or format, new ones, the texture tables                                            | Same for the mods at hand; Open: DMM's special cases (3.6.0, 4.8.2, 4.8.3) not compared one by one |
-| Voice mods: one language for all, folders of a language, without their own sound bank (1.4.4, 1.4.7, 2.7.0) | Open                                                                                               |
-| Head patches put on another mod's body (1.5.4.4)                                                            | Open                                                                                               |
-| Looks made before game 2.04: new part names, eyebrows and eyelashes (4.6.0)                                 | Open                                                                                               |
-| Changed shader defines are stopped (2.4.0)                                                                  | Open                                                                                               |
+| Form                                                                                  | State                                                                                                                                                     |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Textures of another size or format, new ones, the texture tables                      | Same for the mods at hand; Open: DMM's special cases (3.6.0, 4.8.2, 4.8.3) not compared one by one                                                        |
+| Voice mods: folders of a language, without their own sound bank (1.4.4, 1.4.7, 2.7.0) | Same, and more: `sounds.rs`. DMM fits the banks of the languages; Stroma also the shared ones, sounds with their beginning in a bank and those inside one |
+| One language's voices for all (1.4.7)                                                 | Same: DMM 5.6.5 doesn't copy them to the other languages any more, and neither does Stroma                                                                |
+| Head patches put on another mod's body (1.5.4.4)                                      | Open                                                                                                                                                      |
+| Looks made before game 2.04: new part names, eyebrows and eyelashes (4.6.0)           | Open                                                                                                                                                      |
+| Changed shader defines are stopped (2.4.0)                                            | Open                                                                                                                                                      |
 
 ## Packs, variants and plugins
 
@@ -115,11 +116,12 @@ mod uses a form is no reason to stop.
 - XML by parts, counts of lists (`Doc::recount`), look patches, typed changes (probes `x1.py`, `xres.py`; `counts.py` finds what counts entries). DMM's copy of the game got the archives
   with most looks and sockets for it: what lies elsewhere DMM takes for missing.
 - Action package lists (`packages.rs`; probes `pkg.py`, `p2.py`): the layout is from the game's own file beside its XML version.
+- Sound banks (`sounds.rs`; `testing/data/voice`: `banks.py` reads them, `v1.py` makes the probes, `vres.py` shows what changed). `dmm.py --setup` copies the sound archives too.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
-1. Voices, head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
+1. Head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
    its field names; not from the probes `a1.py` and `a2.py`, which began with DMM's parser's documents.
 2. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
