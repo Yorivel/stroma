@@ -9,7 +9,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables (entry below).
-- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points, a test mod in DMM first.
+- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
+  How to go on is at that file's end (Handoff).
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
@@ -28,7 +29,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   `merge_key` the items don't have; `list_merge` doesn't add a plain value twice; `value` counts as `new` in `list_set`; `delete_record` works by the name alone; a copy of a record that is
   gone leaves out that copy, not the whole table; new records are put in the DLC's part too.
 - Real mods come out as before, byte for byte, with the same notes and conflicts: 56 one by one, and all at hand in 8 lists of up to 20 (554 files).
-- DMM ignores `signature` in byte patches, as Stroma does, and refuses `insert` and patches counted from a record: nothing to build there.
+- DMM ignores `signature` in byte patches, as Stroma does, and refuses `insert` and patches counted from a record.
+- Closed too early (the user): DMM does much more with mods than change tables, and mods at hand use some of it. The rest is #111.
 - Not covered: `requires_dlc` in a mod's separate `modinfo.json` (only the changes' own file is asked), and fields only DMM has names for (`raw_12`). Not seen in the running game.
 
 ## 2026-12-27, one place for live tests

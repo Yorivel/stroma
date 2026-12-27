@@ -77,3 +77,50 @@ With a new DMM version, go through its release notes and add what is new.
 Mod Builder, Item Workshop, Custom Equipment, Transmog, NPC Looks, Pets & Mounts, Mod Tuner, the switch for each change in a mod,
 the converter and the crash report make or edit mods. What they export are ordinary mods in the forms above. The tools
 themselves are a decision for the user, not a gap in what Stroma can use.
+
+## Handoff
+
+Updated 2026-12-27 16:25, branch `main`, last commit before it `4433bf3`.
+
+**Start here:** `Read docs/CRIMSON-DESERT-FORMATS.md in the Stroma repo and continue from "Remaining work", step 1.`
+
+**Goal:** no open point left above: each one same as DMM, or different on purpose with the reason (#111). The user, 2026-12-27: that no
+mod uses a form is no reason to stop.
+
+### Done
+
+- Changes to tables compared and built (#50): `1e8cda1`, `923b0a1`. The list above from DMM's release notes: `4aab511`, `4433bf3`.
+- `tools/live/dmm.py --setup` (new) made DMM's copy of the game in `testing/games/dmm`. TESTED: two mods of #50 mount on it.
+
+### Remaining work
+
+1. `requires_dlc` in a mod's `modinfo.json`: `take_metadata` and `parse` (`plugins/crimson-desert/src/dmm.rs`) read four facts at the install and delete
+   the file. Keep the fact (in `Prepared` and `Part`, `Mod.toml`), and leave the mod or part out with a note without the DLC, as `given`
+   (`make.rs`) does for a JSON file. Try it in DMM with `without.acf`.
+2. In the same place: the facts inside a `modinfo` block, and files with comments or missing commas (`partial::read_json` has the comments).
+3. `dmm_always_on` (12 files at hand), then `load_order` with `after` (two mods at hand: `"modinfo": {"load_order": {"after": ["<title>"]}}`), `before`,
+   `priority`, `conflicts_with`, `conflict_override`. First see in DMM what each does; Stroma's own list decides the order, so what
+   to do with them (a suggestion, a warning) goes through the ux-pass.
+4. `.html.patch`, `.html.merge` and `.thtml`: refused in `uses.rs` (`content`) and `make.rs` (`given`).
+5. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
+6. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+7. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
+
+### Decided
+
+- DMM is watched from outside only, never opened or decompiled. DMM's own tools (Mod Builder and the like) are the user's decision, not part of this.
+- Only released versions go over the user's own Stroma. Tests on a hidden desktop run also while the user plays.
+
+### How to verify
+
+- `python tools/live/dmm.py <lists.json>`: what DMM makes, in `testing/runs/dmm`. The same mods through Stroma: the `make` example of
+  `stroma-crimson-desert`. The scripts and test mods of #50 are in `testing/data/dmm-probes` (`both.py` compares the two), DMM's release notes in
+  `testing/data/dmm-docs` (`filtered.txt`: those about mods).
+- The checks in `CONTRIBUTING.md`, with at most 4 threads; commit before long runs.
+
+### Learned
+
+- One probe per mod folder, in small lists: DMM rebuilds to find the offender when one mod can't be written. It gives reasons only when something in
+  the table applies, so every list needs a mod that works.
+- `testing/data/dmm-probes/p1.py` empties DMM's `mods` folder before it writes its own.
+- Search all mods at hand for a key before saying that none uses it.
