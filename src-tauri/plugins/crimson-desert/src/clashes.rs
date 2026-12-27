@@ -58,13 +58,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
             return Clashes { found: of_tables(&changes), unread: vec![why.to_string()] };
         }
     };
-    let mut targets = match make::targets(given, &places, &mut Making::default()) {
-        Ok(targets) => targets,
-        Err(why) => {
-            all.unread.push(why.to_string());
-            return all;
-        }
-    };
+    let mut targets = make::targets(given, &places, &mut Making::default());
     all.unread.extend(make::place_patches(&mut targets, &places, &packs).iter().map(ToString::to_string));
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut before = known.take().unwrap_or_default();
