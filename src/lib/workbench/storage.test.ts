@@ -112,6 +112,63 @@ describe('Storage', () => {
     expect(start('l/B').map(([, off]) => off)).toEqual([true, true]);
   });
 
+  it('reads the libraries before an import asks which one, and says when there is none', async () => {
+    const asked: QuickRequest[] = [];
+    const said: unknown[][] = [];
+    const call = async (command: string) => (command === 'pick_backup' ? ['D:\\a.zip', 'Alba'] : null);
+    const storage = new Storage({
+      ...host(asked),
+      call: call as StorageHost['call'],
+      notify: (...a: unknown[]) => void said.push(a),
+    } as StorageHost);
+    let there = [library('l', [])];
+    invoke.mockImplementation(async (command: string) => (command === 'storage' ? there : undefined));
+    await storage.importBackup();
+    expect(asked[0].items?.map((i) => i.id)).toEqual(['l']);
+    there = [];
+    await storage.importBackup();
+    expect(asked).toHaveLength(1);
+    expect(said.map((a) => a.slice(0, 3))).toEqual([['error', "Couldn't import Alba.", 'No library is connected.']]);
+  });
+
+  it("says when an imported game's mods aren't ready outside Stroma yet, and tries again", async () => {
+    type Said = [string, string, string?, { label: string; run: () => void }?];
+    const said: Said[] = [];
+    const call = async (command: string) => (command === 'pick_backup' ? ['D:\\a.zip', 'Alba'] : null);
+    const storage = new Storage({
+      ...host(),
+      call: call as StorageHost['call'],
+      notify: (...a: unknown[]) => void said.push(a as Said),
+    } as StorageHost);
+    const tried: unknown[] = [];
+    let works = false;
+    invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === 'import_backup') return { id: 'l/Alba', notOutside: 'a file is in the way' };
+      if (command === 'storage') return [];
+      tried.push([command, args]);
+      if (!works) throw 'still in the way';
+    });
+    await storage.importBackup(library('l', []));
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    expect(said[0].slice(0, 3)).toEqual([
+      'warning',
+      'Imported Alba into C:\\l, but started outside Stroma it has no mods yet.',
+      'a file is in the way',
+    ]);
+    said[0][3]?.run();
+    await vi.waitFor(() => expect(said).toHaveLength(2));
+    expect(said[1].slice(0, 3)).toEqual([
+      'warning',
+      "Alba still isn't ready: started outside Stroma it has no mods yet.",
+      'still in the way',
+    ]);
+    works = true;
+    said[1][3]?.run();
+    await vi.waitFor(() => expect(said).toHaveLength(3));
+    expect(said[2][0]).toBe('info');
+    expect(tried).toEqual(Array(2).fill(['set_mods_outside', { game: 'l/Alba', on: true }]));
+  });
+
   it('ticks Mods Outside Stroma as the game has it, and switches it through the core (#75)', async () => {
     const calls: unknown[] = [];
     const base = host([], ['l/B']);

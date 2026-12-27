@@ -243,18 +243,27 @@ pub async fn pick_backup(window: tauri::WebviewWindow) -> Answer<Option<(String,
     .and_then(answer)
 }
 
+/// A game imported from a backup.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    id: String,
+    /// Why a start outside Stroma has no mods yet though the backup's game plays them there; None: it has, or needn't.
+    not_outside: Option<String>,
+}
+
 /// Imports the backup `file` into the library `library` (task id `import:<file>`, its progress on `progress`). The
-/// game's id, or None if cancelled.
+/// game, or None if cancelled.
 #[tauri::command]
 pub async fn import_backup(
     state: State<'_>,
     file: String,
     library: String,
     progress: tauri::ipc::Channel<(u64, u64)>,
-) -> Answer<Option<String>> {
+) -> Answer<Option<Imported>> {
     let data = answer(state.user_data())?.clone();
     let found = answer(crate::libraries::find(&data, &library))?;
-    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<Imported>> {
         let archive = std::path::Path::new(&file);
         let (game, dll) = crate::backup::game_of(archive)?;
         let steam = (game.store == crate::games::Store::Steam).then_some(game.app_id);
@@ -280,20 +289,27 @@ pub async fn import_backup(
             return Ok(None);
         };
         let id = crate::games::GameId { library: found.id.clone(), folder: name }.to_string();
-        if dll || outside {
-            // (the folder DLL put in again for the game as it is on this PC, its mods made ready)
+        // (the folder DLL put in again for the game as it is on this PC, its mods made ready; the game is imported either way)
+        let follow = || -> Result<()> {
+            let _to_its_end = crate::games::before_closing();
             let managed = ManagedGame::open(&data, &id)?;
             crate::folder_dll::forget_record(&managed.setup);
             let folder = steam.and_then(|app| {
                 crate::games::steam::installed_apps().into_iter().find(|a| a.app_id == app).map(|a| a.folder)
             });
-            let ready = folder.as_deref().filter(|_| outside).map_or(Ok(()), |folder| managed.make_index_ready(folder));
-            match ready.and_then(|()| crate::folder_dll::follow(&data, &managed, folder.as_deref())) {
-                Ok(()) => managed.keep_index_current(),
-                Err(e) => log::warn!("{}: imported, but its folder DLL isn't in yet: {e}", managed.name),
+            if let Some(folder) = folder.as_deref().filter(|_| outside) {
+                managed.make_index_ready(folder)?;
             }
+            crate::folder_dll::follow(&data, &managed, folder.as_deref())?;
+            managed.keep_index_current();
+            Ok(())
+        };
+        let done = if dll || outside { follow() } else { Ok(()) };
+        if let Err(e) = &done {
+            log::warn!("{id}: imported, but its folder DLL isn't in yet: {e}");
         }
-        Ok(Some(id))
+        let not_outside = done.err().filter(|_| outside).map(|e| e.to_string());
+        Ok(Some(Imported { id, not_outside }))
     })
     .await
     .map_err(|e| e.to_string())

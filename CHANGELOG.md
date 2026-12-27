@@ -18,6 +18,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - In the Files tab of a mod's page, the file that is its update is marked. Until now none was
 - Auto Update installs a second update of the same mod too, without a restart of Stroma in between
+- **Import Backup...** always offers your libraries. Right after a start, from the command palette, the list was empty
+- Importing a backup of a game with Mods Outside Stroma on says so when its mods couldn't be made ready for that, with the reason and Try Again. Until now only the log had it
 - A game whose Steam overlay you turned off in Steam no longer gets it when Stroma starts it (#106)
 
 ## [0.58.0] - 2026-12-27

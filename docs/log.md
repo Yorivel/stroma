@@ -9,6 +9,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
 - **#81, unreleased:** the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
 - **#106, unreleased:** Stroma no longer loads Steam's overlay into a game whose overlay the user has off in Steam. Not tried in a real game yet.
+- **Backup import, unreleased (#77):** says when the mods aren't ready outside Stroma, with Try Again; the list of libraries is never empty by mistake.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 (hide its message) and #105 (own achievement card) are closed.
 - **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, #44 is next. #104 (status bar colour) is for later.
 - **Closed after a check against the code:** #6 and #11, long built.
@@ -16,6 +17,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Next:** the audit #77, a part at a time; then further open issues that need no decision.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the backup import (#77)
+
+- An import whose folder DLL couldn't go in only logged it: `import_backup` answers with the reason now, the notification says it and tries again through
+  `set_mods_outside`. A failure after the copy no longer looks like a failed import, and closing Stroma waits for that part.
+- **Found on the way:** Import Backup... from the palette right after a start had an empty list of libraries (read only once Storage or a game was opened).
+- **TESTED** live on test data: a clean import (DLL, note and index in place), a foreign file in the DLL's place (reported, left alone), Try Again with it there
+  and gone. **Not tried:** Windows' own file picker (answered by the test), a game that isn't installed.
 
 ## 2026-12-27, #106
 

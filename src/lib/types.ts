@@ -259,6 +259,13 @@ export interface LibraryView {
   games: StorageGame[];
 }
 
+/** A game imported from a backup (core: commands::backups::Imported). `notOutside`: why a start outside Stroma has no
+ *  mods yet though it should. */
+export interface ImportedGame {
+  id: string;
+  notOutside: string | null;
+}
+
 /** A game in a library, counted (core: storage::GameEntry). */
 export interface StorageGame {
   id: string;

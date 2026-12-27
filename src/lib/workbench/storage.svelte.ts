@@ -10,7 +10,16 @@ import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
-import type { BackupView, Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
+import type {
+  BackupView,
+  Game,
+  GameSizes,
+  ImportedGame,
+  LibraryView,
+  MenuEntry,
+  Place,
+  StorageGame,
+} from '#lib/types.ts';
 import type { Workbench } from './context';
 import { playEntries, type GameCommands } from './gamecommands';
 import { bytesTold, type Operations } from './operations.svelte';
@@ -103,7 +112,7 @@ export class Storage {
   /** Import Backup... for one of the list. */
   async importListed({ file }: BackupView) {
     const name = await this.#host.call<string>('game_in_backup', { file });
-    if (name) this.#import(file, name);
+    if (name) await this.#import(file, name);
   }
 
   /** Remove from List: the backup itself stays where it is. */
@@ -257,14 +266,14 @@ export class Storage {
   /** "Import Backup...": the backup picked, then the library (asked unless `into` is given), then the copy. */
   async importBackup(into?: LibraryView) {
     const picked = await this.#host.call<[string, string] | null>('pick_backup');
-    if (picked) this.#import(...picked, into);
+    if (picked) await this.#import(...picked, into);
   }
 
-  #import(file: string, name: string, into?: LibraryView) {
+  async #import(file: string, name: string, into?: LibraryView) {
     const host = this.#host;
     const run = async (library: LibraryView) => {
       const task = `import:${file}`;
-      const id = await host.operations.run(
+      const imported = await host.operations.run(
         {
           id: task,
           title: `Importing ${name}`,
@@ -272,14 +281,24 @@ export class Storage {
           again: () => void run(library),
           cancel: () => void host.call('cancel_task', { id: task }),
         },
-        (tell) => invoke<string | null>('import_backup', { file, library: library.id, progress: bytesTold(tell) }),
+        (tell) =>
+          invoke<ImportedGame | null>('import_backup', { file, library: library.id, progress: bytesTold(tell) }),
       );
-      if (!id) return;
+      if (!imported) return;
       await this.#reread();
-      host.notify('info', `Imported ${name} into ${library.dir}.`);
+      const { id, notOutside } = imported;
+      if (notOutside === null) host.notify('info', `Imported ${name} into ${library.dir}.`);
+      else this.#notOutside(id, name, `Imported ${name} into ${library.dir}, but`, notOutside);
     };
     if (into) return void run(into);
+    // (read now: the first thing done on a new PC may be an import, before anything has asked for the libraries)
+    await this.load(true);
     const libraries = this.libraries.filter((l) => l.connected);
+    if (!libraries.length) {
+      const why = this.read.state === 'failed' ? this.read.why : 'No library is connected.';
+      const label = 'Try Again';
+      return host.notify('error', `Couldn't import ${name}.`, why, { label, run: () => void this.#import(file, name) });
+    }
     host.ask({
       title: `Import "${baseName(file)}" into`,
       placeholder: 'Pick a library',
@@ -288,6 +307,23 @@ export class Storage {
         const library = libraries.find((l) => l.id === item.id);
         if (library) void run(library);
       },
+    });
+  }
+
+  /** The game plays its mods outside Stroma, but they couldn't be made ready for that (`why`): said, with a way to try again. */
+  #notOutside(id: string, name: string, start: string, why: string) {
+    const again = async () => {
+      try {
+        await invoke<Game>('set_mods_outside', { game: id, on: true });
+        this.#host.notify('info', `${name}'s mods are ready: started outside Stroma, it plays them.`);
+      } catch (e) {
+        this.#notOutside(id, name, `${name} still isn't ready:`, String(e));
+      }
+      await this.#host.refresh();
+    };
+    this.#host.notify('warning', `${start} started outside Stroma it has no mods yet.`, why, {
+      label: 'Try Again',
+      run: () => void again(),
     });
   }
 
