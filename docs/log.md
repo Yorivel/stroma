@@ -20,6 +20,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-27, what mods say about other mods (#111)
+
+- 25 pairs of small mods in DMM 5.6.5 showed what `requires`, `after`, `before`, `priority`, `conflicts_with` and `conflict_override` do there (`docs/CRIMSON-DESERT-FORMATS.md` has each).
+- Built (`library/relations.rs`): an add-on is left out without its mod, also what needs that add-on in turn; a new mod goes where the authors want it; the mod list warns about the order and about two mods that
+  don't work together, and the mod's menu has Switch On, Switch Off, Move Below, Move Above and Ignore Requirements.
+- Stroma never changes the order by itself after the install: what the list shows is what the game gets.
+- Mods installed before have to be installed again for it, as `Mod.toml` gets it at the install.
+
 ## 2026-12-27, changes to the interface's pages (#111)
 
 - Built: `.html.patch` and `.thtml.patch` (`pages.rs`), changes in a `mod.json`, `manifest.json` or `modinfo.json`, JSON with missing commas. DMM's notes give no syntax for page patches; it was found with small

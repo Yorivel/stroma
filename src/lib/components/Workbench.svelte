@@ -254,7 +254,7 @@
     LocatedFolder,
     GameEnded,
   } from '#lib/types.ts';
-  import { unmet } from '#lib/types.ts';
+  import { openAsks, unmet } from '#lib/types.ts';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();
@@ -709,6 +709,7 @@
         broken: !!e.trouble || !!e.brokenRecord,
         unfit: unfit[e.name],
         needs: unmet(e),
+        asks: openAsks(e),
         conflicts: conflictCounts[e.name],
         rules: ruleTexts[e.name.toLowerCase()],
         tracked: e.nexusId != null && downloads.trackedIds.has(e.nexusId),

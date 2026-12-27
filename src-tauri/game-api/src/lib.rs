@@ -660,8 +660,39 @@ pub struct Prepared {
     pub description: Option<String>,
     /// Whether it needs a DLC of the game ([`GamePlugin::has_dlc`]).
     pub needs_dlc: bool,
+    /// What it says about other mods.
+    pub relations: Relations,
     /// Its modules or variants, when the archive has them.
     pub parts: Option<Parts>,
+}
+
+/// What a mod's author says about other mods, each by its title.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Relations {
+    /// What the mod itself is called in its files: others name it so.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub titles: Vec<String>,
+    /// The mods it is an add-on of: it is of no use without them, and goes below them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// Those it goes below when they are on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+    /// Those it goes above.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<String>,
+    /// Those it doesn't work with.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
+}
+
+impl Relations {
+    /// Whether it says nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// How a mod's parts relate.

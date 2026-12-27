@@ -9,7 +9,9 @@ import { entryOf } from '#lib/commands.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
 import {
+  openAsks,
   unmet,
+  type Ask,
   type Download,
   type Entry,
   type GameView,
@@ -515,11 +517,24 @@ export class ModListActions {
       : [{ label: 'Mark as Tool...', disabled: host.running, run: ask }];
   }
 
-  /** A mod's menu entries for its requirements that are switched off: Switch On each, and Ignore Requirements
-   *  (ticked: not warned about). None when it has none. */
+  /** What puts right something a mod's author asks for: switching the other mod on or off, or a move beside it. */
+  #askFix(mod: Entry, { kind, with: other }: Ask): MenuEntry[] {
+    const entry = this.#host.current?.entries.find((e) => !e.isSeparator && e.name === other);
+    if (!entry) return []; // (it isn't installed)
+    if (kind === 'needs') return [{ label: `Switch On ${entry.name}`, run: () => this.setEnabled([entry], true) }];
+    if (kind === 'conflicts')
+      return [{ label: `Switch Off ${entry.name}`, run: () => this.setEnabled([entry], false) }];
+    return kind === 'below'
+      ? [{ label: `Move Below ${entry.name}`, run: () => void this.moveBelow(mod.name, entry.name) }]
+      : [{ label: `Move Above ${entry.name}`, run: () => void this.move([mod], entry) }];
+  }
+
+  /** A mod's menu entries for its requirements that are switched off, and for what its author asks for: Switch On, or a
+   *  move, for each, and Ignore Requirements (ticked: not warned about). None when it has none. */
   #requirementEntries(mod: Entry): MenuEntry[] {
     const off = (mod.requirements ?? []).filter((r) => (r.state === 'off' && !r.optional) || r.state === 'ignored');
-    if (!off.length) return [];
+    const asks = mod.enabled ? (mod.asks ?? []) : [];
+    if (!off.length && !asks.length) return [];
     const fixes = unmet(mod).map((r) => ({
       label: `Switch On ${r.name}`,
       run: () => this.runRequirement(mod.name, r, 'switch-on'),
@@ -529,7 +544,17 @@ export class ModListActions {
       checked: r.state === 'ignored',
       run: () => this.runRequirement(mod.name, r, r.state === 'ignored' ? 'warn' : 'ignore'),
     }));
-    return ['separator', ...fixes, { label: 'Ignore Requirements', run: () => {}, submenu: ignore }];
+    for (const { name, ignored } of asks) {
+      if (ignore.some((one) => one.label === name)) continue;
+      const run = () => void this.#host.edit('ignore_relation', { name: mod.name, other: name, ignore: !ignored });
+      ignore.push({ label: name, checked: ignored, run });
+    }
+    return [
+      'separator',
+      ...openAsks(mod).flatMap((ask) => this.#askFix(mod, ask)),
+      ...fixes,
+      { label: 'Ignore Requirements', run: () => {}, submenu: ignore },
+    ];
   }
 
   /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in

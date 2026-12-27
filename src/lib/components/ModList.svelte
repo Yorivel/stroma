@@ -106,7 +106,7 @@
     type Row,
   } from '#lib/tree.ts';
   import type { Arriving, Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
-  import { unmet, unmetText } from '#lib/types.ts';
+  import { askText, isOutside, openAsks, unmet, unmetText } from '#lib/types.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, nameLines, nameProblem, plural } from '#lib/format.ts';
@@ -801,12 +801,13 @@
     [
       entry.brokenRecord && `${entry.brokenRecord}.\nOpen Mod.toml in its menu opens it.`,
       entry.trouble &&
-        `${entry.trouble.why}\nLaunches leave it out.${entry.trouble.kind === 'dlc' ? '' : ' Fix Files... in its menu sorts them.'}`,
+        `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Fix Files... in its menu sorts them.'}`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&
         `${flagsOf(entry).unfit!.join('\n')}\nIts page may have a file for your version of the game.`,
       ...unmet(entry).map(unmetText),
+      ...openAsks(entry).map(askText),
     ]
       .filter(Boolean)
       .join('\n\n');

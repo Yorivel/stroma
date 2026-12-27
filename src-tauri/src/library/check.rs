@@ -13,7 +13,7 @@ use super::install::is_archive;
 use super::load_order::{Entry, LoadOrder};
 use super::mod_files::shown_path;
 use super::mod_info::{self, ModInfo};
-use super::GameSetup;
+use super::{relations, GameSetup};
 use crate::files;
 
 /// Who is asked what the game does with a file: its plugin, with the game's folder when it is known.
@@ -47,6 +47,8 @@ pub enum Kind {
     Broken,
     /// It needs the game's DLC, which isn't there.
     Dlc,
+    /// It is an add-on of a mod that isn't on ([`super::relations`]).
+    Needs,
 }
 
 /// What the game gets from a mod.
@@ -182,6 +184,8 @@ impl GameSetup {
                 left.push(format!("{name} was left out. {}", trouble.why));
             }
         }
+        let without = relations::without_their_mod(&mut order, |name| self.mod_info(name));
+        left.extend(without.into_iter().map(|(name, why)| format!("{name} was left out. {why}")));
         (order, left)
     }
 }

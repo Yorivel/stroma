@@ -7,7 +7,7 @@
  * Priority ascending, the list is the load order.
  */
 import { byName } from './format';
-import type { Contest, Entry, ModConflicts, ModListState, Requirement } from './types';
+import type { Ask, Contest, Entry, ModConflicts, ModListState, Requirement } from './types';
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
@@ -107,6 +107,8 @@ export interface Flags {
   unfit?: string[];
   /** What it needs that is switched off (types.ts `unmet`). */
   needs?: Requirement[];
+  /** What its author asks for of other mods (types.ts `openAsks`). */
+  asks?: Ask[];
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number; overridden?: boolean };
   /** The conflict rules that name it, in words (#89). */
@@ -138,7 +140,7 @@ export function standings(conflicts: ModConflicts[], selected: ReadonlySet<strin
 }
 
 /** Whether it shows the warning flag. */
-export const warns = (f: Flags): boolean => f.broken || f.check || !!f.unfit || !!f.needs?.length;
+export const warns = (f: Flags): boolean => f.broken || f.check || !!f.unfit || !!f.needs?.length || !!f.asks?.length;
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
@@ -233,7 +235,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
   const tests: Record<FilterId, boolean> = {
     update: flags.update !== undefined,
     check: flags.check,
-    broken: flags.broken,
+    broken: flags.broken || !!flags.asks?.length,
     unfit: !!flags.unfit,
     needs: !!flags.needs?.length,
     conflicts: !!flags.conflicts,

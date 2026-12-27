@@ -17,7 +17,16 @@ import {
   warns,
   type Flags,
 } from './modcolumns';
-import { requirementActions, unmet, type Entry, type ModConflicts, type Requirement } from './types';
+import {
+  askText,
+  openAsks,
+  requirementActions,
+  unmet,
+  type Ask,
+  type Entry,
+  type ModConflicts,
+  type Requirement,
+} from './types';
 
 const mod = (name: string, more: Partial<Entry> = {}): Entry => ({
   name,
@@ -186,6 +195,12 @@ describe('requirements', () => {
   it('warn only about those switched off, while the mod is on', () => {
     expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off']);
     expect(unmet(mod('A', { requirements, enabled: false }))).toEqual([]);
+    const asks: Ask[] = [
+      { kind: 'needs', name: 'O', with: 'Off', ignored: false },
+      { kind: 'below', name: 'B', with: null, ignored: true },
+    ];
+    expect(openAsks(mod('A', { asks })).map(askText)).toEqual(['']);
+    expect(askText({ ...asks[1], with: 'Bags' })).toBe("Its author wants it below 'Bags' in the load order");
     expect(unmet(mod('A'))).toEqual([]);
   });
 

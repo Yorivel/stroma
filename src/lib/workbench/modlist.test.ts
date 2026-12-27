@@ -281,6 +281,41 @@ describe('ModListActions', () => {
       'ignore_requirement {"name":"Needs","nexusId":2,"ignore":true}',
     ]);
   });
+  it('offers what puts right what its author asks for of other mods, and to ignore it (#111)', async () => {
+    const log: string[] = [];
+    const { h, list } = host(log);
+    const ask = (kind: string, other: string | null, ignored = false) => ({
+      kind,
+      name: `${other ?? 'Gone'}!`,
+      with: other,
+      ignored,
+    });
+    const { name } = list[0];
+    const other = list.findLast((e) => !e.isSeparator)!.name;
+    const asks = [
+      ask('needs', other),
+      ask('needs', null),
+      ask('below', other),
+      ask('conflicts', other, true),
+    ] as Entry['asks'];
+    const menu = new ModListActions(h).menu({ ...list[0], enabled: true, asks }, [list[0]]);
+    const shown = labels(menu);
+    expect(shown).toContain(`Switch On ${other}`);
+    expect(shown).toContain(`Move Below ${other}`);
+    expect(shown).not.toContain(`Switch Off ${other}`);
+    const ignore = menu.find((e) => typeof e === 'object' && e.label === 'Ignore Requirements') as {
+      submenu: { label: string; checked: boolean; run: () => void }[];
+    };
+    expect(ignore.submenu.map((e) => [e.label, e.checked])).toEqual([
+      [`${other}!`, false],
+      ['Gone!', false],
+    ]);
+    ignore.submenu[1].run();
+    expect(log).toEqual([`ignore_relation {"name":"${name}","other":"Gone!","ignore":true}`]);
+    expect(labels(new ModListActions(h).menu({ ...list[0], enabled: false, asks }, [list[0]]))).not.toContain(
+      'Ignore Requirements',
+    );
+  });
   it('puts a mod marked as a tool among the tools, and takes it out when unmarked (#56)', async () => {
     const log: string[] = [];
     const { h, list } = host(log, (request) => request.onpick?.(request.items![0]));

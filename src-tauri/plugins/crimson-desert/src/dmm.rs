@@ -35,7 +35,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use stroma_game_api::{
-    are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Result,
+    are_variants, io, is_document, is_reshade_preset, subfolders, Error, Part, Parts, PartsKind, Prepared, Relations,
+    Result,
 };
 
 use crate::alternatives;
@@ -130,6 +131,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         let beside = native_to_bin64(root, &[])?;
         let mut own = if metadata == Prepared::default() { beside } else { metadata };
         own.parts = alternatives::split(root)?;
+        relate(root, &mut own);
         return Ok(own);
     };
     let mut list = Vec::new();
@@ -142,7 +144,47 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     // (a plugin beside them is the mod's, whichever of them is used)
     native_to_bin64(root, &list)?;
     metadata.parts = Some(Parts { kind, list });
+    relate(root, &mut metadata);
     Ok(metadata)
+}
+
+/// Adds what the files with a mod's changes say about other mods to what its metadata does. It only needs a mod that each of
+/// its files needs, itself aside: one of several options may be for those who have another mod.
+fn relate(root: &Path, of: &mut Prepared) {
+    let parts = of.parts.iter().flat_map(|parts| &parts.list).map(|part| root.join(&part.folder));
+    let mut each = Vec::new();
+    for dir in [root.to_owned()].into_iter().chain(parts) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|end| end.eq_ignore_ascii_case("json")) {
+                let json = std::fs::read(path).ok().and_then(|bytes| partial::read_json(&bytes));
+                each.extend(json.filter(|json| partial::changed(json).is_some()).map(|json| partial::relations(&json)));
+            }
+        }
+    }
+    let add = |to: &mut Vec<String>, more: &[String]| {
+        for one in more {
+            if !to.iter().any(|known| known.eq_ignore_ascii_case(one)) {
+                to.push(one.clone());
+            }
+        }
+    };
+    let relations = &mut of.relations;
+    for one in &each {
+        add(&mut relations.titles, &one.titles);
+        add(&mut relations.after, &one.after);
+        add(&mut relations.before, &one.before);
+        add(&mut relations.conflicts, &one.conflicts);
+    }
+    if let [first, others @ ..] = &each[..] {
+        let has = |all: &[String], one: &str| all.iter().any(|each| each.eq_ignore_ascii_case(one));
+        let shared = first.needs.iter().filter(|need| others.iter().all(|other| has(&other.needs, need)));
+        add(&mut relations.needs, &shared.cloned().collect::<Vec<_>>());
+    }
+    let Relations { titles, needs, after, before, conflicts } = relations;
+    for others in [needs, after, before, conflicts] {
+        others.retain(|one| !titles.iter().any(|own| own.eq_ignore_ascii_case(one)));
+    }
 }
 
 /// Where the files of the pack in `group` go: the first folder above it that isn't a wrapper or a DLC's.
@@ -424,6 +466,7 @@ fn parse(bytes: &[u8]) -> Option<Prepared> {
         author: text_of("author"),
         description: text_of("description"),
         needs_dlc: partial::needs_dlc(&value),
+        relations: partial::relations(&value),
         parts: None,
     })
 }
@@ -600,6 +643,7 @@ mod tests {
                 author: None,
                 description: Some("Body".into()),
                 needs_dlc: false,
+                relations: Relations { titles: vec!["DamiElf".into()], ..Relations::default() },
                 parts: None,
             }
         );
@@ -629,6 +673,33 @@ mod tests {
         let meta = prepare(dir.path()).unwrap();
         assert_eq!((meta.title.as_deref(), meta.needs_dlc), (Some("Pack"), false));
         assert_eq!(meta.parts.unwrap().list.iter().map(|p| p.needs_dlc).collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn what_a_mod_says_about_others_is_read() {
+        let said = |files: &[(&str, &str)]| {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), files);
+            prepare(dir.path()).unwrap().relations
+        };
+        let json =
+            |info: &str| format!(r#"{{"modinfo": {{{info}}}, "format": 3, "targets": [{{"file": "a.pabgb"}}]}}"#);
+        let texts = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
+        let gems = json(
+            r#""title": "Cheap Gems", "requires": ["Boss Gems"], "load_order": {"after": ["Shops"], "priority": 3}"#,
+        );
+        let bags =
+            json(r#""title": "Bags", "requires": "Cheap Gems", "before": ["Shops"], "conflicts_with": ["Sacks"]"#);
+        let gems_alone = said(&[("gems.json", &gems)]);
+        assert_eq!((gems_alone.titles, gems_alone.needs), (texts(&["Cheap Gems"]), texts(&["Boss Gems"])));
+        let both = said(&[("gems.json", &gems), ("bags.json", &bags), ("readme.json", r#"{"title": "Read"}"#)]);
+        assert_eq!(both.needs, texts(&[]), "one of them does without");
+        assert_eq!(
+            (both.after, both.before, both.conflicts),
+            (texts(&["Shops"]), texts(&["Shops"]), texts(&["Sacks"]))
+        );
+        let folder = said(&[("modinfo.json", r#"{"title": "Barber", "requires": "Heroine"}"#), ("ui/a.css", "")]);
+        assert_eq!((folder.titles, folder.needs), (texts(&["Barber"]), texts(&["Heroine"])));
     }
 
     #[test]

@@ -227,6 +227,7 @@ impl Staged {
         self.info.author = meta.author.or(self.info.author.take());
         self.info.description = meta.description.or(self.info.description.take());
         self.info.needs_dlc = meta.needs_dlc;
+        self.info.relations = meta.relations;
         self.info.set_parts(meta.parts);
         self.look = match refused {
             Some(why) => Look { used: 0, some: Vec::new(), trouble: Some(Trouble { kind: Kind::Broken, why }) },
@@ -977,6 +978,7 @@ impl GameSetup {
             imported_from: old.imported_from.or_else(|| staged.info.imported_from.clone()),
             tool: staged.info.tool.or(old.tool),
             ignored_requirements: old.ignored_requirements,
+            ignored_relations: old.ignored_relations,
             requirement: old.requirement,
             edited,
             moved,

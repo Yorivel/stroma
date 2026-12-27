@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
+use stroma_game_api::Relations;
 
 use crate::xml::{plain, Doc, Id, TOP};
 
@@ -469,6 +470,32 @@ pub fn needs_dlc(json: &Value) -> bool {
         Value::Array(which) => !which.is_empty(),
         _ => false,
     })
+}
+
+/// What the mod's file says about other mods: `requires`, and `after`, `before` and `conflicts_with` of its `load_order`. (Its
+/// `priority` is a number against the other mods' that have one; the user's list has the order here.)
+pub fn relations(json: &Value) -> Relations {
+    let texts = |all: &[&Value]| {
+        let mut found: Vec<String> = Vec::new();
+        for value in all {
+            let each = value.as_array().map_or(std::slice::from_ref(*value), Vec::as_slice);
+            for text in each.iter().filter_map(Value::as_str).map(str::trim).filter(|text| !text.is_empty()) {
+                if !found.iter().any(|known| known.eq_ignore_ascii_case(text)) {
+                    found.push(text.to_owned());
+                }
+            }
+        }
+        found
+    };
+    let info = &json["modinfo"];
+    let order = |name: &str| texts(&[&info["load_order"][name], &info[name], &json["load_order"][name]]);
+    Relations {
+        titles: texts(&[&info["title"], &info["name"], &json["title"], &json["name"]]),
+        needs: texts(&[&info["requires"], &json["requires"]]),
+        after: order("after"),
+        before: order("before"),
+        conflicts: order("conflicts_with"),
+    }
 }
 
 /// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket, with one between

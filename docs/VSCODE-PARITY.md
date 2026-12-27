@@ -671,6 +671,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma
   reads anyway (`nexus/pages.rs`, `modRequirements`) and are kept in each `Mod.toml` (`[[requirement]]`); DLCs and
   pages elsewhere are listed on the mod page only, never warned about.
+- What a mod's own files say about other mods (#111, Stroma's own; `library/relations.rs`) is the same warning flag with a line each in the hover, and the same menu entries: Switch On X (an add-on's
+  mod; launches leave the add-on out without it), Move Below X or Move Above X, Switch Off X (they don't work together), and Ignore Requirements. The filter Needs Fixing finds them.
 - What a new mod needs (#90, Stroma's own; VS Code installs an extension's dependencies without asking, but those are few
   and exact, and Nexus pages list alternatives and mods for a single option too): `workbench/needed.ts` asks once before
   a mod comes in, wherever it is installed from (not for updates, a collection's own run, or a mod whose page has one in

@@ -16,6 +16,8 @@ description: What works, and several mods in one file
 
 Some mods need the game's DLC. Without it, Stroma leaves them out: the mod list marks them, and Stroma tells you when the game starts.
 
+An add-on needs the mod it is for. While that one is off or missing, Stroma leaves the add-on out and marks it. Some mods also say which mods they go above or below: Stroma puts a new one there, and marks one that stands elsewhere. Right-click it for the fix.
+
 ## Several Mods, One File
 
 Two mods that change different parts of the same file can both work: Stroma puts JSON changes, `.merge` and `.patch` files, and whole copies of the game's tables and texts together. Only when they change the same thing does the lower mod win, and the **Conflicts** view shows you where.

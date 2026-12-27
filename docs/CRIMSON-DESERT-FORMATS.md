@@ -47,17 +47,20 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## What a mod says about itself
 
-| Form                                                                                                          | State                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requires_dlc` in the file with the changes                                                                   | Same                                                                                                                                                                                                |
-| `requires_dlc` in a mod's or module's `modinfo.json` or `manifest.json` (4.3.0)                               | Same for mods with files. On purpose: DMM still uses a JSON mod whose separate `modinfo.json` says so, Stroma leaves it out. Known at the install: a mod installed before has to be installed again |
-| Title, version and author inside a `modinfo` block, or in a file with comments (1.2.0, 2.5.1)                 | Same                                                                                                                                                                                                |
-| Changes in a file called `mod.json`, `manifest.json` or `modinfo.json`                                        | On purpose: DMM doesn't list such a mod at all. Stroma uses the changes, unless another file of the mod has some                                                                                    |
-| `requires`: another mod it is an add-on of (3.3.0, 4.3.0; two mods at hand)                                   | Open                                                                                                                                                                                                |
-| `dmm_always_on` (5.2.2)                                                                                       | Open                                                                                                                                                                                                |
-| `load_order`: `after` (two mods at hand), `before`, `priority`, `conflicts_with`, `conflict_override` (2.3.0) | Open                                                                                                                                                                                                |
-| JSON with comments, commas at the end                                                                         | Same                                                                                                                                                                                                |
-| JSON with missing commas (1.2.0), or tabs and line breaks in its texts                                        | Same, and commas missing within a line too                                                                                                                                                          |
+| Form                                                                                          | State                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requires_dlc` in the file with the changes                                                   | Same                                                                                                                                                                                                                             |
+| `requires_dlc` in a mod's or module's `modinfo.json` or `manifest.json` (4.3.0)               | Same for mods with files. On purpose: DMM still uses a JSON mod whose separate `modinfo.json` says so, Stroma leaves it out. Known at the install: a mod installed before has to be installed again                              |
+| Title, version and author inside a `modinfo` block, or in a file with comments (1.2.0, 2.5.1) | Same                                                                                                                                                                                                                             |
+| Changes in a file called `mod.json`, `manifest.json` or `modinfo.json`                        | On purpose: DMM doesn't list such a mod at all. Stroma uses the changes, unless another file of the mod has some                                                                                                                 |
+| `requires`: the mod it is an add-on of, by its title (3.3.0, 4.3.0; two mods at hand)         | Same: left out while that mod is off or missing. On purpose: the user can ignore it; of several files in one mod, what only some of them need isn't asked for; known at the install, as `requires_dlc`                           |
+| `dmm_always_on` (5.2.2)                                                                       | Open                                                                                                                                                                                                                             |
+| `load_order`: `after`, `before` (2.3.0; two mods at hand)                                     | On purpose: DMM moves JSON mods without showing it (and leaves folder mods where they are). In Stroma the list is what the game gets: a new mod is put where its author wants it, any other is marked, with the move in its menu |
+| `load_order`: `priority`                                                                      | On purpose not used: DMM puts mods with a higher number first, so they lose, among those that have one. The user's list has the order. At hand only in folder mods, where DMM doesn't use it either                              |
+| `load_order`: `conflicts_with`                                                                | Stroma says more: a warning in the mod list, where DMM writes a line into its log                                                                                                                                                |
+| `load_order`: `conflict_override`                                                             | Nothing to do: it changed nothing in DMM 5.6.5, as `true`, a list or a text                                                                                                                                                      |
+| JSON with comments, commas at the end                                                         | Same                                                                                                                                                                                                                             |
+| JSON with missing commas (1.2.0), or tabs and line breaks in its texts                        | Same, and commas missing within a line too                                                                                                                                                                                       |
 
 ## Textures, sound and looks
 
@@ -95,19 +98,17 @@ mod uses a form is no reason to stop.
 
 - Changes to tables compared and built (#50): `1e8cda1`, `923b0a1`. The list above from DMM's release notes: `4aab511`, `4433bf3`.
 - `tools/live/dmm.py --setup` (new) made DMM's copy of the game in `testing/games/dmm`. TESTED: two mods of #50 mount on it.
+- What mods say about other mods (`library/relations.rs`; probes `lo.py`, `lores.py`).
 - Page patches (`pages.rs`; probes `h1.py` to `h5.py`, `hcmp.py` compares), changes in files named like those about a mod, missing commas.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
-1. `requires` (an add-on without its main mod is left out, with it loads after it), and `load_order` below.
-2. Adding to records another mod adds, by an add-on (2.7.0).
-3. `dmm_always_on` (12 files at hand), then `load_order` with `after` (two mods at hand: `"modinfo": {"load_order": {"after": ["<title>"]}}`), `before`,
-   `priority`, `conflicts_with`, `conflict_override`. First see in DMM what each does; Stroma's own list decides the order, so what
-   to do with them (a suggestion, a warning) goes through the ux-pass.
-4. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
-5. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
-6. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
+1. Adding to records another mod adds, by an add-on (2.7.0).
+2. `dmm_always_on` (12 files at hand).
+3. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
+4. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+5. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Decided
 

@@ -400,6 +400,8 @@ export interface Entry {
   tool?: ToolFiles | null;
   /** What its Nexus page lists as required, each as it stands in this profile. */
   requirements?: Requirement[];
+  /** What its author asks for of other mods, and the profile doesn't have (core: library/relations.rs). */
+  asks?: Ask[];
 }
 
 /** A requirement of a mod's as it stands in a profile (core: commands::RequirementView). */
@@ -421,6 +423,28 @@ export interface Requirement {
   state: 'met' | 'off' | 'missing' | 'ignored' | 'included' | 'by-stroma' | 'unchecked';
   /** The installed mod from its page (the first in the load order), when there is one. */
   installed: string | null;
+}
+
+/** Something a mod's author asks for of another mod. */
+export interface Ask {
+  /** needs: the other is to be on, launches leave this one out without it; below, above: where it belongs in the load
+   *  order; conflicts: both are on, and don't work together. */
+  kind: 'needs' | 'below' | 'above' | 'conflicts';
+  /** The other mod, as the author calls it. */
+  name: string;
+  /** The installed mod that is. */
+  with: string | null;
+  /** The user said not to mind it. */
+  ignored: boolean;
+}
+
+/** What a mod is marked for among what its author asks for. */
+export const openAsks = (e: Entry): Ask[] => (e.enabled ? (e.asks ?? []).filter((a) => !a.ignored) : []);
+
+/** An ask as the warning says it ('' when its trouble does). */
+export function askText({ kind, name, with: other }: Ask): string {
+  if (kind === 'conflicts') return `Its author says it doesn't work together with '${other ?? name}', which is on`;
+  return kind === 'needs' ? '' : `Its author wants it ${kind} '${other ?? name}' in the load order`;
 }
 
 /** A mod that mods about to be installed need, and the profile doesn't have on (core: commands/requirements.rs). */
@@ -459,19 +483,27 @@ export function requirementActions(r: Requirement): RequirementAction[] {
 }
 
 /** The requirements a mod warns about, while it is on itself: those installed but switched off in the profile, but
- *  for those its author calls optional. */
+ *  for those its author calls optional, and one its files ask for too ({@link openAsks} says that). */
 export const unmet = (e: Entry): Requirement[] =>
-  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off' && !r.optional) : [];
+  e.enabled
+    ? (e.requirements ?? []).filter(
+        (r) =>
+          r.state === 'off' && !r.optional && !openAsks(e).some((a) => a.kind === 'needs' && a.with === r.installed),
+      )
+    : [];
 
 /** A requirement as the warning says it. */
 export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is switched off in this profile`;
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {
-  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken' | 'dlc';
+  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken' | 'dlc' | 'needs';
   /** It in words for the user: a sentence about the mod. */
   why: string;
 }
+
+/** Whether it isn't the mod's files that are wrong, but what is there besides: sorting them helps nothing. */
+export const isOutside = (trouble: Trouble): boolean => ['dlc', 'needs'].includes(trouble.kind);
 
 /** What the game gets from a mod (core: library::check::Look): how many files, the first few, or why none. */
 export interface Look {

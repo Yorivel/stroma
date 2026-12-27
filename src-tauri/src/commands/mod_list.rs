@@ -1,7 +1,9 @@
 //! A game's mod list.
 
 use super::*;
+use crate::library::check::Kind;
 use crate::library::load_order::EntryRef;
+use crate::library::relations::{self, Listed};
 use crate::library::rules::Rule;
 use crate::library::GameSetup;
 use tauri::Manager;
@@ -70,6 +72,8 @@ pub struct EntryView {
     options: Option<bool>,
     /// What its Nexus page lists as required, each as it stands in this profile.
     requirements: Vec<RequirementView>,
+    /// What its author asks for of other mods, and the profile doesn't have.
+    asks: Vec<relations::Ask>,
 }
 
 /// A requirement of a mod's ([`crate::library::mod_info::Requirement`]) as it stands in a profile.
@@ -232,6 +236,14 @@ pub(super) fn entry_views(
         })
         .collect();
     let pages = pages_of(order, |name| ids.get(name).copied());
+    let mods: Vec<Listed> = (order.entries.iter().zip(&infos))
+        .filter_map(|(entry, info)| match (entry, info) {
+            (Entry::Mod { name, enabled, .. }, Some(info)) => Some(Listed { name: name.as_str(), on: *enabled, info }),
+            _ => None,
+        })
+        .collect();
+    let mut asks: std::collections::HashMap<String, Vec<relations::Ask>> =
+        mods.iter().enumerate().map(|(at, one)| (one.name.to_owned(), relations::asks(&mods, at))).collect();
     let mut priority = 0;
     order
         .entries
@@ -258,15 +270,19 @@ pub(super) fn entry_views(
                 tool: None,
                 options: None,
                 requirements: Vec::new(),
+                asks: Vec::new(),
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
                 let missing = info.is_none();
                 let info = info.unwrap_or_default();
+                let asks = asks.remove(name.as_str()).unwrap_or_default();
+                let needs = || relations::left_out(&asks).map(|why| Trouble { kind: Kind::Needs, why });
                 EntryView {
                     changes: info.changes(),
                     broken_record: broken.remove(name.as_str()),
-                    trouble: if missing { None } else { trouble_of(name, &info) },
+                    trouble: if missing { None } else { trouble_of(name, &info).or_else(needs) },
+                    asks,
                     requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
                     name: name.to_string(),
                     is_separator: false,

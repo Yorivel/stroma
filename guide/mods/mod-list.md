@@ -67,13 +67,13 @@ A dot on the list's tab means you changed something that isn't saved yet. Press 
 
 Small icons beside a mod tell you something about it. Rest on one to read what.
 
-| Flag           | It means                                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Arrows, green  | The mod wins files that other mods have too                                                                         |
-| Arrows, red    | Other mods win files from it                                                                                        |
-| Arrows, yellow | Some of both                                                                                                        |
-| Warning        | It needs a look: a missing requirement, files that don't fit the game, or a game update that touched the same files |
-| Pencil         | You changed its files yourself                                                                                      |
+| Flag           | It means                                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arrows, green  | The mod wins files that other mods have too                                                                                                                      |
+| Arrows, red    | Other mods win files from it                                                                                                                                     |
+| Arrows, yellow | Some of both                                                                                                                                                     |
+| Warning        | It needs a look: a missing requirement, a place in the list its author doesn't want, files that don't fit the game, or a game update that touched the same files |
+| Pencil         | You changed its files yourself                                                                                                                                   |
 
 There are flags for updates and for mods you track or endorsed on Nexus Mods, too.
 

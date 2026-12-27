@@ -61,6 +61,12 @@ pub struct ModInfo {
     /// The Nexus pages among [`Self::requirement`] the user said not to warn about (kept when it is updated).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ignored_requirements: Vec<u64>,
+    /// The mods among [`Self::relations`] the user said not to mind (kept when it is updated).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored_relations: Vec<String>,
+    /// What its author says about other mods.
+    #[serde(skip_serializing_if = "Relations::is_empty")]
+    pub relations: Relations,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
@@ -308,7 +314,7 @@ pub enum ToolFiles {
 }
 
 // (a mod's parts come from its game's plugin, which lays the archive out: the types are the plugin interface's)
-pub use stroma_game_api::{Part, Parts, PartsKind};
+pub use stroma_game_api::{Part, Parts, PartsKind, Relations};
 
 /// What a profile may choose of a mod's [`Parts`]: Stroma's own rules, on the plugin interface's type.
 pub trait PartsChoice {
@@ -425,6 +431,16 @@ each part's files in its own folder, and the profiles say which parts are used."
         ),
         ("part", "A part: its folder next to this file, what it does, whether it is required, the set it is in,\n\
              when only one of several can be on (one-of), and whether it needs the game's DLC (needs-dlc)."),
+        (
+            "ignored-relations",
+            "The mods named below that you chose not to be told about (Ignore Requirements in its menu).",
+        ),
+        (
+            "relations",
+            "What its author says about other mods, by their titles: what it is called itself (titles), the mods it is an\n\
+             add-on of (needs: without them, Stroma leaves it out), those it goes below (after) or above (before), and\n\
+             those it doesn't work with (conflicts).",
+        ),
         (
             "layout",
             "How you sorted the files of its archive, for the next version: the folder whose contents go into the game's\n\
@@ -570,6 +586,12 @@ mod tests {
             imported_from: None,
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             needs_dlc: true,
+            ignored_relations: vec!["Old Bags".into()],
+            relations: Relations {
+                titles: vec!["Bags".into()],
+                needs: vec!["Old Bags".into()],
+                ..Relations::default()
+            },
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),
             notes: Some("F10 opens it\nhttps://example.com".into()),

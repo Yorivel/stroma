@@ -3,6 +3,7 @@
 use super::*;
 use crate::library::install::Unpacker;
 use crate::library::load_order::Place;
+use crate::library::relations;
 use std::collections::BTreeMap;
 
 /// The Downloads view's contents: the game's downloads folder and the downloads in it.
@@ -169,6 +170,26 @@ pub fn ignore_requirement(
             info.ignored_requirements.retain(|&id| id != nexus_id);
             if ignore {
                 info.ignored_requirements.push(nexus_id);
+            }
+        })
+    })
+}
+
+/// Leaves out of a mod's warnings what its author says about the mod they call `other` (or warns about it again).
+#[tauri::command(async)]
+pub fn ignore_relation(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    other: String,
+    ignore: bool,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.edit_mod_info(&name, |info| {
+            info.ignored_relations.retain(|one| !crate::files::same_name(one, &other));
+            if ignore {
+                info.ignored_relations.push(other);
             }
         })
     })
@@ -1023,7 +1044,7 @@ fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Opt
         renamed_in_histories(state, game, old, new);
     }
     let enable = state.settings().enable_new_mods && changes.installed.iter().any(|m| m.new);
-    if changes.installed.is_empty() || !(enable || place.is_some()) {
+    if place.is_none() && !changes.installed.iter().any(|m| m.new) {
         return Ok(());
     }
     let _alone = alone(&game.id.to_string());
@@ -1035,6 +1056,9 @@ fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Opt
         let names: Vec<&str> = changes.installed.iter().map(|m| &*m.name).collect();
         let page = |name: &str| game.setup.mod_info(&FolderName::new(name).ok()?).nexus_id;
         order.put_at(&names, place, page)?;
+    } else {
+        let info_of = |name: &FolderName| game.setup.mod_info(name);
+        changes.installed.iter().filter(|m| m.new).try_for_each(|m| relations::settle(&mut order, &m.name, info_of))?;
     }
     game.save_load_order(&order)
 }
