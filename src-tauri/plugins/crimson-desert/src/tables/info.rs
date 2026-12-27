@@ -739,7 +739,7 @@ impl<'a> Editor<'a> {
 
     /// `record` with the items a [`REMOVE`] or [`REPLACE`] is for out of the list, or another in the place of the first.
     fn changed_items(&self, record: &[u8], deed: &Deed) -> Result<Vec<u8>, Why> {
-        if deed.asked.is_null() {
+        if deed.asked.is_null() || deed.op == REMOVE && Asked::read(deed.asked)?.is_nothing() {
             return Err(format!("its {} doesn't say for which items (where)", deed.op));
         }
         let parts = self.read(record)?;
@@ -991,6 +991,9 @@ impl<'a> Editor<'a> {
     /// Takes the record or the records `change` is for out of the parts it is for: by key, by name, or by its `match`.
     fn delete(&mut self, from: &str, change: &Value) -> Result<(), Why> {
         let asked = change["match"].is_object().then(|| Asked::read(&change["match"])).transpose()?;
+        if asked.as_ref().is_some_and(Asked::is_nothing) {
+            return Err("its match doesn't say which records it is for".into());
+        }
         let (entry, key) = record_of(change);
         let mut found = false;
         for part in self.wanted() {
@@ -1216,6 +1219,9 @@ impl Asked {
                 all.push(Self::Of(path.clone(), Test::OneOf(items(asked).to_vec())));
                 continue;
             };
+            if tests.is_empty() {
+                return Err(unknown());
+            }
             for (op, value) in tests {
                 let number = || value.as_u64().ok_or_else(unknown);
                 let test = match (op.as_str(), value) {
@@ -1238,6 +1244,16 @@ impl Asked {
             }
         }
         Ok(Self::All(all))
+    }
+
+    /// Whether everything is so.
+    fn is_nothing(&self) -> bool {
+        match self {
+            Self::All(all) => all.iter().all(Self::is_nothing),
+            Self::Of(_, Test::NoneOf(values)) => values.is_empty(),
+            Self::Of(_, Test::Within(least, most)) => (*least, *most) == (0, u64::MAX),
+            Self::Of(..) => false,
+        }
     }
 
     /// Whether what it asks may be another answer once the field at `path` is set.
@@ -1290,8 +1306,9 @@ impl Test {
 
     fn of_number(&self, number: u64) -> bool {
         match self {
-            Self::OneOf(values) => values.iter().any(|v| v.as_u64() == Some(number)),
-            Self::NoneOf(values) => !values.iter().any(|v| v.as_u64() == Some(number)),
+            Self::OneOf(values) => values.iter().any(|v| as_number(v) == Some(number)),
+            // (what can't be held against a number says nothing about it, and isn't "another")
+            Self::NoneOf(values) => values.iter().all(|v| as_number(v).is_some_and(|other| other != number)),
             Self::Within(least, most) => (*least..=*most).contains(&number),
             Self::Count(_) | Self::Contains(_) | Self::ContainsNot(_) => false,
         }
@@ -1300,12 +1317,18 @@ impl Test {
     fn of_text(&self, text: &str) -> bool {
         match self {
             Self::OneOf(values) => values.iter().any(|v| v.as_str() == Some(text)),
-            Self::NoneOf(values) => !values.iter().any(|v| v.as_str() == Some(text)),
+            Self::NoneOf(values) => values.iter().all(|v| v.as_str().is_some_and(|other| other != text)),
             Self::Within(..) | Self::Count(_) => false,
             Self::Contains(part) => text.contains(&**part),
             Self::ContainsNot(part) => !text.contains(&**part),
         }
     }
+}
+
+/// A value as the tables have numbers: yes and no are 1 and 0, and `2.0` is 2.
+fn as_number(value: &Value) -> Option<u64> {
+    let whole = |number: f64| (number.fract() == 0.0).then(|| format!("{number:.0}").parse().ok()).flatten();
+    value.as_u64().or_else(|| value.as_bool().map(u64::from)).or_else(|| value.as_f64().and_then(whole))
 }
 
 /// What a change adds to a list: one item, or several.
@@ -1415,10 +1438,20 @@ pub(crate) mod tests {
             (json!({"where": {"icon_path": 5}}), "none it is for"),
             (json!({}), "for which items (where)"),
             (json!({"where": {"$or": []}}), "what it asks of $or isn't known"),
+            // (what asks for nothing isn't for everything)
+            (json!({"where": {}}), "for which items (where)"),
+            (json!({"where": {"icon_path": {}}}), "what it asks of icon_path isn't known"),
+            (json!({"where": {"icon_path": {"$nin": []}}}), "for which items (where)"),
+            (json!({"where": {"icon_path": {"$gte": 0}}}), "for which items (where)"),
+            (json!({"where": {"icon_path": {"$ne": -1}}}), "none it is for"),
+            (json!({"where": {"icon_path": {"$ne": "eight"}}}), "none it is for"),
+            (json!({"where": {"icon_path": {"$ne": 8.0}}}), "none it is for"),
         ] {
             let said = edit(list("list_remove", change)).unwrap_err();
             assert!(said.contains(why), "{said}");
         }
+        let said = edit(json!({"op": "delete_record", "match": {}})).unwrap_err();
+        assert!(said.contains("which records"), "{said}");
         let said = edit(list("list_merge", json!({"new": [icon(1)]}))).unwrap_err();
         assert!(said.contains("merge_key"), "{said}");
         assert_eq!(lists(&editor, "Full").len(), 1);
