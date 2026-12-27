@@ -170,6 +170,10 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
     Ok(())
 }
 
+/// Vulkan's own switch that keeps Steam's overlay layer out of a program. Steam's library in the game turns the layer on
+/// also where the user has the overlay off, and the layer brings the overlay in (The Witcher with DXVK).
+const NO_VULKAN_OVERLAY: (&str, &str) = ("DISABLE_VK_LAYER_VALVE_steam_overlay_1", "1");
+
 /// Starts the game's own exe (`plugin`'s) in its `folder` with the mods of [`LAUNCH_INDEX`]. A game with a folder DLL
 /// gets them through it (the launch put it in, with the note naming that index): the exe starts as it is, which a DRM
 /// wrapper wants (The Witcher's). Any other has the virtual file system put into it from the start, nothing in its
@@ -202,7 +206,7 @@ pub fn start_exe(
     let wanted = crate::steam_options::Steam::locate().is_none_or(|steam| steam.overlay_on(game.steam_app_id));
     let overlay = crate::games::steam::overlay().filter(|_| wanted).map(|dll| dll.to_string_lossy().into_owned());
     let mut vars = vec![("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
-    vars.extend(wanted.then_some(("SteamOverlayGameId", app_id.as_str())));
+    vars.push(if wanted { ("SteamOverlayGameId", app_id.as_str()) } else { NO_VULKAN_OVERLAY });
     vars.extend(overlay.as_deref().map(|dll| (stroma_vfs::launch::OVERLAY_VAR, dll)));
     // (it lies in its mod's folder, but looks for the game beside itself)
     let place = loader.map(|l| folder.join(&l.path).to_string_lossy().into_owned());
