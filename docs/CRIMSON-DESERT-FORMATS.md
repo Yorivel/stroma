@@ -123,6 +123,10 @@ mod uses a form is no reason to stop.
 
 1. Head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
    its field names; not from the probes `a1.py` and `a2.py`, which began with DMM's parser's documents.
+   - Shader defines, looked at in DMM 5.6.5 (`testing/data/defines/d1.py`): a file of `renderpass\` that has a `Define` with a name and value the game's
+     lacks, or that lacks one of its `Pipeline`s, isn't used at all, and DMM says why. Defines left out, their other attributes, and
+     `shaderdefines.xml` it lets through. For Stroma: keep the mod's other changes and take the game's defines; first see in the running
+     game what really fails.
 2. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Where the names in `tables/record.rs` come from (checked 2026-12-27)

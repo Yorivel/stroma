@@ -168,8 +168,8 @@ impl<'a> Bank<'a> {
 
     /// The sounds inside: number, start in `DATA`, length.
     fn inside(&self) -> Vec<(u32, usize, usize)> {
-        let entries = self.chunk(b"DIDX").chunks_exact(12);
-        entries.filter_map(|e| Some((number(e, 0)?, number(e, 4)? as usize, number(e, 8)? as usize))).collect()
+        let (entries, _) = self.chunk(b"DIDX").as_chunks::<12>();
+        entries.iter().filter_map(|e| Some((number(e, 0)?, number(e, 4)? as usize, number(e, 8)? as usize))).collect()
     }
 
     fn sources(&self) -> Vec<Source> {
