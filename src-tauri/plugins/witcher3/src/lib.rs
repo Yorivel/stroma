@@ -13,6 +13,7 @@ use stroma_game_api::described::{merge_into, Described, Own};
 use stroma_game_api::{io, subfolders, Making, ModFile, ModOrder, Progress, Result};
 
 pub mod bundles;
+pub mod functions;
 pub mod menus;
 pub mod merge;
 pub mod order;

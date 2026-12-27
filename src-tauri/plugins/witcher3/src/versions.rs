@@ -15,7 +15,7 @@ use std::time::UNIX_EPOCH;
 
 use stroma_game_api::{io, packed::hash, Result};
 
-use crate::merge::{matches, merge, plain, text_of};
+use crate::merge::{matches, merge_by, plain, text_of, Clash, Judge};
 
 /// The scripts that later updates changed, as they were in: the build of October 2026.
 const SHIPPED: &[&[u8]] = &[include_bytes!("../versions/2026-10.bin")];
@@ -82,7 +82,10 @@ impl Versions {
 
     /// `copy`, a mod's of the script `name`, with what the game changed since the version it was made from; None when it was
     /// made from the installed one, `own`.
-    pub fn carried(&self, name: &str, own: &str, copy: &str) -> Option<Carried> {
+    ///
+    /// Where the update changed the same lines as the mod, the mod's are used, unless they call something that `is_there` no
+    /// more.
+    pub fn carried(&self, name: &str, own: &str, copy: &str, is_there: &dyn Fn(&str) -> bool) -> Option<Carried> {
         let numbers = |text: &str| text.lines().map(number).collect::<Vec<_>>();
         let (now, its) = (numbers(own), numbers(copy));
         let apart = |version: &[u32]| version.len() + its.len() - 2 * matches(version, &its).len();
@@ -106,12 +109,16 @@ impl Versions {
             None => format!("\u{1}{number}"),
         };
         let old = text.into_iter().zip(old).map(line).collect::<Vec<_>>().join("\n");
-        let merged = merge(&old, &[copy, own]);
-        let whole = "all of it".to_owned();
-        let mut both: Vec<String> =
-            merged.clashes.into_iter().map(|clash| clash.function.unwrap_or_else(|| whole.clone())).collect();
-        both.dedup();
-        Some(Carried { text: merged.text, both })
+        let merged = merge_by(&old, &[copy, own], &Update { is_there });
+        let (mut both, mut without) = (Vec::new(), Vec::new());
+        for clash in merged.clashes {
+            let list = if clash.mods[0].0 == 0 { &mut both } else { &mut without };
+            let function = clash.function.unwrap_or_else(|| "all of it".to_owned());
+            if !list.contains(&function) {
+                list.push(function);
+            }
+        }
+        Some(Carried { text: merged.text, both, without })
     }
 }
 
@@ -122,10 +129,28 @@ pub struct Carried {
     pub text: String,
     /// The functions in which the mod and the game's update changed the same lines: the mod's are in it.
     pub both: Vec<String>,
+    /// Those that are the game's, as the mod's called what the game has no more.
+    pub without: Vec<String>,
+}
+
+/// Judges between a mod and an update of the game.
+struct Update<'a> {
+    /// Whether there is a function of this name.
+    is_there: &'a dyn Fn(&str) -> bool,
+}
+
+impl Judge for Update<'_> {
+    fn whole(&self, clash: &Clash) -> bool {
+        !self.fits(&clash.mods[0].1)
+    }
+
+    fn fits(&self, function: &str) -> bool {
+        crate::functions::called(function).iter().all(|name| (self.is_there)(name))
+    }
 }
 
 /// The scripts in `dir`, by their paths in it (lower case), sorted.
-fn scripts(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+pub(crate) fn scripts(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
     let (mut found, mut folders) = (Vec::new(), vec![dir.to_owned()]);
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).map_err(io("read", &folder))? {
@@ -202,21 +227,28 @@ mod tests {
         let known = versions(OLD);
         let new = OLD.replace("a : int;\n", "a : int;\n\tvar b : int;\n").replace("z = 3", "z = 4");
         let of_mod = OLD.replace("x = 1;", "x = 100;");
-        let carried = known.carried(r"Game\A.ws", &new, &of_mod).unwrap();
+        let carried = known.carried(r"Game\A.ws", &new, &of_mod, &|_| true).unwrap();
         assert_eq!(carried.text.replace("\r\n", "\n"), new.replace("x = 1;", "x = 100;"));
         assert!(carried.both.is_empty());
         // (one made for the installed version, a script that isn't known, and one no update changed)
-        assert_eq!(known.carried(r"game\a.ws", &new, &new.replace("x = 1;", "x = 100;")), None);
-        assert_eq!(known.carried(r"game\b.ws", &new, &of_mod), None);
-        assert_eq!(known.carried(r"game\a.ws", OLD, &of_mod), None);
+        assert_eq!(known.carried(r"game\a.ws", &new, &new.replace("x = 1;", "x = 100;"), &|_| true), None);
+        assert_eq!(known.carried(r"game\b.ws", &new, &of_mod, &|_| true), None);
+        assert_eq!(known.carried(r"game\a.ws", OLD, &of_mod, &|_| true), None);
     }
 
     #[test]
     fn where_both_changed_a_line_the_mods_is_used_and_told() {
         let new = OLD.replace("z = 3", "z = 4").replace("a : int;\n", "a : int;\n\tvar b : int;\n");
-        let carried = versions(OLD).carried(r"game\a.ws", &new, &OLD.replace("z = 3", "z = 5")).unwrap();
+        let carried = versions(OLD).carried(r"game\a.ws", &new, &OLD.replace("z = 3", "z = 5"), &|_| true).unwrap();
         assert_eq!(carried.text.replace("\r\n", "\n"), new.replace("z = 4", "z = 5"));
         assert_eq!(carried.both, ["Two"]);
+        // (the mod calls what the update took out: the function stays the game's)
+        let new = OLD.replace("z = 3;", "New();").replace("a : int;", "a : float; // now");
+        let there = |name: &str| name != "Gone";
+        let copy = OLD.replace("z = 3;", "Gone();").replace("x = 1", "x = 9");
+        let carried = versions(OLD).carried(r"game\a.ws", &new, &copy, &there).unwrap();
+        assert_eq!(carried.text.replace("\r\n", "\n"), new.replace("x = 1", "x = 9"));
+        assert_eq!((carried.both.len(), carried.without), (0, vec!["Two".to_owned()]));
     }
 
     #[test]
@@ -232,7 +264,8 @@ mod tests {
         };
         assert_eq!((keep(OLD), keep(&OLD.replace("z = 3", "z = 44"))), (1, 2));
         let copy = OLD.replace("x = 1;", "x = 100;");
-        let carried = Versions::known(&kept).carried(r"game\a.ws", &OLD.replace("z = 3", "z = 44"), &copy).unwrap();
+        let carried =
+            Versions::known(&kept).carried(r"game\a.ws", &OLD.replace("z = 3", "z = 44"), &copy, &|_| true).unwrap();
         assert!(carried.text.contains("z = 44") && carried.text.contains("x = 100"));
         remember(&tmp.path().join("none"), &kept).unwrap();
     }

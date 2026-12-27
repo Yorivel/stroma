@@ -6,13 +6,15 @@
 //! would load first has it, and the place is told ([`Clash`]). What several mods add at one place all goes in, but once
 //! where one brings what another does.
 //!
-//! What came of it has to have its braces in pairs, as the copies have. Where it hasn't, the changes of a function that
-//! contradict each other don't go together at all: the first mod's version of that function is used, and where that isn't
-//! enough either, its version of the script.
+//! What came of it has to hold together ([`crate::functions`]): braces in pairs, each local variable declared, and once. A
+//! function in which it doesn't is used whole, as the first mod has it; where that isn't enough either, the first mod's
+//! script is.
 
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Range;
+
+use crate::functions::{depth, function_at, functions, text_of_function, Function, Key};
 
 /// One change of a mod: the game's lines `at` become `to`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,8 +173,30 @@ fn meet(one: &Range<usize>, other: &Range<usize>) -> bool {
         || other.is_empty() && one.start < other.start && other.start < one.end
 }
 
+/// Which mod's version of a function is used where the mods' changes don't go together, and where to use one whole.
+pub(crate) trait Judge {
+    /// Whether the function that `clash` is in is to be one mod's as a whole, though the script holds together.
+    fn whole(&self, _clash: &Clash) -> bool {
+        false
+    }
+
+    /// Whether `function`, the text of the first mod's, can be used; else the next one's is.
+    fn fits(&self, _function: &str) -> bool {
+        true
+    }
+}
+
+/// The mods' order decides.
+struct First;
+impl Judge for First {}
+
 /// `mods`: each one's copy of `game`, the one that wins first.
 pub fn merge(game: &str, mods: &[&str]) -> Merged {
+    merge_by(game, mods, &First)
+}
+
+/// [`merge`], with a judge for the functions in which the mods' changes don't go together.
+pub(crate) fn merge_by(game: &str, mods: &[&str], judge: &dyn Judge) -> Merged {
     let own: Vec<&str> = game.lines().collect();
     let own_plain: Vec<String> = own.iter().map(|line| plain(line)).collect();
     let own_refs: Vec<&str> = own_plain.iter().map(String::as_str).collect();
@@ -185,28 +209,67 @@ pub fn merge(game: &str, mods: &[&str]) -> Merged {
     }
     all.sort_by_key(|(at, hunk)| (hunk.at.start, hunk.at.end, *at));
     let made = put(&own, all.clone());
-    if depth(&made.text) == 0 || mods.iter().any(|text| depth(text) != 0) {
+    let texts: Vec<&str> = std::iter::once(game).chain(mods.iter().copied()).collect();
+    let (sound, mut broken) = check(&made.text, &texts);
+    let functions = functions(game);
+    let of_line = |line: usize| functions.iter().find(|function| function.lines.contains(&(line - 1)));
+    let of_clashes = made.clashes.iter().filter(|clash| !sound || judge.whole(clash));
+    broken.extend(of_clashes.filter_map(|clash| Some(of_line(clash.line)?.key.clone())));
+    if sound && broken.is_empty() {
         return made;
     }
-    // (each function whose changes don't fit together, with the mod that has it)
-    let mut given: Vec<(Range<usize>, usize)> = Vec::new();
-    for clash in &made.clashes {
-        let function = function_around(&own, clash.line - 1);
-        if !given.iter().any(|(other, _)| *other == function) {
-            given.push((function, clash.mods[0].0));
+    // (each function that is used whole, with the mods that change it, the one whose it is first)
+    let within =
+        |hunk: &Hunk, of: &Range<usize>| hunk.at.start < of.end && of.start < hunk.at.end.max(hunk.at.start + 1);
+    let mut given: Vec<(&Function, Vec<usize>)> = Vec::new();
+    for function in functions.iter().filter(|function| broken.contains(&function.key)) {
+        let mut by: Vec<usize> =
+            all.iter().filter(|(_, hunk)| within(hunk, &function.lines)).map(|(by, _)| *by).collect();
+        by.sort_unstable();
+        by.dedup();
+        if by.len() > 1 {
+            if text_of_function(mods[by[0]], &function.key).is_some_and(|text| !judge.fits(&text)) {
+                by.rotate_left(1);
+            }
+            given.push((function, by));
         }
     }
-    all.retain(|(by, hunk)| {
-        let within = |of: &Range<usize>| hunk.at.start < of.end && of.start < hunk.at.end.max(hunk.at.start + 1);
-        !given.iter().any(|(function, has)| by != has && within(function))
-    });
+    all.retain(|(by, hunk)| !given.iter().any(|(function, has)| *by != has[0] && within(hunk, &function.lines)));
+    let changes: Vec<Vec<(usize, String)>> = given
+        .iter()
+        .map(|(function, by)| {
+            let its = |at: &usize| (*at, told(&own, mods[*at], function));
+            by.iter().map(its).collect()
+        })
+        .collect();
     let again = put(&own, all);
-    if depth(&again.text) == 0 {
-        let clashes = made.clashes.into_iter().chain(again.clashes).collect();
-        return Merged { text: again.text, clashes };
+    if !check(&again.text, &texts).0 {
+        let whole = Clash { line: 0, function: None, mods: (0..mods.len()).map(|at| (at, String::new())).collect() };
+        return Merged { text: mods[0].to_owned(), clashes: vec![whole] };
     }
-    let whole = Clash { line: 0, function: None, mods: (0..mods.len()).map(|at| (at, String::new())).collect() };
-    Merged { text: mods[0].to_owned(), clashes: vec![whole] }
+    let mut clashes = again.clashes;
+    clashes.extend(given.iter().zip(changes).map(|((function, _), mods)| Clash {
+        line: function.lines.start + 1,
+        function: Some(function.key.1.clone()),
+        mods,
+    }));
+    clashes.sort_by_key(|clash| clash.line);
+    Merged { text: again.text, clashes }
+}
+
+/// What the script `text` has in `function` that the game's hasn't, for the user.
+fn told(own: &[&str], text: &str, function: &Function) -> String {
+    let own: Vec<String> = own[function.lines.clone()].iter().map(|line| plain(line)).collect();
+    let its = text_of_function(text, &function.key).unwrap_or_default();
+    let new: Vec<String> = its.lines().filter(|line| !own.contains(&plain(line))).map(str::to_owned).collect();
+    shown(&new)
+}
+
+/// Whether the script `made` holds together as far as the `texts` it came from do, and the functions in which it doesn't.
+fn check(made: &str, texts: &[&str]) -> (bool, Vec<Key>) {
+    let broken = crate::functions::broken(made, texts);
+    let sound = broken.is_empty() && (depth(made) == 0 || texts.iter().any(|text| depth(text) != 0));
+    (sound, broken)
 }
 
 /// The game's lines with the mods' changes in, `all` by their places.
@@ -354,45 +417,6 @@ fn words(text: &str) -> Vec<&str> {
     all
 }
 
-/// The function that starts in this line.
-fn function_in(line: &str) -> Option<&str> {
-    let code = line.split("//").next().unwrap_or_default();
-    let mut words = code.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty());
-    words.find(|word| ["function", "event"].contains(word)).and_then(|_| words.next())
-}
-
-/// The function the game's line `at` is in.
-fn function_at(own: &[&str], at: usize) -> Option<String> {
-    own[..own.len().min(at + 1)].iter().rev().find_map(|line| function_in(line)).map(str::to_owned)
-}
-
-/// The lines of the function that `at` is in: up to the next one.
-fn function_around(own: &[&str], at: usize) -> Range<usize> {
-    let starts = |line: &usize| function_in(own[*line]).is_some();
-    let start = (0..own.len().min(at + 1)).rev().find(starts).unwrap_or(0);
-    start..(at + 1..own.len()).find(starts).unwrap_or(own.len())
-}
-
-/// How many braces of the script stay open (fewer than 0: too many close), those in comments and texts aside.
-pub(crate) fn depth(text: &str) -> i64 {
-    let (mut open, mut rest) = (0, text);
-    while let Some(at) = rest.find(['{', '}', '"', '/', '\'']) {
-        let after = &rest[at + 1..];
-        let past = |end: &str| after.find(end).map_or("", |to| &after[to + end.len()..]);
-        rest = match rest.as_bytes()[at] {
-            b'/' if after.starts_with('/') => past("\n"),
-            b'/' if after.starts_with('*') => past("*/"),
-            b'"' => past("\""),
-            b'\'' => past("'"),
-            brace => {
-                open += i64::from(brace == b'{') - i64::from(brace == b'}');
-                after
-            }
-        };
-    }
-    open
-}
-
 /// A script's text: the game's are UTF-8, those of its earlier versions UTF-16.
 pub fn text_of(bytes: &[u8]) -> String {
     match bytes {
@@ -463,7 +487,6 @@ mod tests {
 
     #[test]
     fn braces_stay_in_pairs() {
-        assert_eq!(depth("{ // }\n \"}\" /* } */ '}' }"), 0);
         // (one mod puts a block around the call, the other makes that call another one and opens a block before it)
         let one = GAME.replace("\t\tCall( a, 3 );\n", "\t\tif( a ) { Call( a, 3 ); }\n");
         let two = GAME.replace("\t\tCall( a, 3 );\n", "\t\twhile( b ) {\n\t\t\tCall( a, 4 );\n\t\t}\n");
@@ -471,9 +494,25 @@ mod tests {
             let made = merge(GAME, &[first, second]);
             assert_eq!(depth(&made.text), 0, "{}", made.text);
         }
-        let own: Vec<&str> = GAME.lines().collect();
-        assert_eq!(function_around(&own, 4), 2..8);
-        assert_eq!(function_around(&own, 10), 8..13);
+    }
+
+    #[test]
+    fn a_function_keeps_its_variables() {
+        // (one mod renames a variable, the other uses it by its old name in a line that both change)
+        let game =
+            GAME.replace("\t\tx = 1;\n\t\ty = 2;\n", "\t\tvar a : int;\n\t\tx = 1;\n\n\t\ta = 2;\n\t\tUse( a );\n");
+        let one = game.replace("a = 2;", "a = 5;");
+        let two = game.replace("var a", "var b").replace("a = 2;", "b = 7;").replace("Use( a )", "Use( b )");
+        let two = two.replace("Call( a", "Call( c");
+        let made = merge(&game, &[&one, &two]);
+        assert_eq!(made.text.replace("\r\n", "\n"), one.replace("Call( a", "Call( c"), "One is the first mod's");
+        assert_eq!(made.clashes.iter().map(|c| c.function.as_deref()).collect::<Vec<_>>(), [Some("One")]);
+        // (both add a variable of one name, in two places)
+        let first = game.replace("\t\tvar a : int;\n", "\t\tvar i : int;\n\t\tvar a : int;\n");
+        let second = game.replace("\t\tvar a : int;\n", "\t\tvar a : int;\n\t\tvar i : float;\n");
+        let made = merge(&game, &[&first, &second]);
+        assert_eq!(made.text.replace("\r\n", "\n"), first);
+        assert_eq!(made.clashes[0].mods, [(0, "var i : int;".to_owned()), (1, "var i : float;".to_owned())]);
     }
 
     #[test]

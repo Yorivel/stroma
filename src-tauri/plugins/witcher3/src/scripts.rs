@@ -5,11 +5,13 @@
 //!
 //! What Script Merger made (`mod0000_MergedFiles`) stays in use where a mod in the list has it.
 
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Settled};
 
+use crate::functions;
 use crate::merge::{merge, text_of, Merged};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
@@ -63,31 +65,69 @@ fn read(path: &Path) -> Result<String> {
 /// A script made into one.
 struct Ready {
     merged: Merged,
-    /// The mods' copies that were made for an earlier version (by their place), with the functions that both the mod and the
-    /// game's update changed.
-    both: Vec<(usize, Vec<String>)>,
+    old: Vec<Old>,
+}
+
+/// A mod's copy that was made for an earlier version of the game.
+struct Old {
+    /// Its place among the copies.
+    at: usize,
+    /// The functions with the mod's lines where the update changed the same ones, and with the update's.
+    both: Vec<String>,
+    without: Vec<String>,
+}
+
+/// What the mods' scripts are looked at with.
+struct Known<'a> {
+    versions: Versions,
+    game: &'a Path,
+    files: &'a [ModFile<'a>],
+    names: OnceCell<HashSet<String>>,
+}
+
+impl<'a> Known<'a> {
+    /// `kept` as [`make`] gets it.
+    fn of(game: &'a Path, files: &'a [ModFile<'a>], kept: &Path) -> Self {
+        Self { versions: Versions::known(kept), game, files, names: OnceCell::new() }
+    }
+
+    /// Every name in the game's scripts and in the mods' own: read once it is needed. (A name that only a mod's copy of one of
+    /// the game's has may be one the game had.)
+    fn names(&self) -> &HashSet<String> {
+        self.names.get_or_init(|| {
+            let own = versions::scripts(&self.game.join(OWN)).unwrap_or_default();
+            let theirs = self.files.iter().filter(|file| {
+                let path = file.path.to_ascii_lowercase();
+                let own = path.split_once(r"\content\scripts\").map(|(_, name)| own.iter().any(|(own, _)| own == name));
+                path.ends_with(".ws") && own == Some(false)
+            });
+            let theirs = theirs.filter_map(|file| Some(file.copies.last()?.source.clone()));
+            let paths = own.iter().map(|(_, path)| path.clone()).chain(theirs);
+            paths.filter_map(|path| read(&path).ok()).flat_map(|text| functions::names(&text)).collect()
+        })
+    }
 }
 
 /// `script` made into one; None: the first mod's copy does as it is, or the game has no such script.
-fn ready(game: &Path, script: &Script, known: &Versions) -> Result<Option<Ready>> {
+fn ready(game: &Path, script: &Script, known: &Known) -> Result<Option<Ready>> {
     let own = game.join(OWN).join(script.name);
     if !own.is_file() {
         return Ok(None);
     }
     let own = read(&own)?;
     let mut copies = script.copies.iter().map(|copy| read(&copy.source)).collect::<Result<Vec<_>>>()?;
-    let mut both = Vec::new();
+    let mut old = Vec::new();
     for (at, copy) in copies.iter_mut().enumerate() {
-        if let Some(carried) = known.carried(script.name, &own, copy) {
+        if let Some(carried) = known.versions.carried(script.name, &own, copy, &|name| known.names().contains(name)) {
             *copy = carried.text;
-            both.push((at, carried.both));
+            old.push(Old { at, both: carried.both, without: carried.without });
         }
     }
-    if copies.len() < 2 && both.is_empty() {
+    if copies.len() < 2 && old.is_empty() {
         return Ok(None);
     }
     let merged = merge(&own, &copies.iter().map(String::as_str).collect::<Vec<_>>());
-    Ok(Some(Ready { merged, both }))
+    Ok(Some(Ready { merged, old }))
 }
 
 /// Puts the merged scripts into `making`; whether there are any. `kept`: where what is known of the game's versions is kept.
@@ -100,19 +140,25 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
         return Ok(false);
     }
     versions::remember(&game.join(OWN), kept)?;
-    let known = Versions::known(kept);
+    let known = Known::of(game, files, kept);
     let mut any = false;
     for script in scripts {
-        let Some(Ready { merged, both }) = ready(game, &script, &known)? else { continue };
+        let Some(Ready { merged, old }) = ready(game, &script, &known)? else { continue };
         any = true;
-        for (at, functions) in both.into_iter().filter(|(_, functions)| !functions.is_empty()) {
-            making.notes.push(format!(
-                "{}: {} was made for an earlier version of the game, and the game's update changed the same lines as the \
-                 mod ({}). The mod's are used there.",
-                mod_of(script.copies[at].from),
-                script.name,
-                functions.join(", ")
-            ));
+        for old in old {
+            let name = mod_of(script.copies[old.at].from);
+            let mut tell = |functions: Vec<String>, what: &str| {
+                if !functions.is_empty() {
+                    making.notes.push(format!(
+                        "{name}: {} was made for an earlier version of the game, and the game's update changed the same \
+                         lines ({}). {what}",
+                        script.name,
+                        functions.join(", ")
+                    ));
+                }
+            };
+            tell(old.both, "The mod's are used there.");
+            tell(old.without, "The game's are used there, as the mod's no longer work.");
         }
         making.made.push(Made {
             path: format!(r"Mods\{MERGED}\content\scripts\{}", script.name),
@@ -126,7 +172,7 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
 /// Where the mods' scripts contradict each other. `kept` as [`make`] gets it.
 pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = Clashes::default();
-    let known = Versions::known(kept);
+    let known = Known::of(game, files, kept);
     for script in scripts(files, &order::folders(files)).into_iter().filter(|script| script.copies.len() > 1) {
         let side = |at: usize| ClashSide { order: script.copies[at].order, path: script.copies[at].path.to_owned() };
         let mut tell = |at: Option<String>, won: (usize, &str), lost: (usize, &str)| {
@@ -204,8 +250,8 @@ mod tests {
                 for (other, second) in &copies[at + 1..] {
                     for (a, b) in [(first, second), (second, first)] {
                         let made = merge(&own, &[a, b]);
-                        let even = [a, b].iter().all(|text| crate::merge::depth(text) == 0);
-                        assert!(!even || crate::merge::depth(&made.text) == 0, "{name}: {one} and {other}");
+                        let even = [a, b].iter().all(|text| functions::depth(text) == 0);
+                        assert!(!even || functions::depth(&made.text) == 0, "{name}: {one} and {other}");
                         (pairs, clean) = (pairs + 1, clean + usize::from(made.clashes.is_empty()));
                         let shown = made.clashes.iter().map(|c| (c.line, c.function.as_deref()));
                         if !made.clashes.is_empty() {
