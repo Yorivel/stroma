@@ -29,6 +29,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Crimson Desert mods made before game 2.04 that change a character's look work again (#111). The parts get their new names, and the eyebrows and eyelashes the update took off the heads come back, matching the head
 - Models, animals, mounts and shared sounds that game 2.04 renamed or moved are followed to their new places (#111), and so are textures that a mod's materials name. Before, only textures and text files were
 - Graphics mods for Crimson Desert that would crash the game while it loads, as they were made for another version, don't any more (#111): their settings are used in the game's own files, and the start says so
+- Textures for Crimson Desert that a program took out of the game's packs without correcting their headers no longer turn to noise (#111)
+- A Crimson Desert plugin whose author packed the whole game folder with it no longer brings old copies of the game's own files (#111). Install such a mod again
 - Byte patches in a form that no longer works since a game update say so, instead of only that they don't fit (#111)
 
 ## [0.60.0] - 2026-12-27

@@ -13,7 +13,7 @@
 //!   which the game then believes over the file itself, so a mod's texture of another size or format turns to noise.
 //!   Without its row in the table, the game reads a texture's own header. The row of each texture a mod replaces is
 //!   left out.
-//! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
+//! - **Textures with lengths that aren't theirs** in the header, from an image tool or an extractor: cleared ([`textures`]).
 //! - **The sound banks** that name a sound a mod replaces, with its length and what they have of it ([`sounds`]).
 //! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]), and so is
 //!   what mods' whole copies of tables and texts have otherwise than the game's.
@@ -38,6 +38,7 @@ use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
 use crate::sounds;
 use crate::tables::{self, copies::Copy, Change};
+use crate::textures;
 use crate::xml::{Doc, TOP};
 
 /// The base game's texture table.
@@ -771,8 +772,8 @@ pub(crate) fn content(
     if !merged && changes().next().is_none() {
         // (one mod's file, or the last one's)
         let Some(winner) = whole.last() else { return Ok(None) };
-        let made = if extension(key) == "dds" && made_by_gimp(&winner.source)? {
-            Some(without_gimp(read(&winner.source)?))
+        let made = if extension(key) == "dds" && textures::is_mistaken(&winner.source)? {
+            Some(textures::without_lengths(read(&winner.source)?))
         } else if older::is_known(key) {
             let (own, now) = (read(&winner.source)?, places.whole(key, winner, notes)?);
             packs_form(&now, true).or_else(|| (now != own).then_some(now))
@@ -984,25 +985,6 @@ fn packs_form(text: &[u8], xml: bool) -> Option<Vec<u8>> {
         before = byte;
     }
     (out != text).then_some(out)
-}
-
-/// Whether the texture at `path` carries GIMP's name in its header.
-fn made_by_gimp(path: &Path) -> Result<bool> {
-    use std::io::Read as _;
-    let mut header = [0; 40];
-    match std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)) {
-        Ok(()) => Ok(header.starts_with(b"DDS ") && header.ends_with(b"GIMP-DDS")),
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
-        Err(e) => Err(io("read", path)(e)),
-    }
-}
-
-/// The texture with the 16 bytes the game takes for its first sizes cleared.
-fn without_gimp(mut texture: Vec<u8>) -> Vec<u8> {
-    if let Some(sizes) = texture.get_mut(32..48) {
-        sizes.fill(0);
-    }
-    texture
 }
 
 /// The texture tables the game has: its own and each DLC's.

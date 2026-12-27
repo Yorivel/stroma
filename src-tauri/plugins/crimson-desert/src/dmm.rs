@@ -61,6 +61,20 @@ const MODS: &str = "mods";
 /// The game's own folder for native files (its exe's).
 const BIN64: &str = "bin64";
 
+/// The programs and libraries in it that are the game's (version 2.07).
+#[rustfmt::skip]
+const GAMES_OWN: &[&str] = &[
+    "amd_ags_x64.dll", "amd_fidelityfx_denoiser_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll",
+    "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "boost_system-vc140-mt-x64-1_68.dll",
+    "boost_thread-vc140-mt-x64-1_68.dll", "cdt.dll", "cgraph.dll", "crashpad_handler.exe", "crimsondesert.exe",
+    "dxcompiler.dll", "dxil.dll", "expat.dll", "gfsdk_aftermath_lib.x64.dll", "gvc.dll",
+    "hermessdkcorewrapper_release.dll", "libeay32.dll", "libpng18.dll", "librdkafka.dll", "librdkafkacpp.dll",
+    "libxell.dll", "libxess.dll", "libxess_fg.dll", "libzstd.dll", "ngfx_injection.dll", "nvngx_deepdvc.dll",
+    "nvngx_dlss.dll", "nvngx_dlssd.dll", "nvngx_dlssg.dll", "pathplan.dll", "pers.exe", "sentry.dll",
+    "sl.common.dll", "sl.deepdvc.dll", "sl.directsr.dll", "sl.dlss.dll", "sl.dlss_d.dll", "sl.dlss_g.dll",
+    "sl.interposer.dll", "sl.nis.dll", "sl.nvperf.dll", "sl.pcl.dll", "sl.reflex.dll", "spirv-tools-shared.dll",
+    "ssleay32.dll", "steam_api64.dll", "vicondatastreamsdk_cpp.dll", "xdot.dll", "zlib.dll",
+];
 /// Native files' extensions: ASI plugins, `ReShade` add-ons, libraries.
 const NATIVE: &[&str] = &["asi", "addon64", "addon", "dll"];
 
@@ -129,6 +143,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         }
         flatten(root)?;
         let beside = native_to_bin64(root, &[])?;
+        without_the_games(root)?;
         let mut own = if metadata == Prepared::default() { beside } else { metadata };
         own.parts = alternatives::split(root)?;
         relate(root, &mut own);
@@ -143,6 +158,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     flatten(root)?;
     // (a plugin beside them is the mod's, whichever of them is used)
     native_to_bin64(root, &list)?;
+    without_the_games(root)?;
     metadata.parts = Some(Parts { kind, list });
     relate(root, &mut metadata);
     Ok(metadata)
@@ -424,6 +440,29 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
         }
     }
     Ok(beside)
+}
+
+/// Takes the game's own programs and libraries out of a plugin's mod at `root` that has them all: its author packed the
+/// whole folder, and the game would get those of an older version. (A mod with only some libraries is there for them.)
+fn without_the_games(root: &Path) -> Result<()> {
+    let bin64 = root.join(BIN64);
+    let files = |dir: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(dir).map_or_default(|dir| dir.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect())
+    };
+    let all: Vec<PathBuf> = [root, &bin64].into_iter().flat_map(files).collect();
+    let name = |p: &PathBuf| p.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase());
+    let is_plugin = |p: &PathBuf| p.extension().is_some_and(|end| !end.eq_ignore_ascii_case("dll") && is_native(end));
+    if !all.iter().any(|p| name(p) == "crimsondesert.exe") || !all.iter().any(is_plugin) {
+        return Ok(());
+    }
+    for path in all.iter().filter(|p| GAMES_OWN.contains(&name(p).as_str())) {
+        std::fs::remove_file(path).map_err(io("remove", path))?;
+    }
+    Ok(())
+}
+
+fn is_native(end: &std::ffi::OsStr) -> bool {
+    NATIVE.iter().any(|native| end.eq_ignore_ascii_case(native))
 }
 
 /// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
@@ -982,6 +1021,21 @@ mod tests {
         prepare(tmp.path()).unwrap();
         let there = ["bin64/My Look 1.4.ini", "bin64/reshade-shaders/Shaders/a.fx", "other.ini", "ui/a.css"];
         assert_eq!(tree(tmp.path()), there);
+    }
+
+    #[test]
+    fn a_plugin_packed_with_the_whole_game_folder_leaves_the_games_files_out() {
+        let made = |files: &[&str]| {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), &files.iter().map(|f| (*f, "x")).collect::<Vec<_>>());
+            prepare(dir.path()).unwrap();
+            tree(dir.path())
+        };
+        let kept = ["bin64/Mine.asi", "bin64/Mine.ini", "bin64/helper.dll"];
+        let games = ["bin64/CrimsonDesert.exe", "bin64/sl.dlss.dll"];
+        assert_eq!(made(&[&kept[..], &games].concat()), kept);
+        assert_eq!(made(&["Mine.asi", "Mine.ini", "helper.dll", "CrimsonDesert.exe", "SL.dlss.dll"]), kept);
+        assert_eq!(made(&["bin64/Mine.asi", "bin64/sl.dlss.dll"]).len(), 2, "a library it brings on purpose");
     }
 
     #[test]

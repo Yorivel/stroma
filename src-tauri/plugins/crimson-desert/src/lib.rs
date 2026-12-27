@@ -26,6 +26,7 @@ pub mod place;
 mod prebuilt;
 mod sounds;
 pub mod tables;
+mod textures;
 mod uses;
 mod xml;
 

@@ -27,6 +27,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - TESTED in the running game (hidden, 45 s, everything put back): it ends while loading with a `Define` changed, added or gone, and with a switch added or changed in more than its `Default`. It bears other defaults, changes in
   `shaderdefines.xml`, passes added or gone and switches gone. A real graphics mod (Nexus 602) ends it; with only its settings taken over the game runs.
 - Looks: three face mods from before 2.04 come out with the names, brows and lashes, or for one head nobody in the game has those of the character, that their authors' own updates have. Compared with DMM 5.6.5. **Not seen in the running game**, nor are the followed models and sounds.
+- Textures: DMM and Stroma do the same with nine forms of one (`testing/data/textures`), since `textures.rs` clears lengths in the header that aren't the file's. Plugins packed with the whole game folder: `without_the_games`.
 - All 67 installed mods made with it: only one changes, two textures of a dragon that were missing.
 - `tools/live`: runs wait for each other now (two at once ended each other's programs), `game.py --files`, and `dmm.py` leaves no browser behind.
 
