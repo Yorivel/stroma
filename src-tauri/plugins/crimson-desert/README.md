@@ -45,7 +45,8 @@ This plugin is Stroma's own code, and what it knows of the game comes from rever
 - **The game's tables:** their layouts and field names are read from the game's own exe, on the user's PC (`src/exe/`). What is
   written down in `src/tables/` is mostly the names and forms mods use where the game has others; how those were found is said there.
   Some of the first names for characters and shops came by way of our own older plugin for Mod Organizer 2, which had used notes of
-  CDUMM, another manager. Each of those is being checked again against the sources here; one that they don't give is taken out.
+  CDUMM, another manager. Each of those was checked again on 2026-12-27 against the sources here: by the rows of real mods beside the
+  game's own, and by small test mods with a value of its own under each name. All were right, so none had to go.
 - **Its packs and files:** worked out from the game's files, and checked against all of a kind where a rule is taken from them (its
   shops, for example).
 - **What mods contain:** from the mods themselves, and from the public description and release notes of DMM, the mod manager most of

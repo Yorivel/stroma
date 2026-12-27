@@ -12,7 +12,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
 - **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111).
   How to go on is at that file's end (Handoff).
-- **On hold until the user decides:** new runs of DMM for comparisons, and any release before the rework of the Crimson Desert support is agreed and built.
+- **No release** before the rework of the Crimson Desert support is agreed and built (the user, 2026-12-27). Its texts say only what was really redone.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
@@ -24,8 +24,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-27, where the names of table fields come from (#111)
 
-- Every early name for characters, shop rows and drops checked again against the mods, the game's own data and the probes there are: most are shown, some have no source yet. The list is in
-  `docs/CRIMSON-DESERT-FORMATS.md` (Handoff). Nothing in the code changed; what becomes of those without a source is open.
+- Every early name for characters, shop rows and drops checked again: against real mods' rows beside the game's own, and with 53 small test mods in DMM 5.6.5 and in Stroma, a value of its own under each
+  name. TESTED: the same field and the same bytes in both for every one, no name was wrong. Only comments and documents changed. Not tried in the running game.
 
 ## 2026-12-27, attack and action files taken out again (#111)
 

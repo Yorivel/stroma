@@ -58,8 +58,8 @@ const NAMES: ByClass<(&str, &str)> = &[
     (
         "CharacterInfo",
         &[
+            // (all tried in DMM 5.6.5, a value of its own set under each: it takes some of the game's names for others)
             ("f36", "gender"),
-            // (tried in DMM 5.6.5, a value of its own set under each: it takes some of the game's names for others)
             ("lookup22", "appearancename"),
             ("lookup23", "characterprefabpath"),
             ("lookup24", "skeletonname"),
@@ -92,6 +92,8 @@ const NAMES: ByClass<(&str, &str)> = &[
     (
         "StockData",
         &[
+            // (the first is the shop's own key in every mod's rows; `rawc` to `flagc` and `lookupc` by mods' rows beside the game's of
+            // the same item; the others tried in DMM 5.6.5, a value of its own set under each)
             ("lookupa", "storeinfo"),
             ("rawa", "minpricepercent"),
             ("rawb", "maxpricepercent"),
@@ -114,6 +116,7 @@ const NAMES: ByClass<(&str, &str)> = &[
     (
         "DropInfoData",
         &[
+            // (`disc`, `rawe` and `rawq` by mods' rows beside the game's; the others tried in DMM 5.6.5, each with its own value)
             ("disc", "dropresulttype"),
             ("type", ""),
             ("dispatchtag", "dropresulttype"),
@@ -128,7 +131,7 @@ const NAMES: ByClass<(&str, &str)> = &[
             ("rawf", "maxvalue"),
             ("rawg", "enchantlevel"),
             ("rawq", "keyraw"),
-            // (in a drop set of its own, DMM names the same twelve for where they are in the game's memory)
+            // (in a drop set of its own, DMM names the same for where they are in the game's memory: all tried there)
             ("lookup4", "ownercondition"),
             ("lookup6", "playercondition"),
             ("lookup8", "gimmickcachedtargetcondition"),

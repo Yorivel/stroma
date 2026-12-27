@@ -119,8 +119,7 @@ mod uses a form is no reason to stop.
 
 ### Remaining work
 
-**On hold until the user decides:** new runs of DMM (`tools/live/dmm.py`), and a release before the rework of the Crimson Desert support is agreed
-and built. What the probes gave so far may be used. Until then: the game, the mods and DMM's public release notes.
+**No release** before the rework of the Crimson Desert support is agreed and built (the user, 2026-12-27).
 
 1. Voices, head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
    its field names; not from the probes `a1.py` and `a2.py`, which began with DMM's parser's documents.
@@ -128,14 +127,9 @@ and built. What the probes gave so far may be used. Until then: the game, the mo
 
 ### Where the names in `tables/record.rs` come from (checked 2026-12-27)
 
-- Shown: `CharacterInfo` `lookup22` to `lookup25` and the four renamed ones (a probe in DMM 5.6.5, a value of its own under each; the values mods put
-  under them are in those fields of the game's characters, `lookup23` and the two last renamed ones by the probe only). `StockData` `lookupa`, `rawc`,
-  `rawd`, `rawe`, `flaga` to `flagc`, `lookupc`; `DropInfoData` `disc`, `rawe`, `rawg`, `rawq`, `raw16`, `raw40`, `raw48`, `raw56`, `rawat120` (mods' rows
-  beside the game's of the same shop or drop set).
-- Only likely: `f36` as the gender (always 2, as 200 characters of that kind have it, but other fields there are 2 too); `rawa` and `rawb` of
-  `StockData` are the two prices, which of them is the lowest isn't shown.
-- Not shown, as mods and the game have one value there: `StockData` `lookupb`, `subdata`, `effectlist`; `DropInfoData` `lookupa` to `lookupc`, `rawa`,
-  `rawb`, `rawd`, `rawf`, `lookup4`, `lookup6`, `lookup8`, `raw12`, `raw32`.
+Every one is shown, by mods' rows beside the game's of the same shop, drop set or character, or by a test mod of its own in DMM 5.6.5
+(probes `src1.py` to `src4.py`, `q1.py` and `q2.py`, `qres.py` compares): 53 small mods, each name with its own value. DMM and Stroma changed
+the same field to the same bytes in all of them, and left out the same ones (conditions the game doesn't have). None had to be changed.
 
 ### Decided
 
