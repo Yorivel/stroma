@@ -9,19 +9,20 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## Changes to tables and texts (JSON, format 3)
 
-| Form                                                                                | State                                                      |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Changes, lists, records, `match`, `where`, `optional`, texts, the part table        | Same (#7, #50; the log has the few differences on purpose) |
-| Dropped conditions, whole copies of tables, records given as bytes of an older game | Same (#98, #107)                                           |
-| Targets `.paac`, `.paatt` and `.pamhc` (1.3.5)                                      | Open                                                       |
-| Typed changes to `.app_xml`, `.sockets.xml` and character descriptions (1.4.3)      | Open: made for XML in general, not compared for these      |
-| Fields only DMM has names for (`raw_12`, `lookup_22`, ...)                          | Open: some known (`tables/record.rs`)                      |
-| Items added to a shop whose whole stock a later mod replaces stay (4.4.0)           | Open                                                       |
-| Changes by position in a list another mod replaced are warned about (4.4.0)         | Open                                                       |
-| Items added to shops with a list of trade goods go before it (5.6.5)                | Open                                                       |
-| A one-of-a-kind item in two shops (5.1.0, 5.3.3)                                    | Open                                                       |
-| A DLC item sold by a shop the DLC doesn't stock (4.7.3)                             | Open                                                       |
-| A copy of a record without a name of its own gets one (5.3.0)                       | Open                                                       |
+| Form                                                                                | State                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Changes, lists, records, `match`, `where`, `optional`, texts, the part table        | Same (#7, #50; the log has the few differences on purpose)                                                                                                                                                                                                          |
+| Dropped conditions, whole copies of tables, records given as bytes of an older game | Same (#98, #107)                                                                                                                                                                                                                                                    |
+| Changes to records another mod adds, and copies of them (2.7.0)                     | Same: they work below that mod, and are left out above it. A copy above its original, or an added record taken out again, makes DMM drop the whole table; Stroma leaves out that one change, or takes the record out. Within one mod the files go by name in Stroma |
+| Targets `.paac`, `.paatt` and `.pamhc` (1.3.5)                                      | Open                                                                                                                                                                                                                                                                |
+| Typed changes to `.app_xml`, `.sockets.xml` and character descriptions (1.4.3)      | Open: made for XML in general, not compared for these                                                                                                                                                                                                               |
+| Fields only DMM has names for (`raw_12`, `lookup_22`, ...)                          | Open: some known (`tables/record.rs`)                                                                                                                                                                                                                               |
+| Items added to a shop whose whole stock a later mod replaces stay (4.4.0)           | Open                                                                                                                                                                                                                                                                |
+| Changes by position in a list another mod replaced are warned about (4.4.0)         | Open                                                                                                                                                                                                                                                                |
+| Items added to shops with a list of trade goods go before it (5.6.5)                | Open                                                                                                                                                                                                                                                                |
+| A one-of-a-kind item in two shops (5.1.0, 5.3.3)                                    | Open                                                                                                                                                                                                                                                                |
+| A DLC item sold by a shop the DLC doesn't stock (4.7.3)                             | Open                                                                                                                                                                                                                                                                |
+| A copy of a record without a name of its own gets one (5.3.0)                       | Open                                                                                                                                                                                                                                                                |
 
 ## Byte patches (JSON, format 2)
 
@@ -102,15 +103,15 @@ mod uses a form is no reason to stop.
 - `tools/live/dmm.py --setup` (new) made DMM's copy of the game in `testing/games/dmm`. TESTED: two mods of #50 mount on it.
 - What mods say about other mods (`library/relations.rs`; probes `lo.py`, `lores.py`).
 - Page patches (`pages.rs`; probes `h1.py` to `h5.py`, `hcmp.py` compares), changes in files named like those about a mod, missing commas.
+- Changes to records another mod adds (probes `k1.py`, `k2.py`, `kres.py`): the same already.
 - Byte patches: groups, the flat form, outdated ones (probes `g1.py`, `g2.py`, `gres.py`), `dmm_always_on`.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
-1. Adding to records another mod adds, by an add-on (2.7.0).
-2. Format 3 for `.paac`, `.paatt`, `.pamhc`.
-3. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
-4. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
+1. Format 3 for `.paac`, `.paatt`, `.pamhc`.
+2. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+3. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Decided
 
