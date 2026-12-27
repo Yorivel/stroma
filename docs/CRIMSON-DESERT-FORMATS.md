@@ -45,14 +45,15 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## What a mod says about itself
 
-| Form                                                                         | State                                 |
-| ---------------------------------------------------------------------------- | ------------------------------------- |
-| `requires_dlc` in the file with the changes                                  | Same                                  |
-| `requires_dlc` in the mod's `modinfo.json` (4.3.0)                           | Open: read at the install and dropped |
-| `dmm_always_on` (5.2.2)                                                      | Open                                  |
-| `priority`, `before`, `after`, `conflicts_with`, `conflict_override` (2.3.0) | Open                                  |
-| JSON with comments, commas at the end                                        | Same                                  |
-| JSON with missing commas (1.2.0)                                             | Open                                  |
+| Form                                                                                                          | State                                                                 |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `requires_dlc` in the file with the changes                                                                   | Same                                                                  |
+| `requires_dlc` in the mod's `modinfo.json` (4.3.0)                                                            | Open: read at the install and dropped                                 |
+| Title, version and author inside a `modinfo` block, or in a file with comments (1.2.0, 2.5.1)                 | Open: Stroma's install reads them at the top level of plain JSON only |
+| `dmm_always_on` (5.2.2)                                                                                       | Open                                                                  |
+| `load_order`: `after` (two mods at hand), `before`, `priority`, `conflicts_with`, `conflict_override` (2.3.0) | Open                                                                  |
+| JSON with comments, commas at the end                                                                         | Same                                                                  |
+| JSON with missing commas (1.2.0)                                                                              | Open                                                                  |
 
 ## Textures, sound and looks
 
