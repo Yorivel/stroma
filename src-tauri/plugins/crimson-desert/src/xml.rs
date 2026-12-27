@@ -90,10 +90,11 @@ impl Doc {
     }
 
     /// Puts a new element at the end of `parent`'s.
-    pub fn push(&mut self, parent: Id, name: &str, attributes: Vec<(String, String)>, text: String) {
+    pub fn push(&mut self, parent: Id, name: &str, attributes: Vec<(String, String)>, text: String) -> Id {
         let id =
             self.add(Element { name: name.to_owned(), attributes, text, children: Vec::new(), parent: Some(parent) });
         self.elements[parent].children.push(id);
+        id
     }
 
     fn add_text(&mut self, to: Id, text: &str) {

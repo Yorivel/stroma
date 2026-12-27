@@ -106,7 +106,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
         let stamp: Stamp = files.chain([of(&packs, 0)]).collect();
         let found = match before.remove(key) {
             Some((same, found)) if same == stamp => found,
-            _ => match of_target(key, target, places.own(key)) {
+            _ => match of_target(key, target, &places) {
                 Ok(mut found) => {
                     found.iter_mut().flat_map(|c| [&mut c.lost, &mut c.won]).for_each(|s| s.order = which(s.order));
                     found
@@ -225,14 +225,14 @@ fn side((copy, path, _): &File) -> ClashSide {
 }
 
 /// What the files of `target` make of the packed file `key`, and which of them can't be used; None: there is none.
-fn made(key: &str, target: &Target, own: Option<&Packed>) -> Result<Option<(Vec<u8>, Vec<usize>)>> {
+fn made(key: &str, target: &Target, places: &Places) -> Result<Option<(Vec<u8>, Vec<usize>)>> {
     let mut refused = Vec::new();
     let winner = || target.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
-    let bytes = match make::content(key, target, own, &mut Vec::new(), &mut refused)? {
+    let bytes = match make::content(key, target, places, &mut Vec::new(), &mut refused)? {
         Some((Content::Bytes(bytes), _)) => bytes,
         Some((Content::Same(source) | Content::Copy(source), _)) => make::read(&source)?,
         // (`make::content` makes none of these)
-        Some((Content::Made(_), _)) | None => match (winner(), own) {
+        Some((Content::Made(_), _)) | None => match (winner(), places.own(key)) {
             (Some(winner), _) => make::read(&winner.0.source)?,
             (None, Some(own)) => own.read()?,
             (None, None) => return Ok(None),
@@ -241,8 +241,8 @@ fn made(key: &str, target: &Target, own: Option<&Packed>) -> Result<Option<(Vec<
     Ok(Some((bytes, refused)))
 }
 
-/// The clashes over the packed file `key`; `own`: the game's.
-fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Clash>> {
+/// The clashes over the packed file `key`.
+fn of_target(key: &str, target: &Target, places: &Places) -> Result<Vec<Clash>> {
     let whole: Vec<&File> = target.files.iter().filter(|f| matches!(f.2, Does::Replace)).collect();
     let mut found = Vec::new();
     let as_a_whole = |loser: &File, winner: &File| {
@@ -257,11 +257,11 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
             return Ok(found);
         }
     }
-    let Some((last, refused)) = made(key, target, own)? else { return Ok(found) };
-    let game = own.map(Packed::read).transpose()?;
+    let Some((last, refused)) = made(key, target, places)? else { return Ok(found) };
+    let game = places.own(key).map(Packed::read).transpose()?;
     // (of whole style sheets only the last is in the game)
     let used = if make::merges(key) { &whole[..] } else { &whole[whole.len().saturating_sub(1)..] };
-    let copies = used.iter().map(|f| make::read(&f.0.source)).collect::<Result<Vec<_>>>()?;
+    let copies = used.iter().map(|f| places.whole(key, f.0, &mut Vec::new())).collect::<Result<Vec<_>>>()?;
     found.extend(of_patches(target, game.as_deref().or(copies.last().map(Vec::as_slice)), whole.last().copied()));
     let game_doc = game.as_deref().and_then(|bytes| doc(key, bytes));
     let mut docs: Vec<Option<Doc>> = copies.iter().map(|c| doc(key, c)).collect();
@@ -282,7 +282,7 @@ fn of_target(key: &str, target: &Target, own: Option<&Packed>) -> Result<Vec<Cla
         }
     }
     let base = game.as_ref().or(copies.last()).and_then(|base| Some((base, doc(key, base)?)));
-    let mut tried = Tried { key, target, own, made: HashMap::new() };
+    let mut tried = Tried { key, target, places, made: HashMap::new() };
     for (at, file) in target.files.iter().enumerate() {
         let (Some((bytes, base)), Does::Merge | Does::Patch | Does::Fields(..)) = (&base, &file.2) else { continue };
         // (one that fits nothing is told when the game starts)
@@ -316,7 +316,7 @@ type Moved = (Last, Vec<usize>);
 struct Tried<'t> {
     key: &'t str,
     target: &'t Target<'t>,
-    own: Option<&'t Packed>,
+    places: &'t Places,
     /// By the mod moved and the one it is moved past: the file, and the mods with one that can't be used then.
     made: HashMap<(usize, usize), Option<Moved>>,
 }
@@ -341,7 +341,7 @@ impl Tried<'_> {
             };
             files.splice(at..at, moved);
             let target = Target { path: self.target.path.clone(), files };
-            let made = made(self.key, &target, self.own)?.and_then(|(bytes, refused)| {
+            let made = made(self.key, &target, self.places)?.and_then(|(bytes, refused)| {
                 Some((Last::new(doc(self.key, &bytes)?), refused.iter().map(|&at| target.files[at].0.order).collect()))
             });
             self.made.insert((own, other), made);

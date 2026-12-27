@@ -4,6 +4,7 @@
         --stroma dist/0.60.0/Stroma.exe   another Stroma than the installed one
         --copy-of DefaultTest             the profile to start from (else the one in use)
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
+        --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --saves <folder>                  the game's own saves, to keep a copy and watch them
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
@@ -32,6 +33,9 @@ def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
         Path(path).unlink()
     for path in changes['gone'] + changes['changed']:
         shutil.copy2(backup / Path(path).relative_to(output), path)
+    for folder in sorted((f for f in output.rglob('*') if f.is_dir()), reverse=True):
+        if not any(folder.iterdir()) and not (backup / folder.relative_to(output)).exists():
+            folder.rmdir()
     left = compared(before, fingerprint(output))
     print('Game Output put back:', {what: len(found) for what, found in changes.items()}, 'left:', left)
 
@@ -94,6 +98,7 @@ def main() -> int:
     parser.add_argument('--copy-of')
     parser.add_argument('--on', action='append', default=[])
     parser.add_argument('--saves', type=Path)
+    parser.add_argument('--files', type=Path)
     args = parser.parse_args()
     on_hidden_desktop(args.seconds + 300)
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
@@ -121,6 +126,11 @@ def main() -> int:
         made = True
         for mod in args.on:
             stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=[mod], enabled=True)
+        for path in args.files.rglob('*') if args.files else ():
+            to = output / path.relative_to(args.files)
+            if path.is_file() and not to.exists():  # (removed with what the run wrote)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, to)
         ran = play(stroma, game, args.exe, args.seconds)
     finally:
         if made:

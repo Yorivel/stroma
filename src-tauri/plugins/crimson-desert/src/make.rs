@@ -1,10 +1,12 @@
 //! What Stroma makes from the mods' files before the game starts, so that each reaches the game the way its own
 //! files do:
 //!
-//! - **Their places**, as DMM finds them: a file the packs have under a name with or without `cd_` in front (game 2.04
-//!   renamed many), or whose short path names only one of the game's files, goes there ([`Places`]).
+//! - **Their places**, as DMM finds them: a file the packs have under a name with or without `cd_` in front, also of its
+//!   folders (game 2.04 renamed many; a mod's file goes under both names), or whose short path names only one of the game's files, goes there ([`Places`]).
 //! - **Several mods' copies of one XML file** become one ([`merge`]); **partial files** and **byte patches** are made
 //!   in it, or in the game's own file ([`partial`]), in the order of the mod list.
+//! - **Copies made for an older version of the game**, of characters' looks and of render passes, are brought up to this one
+//!   first ([`older`]).
 //! - **Texts** in the packs' form: a byte order mark, CRLF line ends, no `<?xml ...?>` declaration (the game reads its
 //!   own XML, CSS and HTML so, and other forms wrongly or not at all).
 //! - **The texture tables** (`meta\0.pathc`, and each DLC's): they give every packed texture's header and first sizes,
@@ -29,6 +31,7 @@ use stroma_game_api::order::arrange;
 use stroma_game_api::{io, mod_of, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::by_group;
+use crate::older;
 use crate::packages;
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Changed, Patches};
@@ -130,7 +133,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             copies.extend(copies_of(target, own, &ranks, &mut making.notes)?);
             continue;
         }
-        let made = content(key, target, own, &mut making.notes, &mut Vec::new())?;
+        let made = content(key, target, &places, &mut making.notes, &mut Vec::new())?;
         making.made.extend(made.map(|(content, from_game)| Made {
             path: target.path.clone(),
             content,
@@ -138,6 +141,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
         }));
     }
     sounds::fit(&targets, &places, &mut making)?;
+    under_old_names(&targets, &places, &mut making);
     tables::sort(&mut copies);
     change_tables(game, &places, &targets, (&changes, &copies), &mut making, &|done, doing| {
         progress(PLACED + done * (1.0 - PLACED), doing)
@@ -160,12 +164,41 @@ pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut M
             making.unready.push(path.to_owned()); // (a file at the mod's top the game has none or several of)
             continue;
         }
+        let stale =
+            matches!(does, Does::Replace).then(|| target.to_ascii_lowercase()).filter(|t| t.ends_with(".prefab"));
+        let stale = stale.and_then(|key| older::stale(&key, &read(&copy.source).ok()?, places));
+        if let Some(name) = stale {
+            let what = format!("it is made for a version of the game before 2.04, which called other files so ({name}), so it isn't used");
+            making.notes.push(format!("{}: {path}: {what}", copy.from));
+            continue;
+        }
         let entry =
             targets.entry(target.to_ascii_lowercase()).or_insert_with(|| Target { path: target, files: vec![] });
         entry.files.push((copy, path, does));
     }
     making.unready.dedup();
     targets
+}
+
+/// The mods' files that went to the name game 2.04 gave the game's ([`is_same_place`]) go into `making` under their own as
+/// well: the mod's other files (a model, a look) may name them so.
+fn under_old_names(targets: &BTreeMap<String, Target>, places: &Places, making: &mut Making) {
+    for (key, target) in targets {
+        let whole = || target.files.iter().rev().filter(|f| matches!(f.2, Does::Replace));
+        let mut done = HashSet::new();
+        for (_, path, _) in whole() {
+            let old = path.to_ascii_lowercase();
+            let renamed = old != *key && old.contains("cd_") && is_same_place(key, &old);
+            if !renamed || targets.contains_key(&old) || places.own(&old).is_some() || !done.insert(old) {
+                continue;
+            }
+            let made = making.made.iter().find(|m| m.path.eq_ignore_ascii_case(&target.path));
+            let content =
+                made.map(|m| m.content.clone()).or_else(|| Some(Content::Same(whole().next()?.0.source.clone())));
+            let from = made.map_or_else(Vec::new, |m| m.from.clone());
+            making.made.extend(content.map(|content| Made { path: (*path).to_owned(), content, from }));
+        }
+    }
 }
 
 /// Puts the byte patches of the game's tables where they belong ([`tables::placed`]). (Those of a mod's own copy of one
@@ -280,7 +313,7 @@ fn change_tables(
         }
         // (what of the patches doesn't fit the game's own is told already)
         let mut notes = Vec::new();
-        let made = content(key, target, places.own(key), &mut notes, &mut Vec::new())?;
+        let made = content(key, target, places, &mut notes, &mut Vec::new())?;
         notes.retain(|note| !making.notes.contains(note));
         making.notes.extend(notes);
         making.made.extend(made.map(|(content, from_game)| Made {
@@ -564,7 +597,11 @@ type Named = HashMap<String, Vec<Packed>>;
 
 /// The packed files the mods' files could be for: their places in the game.
 #[derive(Default)]
-pub(crate) struct Places(Named);
+pub(crate) struct Places {
+    named: Named,
+    /// The names of the mods' files, lower case.
+    brought: HashSet<String>,
+}
 
 impl Places {
     /// Looks them up in the packs of `game`.
@@ -575,13 +612,22 @@ impl Places {
         let patched = given.iter().filter(|g| matches!(g.3, Does::Bytes(_)));
         let names = names.chain(patched.flat_map(|(_, _, target, _)| tables::parts(target)));
         let banks = given.iter().any(|(_, _, target, _)| sounds::is_sound(target)).then(|| sounds::BANKS.to_owned());
-        let names = names.chain(banks);
-        Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
+        let mut named = Vec::new();
+        for (copy, _, target, _) in given {
+            let target = target.to_ascii_lowercase();
+            if older::is_naming(&target) {
+                named.extend(older::names(&target, &String::from_utf8_lossy(&read(&copy.source)?)));
+            }
+        }
+        let names = names.chain(banks).chain(named);
+        let names = names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect();
+        let brought = given.iter().map(|(_, _, target, _)| name_of(target).to_ascii_lowercase()).collect();
+        Ok(Self { named: Self::named(game, names, progress)?, brought })
     }
 
     /// The packed files with these names. Reading every index takes a moment, so what was looked up stays for this run,
     /// until the game changes.
-    fn named(game: &Path, names: HashSet<String>, progress: Progress) -> Result<Self> {
+    fn named(game: &Path, names: HashSet<String>, progress: Progress) -> Result<Named> {
         static KNOWN: Mutex<Option<(PathBuf, Option<SystemTime>, Named)>> = Mutex::new(None);
         let written = std::fs::metadata(game.join(packs::GROUPS)).and_then(|m| m.modified()).ok();
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -592,20 +638,39 @@ impl Places {
         let new: HashSet<String> = names.iter().filter(|n| !all.contains_key(*n)).cloned().collect();
         let mut found = packs::find(game, &new, progress)?;
         all.extend(new.into_iter().map(|name| (found.remove(&name).unwrap_or_default(), name)).map(|(f, n)| (n, f)));
-        Ok(Self(names.into_iter().filter_map(|n| all.get(&n).map(|f| (n.clone(), f.clone()))).collect()))
+        Ok(names.into_iter().filter_map(|n| all.get(&n).map(|f| (n.clone(), f.clone()))).collect())
     }
 
     /// Its packed files called `name`.
     pub fn named_so(&self, name: &str) -> &[Packed] {
-        self.0.get(name).map_or(&[], Vec::as_slice)
+        self.named.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the game or a mod has a file called `name`, which was looked up.
+    pub fn has(&self, name: &str) -> bool {
+        !self.named_so(name).is_empty() || self.brought.contains(name)
+    }
+
+    /// Whether neither has a file called `name`. (Not of one that wasn't looked up.)
+    pub fn is_gone(&self, name: &str) -> bool {
+        self.named.contains_key(name) && !self.has(name)
+    }
+
+    /// The mod's whole copy of the packed file `key`, brought up to this version of the game where it has to be
+    /// ([`older`]); `notes` get what the user should know about it.
+    pub fn whole(&self, key: &str, copy: &ModCopy, notes: &mut Vec<String>) -> Result<Vec<u8>> {
+        let bytes = read(&copy.source)?;
+        let Some((new, note)) = older::renewed(key, &bytes, self)? else { return Ok(bytes) };
+        notes.extend(note.map(|what| format!("{}: {}: {what}", copy.from, name_of(key))));
+        Ok(new)
     }
 
     /// The game's own file at `path`.
     pub fn own(&self, path: &str) -> Option<&Packed> {
         let path = path.to_ascii_lowercase();
         // (a table's files were looked up together, by another name)
-        let named = self.0.get(name_of(&path)).into_iter().flatten();
-        named.chain(self.0.values().flatten()).find(|p| p.path == path)
+        let named = self.named.get(name_of(&path)).into_iter().flatten();
+        named.chain(self.named.values().flatten()).find(|p| p.path == path)
     }
 
     /// Where the packs have the file a mod puts at `path` (there, when they don't), and what it does to it.
@@ -622,6 +687,11 @@ impl Places {
                 return (other, does);
             }
         }
+        let all = [name, &other_spelling(name)].map(|name| self.named_so(name)).into_iter().flatten();
+        let mut all = all.filter(|p| name_of(&p.path) == name || name.strip_prefix("cd_") == Some(name_of(&p.path)));
+        if let Some(now) = all.find(|p| is_same_place(&p.path, &low)) {
+            return (now.path.clone(), does);
+        }
         // (DMM's `name__tag.xml`: a merge into the game's `name.xml`)
         if let (Does::Replace, Some(other)) = (&does, untagged(name).map(|n| beside(&n))) {
             if self.own(&other).is_some() {
@@ -629,7 +699,7 @@ impl Places {
             }
         }
         let top = low.split_once('\\').map(|(top, _)| top);
-        let all = self.0.get(name).map_or(&[][..], Vec::as_slice);
+        let all = self.named.get(name).map_or(&[][..], Vec::as_slice);
         let mut fit = all.iter().filter(|p| top.is_none() || p.path.split('\\').next() == top);
         match (fit.next(), fit.next()) {
             (Some(only), None) => (only.path.clone(), does),
@@ -649,12 +719,25 @@ fn spellings(path: &str) -> [String; 3] {
 pub(crate) fn has_place(game: &Path, name: &str, beside: &[String]) -> Result<bool> {
     let names = beside.iter().map(String::as_str).chain([name]).flat_map(spellings).collect();
     let target = name.strip_suffix(".merge").or_else(|| name.strip_suffix(".patch")).unwrap_or(name);
-    Ok(Places::named(game, names, &|_, _| Ok(()))?.of(target, Does::Replace).0.contains('\\'))
+    Ok(Places { named: Places::named(game, names, &|_, _| Ok(()))?, ..Places::default() }
+        .of(target, Does::Replace)
+        .0
+        .contains('\\'))
 }
 
 /// `name` without its `cd_`, or with one.
 fn other_spelling(name: &str) -> String {
     name.strip_prefix("cd_").map_or_else(|| format!("cd_{name}"), str::to_owned)
+}
+
+/// Whether game 2.04 only named `now` and `before` otherwise: it dropped the `cd_` in front of the names of many folders and
+/// files, and put the sounds all languages share into `soundcommon`.
+pub(crate) fn is_same_place(now: &str, before: &str) -> bool {
+    let plain = |path: &str| -> Vec<String> {
+        let parts = path.split('\\').map(|part| part.strip_prefix("cd_").unwrap_or(part).to_owned());
+        parts.enumerate().map(|(n, part)| if n == 0 && part == "soundcommon" { "sound".into() } else { part }).collect()
+    };
+    plain(now) == plain(before)
 }
 
 /// `name.xml` for a `name__tag.xml`.
@@ -664,14 +747,15 @@ fn untagged(name: &str) -> Option<String> {
 }
 
 /// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
-/// is right as it is. `own`: the game's. `refused` is told which of the target's files can't be used at all.
+/// is right as it is. `refused` is told which of the target's files can't be used at all.
 pub(crate) fn content(
     key: &str,
     target: &Target,
-    own: Option<&Packed>,
+    places: &Places,
     notes: &mut Vec<String>,
     refused: &mut Vec<usize>,
 ) -> Result<Option<(Content, bool)>> {
+    let own = places.own(key);
     let changes = || target.files.iter().enumerate().filter(|(_, f)| !matches!(f.2, Does::Replace));
     let mut whole: Vec<&ModCopy> = Vec::new();
     for (copy, _, _) in target.files.iter().filter(|f| matches!(f.2, Does::Replace)) {
@@ -689,6 +773,9 @@ pub(crate) fn content(
         let Some(winner) = whole.last() else { return Ok(None) };
         let made = if extension(key) == "dds" && made_by_gimp(&winner.source)? {
             Some(without_gimp(read(&winner.source)?))
+        } else if older::is_known(key) {
+            let (own, now) = (read(&winner.source)?, places.whole(key, winner, notes)?);
+            packs_form(&now, true).or_else(|| (now != own).then_some(now))
         } else if is_text(key) {
             packs_form(&read(&winner.source)?, is_xml(key))
         } else {
@@ -698,9 +785,10 @@ pub(crate) fn content(
         return Ok(made.map(|content| (content, moved)));
     }
     let mut from_game = moved;
+    let mut told = Vec::new();
     let mut note = |from: &str, file: &str, what: &str| notes.push(format!("{from}: {}: {what}", name_of(file)));
     let mut bytes = if merged {
-        let copies = whole.iter().map(|c| read(&c.source)).collect::<Result<Vec<_>>>()?;
+        let copies = whole.iter().map(|c| places.whole(key, c, &mut told)).collect::<Result<Vec<_>>>()?;
         let winner = copies.last().cloned().unwrap_or_default();
         if copies.iter().all(|c| *c == winner) {
             winner
@@ -730,7 +818,7 @@ pub(crate) fn content(
             }
         }
     } else if let Some(winner) = whole.last() {
-        read(&winner.source)?
+        places.whole(key, winner, &mut told)?
     } else if let Some(own) = own {
         from_game = true;
         own.read()?
@@ -768,6 +856,13 @@ pub(crate) fn content(
     if whole.is_empty() && bytes == start {
         return Ok(None); // (nothing in it changed: the game's own)
     }
+    // (what the partial files made of it)
+    if let Some((new, what)) = if bytes == start { None } else { older::renewed(key, &bytes, places)? } {
+        let from = target.files.iter().rev().find(|f| !matches!(f.2, Does::Replace)).map_or("", |f| f.0.from);
+        told.extend(what.map(|what| format!("{from}: {}: {what}", name_of(key))));
+        bytes = new;
+    }
+    notes.append(&mut told);
     if is_text(key) {
         bytes = packs_form(&bytes, is_xml(key)).unwrap_or(bytes);
     }
@@ -1227,6 +1322,33 @@ mod tests {
         assert_eq!(making.notes.len(), 2, "{:?}", making.notes);
         assert!(making.notes[0].starts_with("Two: kliff.app_xml.patch: 1 of its 2 changes"), "{:?}", making.notes);
         assert_eq!(making.notes[1], "Two: gone.css.merge: the game has no such file, and no mod brings it");
+    }
+
+    #[test]
+    fn files_the_game_renamed_get_the_new_names_and_keep_the_old() {
+        let mut mods = Mods::new();
+        let group = [
+            ("character/model/m2_feet/m2_dog.pac", &b"dog"[..], 0),
+            ("character/model/m2_feet/m2_cat.pac", b"cat", 0),
+            ("soundcommon/windows/media/5.wem", b"wem", 0),
+        ];
+        crate::packs::tests::group(&mods.game().join("0000"), &group);
+        let dog = mods.file(0, r"character\model\cd_m2_feet\cd_m2_dog.pac", b"new dog");
+        let cat = mods.file(1, r"character\model\m2_feet\cd_m2_cat.pac", b"new cat");
+        let sound = mods.file(0, r"sound\windows\media\5.wem", b"new wem");
+        // (another animal's of that name)
+        let other = mods.file(0, r"character\model\cd_m3_feet\cd_m2_dog.pac", b"other");
+        let mut made: Vec<_> = mods.make().unwrap().made.into_iter().map(|m| (m.path, m.content)).collect();
+        made.sort_by(|a, b| a.0.cmp(&b.0));
+        let expected = [
+            (r"character\model\cd_m2_feet\cd_m2_dog.pac", &dog),
+            (r"character\model\m2_feet\cd_m2_cat.pac", &cat),
+            (r"character\model\m2_feet\m2_cat.pac", &cat),
+            (r"character\model\m2_feet\m2_dog.pac", &dog),
+            (r"soundcommon\windows\media\5.wem", &sound),
+        ];
+        assert!(!made.iter().any(|(_, content)| *content == Content::Same(other.clone())));
+        assert_eq!(made, expected.map(|(path, of)| (path.to_owned(), Content::Same(of.clone()))));
     }
 
     #[test]

@@ -73,14 +73,15 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## Textures, sound and looks
 
-| Form                                                                                  | State                                                                                                                                                     |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Textures of another size or format, new ones, the texture tables                      | Same for the mods at hand; Open: DMM's special cases (3.6.0, 4.8.2, 4.8.3) not compared one by one                                                        |
-| Voice mods: folders of a language, without their own sound bank (1.4.4, 1.4.7, 2.7.0) | Same, and more: `sounds.rs`. DMM fits the banks of the languages; Stroma also the shared ones, sounds with their beginning in a bank and those inside one |
-| One language's voices for all (1.4.7)                                                 | Same: DMM 5.6.5 doesn't copy them to the other languages any more, and neither does Stroma                                                                |
-| Head patches put on another mod's body (1.5.4.4)                                      | Open                                                                                                                                                      |
-| Looks made before game 2.04: new part names, eyebrows and eyelashes (4.6.0)           | Open                                                                                                                                                      |
-| Changed shader defines are stopped (2.4.0)                                            | Open                                                                                                                                                      |
+| Form                                                                                  | State                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Textures of another size or format, new ones, the texture tables                      | Same for the mods at hand; Open: DMM's special cases (3.6.0, 4.8.2, 4.8.3) not compared one by one                                                                                                                                    |
+| Voice mods: folders of a language, without their own sound bank (1.4.4, 1.4.7, 2.7.0) | Same, and more: `sounds.rs`. DMM fits the banks of the languages; Stroma also the shared ones, sounds with their beginning in a bank and those inside one                                                                             |
+| One language's voices for all (1.4.7)                                                 | Same: DMM 5.6.5 doesn't copy them to the other languages any more, and neither does Stroma                                                                                                                                            |
+| Head patches put on another mod's body (1.5.4.4)                                      | No source for the form: DMM's notes only name it, and no mod with one was found. What it is for works: a head mod and a body mod for one character come together, in either order                                                     |
+| Looks made before game 2.04: new part names, eyebrows and eyelashes (4.6.0)           | Same, and more: `older.rs`. The brows and lashes are those the game gives that head (DMM adds none to another head), a part the game no longer has is taken out (DMM leaves the whole look out), and so are settings files it gave up |
+| Files renamed by game 2.04 (4.5.0): models, prefabs, animals' folders, shared sounds  | Same: under the new name and the old one; textures a `.pac_xml` names are followed. A `.prefab` that names renamed files isn't used, and Stroma says so                                                                               |
+| Changed shader defines are stopped (2.4.0)                                            | On purpose: DMM uses the game's whole file instead, for changed or added defines and missing passes. Stroma keeps the mod's settings, and does so for all that ends the running game: defines gone, switches added or changed too     |
 
 ## Packs, variants and plugins
 
@@ -119,14 +120,13 @@ mod uses a form is no reason to stop.
 - Sound banks (`sounds.rs`; `testing/data/voice`: `banks.py` reads them, `v1.py` makes the probes, `vres.py` shows what changed). `dmm.py --setup` copies the sound archives too.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
+- Looks, models and render passes for an older game (`older.rs`). `testing/data/looks`: old and new versions of the same mods, probes `l1.py` to `l3.py`, `folders.py` (what 2.04 renamed, from
+  the October build's indexes). `testing/data/defines`: `g1.py`, `g2.py` make changed render files, `g1.sh` starts the real game with each.
+
 ### Remaining work
 
-1. Head patches, older looks, shader defines, and the rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
+1. The rest of the list. Format 3 for `.paac`, `.paatt`, `.pamhc` once there is a source for
    its field names; not from the probes `a1.py` and `a2.py`, which began with DMM's parser's documents.
-   - Shader defines, looked at in DMM 5.6.5 (`testing/data/defines/d1.py`): a file of `renderpass\` that has a `Define` with a name and value the game's
-     lacks, or that lacks one of its `Pipeline`s, isn't used at all, and DMM says why. Defines left out, their other attributes, and
-     `shaderdefines.xml` it lets through. For Stroma: keep the mod's other changes and take the game's defines; first see in the running
-     game what really fails.
 2. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Where the names in `tables/record.rs` come from (checked 2026-12-27)

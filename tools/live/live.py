@@ -42,6 +42,22 @@ class _PROCESS(ctypes.Structure):
     _fields_ = [('process', wt.HANDLE), ('thread', wt.HANDLE), ('pid', wt.DWORD), ('tid', wt.DWORD)]
 
 
+def _my_turn():
+    """Waits for another run to end: they share the desktop, the port and what they end afterwards. Held until this one ends
+    (the lock goes with its file)."""
+    lock, told = open(RUNS / 'turn.lock', 'a'), False
+    while True:
+        try:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            return lock
+        except OSError:
+            if not told:
+                print('another live run is going on: this one waits for it', flush=True)
+            told = True
+            time.sleep(1)
+
+
 def on_hidden_desktop(seconds: int) -> None:
     """Runs the calling script once more on a desktop of its own, which the user doesn't see, and ends here with its result.
     There, returns. Stopped after `seconds`; a program it started and left (`started`) is ended in every case."""
@@ -49,6 +65,7 @@ def on_hidden_desktop(seconds: int) -> None:
     if os.environ.get(HIDDEN):
         return
     RUNS.mkdir(parents=True, exist_ok=True)
+    turn = _my_turn()
     STARTED.unlink(missing_ok=True)
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     user32.CreateDesktopW.restype = wt.HANDLE
@@ -88,6 +105,7 @@ def on_hidden_desktop(seconds: int) -> None:
                 process.kill()
         except psutil.Error:
             pass
+    turn.close()
     sys.exit(code.value)
 
 

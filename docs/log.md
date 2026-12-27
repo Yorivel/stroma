@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, and voice and sound mods (entries below).
+- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, voice and sound mods, and mods made for an older version of the game (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
 - **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111).
   How to go on is at that file's end (Handoff).
@@ -20,6 +20,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, mods made for an older version of the game (#111)
+
+- Built `older.rs`: looks from before 2.04, textures named in `.pac_xml`, prefabs that name renamed files, and render passes. `Places` follows every renamed file, also where its folders were renamed, and `sound` to `soundcommon`; the old name is served too.
+- TESTED in the running game (hidden, 45 s, everything put back): it ends while loading with a `Define` changed, added or gone, and with a switch added or changed in more than its `Default`. It bears other defaults, changes in
+  `shaderdefines.xml`, passes added or gone and switches gone. A real graphics mod (Nexus 602) ends it; with only its settings taken over the game runs.
+- Looks: three face mods from before 2.04 come out with the names, brows and lashes, or for one head nobody in the game has those of the character, that their authors' own updates have. Compared with DMM 5.6.5. **Not seen in the running game**, nor are the followed models and sounds.
+- All 67 installed mods made with it: only one changes, two textures of a dragon that were missing.
+- `tools/live`: runs wait for each other now (two at once ended each other's programs), `game.py --files`, and `dmm.py` leaves no browser behind.
 
 ## 2026-12-27, where the names of table fields come from (#111)
 

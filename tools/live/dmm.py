@@ -15,6 +15,7 @@ Stroma's files, and the packs in `PACKS`; the DLC's the same),
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -23,6 +24,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import psutil
 
 import live
 from live import BACKUPS, HIDDEN, PORT, RUNS, TESTING, Page
@@ -146,8 +149,8 @@ def mount(name: str, mods: list[str]) -> str:
     process = subprocess.Popen([APP / 'DMM.exe'], cwd=APP, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     live.started(process.pid)
     try:
-        page, shown = None, ''
-        for _ in range(100):
+        page, shown, until = None, '', time.time() + 60
+        while time.time() < until and process.poll() is None:
             time.sleep(0.4)
             try:
                 page = page or Page(PORT)
@@ -178,8 +181,12 @@ def mount(name: str, mods: list[str]) -> str:
         (out / 'stuck.txt').write_text(shown, encoding='utf-8')
         return 'FAILED: it did not finish (stuck.png)'
     finally:
+        its = psutil.Process(process.pid).children(recursive=True) if process.poll() is None else []
         process.kill()
         process.wait(10)
+        for browser in its:  # (one left behind holds the webview's folder, and the next DMM shows nothing)
+            with contextlib.suppress(psutil.Error):
+                browser.kill()
         time.sleep(0.4)
         made = GAME / 'bin64' / 'dmm'
         if made.is_dir():
