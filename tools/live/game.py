@@ -66,6 +66,10 @@ KEYS = {'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'tab': 0x09, 'left': 0x25, 'u
 def act(process: psutil.Process, at: int, what: str) -> None:
     """Presses the key `what` in the program's window, or takes a picture of it."""
     for window in windows(process.pid, untitled=True):
+        if user32.IsHungAppWindow(window):  # (a picture of it would never come)
+            print(f'{at} s: the game does not answer')
+            process.kill()
+            return
         if what == 'picture':
             print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}.png'))
         else:
