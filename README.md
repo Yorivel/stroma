@@ -5,16 +5,14 @@
 **A mod manager for PC games that looks and works like VS Code.**<br>
 Your mods stay in their own folders and are layered over the game while it runs, so its own files are never replaced.
 
-[![Latest release](https://img.shields.io/github/v/release/Yorivel/stroma?label=release&color=007acc)](https://github.com/Yorivel/stroma/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Yorivel/stroma/ci.yml?branch=main&label=checks)](https://github.com/Yorivel/stroma/actions/workflows/ci.yml)
-[![Licence: MPL-2.0](https://img.shields.io/badge/licence-MPL--2.0-007acc)](LICENSE)
-![Windows 11](https://img.shields.io/badge/Windows-11-007acc)
-[![Donate with PayPal](https://img.shields.io/badge/donate-PayPal-ffc439?logo=paypal)](https://paypal.me/Strahlimeier)
+[![Download for Windows 11](assets/button-download.svg)](https://github.com/Yorivel/stroma/releases/latest) &nbsp;
+[![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
 
-[**Download**](https://github.com/Yorivel/stroma/releases/latest) &nbsp;·&nbsp;
 [Guide](guide/README.md) &nbsp;·&nbsp;
 [What's new](CHANGELOG.md) &nbsp;·&nbsp;
 [Report a bug or an idea](https://github.com/Yorivel/stroma/issues/new/choose)
+
+[![Checks](https://github.com/Yorivel/stroma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/ci.yml)
 
 </div>
 
@@ -102,7 +100,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 Stroma is free and open source. If it saves you some time and you'd like to give something back:
 
-[![Donate with PayPal](https://img.shields.io/badge/Donate_with_PayPal-ffc439?style=for-the-badge&logo=paypal&logoColor=003087)](https://paypal.me/Strahlimeier)
+[![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
 
 ## Licence
 
