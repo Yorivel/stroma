@@ -11,18 +11,24 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
 - The audit #77 and #79 are done, not released yet (entries below). **Before a release:** the run of #79 in the game once more, after the review's repairs.
 - #107 (several mods with whole copies of one table) is built as DMM does it, not released yet (entry below).
-- **Next:** the run of #79 in the game, with #107 in it, then the release. Then the conditions the game removed, once the user decides on the list.
+- **Next:** the run of #79 in the game, with #107 in it, then the release.
 - **To clean up after #107:** the test copy with DMM in `D:\DMMCompare` (its results are what Stroma's are compared with).
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
-- **Conditions the game removed (#98), waits for the user:** worked out from the game's table of 6 November against today's. Real mods use about 50 of the 2,747 that are gone. 970 of 976
-  simple conditions both versions have translate byte for byte (in the other 6 the game changed the content). Open: whether a short list of what those numbers meant may be in this repo.
+- **Conditions the game removed (#98):** built, not released yet (entry below).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
   if the scan isn't allowed, the download history is rethought (the user).
-- **#98 stays open** for what is still refused (see its comment).
-- **Waits for the user:** the issues with `needs-user` (#98, #44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
+- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, conditions the game removed (#98)
+
+- The user said yes to a short list of what the old numbers meant, in our own words (`plugins/crimson-desert/src/tables/gone.rs`). It has 14, not about 50: the earlier count had taken in
+  numbers from DMM's own data; of those none is used. These 14 are all that 203 mod files and mods at hand ask for.
+- A condition is made from one the player's game has of the same kind, with the other entry. TESTED on the game's files: all 190 conditions of these two kinds that today's game has come out
+  byte for byte, and the 14 entries exist under the names they had. The twelve mod files that were refused changes for this are complete now, and their tables read in the game's own reader.
+- Not tried in the running game.
 
 ## 2026-12-27, whole copies of tables come together (#107)
 
@@ -35,8 +41,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - TESTED on the real game files, without starting the game, against what DMM 5.6.5 made of the same mods: nine sets of item tables and texts in both orders. Every record both have is the same
   byte for byte, but for the set with the clash above; all texts are the same. Also tried: a refused new item that the mod's shop sells, and a table brought without its header.
 - The review found seven faults, all repaired, each with a test but the rule in the fallback: the mods had no common order over a table's files (its DLC part, patches, the user's rules), a
-  DLC's wording kept the first mod's, a shop put together from two mods wasn't counted again, a record a DLC copy adds over the game's was dropped, a refused low number was taken for
-  an amount elsewhere, and a rule for a file didn't count where the copies can't be put together. The sets above were compared again after it, with the same result.
+  DLC's wording kept the first mod's, a shop put together from two mods wasn't counted again, a record a DLC copy adds over the game's was dropped, amounts
+  elsewhere were taken for a refused low number, and a rule for a file didn't count where the copies can't be put together. The sets above were compared again after it, with the same result.
 - Not tried: such a table in the running game, a rule for one in the Conflicts view, and a real mod of this kind (none is installed; the sets were made for the test).
 
 ## 2026-12-27, script mods find their own folder (#79)

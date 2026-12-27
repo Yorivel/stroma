@@ -22,6 +22,7 @@
 pub mod buffs;
 pub mod copies;
 pub mod forms;
+mod gone;
 pub mod info;
 pub mod older;
 pub mod prefabs;
@@ -714,15 +715,22 @@ impl Conditions<'_, '_, '_> {
             Ok((opened.parts, reader.ok_or("how the game reads its conditions isn't known")?))
         });
         let (parts, reader) = open.as_ref().map_err(Clone::clone)?;
-        let record = parts.iter().rev().find_map(|part| part.record(key));
-        let record = record.ok_or_else(|| format!("the game has no condition {key} any more"))?;
-        let nodes = run::read(self.exe, &mut self.learned.borrow_mut(), *reader, record)?;
-        let place = record::parts(&nodes);
-        let bytes = &record[record::find("game_condition", &place, record)?.range()];
-        Ok(match bytes {
+        let asks = |record: &[u8]| {
+            let nodes = run::read(self.exe, &mut self.learned.borrow_mut(), *reader, record)?;
+            let place = record::parts(&nodes);
+            Ok::<_, String>(record[record::find("game_condition", &place, record)?.range()].to_vec())
+        };
+        let bytes = if let Some(record) = parts.iter().rev().find_map(|part| part.record(key)) {
+            asks(record)?
+        } else {
+            let records = parts.iter().flat_map(Table::each).map(|(.., record)| record);
+            gone::condition(key, records, |record| asks(record).ok())
+                .ok_or_else(|| format!("the game has no condition {key} any more"))?
+        };
+        Ok(match &bytes[..] {
             // (one that asks nothing, `CheckNone()`, is none there, as DMM has it)
             [0] | [1, 3, 2, 0, ..] => vec![0],
-            _ => [&[1], bytes].concat(),
+            bytes => [&[1], bytes].concat(),
         })
     }
 }
