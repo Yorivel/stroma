@@ -158,8 +158,39 @@ pub struct Prepared {
     /// The broken mods left out, what of the others the plugin couldn't use, and their files nothing can bring into the
     /// game, in words for the user.
     pub notes: Vec<String>,
+    /// What else there is to know about them ([`new_to_tell`]).
+    pub told: Vec<String>,
     /// What the game has to be started with for them, besides its usual arguments.
     pub arguments: Vec<&'static str>,
+    /// What the mods want in the game's settings: a launch puts it in ([`crate::mod_settings`]).
+    pub settings: Vec<stroma_game_api::Setting>,
+}
+
+/// What the user was told about a game's mods at a launch: each thing once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Told {
+    told: std::collections::BTreeSet<String>,
+}
+
+impl files::Document for Told {
+    const HEADER: &'static str =
+        "What Stroma told you about the mods when it started the game: it tells each once. Safe to delete (it tells it again).";
+    const NOTES: &'static [(&'static str, &'static str)] = &[("told", "The messages.")];
+}
+
+/// What of `told` ([`Prepared::told`]) the user wasn't told before; from now on they were.
+pub fn new_to_tell(setup: &GameSetup, told: &[String]) -> Vec<String> {
+    use files::Document;
+    let path = setup.generated_dir().join("Told.toml");
+    let mut before = Told::read_or_default(&path);
+    let new: Vec<String> = told.iter().filter(|one| before.told.insert((*one).clone())).cloned().collect();
+    if !new.is_empty() {
+        if let Err(e) = before.write(&path) {
+            log::warn!("what was told isn't kept, so it will be told again: {e}");
+        }
+    }
+    new
 }
 
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
@@ -193,7 +224,7 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, unused, notes, arguments, outside } = match plugin {
+    let Making { made, unready, unused, notes, told, arguments, outside, settings } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -276,7 +307,7 @@ pub fn prepare(
             unready.len()
         ));
     }
-    Ok(Prepared { index, notes: left, arguments })
+    Ok(Prepared { index, notes: left, told, arguments, settings })
 }
 
 /// The enabled mods of `order` that bring programs (ASI plugins, DLLs): the ones a game update breaks, as they are

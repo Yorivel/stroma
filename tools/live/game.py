@@ -204,6 +204,9 @@ def main() -> int:
         ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data))
     finally:
         if made:
+            shutil.rmtree(RUNS / 'Settings', ignore_errors=True)
+            if (settings := profiles / PROFILE / 'Settings').exists():
+                shutil.copytree(settings, RUNS / 'Settings')
             try:
                 stroma.ask('delete_profile', game=game['id'], profile=PROFILE, main=None)
             except Exception as error:  # noqa: BLE001 (no Recycle Bin, or Stroma is gone; it is this run's own)

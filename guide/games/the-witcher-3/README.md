@@ -30,9 +30,13 @@ This is about **The Witcher 3: Wild Hunt** from Steam, in its DirectX 12 version
 | Only a `content` folder          | A folder of its own in `Mods`         |
 | ASI plugins, DLLs and ReShade    | `bin\x64_dx12`, beside the game's exe |
 
-{% hint style="info" %}
-**Settings a mod asks you to paste** into `input.settings` or `user.settings`, like its default keys, are still yours to add. Many mods let you choose their keys in the game's menu instead.
-{% endhint %}
+## Keys and Menus
+
+Many mods have keys of their own, and ask you to paste lines into `input.settings` or `dx12user.settings`. Where a mod brings those lines as a file, Stroma adds them when you launch the game:
+
+- Only what you don't have yet is added, so keys you changed stay as you like them
+- Your file as it was stays beside it, as `input.settings.before-mods.bak`
+- Does a mod only show the lines on its page? Then add them yourself, or choose the keys in the game under **Settings**, **Key Bindings**
 
 {% content-ref url="scripts.md" %}
 [Scripts & Load Order](scripts.md)

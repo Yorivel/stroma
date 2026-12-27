@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.61.0 is released and installed** (`main`, tag v0.61.0). TESTED before: the published 0.60.0 updated to it on test data with nothing lost; Crimson Desert 75 s, hidden, with 927 files and 20 plugins. Afterwards the installed Stroma
   updated itself, and every game and profile shows what it did before (`tools/live/follow.py`). Nothing is left to put back.
 - **The Witcher 3 (#113) is in `main`, not released:** a real list of 141 mods from Mod Organizer 2 imports on test data (`testing/data/w3data`), and the game reaches its main menu with it, hidden. A copied save
-  loads, also with Stroma's own merges alone. Not tried yet: many other mods, snippets for `input.settings`. After those: review, release, then the user's list into the real library.
+  loads, also with Stroma's own merges alone. Not tried yet: many other mods. After that: review, release, then the user's list into the real library.
 - **Next:** those, then Hogwarts Legacy (#114), and live tests of
   Skyrim, Cyberpunk and The Witcher in between.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -32,6 +32,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - TESTED, hidden: the last save (a copy, cloud saves off in the test's own settings) loads with the whole list, and the mods' additions show in the inventory. The same with Script Merger's result switched off, so with Stroma's own merges
   alone: 12 scripts of 2 to 3 mods each, no contradiction. `game.py` got `--own-saves`, `--setting` and `--off`.
 - The game reads its keys past window messages: a test presses nothing in it. A small script in `--files` does it from inside (`testing/data/w3test`).
+- Built: lines that mods want in `input.settings` and `dx12user.settings` (`mod_settings.rs`). TESTED with two made for it: the running game keeps them when it writes the files anew. The list's own were there already.
+- What a launch tells is split: what couldn't be used (each time), and what is only good to know (once, `Told.toml`).
 - Conflicts in the window with the 141 mods: 0.24 s, 0.7 s where all is merged anew; a model's buffers no longer show beside it.
 - The game was updated after Script Merger's result was made: without carrying the scripts over, the list doesn't compile.
 

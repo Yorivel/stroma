@@ -34,6 +34,7 @@ mod library;
 mod locations;
 mod logging;
 mod maximize_button;
+mod mod_settings;
 mod net;
 mod nexus;
 mod notice;

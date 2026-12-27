@@ -12,6 +12,8 @@ pub enum Launch {
     Started {
         /// What of its mods couldn't be used (the log has them too).
         notes: Vec<String>,
+        /// What else there is to know about them, each told once.
+        told: Vec<String>,
         /// What isn't as Steam installed it in the game's folder.
         folder: Folder,
     },
@@ -171,6 +173,8 @@ fn start_of(plugin: &dyn stroma_game_api::GamePlugin) -> Start<'_> {
 struct Ready {
     /// What of them couldn't be used.
     notes: Vec<String>,
+    /// What else there is to know about them.
+    told: Vec<String>,
     /// Their loader, which starts the game in its exe's place.
     loader: Option<ModsLoader>,
     /// What the game is started with for them.
@@ -262,6 +266,7 @@ pub async fn launch_game(
                 Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
                 ready => ready?,
             };
+            let (notes, told) = add_settings(&setup, plugin, &profile_dir, &ready);
             // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
             // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
             if let Some(dll) = dll {
@@ -269,7 +274,6 @@ pub async fn launch_game(
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
-            log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
             let loader = match start_of(plugin) {
                 Start::Exe { through, .. } => crate::folder_dll::mods_loader(through, &ready.index),
                 Start::Store => None,
@@ -277,7 +281,7 @@ pub async fn launch_game(
             if let Some(loader) = &loader {
                 log::info!("{name}: started through {} ({})", loader.path, loader.source.display());
             }
-            Ok(Ok(Ready { notes: ready.notes, loader, arguments: ready.arguments, folder: checked }))
+            Ok(Ok(Ready { notes, told, loader, arguments: ready.arguments, folder: checked }))
         }
     })
     .await
@@ -287,7 +291,8 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let Ready { notes, loader, arguments: for_mods, folder: checked } = match answer(prepared.map_err(put_back))? {
+    let Ready { notes, told, loader, arguments: for_mods, folder: checked } = match answer(prepared.map_err(put_back))?
+    {
         Ok(ready) => ready,
         Err(instead) => return Ok(instead),
     };
@@ -299,7 +304,7 @@ pub async fn launch_game(
         }),
     };
     answer(started.map_err(put_back))?;
-    Ok(Launch::Started { notes, folder: checked })
+    Ok(Launch::Started { notes, told, folder: checked })
 }
 
 /// Puts what the mods bring into the game's folder for a session: a game the virtual file system doesn't serve.
@@ -355,6 +360,30 @@ pub(super) fn prepare_mods(
         log::warn!("{name}: {note}");
     }
     Ok(ready)
+}
+
+/// Puts the mods' keys and settings into the game's; with that, what of the mods couldn't be used, and what else is new to know
+/// about them.
+fn add_settings(
+    setup: &crate::library::GameSetup,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    profile: &std::path::Path,
+    ready: &crate::session::Prepared,
+) -> (Vec<String>, Vec<String>) {
+    let (mut notes, mut told) = (ready.notes.clone(), crate::session::new_to_tell(setup, &ready.told));
+    match crate::mod_settings::add(setup, plugin, profile, &ready.settings) {
+        Ok(added) => told.extend(added),
+        // (a player may keep the file from being written; the game starts all the same)
+        Err(e) => {
+            log::warn!("the mods' keys and settings weren't added: {e}");
+            notes.push(format!("The mods' keys and settings weren't added: {e}"));
+        }
+    }
+    for told in &told {
+        log::info!("{told}");
+    }
+    log::info!("{} file(s) served by the virtual file system", ready.index.files().count());
+    (notes, told)
 }
 
 /// Refused while `count` of the mods' files have no way into the game yet (`first` named).

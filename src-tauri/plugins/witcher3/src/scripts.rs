@@ -148,18 +148,26 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
         any = true;
         for old in old {
             let name = mod_of(script.copies[old.at].from);
-            let mut tell = |functions: Vec<String>, what: &str| {
-                if !functions.is_empty() {
-                    making.notes.push(format!(
-                        "{name}: {} was made for an earlier version of the game, and the game's update changed the same \
-                         lines ({}). {what}",
-                        script.name,
-                        functions.join(", ")
-                    ));
-                }
+            let text = |functions: &[String], what: &str| {
+                let functions = functions.join(", ");
+                format!(
+                    "{name}: {} was made for an earlier version of the game, and the game's update changed the same lines \
+                     ({functions}). {what}",
+                    script.name
+                )
             };
-            tell(old.both, "The mod's are used there.");
-            tell(old.without, "The game's are used there, as the mod's no longer work.");
+            if !old.both.is_empty() {
+                let merged = split(script.copies[old.at].path).is_some_and(|(folder, _)| order::is_merged(folder));
+                let what = if merged {
+                    "Its own are used there. Switched off, Stroma merges the mods' scripts anew."
+                } else {
+                    "The mod's are used there. An update of the mod would have both."
+                };
+                making.told.push(text(&old.both, what));
+            }
+            if !old.without.is_empty() {
+                making.notes.push(text(&old.without, "The game's are used there, as the mod's no longer work."));
+            }
         }
         making.made.push(Made {
             path: format!(r"Mods\{MERGED}\content\scripts\{}", script.name),

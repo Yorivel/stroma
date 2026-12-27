@@ -627,11 +627,30 @@ pub struct Making {
     pub unused: Vec<PathBuf>,
     /// What of the mods couldn't be used, in words for the user (`<mod>: <file>: <what>`): the game starts without it.
     pub notes: Vec<String>,
+    /// What else the user should know about them, though all is used: each is told once.
+    pub told: Vec<String>,
     /// What the game has to be started with to load them, besides its usual arguments ([`Start::Exe`]).
     pub arguments: Vec<&'static str>,
     /// Files in the user's own folders that the game gets otherwise for this run (its list of mods): each by a path as
     /// [`ProfileFolders`] has them, with what is in it. The user's own files stay as they are.
     pub outside: Vec<(&'static str, Vec<u8>)>,
+    /// Lines the mods want in the game's settings files: put in at a launch, where they aren't yet.
+    pub settings: Vec<Setting>,
+}
+
+/// A line a mod wants in one of the game's settings files, which have sections (`[Name]`) of such lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Setting {
+    /// The file, by its path in [`ProfileFolders::settings`].
+    pub file: &'static str,
+    /// The section, without its brackets.
+    pub section: String,
+    /// The line.
+    pub line: String,
+    /// The part of it that says what it is for: a line of the section that has this already is the user's, and stays.
+    pub known_by: String,
+    /// The mod's name.
+    pub from: String,
 }
 
 /// What is in a made file.

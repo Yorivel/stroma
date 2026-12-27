@@ -18,6 +18,7 @@ pub mod menus;
 pub mod merge;
 pub mod order;
 pub mod scripts;
+pub mod settings;
 pub mod versions;
 
 /// The game's file.
@@ -47,6 +48,7 @@ fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Resu
     let merged = scripts::make(game, files, &folders, into.parent().unwrap_or(into), &mut making)?;
     progress(0.8, "Adding the mods' keys")?;
     menus::make(game, files, &mut making)?;
+    making.settings = settings::wanted(files);
     if !folders.is_empty() {
         making.outside.push((order::LIST, order::list(&folders, merged)));
     }
@@ -85,6 +87,19 @@ fn place(root: &Path) -> Result<()> {
             merge_into(&dir, &root.join(into).join(&name))?;
         } else if lower == "content" && is_inside_of_a_mod(&dir)? {
             merge_into(&dir, &root.join("Mods").join(name_for(&dir)?).join("content"))?;
+        }
+    }
+    // (settings to paste, beside the mod's folder: into it, so they come along)
+    let mods = root.join("Mods");
+    if let Some(first) = if mods.is_dir() { subfolders(&mods)?.into_iter().next() } else { None } {
+        for entry in std::fs::read_dir(root).map_err(io("read", root))?.flatten() {
+            let (path, name) = (entry.path(), entry.file_name());
+            if path.is_file() && settings::target(&name.to_string_lossy()).is_some() {
+                let to = mods.join(&first).join(&name);
+                if !to.exists() {
+                    std::fs::rename(&path, &to).map_err(io("move", &path))?;
+                }
+            }
         }
     }
     Ok(())
@@ -151,6 +166,10 @@ mod tests {
         assert_eq!(
             laid_out(&[r"Mods\modA\content\a.ws", r"root\bin\x64_dx12\a.dll"]),
             [r"Mods\modA\content\a.ws", r"bin\x64_dx12\a.dll"]
+        );
+        assert_eq!(
+            laid_out(&["add_to_input.settings", r"modA\content\a.ws", "readme.txt"]),
+            [r"Mods\modA\add_to_input.settings", r"Mods\modA\content\a.ws", "readme.txt"]
         );
         let unnamed = laid_out(&[r"content\scripts\local\a.ws"]);
         assert!(unnamed[0].starts_with(r"Mods\modUnnamed_"), "{unnamed:?}");

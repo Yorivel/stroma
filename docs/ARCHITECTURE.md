@@ -100,7 +100,8 @@ game's own (`merge.rs`, `scripts.rs`) into a folder that comes first, the mods' 
 (`menus.rs`), and bundles are compared by their tables (`bundles.rs`). A script made for an earlier version of the game is carried
 to the installed one first (`versions.rs`: line hashes of the versions Stroma saw, in `Generated\Known Scripts\`, and of one it comes
 with). A merged function that doesn't hold together, one that lost a variable for example, is taken whole from one mod (`functions.rs`). `scripts::unfit`
-finds annotations for classes that are nowhere (`Own::unfit`).
+finds annotations for classes that are nowhere (`Own::unfit`). Lines that mods want in the game's settings (`settings.rs`, `Making::settings`) are put there by the core at a launch
+(`mod_settings.rs`): each once, only where the file has nothing for it, with a copy of the file kept.
 
 A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.
 Steam is closed, the one value in its `localconfig.vdf` changed (`vdf::set` keeps every other byte), and Steam started again.

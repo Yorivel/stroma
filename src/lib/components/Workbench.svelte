@@ -2684,7 +2684,7 @@
     if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null, said };
     const answer = await call<
-      | { kind: 'started'; notes: string[]; folder: { new: string[]; unchecked: boolean } }
+      | { kind: 'started'; notes: string[]; told: string[]; folder: { new: string[]; unchecked: boolean } }
       | { kind: 'cancelled' }
       | { kind: 'updated'; update: VersionUpdate; unfit: Misfits | null }
       | { kind: 'unfit'; unfit: Misfits }
@@ -2719,6 +2719,15 @@
         answer.notes.length === 1
           ? `Not all of ${game.name}'s mods could be used. ${answer.notes[0]}`
           : `${answer.notes.length} things of ${game.name}'s mods couldn't be used. The game starts without them.`,
+        '',
+        { label: 'Show Output', run: () => void openView('output') },
+      );
+    if (answer.told.length)
+      notify(
+        'info',
+        answer.told.length === 1
+          ? answer.told[0]
+          : `There are ${answer.told.length} new things to know about ${game.name}'s mods. They are all used.`,
         '',
         { label: 'Show Output', run: () => void openView('output') },
       );
