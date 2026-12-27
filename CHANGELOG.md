@@ -17,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Crimson Desert mods that keep their name, version and author in a `modinfo` block, or in a file with comments, show them after an install (#111)
 - A Crimson Desert mod whose changes are in a file called `mod.json`, `manifest.json` or `modinfo.json` keeps them when it is installed (#111). Before, the file was taken for its description and removed
 - Crimson Desert mods whose JSON files lack a comma, or have line breaks in a text, work (#111)
+- Crimson Desert mods without a description file show the version, author and description from their own changes, where nothing else says them (#111)
 - Older Crimson Desert mods that list each byte patch with its file work (#111)
 - Of a Crimson Desert mod's patches that replace each other, only the first is used, as its author means it (#111). Before, all of them were
 - A Crimson Desert mod's file that its author always wants used isn't offered as one of several to choose from any more (#111)

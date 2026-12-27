@@ -658,6 +658,8 @@ pub struct Prepared {
     pub author: Option<String>,
     /// What it does.
     pub description: Option<String>,
+    /// Its version, author and description are less sure than what is known otherwise (its page's, say).
+    pub unsure: bool,
     /// Whether it needs a DLC of the game ([`GamePlugin::has_dlc`]).
     pub needs_dlc: bool,
     /// What it says about other mods.

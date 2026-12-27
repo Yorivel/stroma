@@ -3,12 +3,13 @@
 Tests with a real window, a real update or a real game. They run on a hidden desktop: nothing shows on the screen, the mouse
 and keyboard stay the user's, and a game is muted. Programs a run started are ended with it, also when it is cut short.
 
-| Tool        | What it does                                                                                             |
-| ----------- | -------------------------------------------------------------------------------------------------------- |
-| `update.py` | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost  |
-| `game.py`   | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back          |
-| `dmm.py`    | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with        |
-| `live.py`   | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders |
+| Tool           | What it does                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `update.py`    | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost  |
+| `game.py`      | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back          |
+| `dmm.py`       | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with        |
+| `relations.py` | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod            |
+| `live.py`      | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders |
 
 ```
 python tools/live/update.py 0.59.1 0.60.0

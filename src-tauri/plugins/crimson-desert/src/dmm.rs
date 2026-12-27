@@ -148,7 +148,8 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     Ok(metadata)
 }
 
-/// Adds what the files with a mod's changes say about other mods to what its metadata does. It only needs a mod that each of
+/// Adds what the files with a mod's changes say about other mods to what its metadata does; without metadata, also the version,
+/// author and description they agree on (its title is often that of one option, or of the tool that made it). It only needs a mod that each of
 /// its files needs, itself aside: one of several options may be for those who have another mod.
 fn relate(root: &Path, of: &mut Prepared) {
     let parts = of.parts.iter().flat_map(|parts| &parts.list).map(|part| root.join(&part.folder));
@@ -158,10 +159,19 @@ fn relate(root: &Path, of: &mut Prepared) {
             let path = entry.path();
             if path.extension().is_some_and(|end| end.eq_ignore_ascii_case("json")) {
                 let json = std::fs::read(path).ok().and_then(|bytes| partial::read_json(&bytes));
-                each.extend(json.filter(|json| partial::changed(json).is_some()).map(|json| partial::relations(&json)));
+                each.extend(json.filter(|json| partial::changed(json).is_some()).map(|json| facts(&json)));
             }
         }
     }
+    if of.title.is_none() && of.version.is_none() && of.author.is_none() && of.description.is_none() {
+        let agreed = |fact: fn(&Prepared) -> &Option<String>| {
+            let first = fact(each.first()?).clone();
+            first.filter(|_| each.iter().all(|one| fact(one) == fact(&each[0])))
+        };
+        (of.version, of.author) = (agreed(|one| &one.version), agreed(|one| &one.author));
+        (of.description, of.unsure) = (agreed(|one| &one.description), true);
+    }
+    let each: Vec<Relations> = each.into_iter().map(|one| one.relations).collect();
     let add = |to: &mut Vec<String>, more: &[String]| {
         for one in more {
             if !to.iter().any(|known| known.eq_ignore_ascii_case(one)) {
@@ -452,7 +462,11 @@ fn take_metadata(root: &Path) -> Result<Prepared> {
 /// A metadata file's facts (JSON as DMM reads it: [`partial::read_json`]; `title`, else `name`), at its top or in a `modinfo`
 /// block.
 fn parse(bytes: &[u8]) -> Option<Prepared> {
-    let value = partial::read_json(bytes)?;
+    partial::read_json(bytes).map(|json| facts(&json))
+}
+
+/// [`parse`], of what was read already.
+fn facts(value: &serde_json::Value) -> Prepared {
     let text_of = |key: &str| {
         [&value[key], &value["modinfo"][key]].into_iter().find_map(|v| match v {
             serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
@@ -460,15 +474,16 @@ fn parse(bytes: &[u8]) -> Option<Prepared> {
             _ => None,
         })
     };
-    Some(Prepared {
+    Prepared {
         title: text_of("title").or_else(|| text_of("name")),
         version: text_of("version"),
         author: text_of("author"),
         description: text_of("description"),
-        needs_dlc: partial::needs_dlc(&value),
-        relations: partial::relations(&value),
+        unsure: false,
+        needs_dlc: partial::needs_dlc(value),
+        relations: partial::relations(value),
         parts: None,
-    })
+    }
 }
 
 /// Moves the contents of every wrapper folder at `root` up into `root`, until none is left (`files\0012\` takes two
@@ -642,6 +657,7 @@ mod tests {
                 version: Some("2.4".into()),
                 author: None,
                 description: Some("Body".into()),
+                unsure: false,
                 needs_dlc: false,
                 relations: Relations { titles: vec!["DamiElf".into()], ..Relations::default() },
                 parts: None,
@@ -673,6 +689,24 @@ mod tests {
         let meta = prepare(dir.path()).unwrap();
         assert_eq!((meta.title.as_deref(), meta.needs_dlc), (Some("Pack"), false));
         assert_eq!(meta.parts.unwrap().list.iter().map(|p| p.needs_dlc).collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn the_files_with_the_changes_say_the_version_when_nothing_else_does() {
+        let of = |files: &[(&str, &str)]| {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), files);
+            let made = prepare(dir.path()).unwrap();
+            (made.title, made.version, made.author, made.unsure)
+        };
+        let some = |text: &str| Some(text.to_owned());
+        let one = r#"{"modinfo": {"title": "Fast", "version": "1.2", "author": "A"}, "patches": []}"#;
+        let two = r#"{"title": "Slow", "version": "1.2", "author": "B", "patches": []}"#;
+        assert_eq!(of(&[("Fast.json", one)]), (None, some("1.2"), some("A"), true));
+        assert_eq!(of(&[("Fast.json", one), ("Slow.json", two)]), (None, some("1.2"), None, true), "they agree on one");
+        let about = r#"{"title": "Speeds", "author": "C"}"#;
+        assert_eq!(of(&[("Fast.json", one), ("modinfo.json", about)]), (some("Speeds"), None, some("C"), false));
+        assert_eq!(of(&[("Fast.json", one), ("notes.json", about)]), (None, some("1.2"), some("A"), true));
     }
 
     #[test]

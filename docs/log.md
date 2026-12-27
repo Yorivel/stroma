@@ -34,6 +34,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   don't work together, and the mod's menu has Switch On, Switch Off, Move Below, Move Above and Ignore Requirements.
 - Stroma never changes the order by itself after the install: what the list shows is what the game gets.
 - Mods installed before have to be installed again for it, as `Mod.toml` gets it at the install.
+- TESTED in the window with mouse and keyboard (`tools/live/relations.py`, 16 checks): the marks, the menu's fixes, undo, Ignore, the place of a new mod.
 
 ## 2026-12-27, changes to the interface's pages (#111)
 

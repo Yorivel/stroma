@@ -224,8 +224,10 @@ impl Staged {
         self.info = self.known.clone();
         // (the Nexus file's version first: authors often leave an old one in their own files)
         self.info.version = self.info.version.take().or(meta.version);
-        self.info.author = meta.author.or(self.info.author.take());
-        self.info.description = meta.description.or(self.info.description.take());
+        let first =
+            |own: Option<String>, known: Option<String>| if meta.unsure { known.or(own) } else { own.or(known) };
+        self.info.author = first(meta.author, self.info.author.take());
+        self.info.description = first(meta.description, self.info.description.take());
         self.info.needs_dlc = meta.needs_dlc;
         self.info.relations = meta.relations;
         self.info.set_parts(meta.parts);
