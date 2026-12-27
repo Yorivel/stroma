@@ -23,7 +23,7 @@ from pathlib import Path
 
 import psutil
 
-from live import (BACKUPS, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, picture, press,
+from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, picture, press,
                   running, user32, windows)
 
 PROFILE = 'Claude Test'
@@ -133,7 +133,7 @@ def main() -> int:
     shutil.copytree(USER_DATA / 'User', backup / 'User')
     if args.saves:
         shutil.copytree(args.saves, backup / 'Saves')
-    stroma, made, ran = Live(args.stroma), False, False
+    stroma, made, ran = Live(args.stroma, **{HIDDEN: '1'}), False, False  # (Stroma starts the game itself)
     profiles = output = None
     try:
         game = next(game for game in stroma.ask('games') if game['name'] == args.game)
