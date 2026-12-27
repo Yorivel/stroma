@@ -97,7 +97,10 @@ reads. What it makes is kept in `Generated\REDmod\` by what it was made from, an
 the user's rules (`order.rs`) and is given to the game for the run as its `mods.settings` (`Making::outside`: a file in the user's
 folders that the game gets otherwise; the user's own stays as it is). Scripts that several mods change are merged against the
 game's own (`merge.rs`, `scripts.rs`) into a folder that comes first, the mods' keys go into the game's own lists of them
-(`menus.rs`), and bundles are compared by their tables (`bundles.rs`).
+(`menus.rs`), and bundles are compared by their tables (`bundles.rs`). A script made for an earlier version of the game is carried
+to the installed one first (`versions.rs`: line hashes of the versions Stroma saw, in `Generated\Known Scripts\`, and of one it comes
+with). A merged function that doesn't hold together, one that lost a variable for example, is taken whole from one mod (`functions.rs`). `scripts::unfit`
+finds annotations for classes that are nowhere (`Own::unfit`).
 
 A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.
 Steam is closed, the one value in its `localconfig.vdf` changed (`vdf::set` keeps every other byte), and Steam started again.

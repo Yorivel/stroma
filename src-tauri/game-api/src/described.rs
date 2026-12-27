@@ -320,6 +320,8 @@ pub struct Own {
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::clashes`].
     pub clashes: Option<Clashing>,
+    /// [`GamePlugin::unfit`], beside a script extender's.
+    pub unfit: Option<Judging>,
     /// [`GamePlugin::packed`], in place of `[packed]`.
     pub packed: Option<Contests>,
     /// [`GamePlugin::mod_order`].
@@ -328,6 +330,9 @@ pub struct Own {
 
 /// Where mods' files contradict each other, looked for by code.
 pub type Clashing = fn(&Path, &[ModFile], &Path) -> Clashes;
+
+/// What of the mods doesn't work with the installed version, looked for by code.
+pub type Judging = fn(&Path, &str, &[ModFile]) -> Vec<Unfit>;
 
 /// The packed files several mods have, looked for by code.
 pub type Contests = fn(&Path, &[ModFile]) -> Vec<Contest>;
@@ -996,14 +1001,15 @@ impl GamePlugin for Described {
     }
 
     fn judges_versions(&self) -> bool {
-        self.script_extender.is_some()
+        self.script_extender.is_some() || self.own.unfit.is_some()
     }
 
     fn unfit(&self, game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
-        match &self.script_extender {
-            Some((ScriptExtender::Skse64, plugins)) => crate::skse::unfit(game, version, files, plugins),
-            None => Vec::new(),
+        let mut unfit = self.own.unfit.map_or_default(|unfit| unfit(game, version, files));
+        if let Some((ScriptExtender::Skse64, plugins)) = &self.script_extender {
+            unfit.extend(crate::skse::unfit(game, version, files, plugins));
         }
+        unfit
     }
 
     fn needs(&self) -> Option<&Needs> {

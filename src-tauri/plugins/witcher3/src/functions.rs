@@ -1,6 +1,6 @@
 //! A script's functions, as far as putting scripts together needs them: where each is, and whether it still holds together.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
 /// A function: the class (or state) it is in, and its name.
@@ -84,6 +84,27 @@ fn class(code: &str) -> Option<String> {
     let name = words.next().filter(|_| ["class", "state", "struct"].contains(&kind))?;
     let of = words.next().filter(|word| *word == "in").and_then(|_| words.next());
     Some(of.map_or_else(|| name.to_owned(), |of| format!("{name} in {of}")))
+}
+
+/// The classes, states and structs that `text` has, as annotations name them (a state: `CPlayerStateSwimming`).
+pub fn classes(text: &str) -> HashSet<String> {
+    let mut code = Code::default();
+    let named = text.lines().filter_map(|line| class(&code.of(line)));
+    named
+        .map(|name| name.split_once(" in ").map_or_else(|| name.clone(), |(state, of)| format!("{of}State{state}")))
+        .collect()
+}
+
+/// The classes that `text` adds to or changes by annotations (`@wrapMethod(CR4Player)`).
+pub fn annotated(text: &str) -> BTreeSet<String> {
+    let mut code = Code::default();
+    let class = |line: &str| {
+        let code = code.of(line);
+        let (what, of) = code.trim_start().strip_prefix('@')?.split_once('(')?;
+        let known = ["wrapMethod", "replaceMethod", "addMethod", "addField"].contains(&what.trim());
+        Some(of.split_once(')')?.0.trim().to_owned()).filter(|class| known && !class.is_empty())
+    };
+    text.lines().filter_map(class).collect()
 }
 
 /// The script's functions, in order.
@@ -224,6 +245,13 @@ mod tests {
         assert_eq!(depth(SCRIPT), 0);
         assert_eq!(called("if( a.B( c ) ) { D (1); } // E()"), ["B".to_owned(), "D".to_owned()].into());
         assert_eq!(declared(&code_of(SCRIPT).0[1].1), ["a", "b", "c", "d", "e", "f"]);
+    }
+
+    #[test]
+    fn annotations_name_classes_and_states() {
+        assert_eq!(classes(SCRIPT), ["CThing".to_owned(), "CThingStateTwo".to_owned()].into());
+        let text = "@wrapMethod( CThing ) function One()\n// @addField( CNo )\n @addField(CThingStateTwo)\n@other(X)\n@replaceMethod function Own()\n";
+        assert_eq!(annotated(text), ["CThing".to_owned(), "CThingStateTwo".to_owned()].into());
     }
 
     #[test]

@@ -41,4 +41,6 @@ else on the PC.
 - `game.py --at 38=e --at 95=picture --at 97=level` presses keys in the game, pictures its window (`runs/pictures`) and measures how loud it is.
 - `game.py --files <folder>` lays a folder of the game's files, by their paths in its packs, over the mods for that run.
 - `game.py` refuses to start while Stroma or the same game runs (another game may be played meanwhile), never touches the user's profiles, and says so if one changed.
+- `game.py --data <folder>` uses Stroma's user data there instead of the real setup, for a library in `testing/`.
+- What the game and its mods wrote (Game Output) is in `runs/output` after a run, mods' logs among it.
 - Test data names only libraries in `testing/`: a test on test data must never find a real library.

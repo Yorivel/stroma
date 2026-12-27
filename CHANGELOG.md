@@ -5,6 +5,19 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The Witcher 3: Wild Hunt** starts with mods (#113). Stroma puts mods' folders where they belong, tells the game their order from your list, and gives each profile its own saves and settings if you want
+- The Witcher 3's scripts are merged by Stroma itself before the game starts, without Script Merger (#113). Where two mods change the same lines, the lower one wins, and the Conflicts view shows the place. A result Script Merger made before stays in use
+- Script mods made before The Witcher 3's last update get what it changed (#113), so most work without an update of their own. Stroma says where a mod and the update changed the same lines
+- The keys and menu entries of several The Witcher 3 mods are put into the game's lists together (#113)
+- The mod list and the launch say which The Witcher 3 mods change something in the scripts that the game no longer has (#113). The game switches those off without a reason
+- An import from Mod Organizer 2 brings a profile's own settings along, and the order The Witcher 3 had its mods in where it differs from the list (#113)
+
+### Fixed
+
+- A mod's DLL that lies in the game's folder too, as the same file, isn't told as not loaded any more
+
 ## [0.61.0] - 2026-12-27
 
 ### Added

@@ -6,10 +6,11 @@
 //! What Script Merger made (`mod0000_MergedFiles`) stays in use where a mod in the list has it.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Settled};
+use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Settled, Unfit};
 
 use crate::functions;
 use crate::merge::{merge, text_of, Merged};
@@ -169,6 +170,52 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
     Ok(any)
 }
 
+/// The classes of the game's `scripts`; None: one can't be read. Kept, as the mod list asks after each change.
+fn classes_of(scripts: &[(String, PathBuf)]) -> Option<Arc<HashSet<String>>> {
+    static KEPT: Mutex<Option<(u64, Arc<HashSet<String>>)>> = Mutex::new(None);
+    let stamp = versions::stamp(scripts);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, classes)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
+        return Some(classes.clone());
+    }
+    let mut classes = HashSet::new();
+    for (_, path) in scripts {
+        classes.extend(functions::classes(&read(path).ok()?));
+    }
+    let classes = Arc::new(classes);
+    *kept = Some((stamp, classes.clone()));
+    Some(classes)
+}
+
+/// The mods' scripts that change a class by annotations which is nowhere, neither in the game nor in a mod ([`GamePlugin::unfit`]):
+/// the game switches such a mod's scripts off at its start, and says no more than its name.
+///
+/// [`GamePlugin::unfit`]: stroma_game_api::GamePlugin::unfit
+pub fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
+    let scripts = files.iter().filter(|file| file.path.to_ascii_lowercase().ends_with(".ws"));
+    let copies = scripts.filter_map(|file| Some((file.path, file.copies.last()?)));
+    let texts: Vec<_> = copies.filter_map(|(path, copy)| Some((path, copy.order, read(&copy.source).ok()?))).collect();
+    let mut wanted: Vec<_> =
+        texts.iter().map(|(path, order, text)| (*path, *order, functions::annotated(text))).collect();
+    wanted.retain(|(.., classes)| !classes.is_empty());
+    let Some(own) = versions::scripts(&game.join(OWN)).ok().filter(|own| !wanted.is_empty() && !own.is_empty()) else {
+        return Vec::new();
+    };
+    let Some(own) = classes_of(&own) else { return Vec::new() }; // (what can't be read may have it)
+    let theirs: HashSet<String> = texts.iter().flat_map(|(.., text)| functions::classes(text)).collect();
+    let lost = |(path, order, classes): (&str, usize, BTreeSet<String>)| {
+        let lost: Vec<String> =
+            classes.into_iter().filter(|class| !own.contains(class) && !theirs.contains(class)).collect();
+        let why = format!(
+            "changes {}, which the game doesn't have, so the game won't use the mod's scripts",
+            lost.join(", ")
+        );
+        let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
+        (!lost.is_empty()).then_some(Unfit { order: Some(order), file, why, needed: String::new() })
+    };
+    wanted.into_iter().filter_map(lost).collect()
+}
+
 /// Where the mods' scripts contradict each other. `kept` as [`make`] gets it.
 pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = Clashes::default();
@@ -220,7 +267,56 @@ pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
 
 #[cfg(test)]
 mod tests {
+    use stroma_game_api::ModCopy;
+
     use super::*;
+
+    #[test]
+    fn a_script_for_a_class_that_is_nowhere_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        write(&format!(r"{OWN}\game\a.ws"), "class CThere\n{\n}\n");
+        let own = write("own.ws", "class COfAMod\n{\n}\n@addField( CThere )\nvar a : int;\n");
+        let lost = write("lost.ws", "@addField( COfAMod ) var a : int;\n@wrapMethod( CGone ) function B() { }\n");
+        let file = |path, source, order| ModFile { path, copies: vec![ModCopy { order, from: "", source, over: &[] }] };
+        let paths = [r"Mods\modA\content\scripts\local\own.ws", r"Mods\modB\content\scripts\local\lost.ws"];
+        let files = [file(paths[0], own, 0), file(paths[1], lost, 1)];
+        let found = unfit(dir.path(), "", &files);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].order, found[0].file.as_str()), (Some(1), "lost.ws"));
+        assert!(found[0].why.starts_with("changes CGone, which"));
+        // (a game whose scripts aren't there tells nothing)
+        assert_eq!(unfit(&dir.path().join("none"), "", &files), []);
+    }
+
+    /// What [`unfit`] says of the same mods.
+    #[test]
+    #[ignore = "needs the game and a folder of mods"]
+    fn real_unfit() {
+        let folder = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+        let (game, mods) = (folder("STROMA_W3_GAME"), folder("STROMA_W3_MODS"));
+        let (mut folders, mut found) = (vec![mods.clone()], Vec::new());
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let within = path.strip_prefix(&mods).unwrap().to_string_lossy().into_owned();
+                    found.push((within, path));
+                }
+            }
+        }
+        let copy = |from, source: &PathBuf| vec![ModCopy { source: source.clone(), from, order: 0, over: &[] }];
+        let files: Vec<_> = found.iter().map(|(path, source)| ModFile { path, copies: copy(path, source) }).collect();
+        let start = std::time::Instant::now();
+        println!("{:#?} in {:?}", unfit(&game, "", &files), start.elapsed());
+    }
 
     /// Every pair of the mods in the folder `STROMA_W3_MODS` (each mod a folder) against the game in `STROMA_W3_GAME`.
     #[test]

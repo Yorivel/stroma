@@ -168,6 +168,16 @@ pub(crate) fn scripts(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
     Ok(found)
 }
 
+/// What `scripts` are known by, their files' sizes and dates: an update writes them anew.
+pub fn stamp(scripts: &[(String, std::path::PathBuf)]) -> u64 {
+    let each = scripts.iter().map(|(name, path)| {
+        let facts = std::fs::metadata(path).ok();
+        let changed = facts.as_ref().and_then(|facts| facts.modified().ok()?.duration_since(UNIX_EPOCH).ok());
+        format!("{name} {} {}", facts.map_or(0, |facts| facts.len()), changed.map_or(0, |time| time.as_secs()))
+    });
+    hash(&each.collect::<Vec<_>>().join("\n"))
+}
+
 /// Keeps the installed version's scripts (in `dir`) in `kept`, unless it is there: for the mods made from them, once the game
 /// is updated.
 ///
@@ -178,17 +188,8 @@ pub fn remember(dir: &Path, kept: &Path) -> Result<()> {
         return Ok(());
     }
     let scripts = scripts(dir)?;
-    // (known by its files' sizes and dates: an update writes them anew)
-    let stamp: Vec<String> = scripts
-        .iter()
-        .map(|(name, path)| {
-            let facts = std::fs::metadata(path).ok();
-            let changed = facts.as_ref().and_then(|facts| facts.modified().ok()?.duration_since(UNIX_EPOCH).ok());
-            format!("{name} {} {}", facts.map_or(0, |facts| facts.len()), changed.map_or(0, |time| time.as_secs()))
-        })
-        .collect();
     let folder = kept.join(FOLDER);
-    let file = folder.join(format!("{:016x}.bin", hash(&stamp.join("\n"))));
+    let file = folder.join(format!("{:016x}.bin", stamp(&scripts)));
     if file.is_file() {
         return Ok(());
     }

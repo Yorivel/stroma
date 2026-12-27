@@ -33,6 +33,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         place: Some(place),
         shares: Some(menus::is_merged),
         clashes: Some(scripts::clashes),
+        unfit: Some(scripts::unfit),
         packed: Some(|_, files| bundles::contests(files)),
         order: Some(ModOrder { list: order::LIST, place: order::place }),
     }))

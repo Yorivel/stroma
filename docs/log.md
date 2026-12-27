@@ -3,11 +3,13 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-27, late night)
+## Where things stand (2026-12-28, night)
 
 - **0.61.0 is released and installed** (`main`, tag v0.61.0). TESTED before: the published 0.60.0 updated to it on test data with nothing lost; Crimson Desert 75 s, hidden, with 927 files and 20 plugins. Afterwards the installed Stroma
   updated itself, and every game and profile shows what it did before (`tools/live/follow.py`). Nothing is left to put back.
-- **Next:** The Witcher 3 (#113), being built: scripts merged by Stroma itself at a start, without another program and without a window of its own; what contradicts goes to the Conflicts view. Then Hogwarts Legacy (#114), and live tests of
+- **The Witcher 3 (#113) is in `main`, not released:** a real list of 141 mods from Mod Organizer 2 imports on test data (`testing/data/w3data`), and the game reaches its main menu with it, hidden. Not tried yet: a loaded save, the
+  mods' keys and menus in the game, the Conflicts view with it, snippets for `input.settings`. After those: review, release, then the user's list into the real library.
+- **Next:** those, then Hogwarts Legacy (#114), and live tests of
   Skyrim, Cyberpunk and The Witcher in between.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
@@ -19,6 +21,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, The Witcher 3 (#113)
+
+- Built: the crate `witcher3` (what goes where, load order, merged scripts, keys and menus, bundles, old scripts carried to the installed version); the import brings the game's own mod order and a profile's settings.
+- TESTED: 82 merges of the real mods' scripts, 68 without a contradiction, all with even braces. Import: 141 mods in 62 s, nothing to fix; the order of the 109 folders is the one the game had.
+- TESTED in the running game, hidden, 100 s, with the whole list: main menu, version 5.02; profiles, saves and settings unchanged after it.
+- Learned: the game takes a mod whose scripts don't compile out of its list by itself and tries again; it names the mod, not the reason. The December update removed `W3ThrallBoulderProjectile`, and one mod changes it by annotations. Stroma
+  finds that now, and of the 141 only that one.
+- The game was updated after Script Merger's result was made: without carrying the scripts over, the list doesn't compile.
 
 ## 2026-12-27, the review before the release
 

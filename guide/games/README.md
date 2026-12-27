@@ -13,6 +13,7 @@ The rest of this guide is the same for every game. What is special about yours i
 | [Crimson Desert](crimson-desert/README.md) | Mods made for DMM, and several mods changing the same file |
 | [Cyberpunk 2077](cyberpunk-2077/README.md) | Frameworks that other mods build on, and archives          |
 | [The Witcher](the-witcher/README.md)       | Loose files that find their place by themselves            |
+| [The Witcher 3](the-witcher-3/README.md)   | Scripts that several mods change, merged by Stroma         |
 | [Skyrim Special Edition](skyrim/README.md) | SKSE, plugins with an order of their own, and many tools   |
 
 {% hint style="info" %}
