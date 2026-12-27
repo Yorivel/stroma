@@ -37,6 +37,28 @@ pub fn stand_in(source: &Path, path: &Path) -> Result<()> {
     fs::hard_link(source, path).or_else(|_| fs::copy(source, path).map(|_| ())).map_err(io("copy", source))
 }
 
+/// Makes `path` a copy of `source`, free to be written to. One there already with its size and time stays: one written to
+/// since, or cut short, has another time.
+pub fn copy_of(source: &Path, path: &Path) -> Result<()> {
+    let stamp = |path: &Path| fs::metadata(path).and_then(|m| Ok((m.len(), m.modified()?)));
+    if stamp(path).is_ok_and(|there| stamp(source).is_ok_and(|s| s == there)) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(io("create", dir))?;
+    }
+    missing_ok(fs::remove_file(path)).map_err(io("replace", path))?;
+    // (Windows gives the copy its source's time, and read-only with it)
+    fs::copy(source, path).map_err(io("copy", source))?;
+    let mut permissions = fs::metadata(path).map_err(io("read", path))?.permissions();
+    if permissions.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)] // (Windows: the attribute alone)
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions).map_err(io("change", path))?;
+    }
+    Ok(())
+}
+
 /// Writes a file so that it is either fully the old or fully the new content, never half written: the content goes
 /// to a temporary file next to it (flushed to the disk), which then replaces the file in one step. The temporary file
 /// is removed if anything fails.
@@ -636,6 +658,22 @@ pub fn same_name(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_copy_is_made_again_once_it_was_written_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, copy) = (dir.path().join("mod.bin"), dir.path().join("made\\mod.bin"));
+        let read = |path: &Path| fs::read_to_string(path).unwrap();
+        fs::write(&source, "one").unwrap();
+        let mut permissions = fs::metadata(&source).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&source, permissions).unwrap();
+        copy_of(&source, &copy).unwrap();
+        fs::write(&copy, "two").expect("free to be written to");
+        assert_eq!(read(&source), "one");
+        copy_of(&source, &copy).unwrap();
+        assert_eq!(read(&copy), "one");
+    }
+
     use super::*;
 
     #[test]

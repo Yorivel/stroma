@@ -176,6 +176,13 @@ impl Index {
         self.dirs.get(&name::key(path))?.source.as_deref()
     }
 
+    /// The game gets the real file `source` at `path`, which a mod provides, in place of the one it has there.
+    pub fn point(&mut self, path: &str, source: PathBuf) {
+        if let Some(file) = self.files.get_mut(&name::key(path)) {
+            file.source = source;
+        }
+    }
+
     /// Every path a mod provides, in NTFS's order.
     pub fn files(&self) -> impl Iterator<Item = &Provided> {
         self.files.values()

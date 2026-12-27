@@ -221,11 +221,12 @@ unsafe extern "system" fn find(map: *mut c_void, key: Key, pack: *mut *const Tex
         // SAFETY: this detour runs, so its hook is in; `Find` is the function's signature; the game's arguments.
         return unsafe { original::<Find>(&FIND)(map, key, pack, out) };
     };
+    let size = file.size();
     // SAFETY: what the game passes its own function: a string of its own to set (the empty one, which isn't
     // counted, so nothing is let go) and a record to fill.
     unsafe {
         pack.write(&raw const file.text);
-        out.write(Record { offset: 0, stored: file.size, size: file.size, flags: 0, hash: 0 });
+        out.write(Record { offset: 0, stored: size, size, flags: 0, hash: 0 });
     }
     if !file.told.swap(true, Ordering::Relaxed) {
         if let Some(mut log) = state.log.as_ref() {
@@ -306,7 +307,7 @@ unsafe extern "system" fn size<const I: usize>(map: *mut c_void, key: Key, out: 
     };
     // SAFETY: the game's own to write.
     if let Some(out) = unsafe { out.as_mut() } {
-        *out = u64::from(file.size);
+        *out = u64::from(file.size());
     }
     true
 }

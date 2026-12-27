@@ -427,8 +427,10 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         running::watch(app.handle(), data.clone());
         let data = data.clone();
         std::thread::spawn(move || {
-            let installs: Vec<_> = games::steam::installed_apps().into_iter().map(|app| app.folder).collect();
-            folder_dll::clear_old(&data, &installs);
+            // (not while a drive with games isn't connected: one of theirs may name an old DLL)
+            if let Some(installs) = games::steam::all_installs() {
+                folder_dll::clear_old(&data, &installs);
+            }
         });
     }
     app.manage(commands::AppState::new(user_data));

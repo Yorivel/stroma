@@ -19,6 +19,10 @@ pub enum Place {
 /// The game's list of its packs.
 pub const PACK_LIST: &str = r"meta\0.papgt";
 
+/// Where the folders are that script mods find through DMM's list (`by_group.rs`), among the made files: what is in them may
+/// change while the game runs.
+pub const MOD_FOLDERS: &str = r"bin64\dmm\mods";
+
 /// Where the file at `path` belongs.
 pub fn of(path: &str) -> Place {
     let is = |name: &str, of: &[&str]| of.iter().any(|n| name.eq_ignore_ascii_case(n));

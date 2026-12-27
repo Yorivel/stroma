@@ -188,6 +188,8 @@ pub fn prepare(
             Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
             Content::Bytes(bytes) => files::write_atomic(&path, bytes)?,
             Content::Same(source) => files::stand_in(source, &path)?,
+            Content::Copy(source) => files::copy_of(source, &path)?,
+            Content::Made(other) => files::stand_in(&dir.join(other), &path)?,
         }
         keep.insert(name_key(&file.path));
     }
@@ -203,11 +205,17 @@ pub fn prepare(
     }
     if !made.is_empty() {
         log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
-        let over = Layer { name: "Generated".into(), dir, target: String::new(), skip: Vec::new() };
+        let over = Layer { name: "Generated".into(), dir: dir.clone(), target: String::new(), skip: Vec::new() };
         layers.push(over);
     }
     if !made.is_empty() || !unready.is_empty() {
         index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
+    }
+    // (that file itself, not the one standing in for it: a copy on a drive without hard links)
+    for file in &made {
+        if let Content::Made(other) = &file.content {
+            index.point(&file.path, dir.join(other));
+        }
     }
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
@@ -694,7 +702,11 @@ mod tests {
                 content: Content::Same(file.copies[0].source.clone()),
                 from: Vec::new(),
             };
-            Ok(Making { made: vec![made, moved], ..Making::default() })
+            // (a script mod's: a copy it writes into, which is what the game gets)
+            let of = |path: &str, content| stroma_game_api::Made { path: path.into(), content, from: Vec::new() };
+            let own = of("own\\x.txt", Content::Copy(file.copies[0].source.clone()));
+            let given = of("data\\given.txt", Content::Made(own.path.clone()));
+            Ok(Making { made: vec![made, moved, own, given], ..Making::default() })
         }
     }
 
@@ -725,6 +737,10 @@ mod tests {
         assert_eq!(index.file("data\\x.txt").unwrap().source, made);
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
         assert_eq!(std::fs::read_to_string(made.with_file_name("moved.txt")).unwrap(), "a");
+        let own = setup.generated_dir().join("Launch Files\\own\\x.txt");
+        assert_eq!(index.file("data\\given.txt").unwrap().source, own, "the very file the script writes into");
+        std::fs::write(&own, "the script's").unwrap();
+        assert_eq!(std::fs::read_to_string(setup.mods_dir().join("A\\data\\x.txt")).unwrap(), "a", "the mod's stays");
         let written = setup.generated_dir().join(name);
         assert_eq!(std::fs::read(&written).unwrap(), index.to_bytes());
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);

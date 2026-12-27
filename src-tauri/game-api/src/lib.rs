@@ -600,6 +600,11 @@ pub enum Content {
     Bytes(Vec<u8>),
     /// The same as this mod's file: it goes to another game path than it has in the mod.
     Same(PathBuf),
+    /// A copy of this mod's file: what a program writes into it doesn't reach the mod.
+    Copy(PathBuf),
+    /// The made file at this other game path (made before this one): the game gets that very file, with what a program
+    /// writes into it.
+    Made(String),
 }
 
 /// A file a plugin made for the game.

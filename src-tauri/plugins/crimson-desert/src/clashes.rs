@@ -117,8 +117,9 @@ fn made(key: &str, target: &Target, own: Option<&Packed>) -> Result<Option<(Vec<
     let winner = || target.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
     let bytes = match make::content(key, target, own, &mut Vec::new(), &mut refused)? {
         Some((Content::Bytes(bytes), _)) => bytes,
-        Some((Content::Same(source), _)) => make::read(&source)?,
-        None => match (winner(), own) {
+        Some((Content::Same(source) | Content::Copy(source), _)) => make::read(&source)?,
+        // (`make::content` makes none of these)
+        Some((Content::Made(_), _)) | None => match (winner(), own) {
             (Some(winner), _) => make::read(&winner.0.source)?,
             (None, Some(own)) => own.read()?,
             (None, None) => return Ok(None),

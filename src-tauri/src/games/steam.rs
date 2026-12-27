@@ -74,23 +74,34 @@ pub fn overlay() -> Option<PathBuf> {
 
 /// The library folders Steam lists (its own folder among them), those that exist.
 pub fn library_folders(steam: &Path) -> Vec<PathBuf> {
-    let list = steam.join("steamapps").join("libraryfolders.vdf");
-    let mut folders = Vec::new();
-    match std::fs::read_to_string(&list).ok().as_deref().and_then(vdf::parse) {
-        Some(root) => {
-            for (_, library) in root.get("libraryfolders").map_or_default(vdf::Value::pairs) {
-                if let Some(path) = library.str("path") {
-                    folders.push(PathBuf::from(path));
-                }
-            }
-        }
-        None => log::warn!("steam: libraryfolders.vdf missing or unreadable; using Steam's own folder only"),
-    }
+    let mut folders = listed_folders(steam).unwrap_or_else(|| {
+        log::warn!("steam: libraryfolders.vdf missing or unreadable; using Steam's own folder only");
+        vec![steam.to_path_buf()]
+    });
+    folders.retain(|f| f.is_dir());
+    folders
+}
+
+/// The library folders Steam lists, its own among them, there or not; None when its list can't be read.
+fn listed_folders(steam: &Path) -> Option<Vec<PathBuf>> {
+    let list = std::fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")).ok()?;
+    let root = vdf::parse(&list)?;
+    let libraries = root.get("libraryfolders").map_or_default(vdf::Value::pairs);
+    let mut folders: Vec<PathBuf> =
+        libraries.iter().filter_map(|(_, library)| library.str("path").map(PathBuf::from)).collect();
     if !folders.iter().any(|f| same_folder(f, steam)) {
         folders.insert(0, steam.to_path_buf());
     }
-    folders.retain(|f| f.is_dir());
-    folders
+    Some(folders)
+}
+
+/// The folders of all installed games; None when some can't be known now: without Steam or its list, or with a library on
+/// a drive that isn't connected.
+pub fn all_installs() -> Option<Vec<PathBuf>> {
+    let folders = listed_folders(&steam_folder()?)?;
+    let connected = |folder: &PathBuf| folder.ancestors().last().is_some_and(Path::exists);
+    let games = || folders.iter().flat_map(|folder| apps_in(folder)).map(|app| app.folder).collect();
+    folders.iter().all(connected).then(games)
 }
 
 /// The games installed in one library folder, from their manifests (in no particular order).

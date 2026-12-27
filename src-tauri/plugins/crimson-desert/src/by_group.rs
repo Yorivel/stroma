@@ -3,39 +3,36 @@
 //! write there while the game runs. Stroma keeps a mod's files without that number, so such a mod gets a folder as DMM has
 //! it among the made files ([`FOLDERS`]):
 //!
-//! - its packed files under the group's number, as copies. What the game is given is the same file as the copy (a link), so
-//!   what the script writes into it is what the game reads next, and the mod's own file stays as it is;
-//! - the folders it brings beside its plugin (`bin64\LR_pool`), at the folder's top as in its archive, as links.
+//! - its packed files under the group's number, as copies (or as Stroma made them for the game). The game is given these
+//!   very files, so what the script writes into one is what the game reads next;
+//! - the folders it brings beside its plugin (`bin64\LR_pool`), at the folder's top as in its archive, as copies too: what a
+//!   script writes never reaches the mod's own files.
 //!
 //! Loading Screen Character Idle (Nexus 4819) is one: it puts another scene into its loading scene every few seconds.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use stroma_game_api::{is_under, Content, Made, ModCopy, ModFile, Result};
 
 use crate::make::{read, Does, Target};
+use crate::place::MOD_FOLDERS as FOLDERS;
 
-/// Where those mods' folders are, among the made files.
-const FOLDERS: &str = r"bin64\dmm\mods";
 /// Where a mod's plugins are.
-const PLUGINS: &str = r"bin64\";
+const PLUGINS: &str = "bin64";
 
 /// Gives each such mod its folder (into `made`, written in this order). The packed files that are in one: their paths in
 /// the packs, lower case, and in the folder.
 ///
 /// # Errors
-/// A mod's file can't be read.
+/// A mod's plugin can't be read.
 pub(crate) fn folders(
     files: &[ModFile],
     targets: &BTreeMap<String, Target>,
     made: &mut Vec<Made>,
 ) -> Result<BTreeMap<String, String>> {
     let mut listed = BTreeMap::new();
-    // (a file made of several mods', or changed for the game, is no longer the mod's own)
-    let already: BTreeSet<String> = made.iter().map(|m| m.path.to_ascii_lowercase()).collect();
     let mut packed: BTreeMap<&str, Vec<(&String, &Target, &ModCopy)>> = BTreeMap::new();
-    for (key, target) in targets.iter().filter(|(key, _)| !already.contains(*key)) {
+    for (key, target) in targets {
         if let Some((copy, ..)) = target.files.iter().rev().find(|f| matches!(f.2, Does::Replace)) {
             packed.entry(mod_of(copy.from)).or_default().push((key, target, copy));
         }
@@ -47,41 +44,39 @@ pub(crate) fn folders(
         for (_, copy) in its().filter(|(path, _)| path.to_ascii_lowercase().ends_with(".asi")) {
             looked_for.extend(groups_in(&read(&copy.source)?));
         }
-        let group_of =
-            |key: &str| looked_for.iter().find(|(_, folder)| key.starts_with(folder)).map(|(group, _)| group);
+        // (the closest of the folders it names)
+        let group_of = |key: &str| {
+            let around = looked_for.iter().filter(|(_, folder)| key.starts_with(folder));
+            around.max_by_key(|(_, folder)| folder.len()).map(|(group, _)| group)
+        };
         let folder = format!(r"{FOLDERS}\{name}");
         let before = listed.len();
         for (key, target, copy) in own {
             let Some(group) = group_of(key) else { continue };
             let path = format!(r"{folder}\{group}\{}", target.path);
-            made.push(Made { path: path.clone(), content: Content::Bytes(read(&copy.source)?), from: Vec::new() });
+            // (as it was made for the game, where it was)
+            let was = made.iter().position(|m| m.path.eq_ignore_ascii_case(key)).map(|at| made.remove(at));
+            let (content, from) = match was.map(|m| (m.content, m.from)) {
+                Some((Content::Same(source), from)) => (Content::Copy(source), from),
+                Some(as_made) => as_made,
+                None => (Content::Copy(copy.source.clone()), Vec::new()),
+            };
+            made.push(Made { path: path.clone(), content, from });
+            made.push(Made { path: target.path.clone(), content: Content::Made(path.clone()), from: Vec::new() });
             listed.insert(key.clone(), path);
         }
         if listed.len() == before {
             continue;
         }
-        for (path, copy) in its().filter(|(path, _)| is_under(path, PLUGINS.trim_end_matches('\\'))) {
-            let inner = &path[PLUGINS.len()..];
+        for (path, copy) in its().filter(|(path, _)| is_under(path, PLUGINS)) {
+            let inner = &path[PLUGINS.len() + 1..];
             if inner.contains('\\') {
-                let content = Content::Same(copy.source.clone());
+                let content = Content::Copy(copy.source.clone());
                 made.push(Made { path: format!(r"{folder}\{inner}"), content, from: Vec::new() });
             }
         }
     }
     Ok(listed)
-}
-
-/// The game gets the files in those folders (`listed`, with the made files in `into`) in place of the mods' own.
-pub(crate) fn serve(
-    listed: &BTreeMap<String, String>,
-    targets: &BTreeMap<String, Target>,
-    into: &Path,
-    made: &mut Vec<Made>,
-) {
-    made.extend(listed.iter().filter_map(|(key, path)| {
-        let content = Content::Same(into.join(path));
-        Some(Made { path: targets.get(key)?.path.clone(), content, from: Vec::new() })
-    }));
 }
 
 /// The mod a file is from: without its part (`Mod > Part`).

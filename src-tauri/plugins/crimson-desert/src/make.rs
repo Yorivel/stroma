@@ -132,7 +132,6 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     texture_tables(game, files, &textures, &mut making.made)?;
     if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
         let listed = by_group::folders(files, &targets, &mut making.made)?;
-        by_group::serve(&listed, &targets, into, &mut making.made);
         making.made.push(dmm_list(&targets, &making.made, &listed, into));
     }
     Ok(making)
@@ -229,7 +228,9 @@ fn change_tables(
             let winner = || targets.get(&file.path)?.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
             match content {
                 Some(Content::Bytes(bytes)) => Ok(bytes.clone()),
-                Some(Content::Same(source)) => read(source),
+                Some(Content::Same(source) | Content::Copy(source)) => read(source),
+                // (`by_group.rs` comes after the tables)
+                Some(Content::Made(_)) => file.read(),
                 None => winner().map_or_else(|| file.read(), |f| read(&f.0.source)),
             }
         };
@@ -834,7 +835,7 @@ mod tests {
     fn bytes(made: &Made) -> &[u8] {
         match &made.content {
             Content::Bytes(bytes) => bytes,
-            Content::Same(_) => panic!("{} is another file", made.path),
+            _ => panic!("{} is another file", made.path),
         }
     }
 
@@ -974,12 +975,20 @@ mod tests {
         let paths: Vec<&str> = making.made.iter().map(|m| m.path.as_str()).collect();
         let own = r"bin64\dmm\mods\One\0014\sequencer\fx\Loading.paseq";
         let pooled = r"bin64\dmm\mods\One\LR_pool\00_loading.paseq";
-        assert_eq!(paths, [own, pooled, r"sequencer\fx\Loading.paseq", DMM_LIST]);
-        assert_eq!(bytes(&making.made[0]), b"one", "a copy: the script writes into it");
-        assert_eq!(making.made[1].content, Content::Same(pool));
-        assert_eq!(making.made[2].content, Content::Same(Path::new(r"C:\Made").join(own)), "what the game gets");
+        assert_eq!(paths, [own, r"sequencer\fx\Loading.paseq", pooled, DMM_LIST]);
+        assert_eq!(making.made[0].content, Content::Copy(scene), "the script writes into it");
+        assert_eq!(making.made[1].content, Content::Made(own.into()), "what the game gets");
+        assert_eq!(making.made[2].content, Content::Copy(pool));
         let list = lines(&making);
         assert!(list.contains(&format!("file\tsequencer/fx/loading.paseq\tC:\\Made\\{own}\n")), "{list}");
+        // (one Stroma makes for the game goes in as made, under the number of the closest folder the plugin names)
+        mods.file(0, r"ui\scenes\x.css", b"a {}\n");
+        std::fs::write(mods.tmp.path().join(r"mod0\bin64\Idle.asi"), b"\\0012\\ui\\\0\\0014\\ui\\scenes\\\0").unwrap();
+        let making = mods.make().unwrap();
+        let own = r"bin64\dmm\mods\One\0014\ui\scenes\x.css";
+        assert_eq!(making.made.iter().filter(|m| m.path.ends_with("x.css")).count(), 2);
+        assert_eq!(bytes(making.made.iter().find(|m| m.path == own).unwrap()), b"\xEF\xBB\xBFa {}\r\n");
+        std::fs::write(mods.tmp.path().join(r"mod0\bin64\Idle.asi"), br"\0014\sequencer\fx\").unwrap();
         // (another mod's scene wins: it stays that one's)
         let other = mods.file(1, r"sequencer\fx\loading.paseq", b"three");
         let list = lines(&mods.make().unwrap());

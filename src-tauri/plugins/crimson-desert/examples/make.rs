@@ -64,7 +64,8 @@ fn main() {
                 println!("made   {} ({} bytes)", made.path, bytes.len());
                 std::fs::write(&path, bytes).expect("(written)");
             }
-            Content::Same(source) => println!("placed {} <- {}", made.path, source.display()),
+            Content::Same(source) | Content::Copy(source) => println!("placed {} <- {}", made.path, source.display()),
+            Content::Made(other) => println!("placed {} <- {other}", made.path),
         }
     }
     making.unready.iter().for_each(|path| println!("UNREADY {path}"));
