@@ -868,7 +868,12 @@ fn a_current_folder_also_in_game_output_still_has_the_games_files() {
             "relread:mod.ini",
             "relread:run.log",
             "relread:none.txt",
+            "relerror:none.txt",
+            "relerror:deep\\none.txt",
+            "relerror:nowhere\\none.txt",
             "rellist:*",
+            "child:write:System\\other.txt",
+            "relread:other.txt",
             "relwrite:new.txt",
             "relwrite:game.ini",
             "cd:bare",
@@ -885,6 +890,11 @@ fn a_current_folder_also_in_game_output_still_has_the_games_files() {
         assert_eq!(read("mod.ini"), "from the mod");
         assert_eq!(read("run.log"), "earlier");
         assert_eq!(read("none.txt"), "(none)");
+        assert_eq!(read("other.txt"), "written!", "(another program made it, after this one had started)");
+        let error = |path: &str| seen[&("relerror".into(), path.into())].clone();
+        assert_eq!(error("none.txt"), "2", "(no such file)");
+        assert_eq!(error("deep\\none.txt"), "2", "(the game has the folder)");
+        assert_eq!(error("nowhere\\none.txt"), "3", "(no such folder)");
         assert_eq!(read("y.txt"), "vanilla", "(its folder in Game Output is empty)");
         assert_eq!(seen[&("rellist".into(), "*".into())], "./|../|y.txt:7");
         assert_eq!(seen[&("find".into(), "bare\\*".into())], "./|../|y.txt:7");
@@ -895,6 +905,31 @@ fn a_current_folder_also_in_game_output_still_has_the_games_files() {
             let made = std::fs::read_to_string(root.join("Game Output\\System").join(name)).expect("(made)");
             assert_eq!(made, "written!", "{name} is in Game Output");
         }
+    }
+}
+
+/// Game Output can't be written (a full or read-only drive; here a file is in its place): the write fails, and isn't
+/// done in the game's folder instead.
+#[test]
+fn a_write_game_output_cant_take_never_reaches_the_games_file() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        files(&game, &[("data\\own.txt", "vanilla")]);
+        std::fs::write(root.join("Game Output"), "in the way").expect("(written)");
+        let index_path = root.join("Index.bin");
+        std::fs::write(&index_path, Index::compile(&game, &[]).expect("(it compiles)").to_bytes()).expect("(written)");
+        let paths =
+            ["write:data\\own.txt", "write:data\\new.txt", "cd:data", "relwrite:own.txt", "stdwrite:data\\own.txt"];
+
+        let seen = probe_as(&exe, None, &game, &game, &paths, Some(&index_path));
+        for (way, path) in paths.iter().filter_map(|p| p.split_once(':')).filter(|(way, _)| *way != "cd") {
+            assert_eq!(seen[&(way.into(), path.into())], "failed", "{way}:{path}");
+        }
+        let own = std::fs::read_to_string(game.join("data\\own.txt")).expect("(there)");
+        assert_eq!(own, "vanilla", "the game's file is untouched");
+        assert!(!game.join("data\\new.txt").exists(), "nothing is written into the game");
     }
 }
 

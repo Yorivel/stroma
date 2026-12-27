@@ -487,16 +487,45 @@ unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Optio
 /// The game's own `inside`, asked for relative to a folder that was opened elsewhere (one in `Game Output\`, or a
 /// mod's): only the game's folder has it, so it is named in full. A program's current folder is such a handle, and
 /// every relative name is opened against it.
+///
+/// Only what the game's folder has (or a folder of it that would hold it: the answer is then "no such file", not "no
+/// such folder"). Anything else stays with the handle: a file another process wrote to `Game Output\` since this one
+/// started, a file's stream, a file asked for by its number.
 fn from_game(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
-    if !names::is_named(attributes.root_directory as usize) {
+    let root = attributes.root_directory as usize;
+    if !names::is_named(root) || listing::real_info(&in_output(state, inside)?).is_some() {
         return None;
     }
-    redirected(attributes, listing::in_game(state, inside), None)
+    let target = listing::in_game(state, inside);
+    let in_its_folder = || {
+        let parent = stroma_vfs::name::split(inside).0;
+        listing::path_of(root).is_some_and(|folder| !stroma_vfs::name::compare(&folder, parent).is_eq())
+            && listing::real_info(&listing::in_game(state, parent)).is_some_and(|info| info.is_dir())
+    };
+    if listing::real_info(&target).is_none() && !in_its_folder() {
+        return None;
+    }
+    redirected(attributes, target, None)
 }
 
 /// The attributes to pass on: the redirected ones, or the caller's.
 fn chosen(redirected: Option<&Redirected>, attributes: *const ObjectAttributes) -> *const ObjectAttributes {
     redirected.map_or(attributes, |r| &raw const r.attributes)
+}
+
+/// `handle` is a new one: what is remembered of an earlier handle with its number is forgotten (one can be closed past
+/// `NtClose`: `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE`).
+///
+/// # Safety
+/// `handle` points at the handle the open wrote, when `status` says it succeeded.
+unsafe fn is_new(status: NTSTATUS, handle: *mut c_void) {
+    if status.is_ok() {
+        // SAFETY: the caller's promise.
+        let handle = unsafe { handle.cast::<usize>().read() };
+        listing::forget(handle);
+        names::forget(handle);
+        let _ = deletes::take(handle);
+    }
 }
 
 /// After an open: logs a mod's file opened; remembers the handle when it is a folder a mod adds to, for its listing.
@@ -561,7 +590,10 @@ unsafe extern "system" fn nt_create_file(
     let mut disposition = disposition;
     // SAFETY: as above.
     let made = match (STATE.get(), inside.as_deref(), unsafe { attributes.as_ref() }) {
-        (Some(state), Some(path), Some(caller)) => make(state, path, caller, disposition),
+        (Some(state), Some(path), Some(caller)) => match make(state, path, caller, disposition) {
+            Ok(made) => made,
+            Err(status) => return status,
+        },
         _ => None,
     };
     let making = made.is_some();
@@ -597,6 +629,8 @@ unsafe extern "system" fn nt_create_file(
             }
         }
     }
+    // SAFETY: `handle` is the caller's pointer the open writes its handle to.
+    unsafe { is_new(result, handle) };
     // SAFETY: `handle` is the caller's pointer the open writes its handle to (both read it only after a success).
     unsafe { plan.track(result, handle) };
     // SAFETY: as above.
@@ -702,19 +736,23 @@ fn copy_on_write(inside: Option<&str>, access: u32, share: u32, options: u32, di
     Some(cow::Cow::new(path.to_owned(), real, in_output(state, path)?, access, share, options))
 }
 
+/// The disposition and attributes to make something in `Game Output\` with, when an open does.
+type Made = Option<(u32, Box<Redirected>)>;
+
 /// When an open with `disposition` makes `path` (new, or a file replaced whole: [`output::plan`]): the disposition and
-/// attributes to make it in `Game Output\` with, its folder made there first. None: the usual lookup.
-fn make(state: &State, path: &str, caller: &ObjectAttributes, disposition: u32) -> Option<(u32, Box<Redirected>)> {
-    if path.is_empty() || state.output.is_none() {
-        return None;
-    }
-    let output::Plan::Make(into) = output::plan(disposition, exists(state, path)) else { return None };
+/// attributes to make it in `Game Output\` with, its folder made there first. None: the usual lookup. An error when it
+/// can't be made there: the open fails, and never makes or empties the file in the game's folder instead.
+fn make(state: &State, path: &str, caller: &ObjectAttributes, disposition: u32) -> Result<Made, NTSTATUS> {
+    let Some(target) = in_output(state, path).filter(|_| !path.is_empty()) else { return Ok(None) };
+    let output::Plan::Make(into) = output::plan(disposition, exists(state, path)) else { return Ok(None) };
     let parent = stroma_vfs::name::split(path).0;
     if exists(state, parent) != Some(true) {
-        return None; // (the real call fails as it would: no such folder)
+        return Err(STATUS_OBJECT_PATH_NOT_FOUND);
     }
-    std::fs::create_dir_all(String::from_utf16_lossy(&in_output(state, parent)?)).ok()?;
-    Some((into, redirected(caller, in_output(state, path)?, None)?))
+    let folder = in_output(state, parent).ok_or(STATUS_ACCESS_DENIED)?;
+    std::fs::create_dir_all(String::from_utf16_lossy(&folder)).map_err(|_| STATUS_ACCESS_DENIED)?;
+    let attributes = redirected(caller, target, None).ok_or(STATUS_ACCESS_DENIED)?;
+    Ok(Some((into, attributes)))
 }
 
 unsafe extern "system" fn nt_open_file(
@@ -735,6 +773,8 @@ unsafe extern "system" fn nt_open_file(
     let (access, share, options) = (plan.access, plan.share, plan.options);
     // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
+    // SAFETY: `handle` is the caller's pointer the open writes its handle to.
+    unsafe { is_new(result, handle) };
     // SAFETY: as in `nt_create_file`: the caller's pointer for the handle, read only after a success.
     unsafe { plan.track(result, handle) };
     // SAFETY: as above.

@@ -147,7 +147,16 @@ pub(crate) unsafe fn query(state: &State, query: &Query) -> Option<NTSTATUS> {
             listing.pattern = Some(name::key(&String::from_utf16_lossy(units)));
         }
     }
-    let entries = listing.entries.get_or_insert_with(|| read_entries(state, &listing.path));
+    if listing.entries.is_none() {
+        listing.entries = read_entries(state, &listing.path);
+    }
+    let Some(entries) = listing.entries.as_ref() else {
+        // (the real folder couldn't be read: said so, as a listing without its files would be taken for the truth)
+        if let Ok(mut listings) = LISTINGS.lock() {
+            listings.insert(query.handle, listing);
+        }
+        return Some(crate::STATUS_ACCESS_DENIED);
+    };
     // SAFETY: the caller's `buffer` is `length` writable bytes, its own for the call (nothing else reads it meanwhile).
     let buffer = unsafe { std::slice::from_raw_parts_mut(query.buffer, query.length as usize) };
     let (status, written) = fill(&layout, buffer, entries, &mut listing.next, listing.pattern.as_deref(), query.single);
@@ -229,8 +238,8 @@ fn matches(pattern: &[u16], name: &[u16]) -> bool {
 }
 
 /// `.`, `..` and the folder's merged listing with what this session made in it, each with its real file's
-/// information.
-fn read_entries(state: &State, path: &str) -> Vec<Entry> {
+/// information. None: the real folder can't be read.
+fn read_entries(state: &State, path: &str) -> Option<Vec<Entry>> {
     let stored = &state.index;
     let made = |path: &str| crate::output::find(path).and_then(|_| crate::in_output(state, path));
     let real_folder = |path: &str| -> Vec<u16> {
@@ -253,7 +262,7 @@ fn read_entries(state: &State, path: &str) -> Vec<Entry> {
     // (a folder no mod adds to is not in the index: its own entries are read from the disk)
     let mut children: Vec<(String, bool)> = match stored.list(path) {
         Some(children) => children.into_iter().map(|c| (c.name, c.dir)).collect(),
-        None => on_disk(&in_game(state, path)),
+        None => on_disk(&in_game(state, path))?,
     };
     for (name, dir) in crate::output::children(path) {
         if !children.iter().any(|(n, _)| name::compare(n, &name).is_eq()) {
@@ -271,7 +280,7 @@ fn read_entries(state: &State, path: &str) -> Vec<Entry> {
         };
         entries.push(Entry { name: child.encode_utf16().collect(), info: info(&real, dir) });
     }
-    entries
+    Some(entries)
 }
 
 /// `path` (in the game's folder) as a real path.
@@ -284,15 +293,16 @@ pub(crate) fn in_game(state: &State, path: &str) -> Vec<u16> {
     real
 }
 
-/// The names (with whether each is a folder) in the real folder `real`, past the hooks; none when it isn't there.
-fn on_disk(real: &[u16]) -> Vec<(String, bool)> {
+/// The names (with whether each is a folder) in the real folder `real`, past the hooks: empty when it isn't there,
+/// None when it can't be read.
+fn on_disk(real: &[u16]) -> Option<Vec<(String, bool)>> {
     let real = String::from_utf16_lossy(real);
-    crate::short::past_the_hooks(|| {
-        let Ok(entries) = std::fs::read_dir(real) else { return Vec::new() };
-        entries
-            .flatten()
-            .map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().is_ok_and(|t| t.is_dir())))
-            .collect()
+    crate::short::past_the_hooks(|| match std::fs::read_dir(real) {
+        Ok(entries) => entries
+            .map(|e| e.and_then(|e| Ok((e.file_name().to_string_lossy().into_owned(), e.file_type()?.is_dir()))).ok())
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+        Err(_) => None,
     })
 }
 

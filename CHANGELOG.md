@@ -9,6 +9,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The Witcher crashed at every start once a run had written a log (its own, or DXVK's) into Game Output. A program whose current folder is one of the game's own subfolders didn't find the game's files there by their relative names as soon as Game Output had that folder too.
 - A folder no mod adds to showed the game only what it had written there itself, and nothing at all of its own files, once it had written or deleted something in it.
+- When Game Output can't be written (a full drive, say), a game replacing one of its own files gets an error. Before, the file in the game's folder itself was replaced.
 
 ## [0.59.0] - 2026-12-27
 

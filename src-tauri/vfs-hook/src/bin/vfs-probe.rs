@@ -23,7 +23,8 @@
 //! (`GetModuleFileNameW`), `where:self-ansi` the same by `GetModuleFileNameA`, `where:cut` that call's answer with a
 //! buffer of four, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
 //! reads a file beside its own exe; `cd:<path>` makes a folder the current one, `relread:<path>` reads a file by its name
-//! relative to that and `rellist:<pattern>` lists it; `env:<name>` prints an environment variable (`unset` when there is none).
+//! relative to that, `relerror:<path>` prints the error Windows gives for it and `rellist:<pattern>` lists
+//! it; `env:<name>` prints an environment variable (`unset` when there is none).
 
 use std::path::Path;
 
@@ -100,6 +101,14 @@ fn printed(folder: &str, path: &str) -> Option<String> {
         return Some(format!("canon\t{target}\t{}", named(folder, target)));
     }
     let wide = |path: &str| -> Vec<u16> { path.encode_utf16().chain([0]).collect() };
+    if let Some(target) = path.strip_prefix("cd:") {
+        let done = std::env::set_current_dir(Path::new(folder).join(target));
+        return Some(format!("cd\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" }));
+    }
+    if let Some(target) = path.strip_prefix("relerror:") {
+        let found = std::fs::metadata(target).map_or_else(|e| e.raw_os_error().unwrap_or_default(), |_| 0);
+        return Some(format!("relerror\t{target}\t{found}"));
+    }
     if let Some(target) = path.strip_prefix("relread:") {
         return Some(format!("relread\t{target}\t{}", create_file(&wide(target))));
     }
@@ -171,7 +180,6 @@ fn main() {
                 "write" => write(&full),
                 // (CreateFileW itself: std::fs makes a relative path full first)
                 "relwrite" => write(Path::new(target)),
-                "cd" => std::env::set_current_dir(&full),
                 "mkdir" => std::fs::create_dir(&full),
                 "stdwrite" => std::fs::write(&full, "written!"),
                 "append" => {
