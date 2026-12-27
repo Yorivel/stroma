@@ -98,7 +98,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Support Stroma
 
-Stroma is free and open source. If it saves you some time and you'd like to give something back:
+Stroma is free and stays free, and a donation doesn't change that: nothing is locked behind one. If it saves you some time and you'd like to give something back:
 
 [![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
 
