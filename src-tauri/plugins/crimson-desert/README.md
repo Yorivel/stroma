@@ -44,6 +44,8 @@ This plugin is Stroma's own code, and what it knows of the game comes from rever
 
 - **The game's tables:** their layouts and field names are read from the game's own exe, on the user's PC (`src/exe/`). What is
   written down in `src/tables/` is mostly the names and forms mods use where the game has others; how those were found is said there.
+  Some of the first names for characters and shops came by way of our own older plugin for Mod Organizer 2, which had used notes of
+  CDUMM, another manager. Each of those is being checked again against the sources here; one that they don't give is taken out.
 - **Its packs and files:** worked out from the game's files, and checked against all of a kind where a rule is taken from them (its
   shops, for example).
 - **What mods contain:** from the mods themselves, and from the public description and release notes of DMM, the mod manager most of
@@ -54,7 +56,8 @@ exist in the form they set. Their parser has a licence of its own that restricts
 plugin: see `THIRD_PARTY_NOTICES.md`.
 
 No code of another mod manager is in it, and DMM was never opened or decompiled. Stroma isn't affiliated with DMM or with the game's
-makers. Whoever adds to this plugin keeps to these sources, and says in the code or the commit where a fact was found.
+makers. CDUMM and other managers are no
+source either. Whoever adds to this plugin keeps to these sources, and says in the code or the commit where a fact was found.
 
 ## Adding a game
 
