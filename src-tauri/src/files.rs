@@ -669,6 +669,9 @@ mod tests {
         fs::set_permissions(&source, permissions).unwrap();
         copy_of(&source, &copy).unwrap();
         fs::write(&copy, "two").expect("free to be written to");
+        // (as long as the other, and later: a run is, here both can fall into one tick of the clock)
+        let later = fs::metadata(&copy).unwrap().modified().unwrap() + std::time::Duration::from_secs(1);
+        fs::File::options().write(true).open(&copy).unwrap().set_modified(later).unwrap();
         assert_eq!(read(&source), "one");
         copy_of(&source, &copy).unwrap();
         assert_eq!(read(&copy), "one");

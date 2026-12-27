@@ -5,12 +5,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-27, afternoon)
 
-- **0.59.1 is released** (`main`, tag v0.59.1) and installed through the Update button. It repairs The Witcher's crash at every start (entry below) and keeps Steam's overlay out of
-  games that run through Vulkan (#106, closed).
-  TESTED before publishing: the genuine 0.59.0 updated to the real files on test data, nothing lost or changed; The Witcher 30 s with all mods, no overlay in it; Crimson Desert 60 s up
-  to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
-- #77, #79, #98 and #107 are done, reviewed twice and not released yet (entries below).
-- **Next:** the release of 0.60.0.
+- **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
+  939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
+- **Next:** nothing agreed is left; #44's rest needs the real screen, #45, #50 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
