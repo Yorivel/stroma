@@ -319,7 +319,7 @@ pub struct Own {
     /// [`GamePlugin::shares`].
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::clashes`].
-    pub clashes: Option<fn(&Path, &[ModFile]) -> Clashes>,
+    pub clashes: Option<fn(&Path, &[ModFile], &Path) -> Clashes>,
     /// [`GamePlugin::packed`], in place of `[packed]`.
     pub packed: Option<Contests>,
     /// [`GamePlugin::mod_order`].
@@ -897,8 +897,8 @@ impl GamePlugin for Described {
             || self.own.shares.is_some_and(|shares| shares(path))
     }
 
-    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
-        self.own.clashes.map_or_else(Clashes::default, |clashes| clashes(game, files))
+    fn clashes(&self, game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
+        self.own.clashes.map_or_else(Clashes::default, |clashes| clashes(game, files, kept))
     }
 
     fn packed(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<Contest> {

@@ -123,7 +123,7 @@ fn contested(
     };
     let shared = |path: &str| plugin.is_some_and(|p| p.shares(path));
     let over = session::wins_over(order, &layers);
-    let clashes = clashes(plugin, folder, &session::mod_files(&index, &layers, &over)).found;
+    let clashes = clashes(plugin, setup, folder, &session::mod_files(&index, &layers, &over)).found;
     let whole = told_whole(&clashes);
     // (each such file's sides, its winner first)
     let mut told: BTreeMap<String, Vec<&ClashSide>> = BTreeMap::new();
@@ -174,7 +174,7 @@ mod tests {
             fn game(&self) -> &stroma_game_api::Game {
                 &stroma_crimson_desert::GAME
             }
-            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> stroma_game_api::Clashes {
+            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile], _: &Path) -> stroma_game_api::Clashes {
                 let side = |f: &stroma_game_api::ModFile| ClashSide { order: f.copies[0].order, path: f.path.into() };
                 let (mut lost, mut won) = (side(&files[0]), side(&files[1]));
                 if files[0].copies[0].over.contains(&won.order) {
@@ -212,7 +212,7 @@ mod tests {
             fn game(&self) -> &stroma_game_api::Game {
                 &stroma_crimson_desert::GAME
             }
-            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> stroma_game_api::Clashes {
+            fn clashes(&self, _: &Path, files: &[stroma_game_api::ModFile], _: &Path) -> stroma_game_api::Clashes {
                 let sides = |f: &stroma_game_api::ModFile| {
                     f.copies.iter().map(|c| ClashSide { order: c.order, path: f.path.into() }).collect::<Vec<_>>()
                 };

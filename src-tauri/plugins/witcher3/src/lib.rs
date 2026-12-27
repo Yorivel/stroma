@@ -2,7 +2,8 @@
 //! what a file can't say is here:
 //!
 //! - [`order`]: the mods' load order, given to the game for the run;
-//! - [`scripts`]: the scripts several mods change, made into one ([`merge`]);
+//! - [`scripts`]: the scripts several mods change, made into one ([`merge`]), and those made for an earlier version of the
+//!   game brought to this one ([`versions`]);
 //! - [`menus`]: the mods' keys in the game's own lists of keys;
 //! - [`bundles`]: the packed files that several mods have.
 
@@ -16,6 +17,7 @@ pub mod menus;
 pub mod merge;
 pub mod order;
 pub mod scripts;
+pub mod versions;
 
 /// The game's file.
 const FILE: &str = include_str!("../witcher3.toml");
@@ -36,11 +38,11 @@ pub fn plugin() -> std::result::Result<Described, String> {
 }
 
 /// What the game gets that no mod has: merged scripts, its lists of keys, and the load order.
-fn make(game: &Path, files: &[ModFile], _: &Path, progress: Progress) -> Result<Making> {
+fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
     let folders = order::folders(files);
     progress(0.1, "Merging scripts")?;
-    let merged = scripts::make(game, files, &folders, &mut making)?;
+    let merged = scripts::make(game, files, &folders, into.parent().unwrap_or(into), &mut making)?;
     progress(0.8, "Adding the mods' keys")?;
     menus::make(game, files, &mut making)?;
     if !folders.is_empty() {
@@ -174,7 +176,7 @@ mod tests {
         let (a, b) = (r"Mods\modA\content\scripts\game\a.ws", r"mods\modB\content\Scripts\game\a.ws");
         let mut files = vec![file(a, 0, &one), file(b, 1, &two), file(r"Mods\modA\content\scripts\new.ws", 0, &one)];
         let plugin = plugin().unwrap();
-        let made = plugin.make(tmp.path(), &files, tmp.path(), &|_, _| Ok(())).unwrap();
+        let made = plugin.make(tmp.path(), &files, &tmp.path().join("Made"), &|_, _| Ok(())).unwrap();
         assert_eq!(made.made.len(), 1);
         assert_eq!(made.made[0].path, r"Mods\mod0000_StromaMerged\content\scripts\game\a.ws");
         let expected = own.replace("x = 1", "x = 11").replace("y = 2", "y = 20").replace('\n', "\r\n");
@@ -185,7 +187,7 @@ mod tests {
         let place = |name: &str| text.find(name).unwrap();
         assert!(place("Merged") < place("modB") && place("modB") < place("modA"), "{text}");
 
-        let clashes = plugin.clashes(tmp.path(), &files);
+        let clashes = plugin.clashes(tmp.path(), &files, tmp.path());
         let [clash] = &clashes.found[..] else { panic!("{clashes:?}") };
         assert_eq!((clash.gets.as_str(), clash.instead.as_str()), ("x = 11;\ny = 20;", "x = 10;\ny = 2;"));
         assert_eq!((clash.won.order, clash.lost.order, clash.settled), (1, 0, Settled::Later));
@@ -193,7 +195,7 @@ mod tests {
 
         // (what Script Merger made stays in use)
         files.push(file(r"Mods\mod0000_MergedFiles\content\scripts\game\a.ws", 2, &one));
-        assert_eq!(plugin.make(tmp.path(), &files, tmp.path(), &|_, _| Ok(())).unwrap().made, []);
-        assert_eq!(plugin.clashes(tmp.path(), &files).found, []);
+        assert_eq!(plugin.make(tmp.path(), &files, &tmp.path().join("Made"), &|_, _| Ok(())).unwrap().made, []);
+        assert_eq!(plugin.clashes(tmp.path(), &files, tmp.path()).found, []);
     }
 }

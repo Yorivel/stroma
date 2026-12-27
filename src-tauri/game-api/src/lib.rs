@@ -104,10 +104,10 @@ pub trait GamePlugin: Sync {
 
     /// Where the mods' files still contradict each other once they are what [`make`](Self::make) makes of them: a value in a
     /// merged file that two mods change, or files at different paths that are one to the game. `game` and `files` as
-    /// `make` gets them. The Conflicts view shows them beside the files that several mods have at one path. None by
-    /// default.
-    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
-        let _ = (game, files);
+    /// `make` gets them, `kept` the folder that `make`'s `into` is in: what it left there is told from here. The Conflicts
+    /// view shows them beside the files that several mods have at one path. None by default.
+    fn clashes(&self, game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
+        let _ = (game, files, kept);
         Clashes::default()
     }
 

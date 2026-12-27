@@ -164,8 +164,8 @@ pub struct Found {
 
 /// Where the mods' `files` still contradict each other once the game's `plugin` has put them together
 /// ([`clashes`](GamePlugin::clashes)).
-pub fn clashes(plugin: Option<&dyn GamePlugin>, folder: &Path, files: &[ModFile]) -> Clashes {
-    let all = plugin.map_or_default(|p| p.clashes(folder, files));
+pub fn clashes(plugin: Option<&dyn GamePlugin>, setup: &GameSetup, folder: &Path, files: &[ModFile]) -> Clashes {
+    let all = plugin.map_or_default(|p| p.clashes(folder, files, &setup.generated_dir()));
     all.unread.iter().for_each(|why| log::warn!("conflicts: not compared: {why}"));
     all
 }
@@ -207,7 +207,7 @@ pub fn find(
     };
     let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
-    let Clashes { found: clashes, unread } = clashes(plugin, folder, &files);
+    let Clashes { found: clashes, unread } = clashes(plugin, setup, folder, &files);
     let shared = |path: &str| plugin.is_some_and(|p| p.shares(path));
     // (those told as whole files aren't told once more by their path)
     let whole = told_whole(&clashes);

@@ -492,7 +492,8 @@ mod tests {
         let list = game.saved_load_order(&profile).unwrap();
         let (index, layers) = crate::session::compile(&game, &list, &folder, judge.plugin).unwrap();
         let over = crate::session::wins_over(&list, &layers);
-        let clashes = judge.plugin.unwrap().clashes(&folder, &crate::session::mod_files(&index, &layers, &over));
+        let mod_files = crate::session::mod_files(&index, &layers, &over);
+        let clashes = judge.plugin.unwrap().clashes(&folder, &mod_files, &game.generated_dir());
         let sides =
             |c: &stroma_game_api::Clash| [&c.won, &c.lost].map(|s| crate::session::owner(&layers[s.order]).to_owned());
         assert_eq!(clashes.found.iter().map(sides).collect::<Vec<_>>(), [["One", "Two"], ["One", "Three"]]);

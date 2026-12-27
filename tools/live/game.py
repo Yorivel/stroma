@@ -6,6 +6,7 @@
         --copy-of DefaultTest             the profile to start from (else the one in use)
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
+        --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
         --saves <folder>                  the game's own saves, to keep a copy and watch them
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is
@@ -68,21 +69,23 @@ def act(process: psutil.Process, at: int, what: str) -> None:
     if what == 'level':
         print(f'{at} s: level', level(process.pid))
         return
-    for window in windows(process.pid, untitled=True):
+    for number, window in enumerate(windows(process.pid, untitled=True)):
         if user32.IsHungAppWindow(window):  # (a picture of it would never come)
             print(f'{at} s: the game does not answer')
             process.kill()
             return
         if what == 'picture':
-            print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}.png'))
+            print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}{"-" + str(number + 1) if number else ""}.png'))
         else:
             press(window, KEYS.get(what) or ord(what.upper()))
             print(f'{at} s: {what}')
 
 
-def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
+def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]],
+         anyway: bool = False) -> bool:
     """Launches it and watches it; whether it ran until the end."""
-    ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': False, 'unfit': False}}
+    ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': False}}
+    stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
     print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
     end = time.time() + 30
     while not (found := running(name)):
@@ -128,9 +131,10 @@ def main() -> int:
     parser.add_argument('--on', action='append', default=[])
     parser.add_argument('--saves', type=Path)
     parser.add_argument('--files', type=Path)
+    parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
     args = parser.parse_args()
-    on_hidden_desktop(args.seconds + 300)
+    on_hidden_desktop(args.seconds + 900)
     acts = sorted((int(at), what) for at, _, what in (act.partition('=') for act in args.at))
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
@@ -140,10 +144,10 @@ def main() -> int:
     if unfinished.exists():
         sys.exit(f'a run was cut short: put back what is in {backup} (Profiles, Game Output), then delete "{unfinished.name}" there')
     shutil.rmtree(backup, ignore_errors=True)
-    shutil.copytree(USER_DATA / 'User', backup / 'User')
+    shutil.copytree((args.data or USER_DATA) / 'User', backup / 'User')
     if args.saves:
         shutil.copytree(args.saves, backup / 'Saves')
-    stroma, made, ran = Live(args.stroma, **{HIDDEN: '1'}), False, False  # (Stroma starts the game itself)
+    stroma, made, ran = Live(args.stroma, args.data, **{HIDDEN: '1'}), False, False  # (Stroma starts the game itself)
     profiles = output = None
     try:
         game = next(game for game in stroma.ask('games') if game['name'] == args.game)
@@ -166,7 +170,7 @@ def main() -> int:
             if path.is_file() and not to.exists():  # (removed with what the run wrote)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, to)
-        ran = play(stroma, game, args.exe, args.seconds, acts)
+        ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data))
     finally:
         if made:
             try:
@@ -181,7 +185,7 @@ def main() -> int:
             shutil.rmtree(profiles / PROFILE, ignore_errors=True)
             put_back(output, backup / 'Game Output', written)
         unfinished.unlink(missing_ok=True)
-        if args.stroma != INSTALLED:
+        if args.stroma != INSTALLED and not args.data:
             installed_again(args.stroma)
     other = {str(folder): compared(before, fingerprint(folder)) for folder, before in kept.items()}
     good = ran and not any(found for changes in other.values() for found in changes.values())

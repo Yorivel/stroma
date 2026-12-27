@@ -61,7 +61,7 @@ fn meets(into: &Target, order: &LoadOrder, plugin: &dyn GamePlugin, folder: &Pat
     let mut all: Vec<Vec<Side>> =
         packed.map(|contest| contest.archives.into_iter().map(|a| side(a.order, a.path)).collect()).collect();
     let mut clashing: BTreeMap<String, Vec<Side>> = BTreeMap::new();
-    for clash in plugin.clashes(folder, &files).found {
+    for clash in plugin.clashes(folder, &files, &into.game.generated_dir()).found {
         let sides = clashing.entry(clash.file).or_default();
         for side in [clash.won, clash.lost].map(|its| side(its.order, its.path)) {
             if !sides.contains(&side) {

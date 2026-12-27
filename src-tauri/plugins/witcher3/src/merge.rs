@@ -11,6 +11,7 @@
 //! enough either, its version of the script.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::ops::Range;
 
 /// One change of a mod: the game's lines `at` become `to`.
@@ -40,13 +41,13 @@ pub struct Merged {
 }
 
 /// A line as it is compared: what stands between its words doesn't count.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Which items of `old` and `new` are the same, in order: first what is there once in both (such lines don't match by
 /// accident), then what lies between by the longest common run.
-fn matches(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
+pub(crate) fn matches<T: Copy + Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut todo = vec![(0..old.len(), 0..new.len())];
     while let Some((mut a, mut b)) = todo.pop() {
@@ -81,14 +82,14 @@ fn matches(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
 }
 
 /// Items that are once in both, those of them that keep their order (the most there are).
-fn unique(old: &[&str], new: &[&str], a: &Range<usize>, b: &Range<usize>) -> Vec<(usize, usize)> {
-    let mut seen: HashMap<&str, (usize, usize, usize, usize)> = HashMap::new();
+fn unique<T: Copy + Eq + Hash>(old: &[T], new: &[T], a: &Range<usize>, b: &Range<usize>) -> Vec<(usize, usize)> {
+    let mut seen: HashMap<T, (usize, usize, usize, usize)> = HashMap::new();
     for at in a.clone() {
         let one = seen.entry(old[at]).or_default();
         *one = (one.0 + 1, at, one.2, one.3);
     }
     for at in b.clone() {
-        if let Some(one) = seen.get_mut(new[at]) {
+        if let Some(one) = seen.get_mut(&new[at]) {
             *one = (one.0, one.1, one.2 + 1, at);
         }
     }
@@ -117,7 +118,7 @@ fn unique(old: &[&str], new: &[&str], a: &Range<usize>, b: &Range<usize>) -> Vec
 }
 
 /// The longest common run of a small stretch; a large one without any item of its own is taken as another altogether.
-fn longest(old: &[&str], new: &[&str], a: &Range<usize>, b: &Range<usize>, found: &mut Vec<(usize, usize)>) {
+fn longest<T: Eq>(old: &[T], new: &[T], a: &Range<usize>, b: &Range<usize>, found: &mut Vec<(usize, usize)>) {
     let (rows, columns) = (a.len(), b.len());
     if rows * columns > 4_000_000 {
         return;

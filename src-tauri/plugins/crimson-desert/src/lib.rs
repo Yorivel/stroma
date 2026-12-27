@@ -111,7 +111,7 @@ impl GamePlugin for CrimsonDesert {
 
     /// The values that merging leaves to one mod, and files at different paths that are the same one to the game
     /// ([`clashes`]).
-    fn clashes(&self, game: &Path, files: &[ModFile]) -> Clashes {
+    fn clashes(&self, game: &Path, files: &[ModFile], _: &Path) -> Clashes {
         clashes::find(game, files)
     }
 
