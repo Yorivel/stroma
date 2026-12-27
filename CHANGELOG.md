@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The status bar takes a soft color from the game's artwork while one of the game's tabs is open (#104). Tabs without a game keep the usual one. **Games: Status Bar Color** in Settings turns it off, and so does the status bar's right-click menu
 - Stroma looks for updates of your mods by itself (#81): once a day for every game, while it is open and no game runs. One notification says which games have new ones and takes you there. What you have been told of, or have seen in the list, isn't told again. **Mods: Check for Updates** in Settings turns it off
 
 ### Changed

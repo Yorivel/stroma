@@ -52,6 +52,8 @@ pub struct Settings {
     pub lock_while_running: bool,
     /// A notice on the screen while a game started outside Stroma plays its mods (`notice.rs`).
     pub game_notice: bool,
+    /// On a game's tab the status bar takes the colour of its artwork (`tint.ts`).
+    pub status_bar_game_color: bool,
     /// The level Stroma logs at from its start (VS Code's default log level: the Output view's gear, "Set As Default").
     pub log_level: LogLevel,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
@@ -79,6 +81,7 @@ impl Default for Settings {
             confirm_permanent_delete: true,
             lock_while_running: true,
             game_notice: true,
+            status_bar_game_color: true,
             log_level: LogLevel::default(),
             set: BTreeSet::new(),
         }
@@ -467,6 +470,15 @@ pub const LIST: &[SettingInfo] = &[
                       mods. It never shows over the game.",
         kind: Kind::Bool,
         set_by: "\"Don't Show Again\" on the notice turns it off.",
+    },
+    SettingInfo {
+        key: "status-bar-game-color",
+        category: "Games",
+        title: "Status Bar Color",
+        description: "Gives the status bar a soft color from the game's artwork while one of the game's tabs is open. \
+                      The high contrast themes keep their own.",
+        kind: Kind::Bool,
+        set_by: "The status bar's right-click menu turns it on and off.",
     },
     SettingInfo {
         key: "log-level",

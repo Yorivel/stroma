@@ -32,6 +32,8 @@
     onoutside,
     onprofile,
     onenabled,
+    gameColor,
+    ongamecolor,
     onhide,
   }: {
     /** The active profile's name; null: the open tab is of no game, and the game's items don't show. */
@@ -67,6 +69,9 @@
     onoutside: () => void;
     onprofile: () => void;
     onenabled: () => void;
+    /** The bar takes the colour of the game's artwork (a setting), and its switch in the menu. */
+    gameColor: boolean;
+    ongamecolor: () => void;
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -167,6 +172,7 @@
     const on = [...left, ...right].find((it) => it.id === (target.closest('.item') as HTMLElement | null)?.dataset.id);
     return [
       { label: 'Hide Status Bar', run: onhide },
+      { label: "Game's Color", checked: gameColor, run: ongamecolor },
       'separator',
       ...[...left, ...right].map((it) => ({
         label: it.name,

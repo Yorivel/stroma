@@ -718,6 +718,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   inactive window `#1476B8`; a game running → VS Code's debugging colours (`statusBar.debuggingBackground` /
   `Foreground`, `#CC6633` / white in Dark+), in an inactive window too, as VS Code keeps them while debugging. The
   tab strip's ▷ is greyed meanwhile, as Run is while debugging; Launch Profile is Ctrl+F5 (Run Without Debugging).
+- **Different on purpose** (#104, the user's wish of 2026-12-27): on a game's tab the bar takes a pastel of the game's artwork
+  with dark text (`#1F1F1F`, hover black .1, pressed .16), so one sees at once which game is open. `tint.ts` picks the hue the
+  hero picture has most of, at one OKLCH lightness. VS Code's colours stay without a game, without artwork, while a game runs
+  and in high contrast; the setting `status-bar-game-color` and the bar's menu turn it off.
 - Hovers appear above, with the pointer like every hover (checked live).
 - Stroma's own item, as an extension's would be: Nexus Mods API (right, before the bell, while signed in and once an
   answer has told the limits): `dashboard` + "Nexus API <requests left>" (today's; the hour's once the day's are used

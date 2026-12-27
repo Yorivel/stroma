@@ -1176,6 +1176,7 @@ export interface SettingValues {
   'confirm-permanent-delete': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;
+  'status-bar-game-color': boolean;
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';
   /** Kept in Windows, not in Settings.toml (the core's shell.rs): Nexus Mods' links open with Stroma. */
   'windows-nexus-links': boolean;

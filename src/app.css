@@ -300,6 +300,19 @@ img.fade-in.loaded {
   --status-bg: #1476b8; /* statusBar.background of an inactive window (dark_vs.json:26) */
 }
 
+/* On a game's tab: a soft colour of the game's artwork (tint.ts sets it), with dark text. Not in high contrast. */
+:root.has-game.game-tint:not(.game-running, [data-theme$='-hc']) {
+  --status-bg: var(--tint);
+  --status-fg: #1f1f1f;
+  --status-item-hover: rgba(0, 0, 0, 0.1);
+  --status-item-active: rgba(0, 0, 0, 0.16);
+  --status-focus: #1f1f1f;
+  --status-item-focus: #1f1f1f;
+}
+:root.has-game.game-tint.window-inactive:not(.game-running, [data-theme$='-hc']) {
+  --status-bg: var(--tint-inactive);
+}
+
 /* A game running: the status bar is VS Code's while debugging (statusBar.debugging*), also in an inactive window. */
 :root.has-game.game-running {
   --status-bg: #cc6633;

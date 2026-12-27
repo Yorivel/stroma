@@ -11,12 +11,20 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **#106, unreleased:** Stroma no longer loads Steam's overlay into a game whose overlay the user has off in Steam. Not tried in a real game yet.
 - **Backup import, unreleased (#77):** says when the mods aren't ready outside Stroma, with Try Again; the list of libraries is never empty by mistake.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 (hide its message) and #105 (own achievement card) are closed.
-- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, #44 is next. #104 (status bar colour) is for later.
+- **The user is back** (12-27, night): the `needs-user` issues are gone through one by one, and are done but for #10 (waits for Nexus).
+- **#104, unreleased:** the status bar takes a pastel of the open game's artwork (`tint.ts`), on by default, in Settings and the bar's menu.
 - **Closed after a check against the code:** #6 and #11, long built.
 - **#98 stays open** for what is still refused (see its comment).
-- **Next:** the audit #77, a part at a time; then further open issues that need no decision.
+- **Next:** compare with DMM 5.6.5 on the same mod lists (back-alley shops, bag and storage tables, two mods on one character); release 0.59.0; then the
+  installed Stroma updated and tried with The Witcher (#106) and Crimson Desert (#44). Then the audit #77 again.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
   publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, the status bar's colour (#104)
+
+- The hue the hero picture has most of, at one lightness, dark text; a grey picture gives its faint cast, or what glows in it. Without a game, without artwork,
+  while a game runs and in high contrast: as before.
+- **TESTED** live on test data with the artwork of Crimson Desert, Cyberpunk 2077, The Witcher and Skyrim; Home and back; the switch in the bar's menu.
 
 ## 2026-12-27, the backup import (#77)
 

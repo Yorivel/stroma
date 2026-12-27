@@ -139,6 +139,7 @@
   import Banner from '#lib/components/Banner.svelte';
   import SideBar from '#lib/components/SideBar.svelte';
   import StatusBar from '#lib/components/StatusBar.svelte';
+  import { gameTint } from '#lib/tint.ts';
   import TitleBar from '#lib/components/TitleBar.svelte';
   import GetStartedPage from '#lib/components/GetStarted.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
@@ -422,6 +423,7 @@
     'confirm-permanent-delete': true,
     'lock-while-running': true,
     'game-notice': true,
+    'status-bar-game-color': true,
     'log-level': 'info',
     'windows-nexus-links': false,
     'windows-archive-menu': false,
@@ -2274,6 +2276,21 @@
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
   $effect(() => {
     document.documentElement.classList.toggle('has-game', hasGame);
+  });
+
+  // On a game's tab it takes the colour of the game's artwork (app.css, game-tint; #104).
+  const tintedGame = $derived((settings['status-bar-game-color'] && here?.game.appId) || null);
+  $effect(() => {
+    const { classList, style } = document.documentElement;
+    let wanted = true;
+    void (tintedGame === null ? Promise.resolve(null) : gameTint(tintedGame)).then((tint) => {
+      if (!wanted) return; // (another tab since)
+      classList.toggle('game-tint', !!tint);
+      if (!tint) return;
+      style.setProperty('--tint', tint.background);
+      style.setProperty('--tint-inactive', tint.inactive);
+    });
+    return () => (wanted = false);
   });
 
   // --- Quick input: adding a game, naming and deleting profiles, the command palette
@@ -7059,6 +7076,8 @@
         run: () => notifications.toggle(),
       }}
       api={nexus.apiItem}
+      gameColor={settings['status-bar-game-color']}
+      ongamecolor={() => void changeSetting('status-bar-game-color', !settings['status-bar-game-color'])}
       bind:hidden={hiddenStatusItems}
       onhide={() => (statusBarVisible = false)}
     />{/if}
