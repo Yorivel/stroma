@@ -50,7 +50,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   Stroma. Nexus Mods tab, Choose Nexus Page and Collections; installed mods always show. Not known, or no one signed in: hidden.
 - **TESTED** live with the real account's answer, and with "hidden" and "blurred" put in its place: Crimson Desert 252 of 2,693 mods, Cyberpunk's collections.
 - One rule for pictures (`src/lib/adult.ts`): the Downloads view, a mod's page and window, the install dialog and a collection opened by its link follow the
-  account too (found by the review before 0.59.0). A collection opened by its link still shows, without its picture. Unit tests; not looked at live there.
+  account too (found by the review before 0.59.0). A collection opened by its link still shows, without its picture. TESTED live on test data with the setting shown, hidden and blurred (Downloads and the page beside it); the install dialog and a collection's page by unit test and types only.
 
 ## 2026-12-27, the status bar's colour (#104)
 
