@@ -3,14 +3,14 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-27, night)
+## Where things stand (2026-12-27, late night)
 
-- **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
-  939 packed files and 20 plugins, in a test profile that is gone again.
-- 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, voice and sound mods, and mods made for an older version of the game (entries below).
-- **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
-- **Next:** the release of 0.61.0 (reviewed, the 12 findings fixed), then The Witcher 3 (#113) and Hogwarts Legacy (#114), as the user decided on 12-27, with live tests of Skyrim, Cyberpunk and The Witcher in between. Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
+- **0.61.0 is released and installed** (`main`, tag v0.61.0). TESTED before: the published 0.60.0 updated to it on test data with nothing lost; Crimson Desert 75 s, hidden, with 927 files and 20 plugins. Afterwards the installed Stroma
+  updated itself, and every game and profile shows what it did before (`tools/live/follow.py`). Nothing is left to put back.
+- **Next:** The Witcher 3 (#113), being built: scripts merged by Stroma itself at a start, without another program and without a window of its own; what contradicts goes to the Conflicts view. Then Hogwarts Legacy (#114), and live tests of
+  Skyrim, Cyberpunk and The Witcher in between.
+- **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
+- Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
