@@ -7,6 +7,8 @@
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
+        --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
+        --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is
@@ -49,6 +51,20 @@ def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
     print('Game Output put back:', {what: len(found) for what, found in changes.items()}, 'left:', left)
 
 
+def change_settings(folder: Path, wanted: list[str]) -> None:
+    """Gives lines (`name=value`) of the settings files in `folder` other values; ends the run where there is none."""
+    for line in wanted:
+        name, changed = line.split('=', 1)[0] + '=', 0
+        for file in folder.rglob('*.*'):
+            before = file.read_bytes().split(b'\n')
+            after = [line.encode() + b'\r' * old.endswith(b'\r') if old.startswith(name.encode()) else old for old in before]
+            changed += before != after
+            file.write_bytes(b'\n'.join(after))
+        if not changed:
+            raise SystemExit(f'no setting to change for {line}')
+        print('setting:', line)
+
+
 def installed_again(exe: Path) -> None:
     """The games' notes name the Stroma that ran last: the installed one takes them back, once the other is out of the way."""
     aside = exe.with_name(exe.name + '.aside')
@@ -89,7 +105,7 @@ def act(process: psutil.Process, at: int, what: str) -> None:
 def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]],
          anyway: bool = False) -> bool:
     """Launches it and watches it; whether it ran until the end."""
-    ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': False}}
+    ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': anyway}}
     stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
     print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
     end = time.time() + 30
@@ -135,6 +151,8 @@ def main() -> int:
     parser.add_argument('--copy-of')
     parser.add_argument('--on', action='append', default=[])
     parser.add_argument('--saves', type=Path)
+    parser.add_argument('--own-saves', action='store_true')
+    parser.add_argument('--setting', action='append', default=[])
     parser.add_argument('--files', type=Path)
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
@@ -170,6 +188,11 @@ def main() -> int:
         made = True
         for mod in args.on:
             stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=[mod], enabled=True)
+        for kind in ['saves'] * args.own_saves + ['settings'] * bool(args.setting):
+            if not (profiles / PROFILE / kind.capitalize()).exists():  # (the profile it is a copy of may have its own)
+                stroma.ask('set_own_folders', game=game['id'], profile=PROFILE, name=PROFILE, kind=kind, on=True,
+                           start='copy', off=None)
+        change_settings(profiles / PROFILE / 'Settings', args.setting)
         for path in args.files.rglob('*') if args.files else ():
             to = output / path.relative_to(args.files)
             if path.is_file() and not to.exists():  # (removed with what the run wrote)

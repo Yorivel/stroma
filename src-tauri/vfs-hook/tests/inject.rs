@@ -332,7 +332,9 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
 #[test]
 fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
-    let root = tmp.path();
+    // (by its long name: started by a short one, `RUNNER~1`, the game's folder is another to Windows' list of loaded DLLs)
+    let long = std::fs::canonicalize(tmp.path()).expect("(there)");
+    let root = Path::new(long.to_str().and_then(|long| long.strip_prefix(r"\\?\")).expect("(a full path)"));
     let game = root.join("Game");
     files(&game, &[("data\\replaced.txt", "vanilla")]);
     files(&root.join("Mod"), &[("data\\replaced.txt", "from the mod")]);
