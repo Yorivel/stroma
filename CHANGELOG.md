@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-27
+
 ### Added
 
 - The status bar takes a soft color from the game's artwork while one of the game's tabs is open (#104). Tabs without a game keep the usual one. **Games: Status Bar Color** in Settings turns it off, and so does the status bar's right-click menu
