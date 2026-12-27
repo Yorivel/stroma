@@ -5,7 +5,7 @@
 //! - A shop that sells what only a DLC has is in the DLC's table.
 
 use super::info::{number, Editor, Table, ROWS};
-use super::record::{self, Part, Why};
+use super::record::{self, Why};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// What is asked of the game about what its shops sell.
@@ -119,14 +119,6 @@ impl Editor<'_> {
         Ok(())
     }
 
-    /// Whether the shop's `row` sells an item that a mod adds. (It can't be there to be bought back after it was lost, which
-    /// is what `is_restore_item` is for: DMM takes that from it too, and leaves it to the game's own.)
-    fn is_new(&self, shop: &[u8], parts: &[Part], row: &str) -> bool {
-        let item = record::find(&format!("{row}.{ITEM}"), parts, shop).ok();
-        let item = item.and_then(|place| record::number_in(place.shape, shop));
-        self.items.zip(item).is_some_and(|(items, item)| items.contains(&item))
-    }
-
     /// A shop with its rows numbered as in every shop of the game, whatever the mods that added some say: a row's
     /// stock index is its place, the index saves know it by is its own, and the shop knows how many can be bought and
     /// sold. First come those that can be bought, as in all 441 shops of the game's 2.07.
@@ -164,9 +156,6 @@ impl Editor<'_> {
         let (mut bought, mut sold) = (0, 0);
         for (i, save) in saves.into_iter().enumerate() {
             put(&row(i, "stock_index"), i as u64)?;
-            if self.is_new(shop, &parts, &format!("{ROWS}[{i}]")) {
-                put(&row(i, ONE), 0)?;
-            }
             if !taken.insert(save) {
                 put(&row(i, "important_save_index"), next)?;
                 next += 1;
@@ -176,6 +165,15 @@ impl Editor<'_> {
         }
         put("buyable_stock_count", bought)?;
         put("sellable_stock_count", sold)?;
+        // (what a mod adds can't be there to be bought back after it was lost: DMM takes that from it too, and leaves it to
+        // the game's own; and nothing is one of a kind twice)
+        let mut ones = HashSet::new();
+        for (item, one) in self.sold(shop)? {
+            let is_new = self.items.is_some_and(|items| items.contains(&item));
+            if shop[one] != 0 && (is_new || !ones.insert(item)) {
+                bytes[one] = 0;
+            }
+        }
         Ok(bytes)
     }
 }
@@ -241,6 +239,7 @@ mod tests {
             made(&[sells(1, &[(6, 1), (9, 1)]), sells(3, &[(9, 1), (7, 1)])]),
             [vec![seven, (6, false), (9, true)], vec![eight], vec![six, (9, false), (7, false)]]
         );
+        assert_eq!(made(&[sells(1, &[(7, 1)])])[0], [seven, (7, false)], "nor twice in the same one");
         // (a copy of a shop, and one that has it now instead of the game's)
         let copy = json!({"op": "clone_record", "source_key": 1, "new_key": 4});
         assert_eq!(made(std::slice::from_ref(&copy))[3], [(7, false)]);
@@ -274,7 +273,7 @@ mod tests {
         let mut editor = Editor::new(Vec::new(), &shop);
         let new = HashSet::from([9]);
         editor.items = Some(&new);
-        let after = [[0, 0, 0, 1, 1, 7], [1, 1, 0, 1, 0, 9], [2, 4, 0, 1, 1, 7], [3, 5, 1, 0, 0, 8]];
+        let after = [[0, 0, 0, 1, 1, 7], [1, 1, 0, 1, 0, 9], [2, 4, 0, 1, 0, 7], [3, 5, 1, 0, 0, 8]];
         assert_eq!(editor.numbered(&shop_of(1, [1, 1], &rows)).unwrap(), shop_of(1, [3, 1], &after));
 
         // (a shop mods add is one too)

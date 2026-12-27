@@ -309,9 +309,14 @@ pub fn names(target: &str) -> Vec<String> {
     let name = target.rsplit('/').next().unwrap_or_default();
     match name.rsplit_once('.') {
         Some((table, "pabgb" | "staticinfobody" | "staticinfoheader")) => {
-            // (a change to any table may name a condition)
-            let tables = [of_dlc(table).0, CONDITIONS];
-            tables.iter().flat_map(|table| ["header", "body"].map(|part| pattern(table, part))).collect()
+            // (a change to any table may name a condition; what a shop sells may be a DLC's)
+            let table = of_dlc(table).0;
+            let items = (table == SHOPS).then_some(ITEMS);
+            [table, CONDITIONS]
+                .into_iter()
+                .chain(items)
+                .flat_map(|table| ["header", "body"].map(|part| pattern(table, part)))
+                .collect()
         }
         Some((_, "paloc")) => vec![ALL_TEXTS.to_owned()],
         _ => vec![name.to_owned()],
@@ -355,6 +360,7 @@ pub fn parts(target: &str) -> Vec<String> {
 
 /// The table of the game's conditions.
 const CONDITIONS: &str = "conditioninfo";
+
 /// The table of its items.
 const ITEMS: &str = "iteminfo";
 
@@ -621,7 +627,8 @@ fn info(
     let mut editor = Editor::new(parts, &read);
     editor.conditions = Some(&condition);
     editor.items = Some(changes.items);
-    let only_there = |part: usize| only_in(&dlcs[part], game);
+    let unknown_items = RefCell::default();
+    let only_there = |part: usize| only_in(&dlcs[part], game, &unknown_items);
     editor.goods = (table == SHOPS).then_some(Goods { own: &own, of_dlc: &only_there });
     let mut said = Vec::new();
     changes.make_runs(notes, Editor::go_together, |by, run| {
@@ -658,6 +665,7 @@ fn info(
             return Ok(Vec::new());
         }
     };
+    notes.append(&mut unknown_items.borrow_mut());
     let written: Option<Vec<_>> = parts.iter().map(Table::write).collect();
     let Some(written) = written else {
         changes.refuse(notes, "the table would get too big");
@@ -666,12 +674,21 @@ fn info(
     Ok(pairs.into_iter().zip(written).flat_map(|(paths, files)| paths.into_iter().zip(files)).collect())
 }
 
-/// The items that only the DLC has which the part called `named` of another table is of.
-fn only_in(named: &str, game: &Game) -> std::result::Result<HashSet<u64>, String> {
-    let opened = open(ITEMS, game).map_err(|why| why.to_string())??;
+/// The items that only the DLC has which the part called `named` of the shops' table is of. (When the items can't be made out,
+/// the shops are changed all the same: only who has the DLC misses its goods there, which goes to `notes`.)
+fn only_in(named: &str, game: &Game, notes: &RefCell<Vec<String>>) -> std::result::Result<HashSet<u64>, String> {
+    let opened = match open(ITEMS, game).map_err(|why| why.to_string())? {
+        Ok(opened) => opened,
+        Err(why) => {
+            let missed = "goods of a DLC may be missing in shops the DLC has none in";
+            notes.borrow_mut().push(format!("{named}: {missed} ({ITEMS}: {why})"));
+            return Ok(HashSet::new());
+        }
+    };
     let dlc = of_dlc(named).1;
-    let is_of_it = |at: &usize| of_dlc(&opened.named[*at]).1 == dlc;
-    let Some(at) = (1..opened.parts.len()).find(is_of_it) else { return Ok(HashSet::new()) };
+    let Some(at) = (1..opened.parts.len()).find(|at| of_dlc(&opened.named[*at]).1 == dlc) else {
+        return Ok(HashSet::new());
+    };
     let keys = opened.parts[at].each().map(|(key, ..)| key);
     Ok(keys.filter(|key| opened.parts[0].record(*key).is_none()).collect())
 }

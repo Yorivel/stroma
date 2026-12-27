@@ -18,11 +18,11 @@ With a new DMM version, go through its release notes and add what is new.
 | Targets `.paac`, `.paatt` and `.pamhc` (1.3.5)                                      | Same: DMM knows no names in them, only the bytes: `raw` (all of a `.paac`) and `body` (a `.paatt` from its ninth byte on), as a whole, one of them (`raw[9]`), or more at the end. It can't read the `.pamhc`. Stroma does more: of a whole one only what differs from the game's is changed, so two mods for one file work together, and the Conflicts view has them |
 | Typed changes to `.app_xml`, `.sockets.xml` and character descriptions (1.4.3)      | Open: made for XML in general, not compared for these                                                                                                                                                                                                                                                                                                                 |
 | Fields only DMM has names for (`raw_12`, `lookup_22`, ...)                          | Open: some known (`tables/record.rs`)                                                                                                                                                                                                                                                                                                                                 |
-| Items added to a shop whose whole stock a later mod replaces stay (4.4.0)           | Open                                                                                                                                                                                                                                                                                                                                                                  |
+| Items added to a shop whose whole stock a later mod replaces stay (4.4.0)           | Same as DMM 5.6.5: the later mod's stock is what the shop has, and the Conflicts view says what is lost. An add below it is kept by both                                                                                                                                                                                                                              |
 | Changes by position in a list another mod replaced are warned about (4.4.0)         | Open                                                                                                                                                                                                                                                                                                                                                                  |
-| Items added to shops with a list of trade goods go before it (5.6.5)                | Open                                                                                                                                                                                                                                                                                                                                                                  |
-| A one-of-a-kind item in two shops (5.1.0, 5.3.3)                                    | Open                                                                                                                                                                                                                                                                                                                                                                  |
-| A DLC item sold by a shop the DLC doesn't stock (4.7.3)                             | Open                                                                                                                                                                                                                                                                                                                                                                  |
+| Items added to shops with a list of trade goods go before it (5.6.5)                | Same. In every shop that changed, what it sells comes first, as in all 441 of the game                                                                                                                                                                                                                                                                                |
+| A one-of-a-kind item in two shops (5.1.0, 5.3.3)                                    | Different on purpose: DMM takes the item out of the second shop. Stroma sells it there as an ordinary item, as the game does with a few of its own; the game's shop, else the first one, keeps it one of a kind                                                                                                                                                       |
+| A DLC item sold by a shop the DLC doesn't stock (4.7.3)                             | Same: the shop is put into the DLC's table too                                                                                                                                                                                                                                                                                                                        |
 | A copy of a record without a name of its own gets one (5.3.0)                       | Open                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Byte patches (JSON, format 2)
@@ -91,7 +91,7 @@ themselves are a decision for the user, not a gap in what Stroma can use.
 
 ## Handoff
 
-Updated 2026-12-27 17:45, branch `main`, last commit before it `439cb02`.
+Updated 2026-12-27 18:15, branch `main`, last commit before it `5dd5528`.
 
 **Start here:** `Read docs/CRIMSON-DESERT-FORMATS.md in the Stroma repo and continue from "Remaining work", step 1.`
 
@@ -107,11 +107,12 @@ mod uses a form is no reason to stop.
 - Changes to records another mod adds (probes `k1.py`, `k2.py`, `kres.py`): the same already.
 - Format 3 for `.paac` and `.paatt` (`partial::byte_field`; probes `a1.py`, `a2.py`).
 - Byte patches: groups, the flat form, outdated ones (probes `g1.py`, `g2.py`, `gres.py`), `dmm_always_on`.
+- Shops (`tables/shops.rs`: what the game keeps to in all of its shops, kept in changed ones; probes `s0.py`, `s1.py`, `s2.py`, `sres.py`).
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
-1. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+1. Voices, head patches, older looks, shader defines, and the rest of the list.
 2. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Decided
