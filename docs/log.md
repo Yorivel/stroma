@@ -3,24 +3,22 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-27, night)
+## Where things stand (2026-12-27, midday)
 
-- **0.58.0 is released** (`main`, tag v0.58.0): #83 (Mods Outside Stroma ready before it switches on), #35 (table of contents in Settings), most of #98 (Crimson
-  Desert's item mods). TESTED before publishing, on test data: the genuine 0.57.0 updated to the real release file, no file lost or changed.
-- **#81, unreleased, off by default** until Nexus Mods agrees to it (asked 12-27): the mods' updates looked for once a day, not during a game (`workbench/modupdates.svelte.ts`); updates first in Downloads.
-- **#106, unreleased:** Stroma no longer loads Steam's overlay into a game whose overlay the user has off in Steam. Not tried in a real game yet.
-- **Backup import, unreleased (#77):** says when the mods aren't ready outside Stroma, with Try Again; the list of libraries is never empty by mistake.
-- **Decided by the user:** Stroma leaves Steam's overlay alone: #82 (hide its message) and #105 (own achievement card) are closed.
-- **Nexus Mods (#32):** asked again on 12-27, in the support thread: the API key during the review, the Nexus Mods tab's full scan, the daily check. The tab
-  stays as it is until they answer; if the scan isn't allowed, the download history is rethought (the user).
-- **Adult content, unreleased:** shows only as the account has it on Nexus Mods (`nexus/adult.rs`).
-- **#104, unreleased:** the status bar takes a pastel of the open game's artwork (`tint.ts`), on by default, in Settings and the bar's menu.
-- **Closed after a check against the code:** #6 and #11, long built.
+- **0.59.0 is released** (`main`, tag v0.59.0): updates of mods looked for by itself (#81, off by default), the status bar's color (#104), adult content as the account has it, the Steam
+  overlay left off where the user has it off (#106), Crimson Desert's mods as DMM 5.6.5 makes them (#98, #50), the backup import (#77).
+  TESTED before publishing: the genuine 0.58.0 updated to the real files on test data, nothing lost or changed. After: an installed copy with three real games
+  updated through its Update button, no file in its libraries written, all profiles and tabs there.
+- **Next:** try 0.59.0 with real games: The Witcher (#106) and Crimson Desert (#44), in test profiles, saves copied first. Then a plan for #107 (several mods with whole copies of
+  one file; the user sees it first), then the conditions the game removed (below), then the audit #77.
+- **Conditions the game removed (#98):** to be worked out from the game's own tables, old against new; the launch version's and those of 2026-11-06 are at hand. DMM isn't opened up for
+  it (it is closed; the user agrees).
+- **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
+- **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
+  if the scan isn't allowed, the download history is rethought (the user).
 - **#98 stays open** for what is still refused (see its comment).
-- **Crimson Desert against DMM 5.6.5, unreleased (#98, #50):** see the day below.
-- **Next:** release 0.59.0; then the installed Stroma updated and tried with The Witcher (#106) and Crimson Desert (#44). Then the audit #77 again.
-- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10);
-  publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real screen (`docs/GUIDE-MEDIA.md`).
+- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
+  screen (`docs/GUIDE-MEDIA.md`).
 
 ## 2026-12-27, the review before 0.59.0
 
