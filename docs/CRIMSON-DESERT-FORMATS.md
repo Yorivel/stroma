@@ -25,12 +25,13 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## Byte patches (JSON, format 2)
 
-| Form                                                                      | State                                                         |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `offset`, `original`, `patched`; `signature`                              | Same (DMM ignores `signature`)                                |
-| `insert`, `entry` with `rel_offset`, patches that change a table's length | Open: DMM 5.6.5 refuses them; Stroma's message should say why |
-| The flat form `{file, offset, original, patched}` (1.5.4.2)               | Open                                                          |
-| `preset_group`: patches of which one is used (1.2.0)                      | Open                                                          |
+| Form                                                                      | State                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `offset`, `original`, `patched`; `signature`                              | Same (DMM ignores `signature`)                                                                                                                                                                         |
+| `insert`, `entry` with `rel_offset`, patches that change a table's length | On purpose: DMM 5.6.5 uses none of them. Stroma says that the mod needs an update, and makes a patch of another length in a file that isn't a table                                                    |
+| The flat form `{file, offset, original, patched}` (1.5.4.2)               | Same: for a change in `patches`. At the top of the file, or as a list alone, neither uses it                                                                                                           |
+| `preset_group`: patches of which one is used (1.2.0)                      | Same: the first of a group in the whole file is used (DMM ignores the groups of the flat form). Stroma says how many aren't                                                                            |
+| Patches of which some don't fit                                           | On purpose: DMM then makes none of the mod's changes to that file, and mounts nothing at all while a path is missing or two patches of a mod meet. Stroma makes those that fit and says how many don't |
 
 ## Partial files
 
@@ -54,7 +55,7 @@ With a new DMM version, go through its release notes and add what is new.
 | Title, version and author inside a `modinfo` block, or in a file with comments (1.2.0, 2.5.1) | Same                                                                                                                                                                                                                             |
 | Changes in a file called `mod.json`, `manifest.json` or `modinfo.json`                        | On purpose: DMM doesn't list such a mod at all. Stroma uses the changes, unless another file of the mod has some                                                                                                                 |
 | `requires`: the mod it is an add-on of, by its title (3.3.0, 4.3.0; two mods at hand)         | Same: left out while that mod is off or missing. On purpose: the user can ignore it; of several files in one mod, what only some of them need isn't asked for; known at the install, as `requires_dlc`                           |
-| `dmm_always_on` (5.2.2)                                                                       | Open                                                                                                                                                                                                                             |
+| `dmm_always_on` (5.2.2)                                                                       | Same: used beside whichever of the mod's alternatives is chosen                                                                                                                                                                  |
 | `load_order`: `after`, `before` (2.3.0; two mods at hand)                                     | On purpose: DMM moves JSON mods without showing it (and leaves folder mods where they are). In Stroma the list is what the game gets: a new mod is put where its author wants it, any other is marked, with the move in its menu |
 | `load_order`: `priority`                                                                      | On purpose not used: DMM puts mods with a higher number first, so they lose, among those that have one. The user's list has the order. At hand only in folder mods, where DMM doesn't use it either                              |
 | `load_order`: `conflicts_with`                                                                | Stroma says more: a warning in the mod list, where DMM writes a line into its log                                                                                                                                                |
@@ -87,7 +88,7 @@ themselves are a decision for the user, not a gap in what Stroma can use.
 
 ## Handoff
 
-Updated 2026-12-27 16:25, branch `main`, last commit before it `4433bf3`.
+Updated 2026-12-27 17:45, branch `main`, last commit before it `439cb02`.
 
 **Start here:** `Read docs/CRIMSON-DESERT-FORMATS.md in the Stroma repo and continue from "Remaining work", step 1.`
 
@@ -100,15 +101,15 @@ mod uses a form is no reason to stop.
 - `tools/live/dmm.py --setup` (new) made DMM's copy of the game in `testing/games/dmm`. TESTED: two mods of #50 mount on it.
 - What mods say about other mods (`library/relations.rs`; probes `lo.py`, `lores.py`).
 - Page patches (`pages.rs`; probes `h1.py` to `h5.py`, `hcmp.py` compares), changes in files named like those about a mod, missing commas.
+- Byte patches: groups, the flat form, outdated ones (probes `g1.py`, `g2.py`, `gres.py`), `dmm_always_on`.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
 1. Adding to records another mod adds, by an add-on (2.7.0).
-2. `dmm_always_on` (12 files at hand).
-3. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
-4. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
-5. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
+2. Format 3 for `.paac`, `.paatt`, `.pamhc`.
+3. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+4. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Decided
 

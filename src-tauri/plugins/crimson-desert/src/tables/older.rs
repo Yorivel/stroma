@@ -104,7 +104,7 @@ fn in_parts(parts: &[Table], part: usize, patches: &Patches) -> Vec<(usize, Patc
     if sure(&found) * 2 <= patches.hunks.len() {
         return Vec::new(); // (made for another version of the game)
     }
-    let of = |hunks: Vec<Hunk>, all| Patches { hunks, all, fixed: true, file: patches.file.clone() };
+    let of = |hunks: Vec<Hunk>| Patches { hunks, fixed: true, ..patches.clone() };
     let moved = |hunk: &Hunk, row: &Row, at: usize| {
         let offset = i64::try_from(row.now + at).ok()?;
         Some(Hunk { offset, ..hunk.clone() })
@@ -112,7 +112,7 @@ fn in_parts(parts: &[Table], part: usize, patches: &Patches) -> Vec<(usize, Patc
     let mut made = Vec::new();
     if is_once {
         let hunks = found.iter().filter_map(|(row, at, hunk)| moved(hunk, &own[*row], *at)).collect();
-        made.push((part, of(hunks, patches.all)));
+        made.push((part, of(hunks)));
     }
     for (dlc, copies) in parts.iter().enumerate().skip(1).filter(|_| part == 0) {
         let copies = rows(copies);
@@ -131,7 +131,7 @@ fn in_parts(parts: &[Table], part: usize, patches: &Patches) -> Vec<(usize, Patc
         if !hunks.is_empty() {
             hunks.sort_by_key(|hunk| hunk.offset);
             let all = hunks.len();
-            made.push((dlc, of(hunks, all)));
+            made.push((dlc, Patches { all, outdated: 0, others: 0, ..of(hunks) }));
         }
     }
     made
@@ -162,7 +162,7 @@ mod tests {
             patched: patched.to_vec(),
             label: None,
         };
-        Patches { hunks: hunks.iter().map(hunk).collect(), all: hunks.len(), fixed: false, file: "a".into() }
+        Patches { hunks: hunks.iter().map(hunk).collect(), all: hunks.len(), file: "a".into(), ..Patches::default() }
     }
 
     fn found(parts: &[Table], part: usize, of: &[(i64, &[u8], &[u8])]) -> Vec<(usize, Vec<i64>, usize)> {

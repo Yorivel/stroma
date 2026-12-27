@@ -80,6 +80,10 @@ pub fn split(root: &Path) -> Result<Option<Parts>> {
 fn read(path: PathBuf) -> Result<Option<File>> {
     let bytes = std::fs::read(&path).map_err(io("read", &path))?;
     let Some(json) = partial::read_json(&bytes) else { return Ok(None) };
+    // (its author wants it used whatever else is chosen)
+    if [&json["modinfo"], &json].iter().any(|about| about["dmm_always_on"] == true) {
+        return Ok(None);
+    }
     let (changes, places) = changes(&json);
     let name = path.file_stem().map_or_default(|name| name.to_string_lossy().into_owned());
     let name = name.strip_suffix(".field").unwrap_or(&name).trim_end_matches(['.', ' ']);
@@ -303,5 +307,10 @@ mod tests {
             )
         };
         assert_eq!(parts(&[("One.json", &patch("01")), ("Two.json", &patch("02"))]).1, ["One", "Two"]);
+        for on in [r#"{"dmm_always_on":true,"#, r#"{"modinfo":{"dmm_always_on":true},"#] {
+            let always = patch("03").replacen('{', on, 1);
+            let files = [("Always.json", &*always), ("One.json", &patch("01")), ("Two.json", &patch("02"))];
+            assert_eq!(parts(&files).1, ["One", "Two"], "beside whichever is chosen");
+        }
     }
 }

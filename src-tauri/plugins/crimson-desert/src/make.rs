@@ -1331,7 +1331,7 @@ mod tests {
             let files = files.iter().map(|(path, order, does)| (of(*order), *path, does.clone())).collect();
             Target { path: String::new(), files }
         };
-        let patches = Does::Bytes(Patches { hunks: Vec::new(), all: 0, fixed: false, file: String::new() }.into());
+        let patches = Does::Bytes(Patches::default().into());
         // (a rule lets the first win over the third in one of the files; the second only patches the DLC's)
         let mut targets = BTreeMap::from([
             (path(""), target(&[("a", 3, Does::Replace), ("a", 1, Does::Replace)])),

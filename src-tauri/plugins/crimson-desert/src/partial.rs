@@ -15,7 +15,7 @@
 //!
 //! What can't be made is left out and told (`notes`), as the rest of the mod's changes still work.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use stroma_game_api::Relations;
@@ -450,7 +450,7 @@ pub struct Changed {
 /// Reads a mod's JSON file. As in DMM, it may have comments, a comma after the last of a list, one missing between two values,
 /// and tabs and line breaks in its texts; and one that changes a
 /// single table may name it beside its changes (`"target": "iteminfo.pabgb", "intents": [...]`): it is given as those that
-/// list theirs.
+/// list theirs. So is a byte patch that is a change itself (`{"file", "offset", "original", "patched"}`).
 pub fn read_json(bytes: &[u8]) -> Option<Value> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let mut json: Value =
@@ -458,6 +458,15 @@ pub fn read_json(bytes: &[u8]) -> Option<Value> {
     if json["format"] == 3 && json["target"].is_string() && json["intents"].is_array() && !json["targets"].is_array() {
         let (file, intents) = (json["target"].take(), json["intents"].take());
         json["targets"] = serde_json::json!([{ "file": file, "intents": intents }]);
+    }
+    for patch in json.get_mut("patches").and_then(Value::as_array_mut).into_iter().flatten() {
+        let file = ["game_file", "file"].iter().find_map(|name| patch[*name].as_str()).map(str::to_owned);
+        if let (Some(file), true, true) = (file, patch["changes"].is_null(), !patch["offset"].is_null()) {
+            let mut change = patch.take();
+            // (DMM doesn't look at the groups of these)
+            change.as_object_mut().and_then(|change| change.remove("preset_group"));
+            *patch = serde_json::json!({ "game_file": file, "changes": [change] });
+        }
     }
     Some(json)
 }
@@ -586,23 +595,34 @@ impl Hunk {
 }
 
 /// The patches a JSON file has for one game file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Patches {
     /// In the order they are made in.
     pub hunks: Vec<Hunk>,
-    /// How many it lists (some can't be read).
+    /// How many it lists (some can't be read), without those another of their group is used for.
     pub all: usize,
+    /// How many are in a form made for older versions of the game: an `insert`, or a place counted from a record.
+    pub outdated: usize,
+    /// How many aren't used because another of their `preset_group` is.
+    pub others: usize,
     /// Whether they are only for where they say (`autorelocate_disable`).
     pub fixed: bool,
     /// The file, as it names it.
     pub file: String,
 }
 
-/// The patches `json` has for `game_file`.
+/// The patches `json` has for `game_file`. Of those with the same `preset_group`, anywhere in it, only the first is used.
 pub fn patches(json: &Value, game_file: &str) -> Patches {
-    let patches = json["patches"].as_array().into_iter().flatten();
-    let (mut found, mut all) = (Vec::new(), 0);
-    for patch in patches.filter(|p| p["game_file"].as_str() == Some(game_file)) {
+    let (mut found, mut all, mut outdated, mut others) = (Vec::new(), 0, 0, 0);
+    let mut groups = HashSet::new();
+    for patch in json["patches"].as_array().into_iter().flatten() {
+        let changes = patch["changes"].as_array().map_or(&[][..], Vec::as_slice);
+        let grouped = changes.iter().map(|change| (change, change["preset_group"].as_str()));
+        let used: Vec<&Value> =
+            grouped.filter(|(_, group)| group.is_none_or(|group| groups.insert(group))).map(|(c, _)| c).collect();
+        if patch["game_file"].as_str() != Some(game_file) {
+            continue;
+        }
         let read = |change: &Value| {
             let offset = match &change["offset"] {
                 Value::String(text) => match text.trim().to_ascii_lowercase().strip_prefix("0x") {
@@ -615,13 +635,21 @@ pub fn patches(json: &Value, game_file: &str) -> Patches {
             let bytes = |name: &str| hex(change[name].as_str()?);
             Some(Hunk { offset, original: bytes("original")?, patched: bytes("patched")?, label })
         };
-        let changes = patch["changes"].as_array().map_or(&[][..], Vec::as_slice);
-        all += changes.len();
-        let mut readable: Vec<Hunk> = changes.iter().filter_map(read).collect();
+        all += used.len();
+        others += changes.len() - used.len();
+        let mut readable: Vec<Hunk> = Vec::new();
+        for change in used {
+            match read(change) {
+                Some(hunk) => readable.push(hunk),
+                None if change["type"] == "insert" || !change["rel_offset"].is_null() => outdated += 1,
+                None => (),
+            }
+        }
         readable.sort_by_key(|c| c.offset);
         found.extend(readable);
     }
-    Patches { hunks: found, all, fixed: json["autorelocate_disable"] == true, file: game_file.to_owned() }
+    let fixed = json["autorelocate_disable"] == true;
+    Patches { hunks: found, all, outdated, others, fixed, file: game_file.to_owned() }
 }
 
 /// Makes `patches` in `target`, and says which (by their place among them) don't fit it. One whose original bytes aren't
@@ -665,12 +693,23 @@ fn patch_at(target: &mut Vec<u8>, hunks: &[Hunk], fixed: bool) -> Vec<usize> {
     failed
 }
 
-/// Makes `patches` in `target`; how many don't fit is said in `notes`.
+/// Makes `patches` in `target`; how many don't fit, and why others aren't made, is said in `notes`.
 pub fn patch_bytes(target: &mut Vec<u8>, patches: &Patches, notes: &mut Vec<String>) {
-    let failed = patches.all - patches.hunks.len() + patch(target, patches).len();
+    let Patches { all, file, outdated, others, hunks, .. } = patches;
+    let failed = all - outdated - hunks.len() + patch(target, patches).len();
     if failed > 0 {
-        let Patches { all, file, .. } = patches;
         notes.push(format!("{failed} of its {all} changes to {file} don't fit the game's file"));
+    }
+    if *outdated > 0 {
+        notes.push(format!(
+            "{outdated} of its {all} changes to {file} are written for an older version of the game (they insert bytes, \
+             or count from a record) and can't be used: the mod needs an update by its author"
+        ));
+    }
+    if *others > 0 {
+        notes.push(format!(
+            "{others} more of its changes to {file} aren't used: its author lets only the first of a group be used"
+        ));
     }
 }
 
@@ -846,6 +885,23 @@ mod tests {
             {"offset":2,"original":"77","patched":"00"},{"offset":3,"original":"77","patched":"00"},
             {"offset":4,"original":"77","patched":"00"}]}]}"#;
         assert_eq!(patched(&read_json(old).unwrap()).0, (0..10).collect::<Vec<u8>>());
+
+        // (one of a group, which can be in several patches; a change without a list has none)
+        let groups = br#"{"patches":[{"game_file":"b","changes":[{"offset":1,"original":"01","patched":"FF","preset_group":"y"}]},
+            {"game_file":"a","changes":[{"offset":3,"original":"03","patched":"A3","preset_group":"x"},
+            {"offset":1,"original":"01","patched":"A1","preset_group":"x"},{"offset":2,"original":"02","patched":"A2"},
+            {"offset":4,"original":"04","patched":"A4","preset_group":"y"},
+            {"offset":5,"original":"05","patched":"A5","preset_group":"X"}]},
+            {"file":"a","offset":6,"original":"06","patched":"A6","preset_group":"x"},
+            {"game_file":"a","offset":"7","original":"07","patched":"A7"}]}"#;
+        let (bytes, notes) = patched(&read_json(groups).unwrap());
+        assert_eq!(bytes, [0, 1, 0xA2, 0xA3, 4, 0xA5, 0xA6, 0xA7, 8, 9]);
+        assert!(notes.starts_with("2 more of its changes to a aren't used"), "{notes}");
+        let outdated = br#"{"patches":[{"game_file":"a","changes":[{"type":"insert","offset":1,"bytes":"01"},
+            {"entry":"Potion","rel_offset":2,"original":"02","patched":"00"},{"offset":3,"original":"03","patched":"A3"}]}]}"#;
+        let (bytes, notes) = patched(&read_json(outdated).unwrap());
+        assert_eq!(bytes[..4], [0, 1, 2, 0xA3]);
+        assert!(notes.starts_with("2 of its 3 changes to a are written for an older version"), "{notes}");
         let both = br#"{"format":3,"patches":[{"game_file":"a"}],"targets":[{"file":"b"}]}"#;
         let want = Changed { bytes: vec!["a".into()], tables: vec!["b".into()] };
         assert_eq!(changed(&read_json(both).unwrap()), Some(want));

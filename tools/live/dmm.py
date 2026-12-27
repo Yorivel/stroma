@@ -151,6 +151,8 @@ def mount(name: str, mods: list[str]) -> str:
         for _ in range(LONGEST * 2):
             time.sleep(0.5)
             shown = page.js('document.body.innerText')
+            if 'Proceed with Mount' in shown:  # (a check failed: what somebody who goes on all the same gets)
+                page.js("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Proceed with Mount')?.click()")
             said = re.search(r'Mounted \d+ mod[^\n]*|Mount failed[^\n]*|[Nn]othing to mount[^\n]*', shown)
             if said and LOG.exists() and time.time() - LOG.stat().st_mtime > 1.5:
                 return said[0]

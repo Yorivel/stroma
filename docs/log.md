@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
-- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches and lenient JSON (entries below).
+- **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other and older byte patches (entries below).
 - **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
   How to go on is at that file's end (Handoff).
 - #44's rest needs the real screen, #45 and #10 the user's decision.
@@ -19,6 +19,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, byte patches in older forms (#111)
+
+- 37 small mods in DMM 5.6.5, each on a page of its own: `preset_group` uses the first of a group in the whole file, `{file, offset, original, patched}` works inside `patches` only, inserts, places
+  counted from a record and patches of another length aren't used at all.
+- Built: the first two, a message for the outdated ones, and `dmm_always_on` files stay out of the alternatives. TESTED: every form DMM uses comes out the same in Stroma.
+- Left different on purpose: where one patch doesn't fit, DMM drops all of the mod's changes to that file; Stroma makes the others and says so.
 
 ## 2026-12-27, what mods say about other mods (#111)
 
