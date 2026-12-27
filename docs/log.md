@@ -21,6 +21,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-27, attack and action files by a field JSON (#111)
+
+- 37 small mods in DMM 5.6.5: it knows no names in these files, only all their bytes as `raw` or `body`, and can't read the `.pamhc`.
+- Built: `partial::byte_field` makes byte patches of what differs from the game's file, so what is there for those (several mods, Conflicts view) works for these. TESTED: 16 mods, byte for byte as in
+  DMM; two mods for one file in a unit test. Not seen in the running game.
+
 ## 2026-12-27, byte patches in older forms (#111)
 
 - 37 small mods in DMM 5.6.5, each on a page of its own: `preset_group` uses the first of a group in the whole file, `{file, offset, original, patched}` works inside `patches` only, inserts, places

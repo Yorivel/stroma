@@ -54,7 +54,8 @@ pub(crate) enum Does {
     Patch,
     /// The changes a JSON file has for it.
     Bytes(std::rc::Rc<Patches>),
-    /// The changes a JSON file has for the fields of it, an XML file that it names so.
+    /// The changes a JSON file has for the fields of it, a file that it names so: one in XML ([`partial::set_fields`]), or one
+    /// with all its bytes in a field, whose changes become [`Does::Bytes`] once the game's file is known ([`targets`]).
     Fields(std::rc::Rc<Value>, String),
 }
 
@@ -106,7 +107,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let (given, mut changes) = given(files, game, &mut making)?;
     let places =
         Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
-    let mut targets = targets(given, &places, &mut making);
+    let mut targets = targets(given, &places, &mut making)?;
     if let Some(why) = place_patches(&mut targets, &places, &game.join(packs::GROUPS)).into_iter().next() {
         return Err(why);
     }
@@ -148,7 +149,14 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
 }
 
 /// The packed files that `given` are for, by path, lower case; the files the game has no place for go into `making`.
-pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut Making) -> BTreeMap<String, Target<'a>> {
+///
+/// # Errors
+/// A file of the game that can't be read.
+pub(crate) fn targets<'a>(
+    given: Vec<Given<'a>>,
+    places: &Places,
+    making: &mut Making,
+) -> Result<BTreeMap<String, Target<'a>>> {
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -156,12 +164,19 @@ pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut M
             making.unready.push(path.to_owned()); // (a file at the mod's top the game has none or several of)
             continue;
         }
+        let does = match does {
+            Does::Fields(json, file) if partial::field_of_bytes(&target).is_some() => {
+                let game = places.own(&target).map(Packed::read).transpose()?;
+                Does::Bytes(partial::byte_field(&json, &file, game.as_deref().unwrap_or_default()).into())
+            }
+            does => does,
+        };
         let entry =
             targets.entry(target.to_ascii_lowercase()).or_insert_with(|| Target { path: target, files: vec![] });
         entry.files.push((copy, path, does));
     }
     making.unready.dedup();
-    targets
+    Ok(targets)
 }
 
 /// Puts the byte patches of the game's tables where they belong ([`tables::placed`]). (Those of a mod's own copy of one
@@ -486,9 +501,9 @@ pub(crate) fn given<'a>(
                             let does = Does::Bytes(partial::patches(&json, &target).into());
                             (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
                         }));
-                        let (documents, tables): (Vec<String>, Vec<String>) =
-                            tables.into_iter().partition(|t| is_xml(t));
-                        given.extend(documents.into_iter().map(|target| {
+                        let (files, tables): (Vec<String>, Vec<String>) =
+                            tables.into_iter().partition(|t| is_xml(t) || partial::field_of_bytes(t).is_some());
+                        given.extend(files.into_iter().map(|target| {
                             let path = target.trim_start_matches('/').replace('/', "\\");
                             (copy, file.path, path, Does::Fields(json.clone(), target))
                         }));

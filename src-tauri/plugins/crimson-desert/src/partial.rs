@@ -16,6 +16,7 @@
 //! What can't be made is left out and told (`notes`), as the rest of the mod's changes still work.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use serde_json::Value;
 use stroma_game_api::Relations;
@@ -652,6 +653,81 @@ pub fn patches(json: &Value, game_file: &str) -> Patches {
     Patches { hunks: found, all, outdated, others, fixed, file: game_file.to_owned() }
 }
 
+/// The one field that DMM's JSON has for the bytes of `file`, and after how many of them it begins: such files' contents have
+/// no names there.
+pub fn field_of_bytes(file: &str) -> Option<(&'static str, usize)> {
+    let is = |end: &str| file.rsplit('.').next().is_some_and(|own| own.eq_ignore_ascii_case(end));
+    match () {
+        () if is("paac") => Some(("raw", 0)),
+        () if is("paatt") => Some(("body", 8)),
+        () => None,
+    }
+}
+
+/// The changes `json` has for `file` by [`field_of_bytes`], as patches of the game's file (`game`): of the whole contents a
+/// mod gives, only what is another there. So two mods with all of one file come together, where they change other places.
+pub fn byte_field(json: &Value, file: &str, game: &[u8]) -> Patches {
+    let (name, begins) = field_of_bytes(file).unwrap_or(("", 0));
+    let own = game.get(begins..).unwrap_or_default();
+    let targets = json["targets"].as_array().into_iter().flatten().filter(|t| t["file"].as_str() == Some(file));
+    let (mut now, mut failed) = (own.to_vec(), 0);
+    for change in targets.flat_map(|t| t["intents"].as_array().into_iter().flatten()) {
+        if set_bytes(&mut now, name, change).is_none() && change["optional"] != true {
+            failed += 1;
+        }
+    }
+    let hunks: Vec<Hunk> = differing(own, &now)
+        .into_iter()
+        .map(|(was, is)| Hunk {
+            offset: i64::try_from(begins + was.start).unwrap_or(i64::MAX),
+            original: own[was].to_vec(),
+            patched: now[is].to_vec(),
+            label: None,
+        })
+        .collect();
+    Patches { all: hunks.len() + failed, hunks, fixed: true, file: file.to_owned(), ..Patches::default() }
+}
+
+/// Makes one change of [`byte_field`]; None: it can't be.
+fn set_bytes(now: &mut Vec<u8>, name: &str, change: &Value) -> Option<()> {
+    let byte = |value: &Value| u8::try_from(value.as_u64()?).ok();
+    let bytes = |value: &Value| value.as_array()?.iter().map(byte).collect::<Option<Vec<u8>>>();
+    // (there is one record, 0)
+    if change["key"].as_u64().is_some_and(|key| key != 0) {
+        return None;
+    }
+    let new = change.get("new").or_else(|| change.get("value"))?;
+    let place = change["field"].as_str()?.strip_prefix(name)?;
+    match (change["op"].as_str().unwrap_or("set"), place) {
+        ("set", "") => *now = bytes(new)?,
+        ("set", at) => *now.get_mut(at.strip_prefix('[')?.strip_suffix(']')?.parse::<usize>().ok()?)? = byte(new)?,
+        ("list_append", "") => now.extend(bytes(new).or_else(|| Some(vec![byte(new)?]))?),
+        _ => return None,
+    }
+    Some(())
+}
+
+/// Where `is` has other bytes than `was`: the places in both. With other lengths, all from the first to the last that differ.
+fn differing(was: &[u8], is: &[u8]) -> Vec<(Range<usize>, Range<usize>)> {
+    // (a number is up to four bytes, and where it begins isn't known: half of one mod's and half of another's is neither)
+    const NUMBER: usize = 4;
+    if was.len() != is.len() {
+        let start = was.iter().zip(is).take_while(|(a, b)| a == b).count();
+        let left = was.len().min(is.len()) - start;
+        let end = was.iter().rev().zip(is.iter().rev()).take(left).take_while(|(a, b)| a == b).count();
+        return vec![(start..was.len() - end, start..is.len() - end)];
+    }
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for at in (0..was.len()).filter(|&at| was[at] != is[at]) {
+        let (from, to) = (at.saturating_sub(NUMBER - 1), (at + NUMBER).min(was.len()));
+        match found.last_mut() {
+            Some(last) if last.end >= from => last.end = to,
+            _ => found.push(from..to),
+        }
+    }
+    found.into_iter().map(|range| (range.clone(), range)).collect()
+}
+
 /// Makes `patches` in `target`, and says which (by their place among them) don't fit it. One whose original bytes aren't
 /// at its offset (the file changed since the mod was made) goes where they are, when they are there once and most of the
 /// others fit too: a few of many that do are there by chance.
@@ -851,6 +927,43 @@ mod tests {
             "/* a */\r\n.a{ z: 1 }\r\n.b  .c{top:0}\n.d { w: 1 }\n".replace(".a{", ".a {")
         );
         assert_eq!(change_css(game, "/* @remove .a */", false), game, "a .merge has no such comments");
+    }
+
+    #[test]
+    fn bytes_given_as_a_field_change_only_what_differs() {
+        let game: Vec<u8> = (0..40).collect();
+        let changed = |bytes: &mut Vec<u8>, file: &str, changes: &str| {
+            let json = format!(r#"{{"format":3,"targets":[{{"file":"{file}","intents":[{changes}]}}]}}"#);
+            let mut notes = Vec::new();
+            patch_bytes(bytes, &byte_field(&read_json(json.as_bytes()).unwrap(), file, &game), &mut notes);
+            notes.join("; ")
+        };
+        let whole = |at: usize, to: u8| {
+            let mut all = game[8..].to_vec();
+            all[at] = to;
+            format!(r#"{{"key":0,"field":"body","new":{all:?}}}"#)
+        };
+        // (two mods with all of the file)
+        let mut bytes = game.clone();
+        assert_eq!(changed(&mut bytes, "a.paatt", &whole(2, 99)), "");
+        assert_eq!(changed(&mut bytes, "a.paatt", &whole(20, 98)), "");
+        assert_eq!((bytes[10], bytes[28], bytes.len()), (99, 98, 40));
+        let notes = changed(&mut bytes, "a.paatt", &whole(3, 97));
+        assert_eq!((bytes[11], notes.starts_with("1 of its 1 changes")), (11, true), "maybe the same number: {notes}");
+
+        let mut bytes = game.clone();
+        let some = r#"{"field":"raw[9]","new":77},{"op":"list_append","field":"raw","new":5},{"field":"speed","new":1},
+            {"field":"raw[99]","new":1,"optional":true},{"key":5,"field":"raw[1]","new":1}"#;
+        let notes = changed(&mut bytes, "b.paac", some);
+        assert_eq!((bytes[9], bytes[1], bytes[39], bytes[40]), (77, 1, 39, 5));
+        assert!(notes.starts_with("2 of its 3 changes to b.paac"), "{notes}");
+        assert_eq!(
+            changed(&mut bytes, "b.paac", r#"{"field":"raw","new":[1,2,3]}"#),
+            "1 of its 1 changes to b.paac don't fit the game's file"
+        );
+        let mut bytes = game.clone();
+        changed(&mut bytes, "b.paac", r#"{"field":"raw","new":[1,2,3]}"#);
+        assert_eq!(bytes, [1, 2, 3]);
     }
 
     #[test]

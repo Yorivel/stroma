@@ -10,6 +10,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Crimson Desert mods can take entries out of the game's tables, and replace, remove or merge single items of a list (#50). Before, such changes were left out. Where one mod removes an entry another one changes, the Conflicts view says so
 - A Crimson Desert mod that says it needs the DLC isn't used without it, and the mod list and the start say why (#111). In a pack, only the modules that need it are left out
 - Crimson Desert mods can change the interface's pages with `.html.patch` and `.thtml.patch` files (#111), so several can change one page. Before, such files weren't used
+- Crimson Desert mods can change attack and action files (`.paatt`, `.paac`) from a field JSON (#111). Two mods for the same file work together where they change different places, and the Conflicts view says where they don't
 - What a Crimson Desert mod's author says about other mods counts (#111). An add-on isn't used while the mod it is for is off or missing, and the mod list and the start say so. A new mod is put above or below the mods its author names, and the mod list warns where the order is another one, or where two mods that don't work together are both on. The mod's menu puts it right, or ignores it
 
 ### Fixed
