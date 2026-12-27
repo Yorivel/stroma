@@ -227,6 +227,11 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// The game's own list of its mods, whose order counts for it whatever a mod manager's list says. None by default.
+    fn mod_order(&self) -> Option<ModOrder> {
+        None
+    }
+
     /// Programs people run for the game, set up by themselves where they turn up. None by default.
     fn known_tools(&self) -> &[KnownTool] {
         &[]
@@ -283,6 +288,16 @@ pub struct PluginFiles {
     pub always_listed: Option<String>,
     /// The game's list on this PC, by a path as [`ProfileFolders`] has them.
     pub list: &'static str,
+}
+
+/// A game's own list of its mods, by their folders ([`GamePlugin::mod_order`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ModOrder {
+    /// The list on this PC, by a path as [`ProfileFolders`] has them.
+    pub list: &'static str,
+    /// The place the list (what is in it) gives the mod whose file is at this game path, the one that wins first. None: it
+    /// isn't in it.
+    pub place: fn(&[u8], &str) -> Option<usize>,
 }
 
 /// Files a game downloads itself, by a list of its own that Steam installs with it.

@@ -27,6 +27,12 @@ const OWN: &str = "strings.list";
 /// A packed file: its path (lower case), its size and its content's checksum.
 pub type Packed = (String, u32, u32);
 
+/// What tells one content of a packed file from another: its size and checksum.
+type Version = (u32, u32);
+
+/// The bundles that have a file, by their places, each with its version.
+type Holders = Vec<(usize, Version)>;
+
 /// A bundle as it was when it was read.
 type Stamp = (PathBuf, Option<SystemTime>, u64);
 
@@ -51,7 +57,7 @@ pub fn read(path: &Path) -> Result<Vec<Packed>> {
         5 => (0x130, 0x118, 0x120),
         _ => return Err(broken()),
     };
-    if !header.starts_with(MAGIC) || size > MOST || size as usize % row != 0 {
+    if !header.starts_with(MAGIC) || size > MOST || !(size as usize).is_multiple_of(row) {
         return Err(broken());
     }
     let mut table = Vec::new();
@@ -92,7 +98,7 @@ pub fn contests(files: &[ModFile]) -> Vec<Contest> {
         bundles.push((place, inside.to_lowercase(), file.path, copy.order, known(&copy.source)));
     }
     bundles.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    let mut held: BTreeMap<&str, Vec<(usize, (u32, u32))>> = BTreeMap::new();
+    let mut held: BTreeMap<&str, Holders> = BTreeMap::new();
     for (at, (.., packed)) in bundles.iter().enumerate() {
         for (path, size, sum) in packed.iter() {
             held.entry(path).or_default().push((at, (*size, *sum)));
@@ -102,7 +108,7 @@ pub fn contests(files: &[ModFile]) -> Vec<Contest> {
         let (_, _, path, order, packed) = &bundles[at];
         Holder { path: (*path).to_owned(), order: *order, files: packed.len(), by: By::Order }
     };
-    let contest = |(path, by): (&str, Vec<(usize, (u32, u32))>)| {
+    let contest = |(path, by): (&str, Holders)| {
         let (first, version) = by[0];
         let others: Vec<usize> = by[1..].iter().filter(|one| one.1 != version).map(|one| one.0).collect();
         let differs = others.iter().any(|&at| bundles[at].3 != bundles[first].3);

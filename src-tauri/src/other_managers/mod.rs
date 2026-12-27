@@ -5,8 +5,11 @@
 //! - [`bring_in`] copies a setup's mods into a game of Stroma's, through the same steps as an install
 //!   (`GameSetup::stage_folder`), and makes its profiles. A mod knows where it came from (`ModInfo::imported_from`), so a
 //!   second import copies only what isn't there yet: one that was stopped or failed half way is simply done again.
+//! - Where the game has an order of its mods of its own ([`stroma_game_api::ModOrder`]) and it says otherwise than the
+//!   manager's list, rules make the same mods win ([`order`]).
 
 pub mod mo2;
+mod order;
 pub mod vortex;
 
 use std::collections::{HashMap, HashSet};
@@ -22,6 +25,7 @@ use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder, PluginEntry};
 use crate::library::mod_info::ModInfo;
 use crate::library::GameSetup;
+use crate::profile_folders::{self, Kind};
 
 /// The managers whose setups Stroma reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +89,10 @@ pub struct OtherProfile {
     pub lines: Vec<Line>,
     /// Where the manager keeps its order of the game's plugin files ([`stroma_game_api::PluginFiles`]); it may not be there.
     pub plugin_list: Option<PathBuf>,
+    /// The profile's own folder, where it keeps its own copy of the game's list of mods.
+    pub dir: Option<PathBuf>,
+    /// The profile plays with the settings in [`Self::dir`], not the game's shared ones.
+    pub own_settings: bool,
 }
 
 /// A manager's setup of one game.
@@ -244,9 +252,35 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
         if setup.main.as_ref() == Some(&profile.name) {
             done.main = Some(made.clone());
         }
+        // (the mods and their order are in: without these the profile is still a whole one)
+        let more = order::follow_games_order(into, &made, order::list_of(setup, profile, into).as_deref())
+            .and_then(|()| bring_settings(profile, into, &made));
+        if let Err(e) = more {
+            log::warn!("import: {made}: {e}");
+            done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
+        }
         done.profiles.push(made);
     }
     Ok(done)
+}
+
+/// Gives the profile `made` the settings of its own that `profile` had there.
+fn bring_settings(profile: &OtherProfile, into: &Target, made: &str) -> Result<()> {
+    let (Some(plugin), Some(from)) = (into.judge.plugin, profile.dir.as_ref().filter(|_| profile.own_settings)) else {
+        return Ok(());
+    };
+    let to = into.game.profile_dir(&FolderName::new(made)?);
+    let pairs = profile_folders::pairs(plugin, Kind::Settings, &to);
+    let theirs = |pair: &profile_folders::Pair| from.join(pair.own.file_name().unwrap_or_default());
+    if profile_folders::has(&to, Kind::Settings) || !pairs.iter().any(|pair| pair.file && theirs(pair).is_file()) {
+        return Ok(());
+    }
+    // (what the other manager's profile has none of is as the game has it now)
+    profile_folders::turn_on(plugin, &to, Kind::Settings, profile_folders::Start::Copy)?;
+    for pair in pairs.iter().filter(|pair| pair.file && theirs(pair).is_file()) {
+        std::fs::copy(theirs(pair), &pair.own).map_err(crate::error::io("copy", theirs(pair)))?;
+    }
+    Ok(())
 }
 
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.
@@ -417,6 +451,54 @@ mod tests {
     }
 
     #[test]
+    fn a_game_with_an_order_of_its_own_keeps_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, folder, game) = (tmp.path().join("MO2"), tmp.path().join("Witcher"), game(&tmp));
+        let own = "function A()\n{\n\tx = 1;\n}\n";
+        let (one, two, three) = (own.replace('1', "10"), own.replace('1', "20"), own.replace('1', "30"));
+        files(&folder, &[("content/content0/scripts/a.ws", own)]);
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\ngameName=The Witcher 3: Wild Hunt\nselected_profile=Main\n"),
+                ("mods/One/Mods/modOne/content/scripts/a.ws", &one),
+                ("mods/Two/modTwo/content/scripts/a.ws", &two),
+                ("mods/Three/Mods/modThree/content/scripts/a.ws", &three),
+                ("mods/Alone/root/bin/x64_dx12/a.asi", "code"),
+                ("profiles/Main/modlist.txt", "+Alone\n+Three\n+Two\n+One\n"),
+                (
+                    "profiles/Main/mods.settings",
+                    "[modThree]\nEnabled=1\nPriority=3\n[modOne]\nPriority=1\n[modTwo]\nPriority=2\n",
+                ),
+                ("profiles/Main/settings.ini", "[General]\nLocalSettings=true\n"),
+                ("profiles/Main/input.settings", "its own keys"),
+            ],
+        );
+        let setup = mo2::read(&dir).unwrap();
+        let judge = Judge { plugin: crate::games::plugin_for(292_030), game: Some(&folder) };
+        let turn = std::sync::Mutex::new(());
+        let turn: &'static std::sync::Mutex<()> = Box::leak(Box::new(turn));
+        let stop = AtomicBool::new(false);
+        let target =
+            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| turn.lock().unwrap() };
+        let done = bring_in(&setup, &target, &["Main".to_owned()], &mut |_, _| ()).unwrap();
+        assert_eq!((done.failed, done.to_fix), (vec![], vec![]));
+        assert_eq!(order(&game, "Main"), ["+One", "+Two", "+Three", "+Alone"], "the list as it was");
+        assert!(game.mods_dir().join(r"Alone\bin\x64_dx12\a.asi").is_file(), "its root is the game's folder");
+        let profile = FolderName::new("Main").unwrap();
+        let settings = game.profile_dir(&profile).join(r"Settings\input.settings");
+        assert_eq!(std::fs::read_to_string(settings).unwrap(), "its own keys");
+
+        let list = game.saved_load_order(&profile).unwrap();
+        let (index, layers) = crate::session::compile(&game, &list, &folder, judge.plugin).unwrap();
+        let over = crate::session::wins_over(&list, &layers);
+        let clashes = judge.plugin.unwrap().clashes(&folder, &crate::session::mod_files(&index, &layers, &over));
+        let sides =
+            |c: &stroma_game_api::Clash| [&c.won, &c.lost].map(|s| crate::session::owner(&layers[s.order]).to_owned());
+        assert_eq!(clashes.found.iter().map(sides).collect::<Vec<_>>(), [["One", "Two"], ["One", "Three"]]);
+    }
+
+    #[test]
     fn a_stopped_import_goes_on_where_it_was() {
         let tmp = tempfile::tempdir().unwrap();
         let (dir, game) = (organizer(&tmp), game(&tmp));
@@ -520,6 +602,8 @@ mod tests {
             name: id.into(),
             lines: vec![Line::Mod("A".into(), true), Line::Mod("B".into(), true)],
             plugin_list: Some(base.join("skyrimse/profiles").join(id).join("plugins.txt")),
+            dir: None,
+            own_settings: false,
         };
         let setup = Setup {
             at: SetupRef { manager: Manager::Vortex, dir: base.clone(), game: "skyrimse".into() },

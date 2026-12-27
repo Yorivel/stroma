@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use stroma_game_api::order::arrange;
 use stroma_game_api::ModFile;
 
 /// The game's list on this PC.
@@ -59,21 +60,27 @@ pub fn folders(files: &[ModFile]) -> Vec<Folder> {
             1 + u8::from(library)
         }
     };
-    // (one mod's folders by their names, as the game takes them)
-    let mut left: Vec<Folder> = found.into_values().collect();
-    left.sort_by_key(|folder| (rank(folder), std::cmp::Reverse(folder.order)));
-    let mut all = Vec::with_capacity(left.len());
-    while !left.is_empty() {
-        let waits = |one: &Folder| {
-            left.iter().any(|other| {
-                rank(other) == rank(one) && other.over.contains(&one.order) && !one.over.contains(&other.order)
-            })
-        };
-        // (rules that go in a circle: the list's order)
-        let next = left.iter().position(|one| !waits(one)).unwrap_or(0);
-        all.push(left.remove(next));
-    }
-    all
+    // (the last to win first, as rules are kept; one mod's folders by their names, as the game takes them)
+    let mut all: Vec<Folder> = found.into_values().rev().collect();
+    all.sort_by_key(|folder| (std::cmp::Reverse(rank(folder)), folder.order));
+    let over = |a: usize, b: usize| rank(&all[a]) == rank(&all[b]) && all[a].over.contains(&all[b].order);
+    arrange(all.len(), over).into_iter().rev().map(|at| all[at].clone()).collect()
+}
+
+/// The place `list` gives the folder that the file at `path` is in. (By the priorities: the game writes the list in any order.)
+pub fn place(list: &[u8], path: &str) -> Option<usize> {
+    let (folder, _) = split(path)?;
+    let text = String::from_utf8_lossy(list);
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| {
+        line.strip_prefix('[')
+            .and_then(|name| name.strip_suffix(']'))
+            .is_some_and(|name| name.eq_ignore_ascii_case(folder))
+    })?;
+    let priority = lines.take_while(|line| !line.starts_with('[')).filter_map(|line| line.split_once('='));
+    priority
+        .filter(|(key, _)| key.trim().eq_ignore_ascii_case("Priority"))
+        .find_map(|(_, value)| value.trim().parse().ok())
 }
 
 /// The game's list for `folders`; with `merged`, Stroma's own folder before them.
@@ -124,9 +131,18 @@ pub(crate) mod tests {
     fn a_rule_puts_one_mod_before_another() {
         let mods: &[(&str, usize, &[usize])] =
             &[(r"Mods\modA\content\a", 0, &[2]), (r"Mods\modB\content\a", 1, &[]), (r"Mods\modC\content\a", 2, &[])];
-        assert_eq!(names(mods), ["modB", "modA", "modC"]);
+        assert_eq!(names(mods), ["modA", "modC", "modB"], "right before the one it wins over");
+        let first: &[(&str, usize, &[usize])] = &[(r"Mods\modA\content\a", 0, &[1]), (r"Mods\modB\content\a", 1, &[])];
+        assert_eq!(names(first), ["modA", "modB"]);
         let circle: &[(&str, usize, &[usize])] =
             &[(r"Mods\modA\content\a", 0, &[1]), (r"Mods\modB\content\a", 1, &[0])];
         assert_eq!(names(circle), ["modB", "modA"]);
+    }
+
+    #[test]
+    fn the_games_list_says_a_folders_place() {
+        let list = b"[modB]\r\nEnabled=1\r\nPriority=7\r\n\r\n[modA]\r\nEnabled=1\r\n[modC]\nPriority = 2\nVK=1";
+        let at = |folder: &str| place(list, &format!(r"mods\{folder}\content\a.bundle"));
+        assert_eq!((at("MODB"), at("modA"), at("modC"), at("modD")), (Some(7), None, Some(2), None));
     }
 }

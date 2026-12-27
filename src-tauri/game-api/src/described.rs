@@ -100,9 +100,9 @@ use serde::Deserialize;
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, Clashes, FolderDll,
-    Game, GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles,
-    Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT,
-    PROGRAMS_ROOT,
+    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, Needs, Official, Part, Parts, PartsKind,
+    PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS,
+    GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -321,8 +321,13 @@ pub struct Own {
     /// [`GamePlugin::clashes`].
     pub clashes: Option<fn(&Path, &[ModFile]) -> Clashes>,
     /// [`GamePlugin::packed`], in place of `[packed]`.
-    pub packed: Option<fn(&Path, &[ModFile]) -> Vec<Contest>>,
+    pub packed: Option<Contests>,
+    /// [`GamePlugin::mod_order`].
+    pub order: Option<ModOrder>,
 }
+
+/// The packed files several mods have, looked for by code.
+pub type Contests = fn(&Path, &[ModFile]) -> Vec<Contest>;
 
 /// A part of [`GamePlugin::make`] that is the game's own, and code.
 pub type Make = fn(&Path, &[ModFile], &Path, Progress) -> Result<Making>;
@@ -901,6 +906,10 @@ impl GamePlugin for Described {
             Some(packed) => packed(game, files),
             None => self.packed.as_ref().map_or_default(|a| a.contests(game, files, plugins)),
         }
+    }
+
+    fn mod_order(&self) -> Option<ModOrder> {
+        self.own.order
     }
 
     fn packed_order(&self) -> Option<String> {

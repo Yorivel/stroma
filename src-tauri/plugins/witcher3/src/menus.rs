@@ -80,7 +80,7 @@ fn with(own: &str, added: &[Key]) -> String {
     }
     let mut text = own.to_owned();
     for (id, (tag, lines)) in groups {
-        let lines = |indent: &str| lines.iter().map(|line| format!("{indent}{line}{newline}")).collect::<String>();
+        let lines = |indent: &str| lines.iter().flat_map(|line| [indent, line, newline]).collect::<String>();
         // (loose lines go where the game has its first group)
         let start = text
             .match_indices("<Group")
@@ -120,7 +120,7 @@ pub fn make(game: &Path, files: &[ModFile], making: &mut Making) -> Result<()> {
         for file in files {
             let name = file.path.rsplit('\\').next().unwrap_or(file.path).to_ascii_lowercase();
             // (a text with lines to put in, wherever the mod has it; what isn't one has no such lines)
-            let is_text = name.ends_with(".txt") && !name.contains("readme") && !name.ends_with("filelist.txt");
+            let is_text = name.split('.').next_back() == Some("txt") && !name.contains("readme");
             let its = file.path.eq_ignore_ascii_case(&path)
                 || is_text && name.contains("hidden") == (list == "hidden.xml") && !is_under(file.path, "content");
             for copy in file.copies.iter().filter(|_| its) {

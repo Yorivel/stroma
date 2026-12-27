@@ -7,6 +7,8 @@
 //! - `profiles\<name>\modlist.txt`: a line per mod, the one that wins first: `+` on, `-` off, `*` the game's own. A name
 //!   that ends in `_separator` is a heading.
 //! - `profiles\<name>\plugins.txt`: the order of a game's plugin files, as the game reads it.
+//! - `profiles\<name>\settings.ini`: `LocalSettings=true` where the profile has its own of the game's settings files,
+//!   beside it.
 //! - `mods\<name>\`: the files, with a `meta.ini` ([`crate::library::meta_ini`]).
 //! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
 
@@ -85,8 +87,12 @@ pub fn read(dir: &Path) -> Result<Setup> {
             }
             lines.push(Line::Mod(folder.clone(), on));
         }
-        let plugin_list = Some(profiles_dir.join(&name).join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, plugin_list });
+        let dir = profiles_dir.join(&name);
+        let own = std::fs::read(dir.join("settings.ini")).unwrap_or_default();
+        let own = Ini::parse(&String::from_utf8_lossy(&own)).get("General", "LocalSettings");
+        let own_settings = own.is_some_and(|on| on.eq_ignore_ascii_case("true"));
+        let plugin_list = Some(dir.join("plugins.txt"));
+        profiles.push(OtherProfile { name, lines, plugin_list, dir: Some(dir), own_settings });
     }
     if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
         let name = "Overwrite (Mod Organizer 2)".to_owned();

@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use stroma_game_api::described::{merge_into, Described, Own};
-use stroma_game_api::{io, subfolders, Making, ModFile, Progress, Result};
+use stroma_game_api::{io, subfolders, Making, ModFile, ModOrder, Progress, Result};
 
 pub mod bundles;
 pub mod menus;
@@ -31,6 +31,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         shares: Some(menus::is_merged),
         clashes: Some(scripts::clashes),
         packed: Some(|_, files| bundles::contests(files)),
+        order: Some(ModOrder { list: order::LIST, place: order::place }),
     }))
 }
 
@@ -104,8 +105,8 @@ fn name_for(dir: &Path) -> Result<String> {
         })
         .collect();
     names.sort();
-    let all: String = names.into_iter().map(|(name, size)| format!("{name} {size}\n")).collect();
-    Ok(format!("modUnnamed_{:08x}", stroma_game_api::packed::hash(&all) & 0xFFFF_FFFF))
+    let all: Vec<String> = names.into_iter().map(|(name, size)| format!("{name} {size}")).collect();
+    Ok(format!("modUnnamed_{:08x}", stroma_game_api::packed::hash(&all.join("\n")) & 0xFFFF_FFFF))
 }
 
 #[cfg(test)]

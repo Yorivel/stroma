@@ -101,9 +101,9 @@ fn unique(old: &[&str], new: &[&str], a: &Range<usize>, b: &Range<usize>) -> Vec
         let pile = piles.partition_point(|top| pairs[*top].1 < pair.1);
         before[at] = pile.checked_sub(1).map(|under| piles[under]);
         if pile == piles.len() {
-            piles.push(at)
+            piles.push(at);
         } else {
-            piles[pile] = at
+            piles[pile] = at;
         }
     }
     let mut run = Vec::new();
@@ -396,7 +396,7 @@ pub(crate) fn depth(text: &str) -> i64 {
 pub fn text_of(bytes: &[u8]) -> String {
     match bytes {
         [0xFF, 0xFE, rest @ ..] => {
-            let units: Vec<u16> = rest.chunks_exact(2).map(|two| u16::from_le_bytes([two[0], two[1]])).collect();
+            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|two| u16::from_le_bytes(*two)).collect();
             String::from_utf16_lossy(&units)
         }
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
@@ -412,7 +412,10 @@ mod tests {
 
     const GAME: &str = "class A\n{\n\tfunction One()\n\t{\n\t\tx = 1;\n\t\ty = 2;\n\t}\n\n\tevent Two( a : int )\n\t{\n\t\tCall( a, 3 );\n\t}\n}\n";
 
-    fn merged(mods: &[String]) -> (String, Vec<(Option<String>, Vec<usize>)>) {
+    /// Where they contradict each other: the function, and the mods.
+    type Clashing = Vec<(Option<String>, Vec<usize>)>;
+
+    fn merged(mods: &[String]) -> (String, Clashing) {
         let made = merge(GAME, &mods.iter().map(String::as_str).collect::<Vec<_>>());
         let clashes = made.clashes.into_iter().map(|c| (c.function, c.mods.into_iter().map(|(at, _)| at).collect()));
         (made.text.replace("\r\n", "\n"), clashes.collect())
@@ -451,7 +454,7 @@ mod tests {
         let block = with("\t\tif( a )\n\t\t{\n\t\t\tOne();\n\t\t}\n");
         assert_eq!(merged(&[block.clone(), GAME.to_owned()]), (block, vec![]));
         let doubled = GAME.replace("\t}\n}\n", "\t}\n}\n}\n");
-        assert_eq!(merged(&[doubled.clone()]).0, doubled);
+        assert_eq!(merged(std::slice::from_ref(&doubled)).0, doubled);
         // (nearly the same block, by two mods)
         let like = |last: &str| with(&format!("\t\tFirst();\n\t\tSecond();\n\t\t{last}();\n"));
         assert_eq!(merged(&[like("A"), like("B")]), (like("A"), vec![(Some("One".into()), vec![0, 1])]));
