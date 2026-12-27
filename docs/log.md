@@ -10,8 +10,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, and action package lists (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
-- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111), a test mod in DMM first.
+- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111).
   How to go on is at that file's end (Handoff).
+- **On hold until the user decides:** new runs of DMM for comparisons, and any release before the rework of the Crimson Desert support is agreed and built.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
@@ -20,6 +21,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, where the names of table fields come from (#111)
+
+- Every early name for characters, shop rows and drops checked again against the mods, the game's own data and the probes there are: most are shown, some have no source yet. The list is in
+  `docs/CRIMSON-DESERT-FORMATS.md` (Handoff). Nothing in the code changed; what becomes of those without a source is open.
 
 ## 2026-12-27, attack and action files taken out again (#111)
 
