@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-27
+
 ### Fixed
 
 - The Witcher crashed at every start once a run had written a log (its own, or DXVK's) into Game Output. A program whose current folder is one of the game's own subfolders didn't find the game's files there by their relative names as soon as Game Output had that folder too.
