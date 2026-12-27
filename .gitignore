@@ -26,3 +26,6 @@ __pycache__/
 
 # Release builds (tools/release/release.py)
 /dist/
+
+# Live tests: their data, runs, backups and copies of games (tools/live)
+/testing/

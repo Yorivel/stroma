@@ -1,0 +1,34 @@
+# Live tests
+
+Tests with a real window, a real update or a real game. They run on a hidden desktop: nothing shows on the screen, the mouse
+and keyboard stay the user's, and a game is muted. Programs a run started are ended with it, also when it is cut short.
+
+| Tool        | What it does                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| `update.py` | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost  |
+| `game.py`   | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back          |
+| `live.py`   | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders |
+
+```
+python tools/live/update.py 0.59.1 0.60.0
+python tools/live/game.py "Crimson Desert" CrimsonDesert.exe 60 --copy-of DefaultTest --saves "<its saves folder>"
+```
+
+They need Python with `psutil`, `pillow`, `websocket-client` and `pycaw`.
+
+## Where things go
+
+Everything they need or write is in `testing/` in this repo, which is not committed. Nothing goes on a drive's root or anywhere
+else on the PC.
+
+| Folder     | What is in it                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| `data/`    | What tests start from. `data/update`: user data and a library, copied for each run               |
+| `runs/`    | What runs leave: logs, copies. Can be deleted at any time                                        |
+| `backups/` | The user's settings, profiles, Game Output and saves from before the last run on the real setup  |
+| `games/`   | Copies of games and other mod managers to compare Stroma with; deleted once a comparison is done |
+
+## On the real setup
+
+- `game.py` refuses to start while Stroma or a game runs, never touches the user's profiles, and says so if one changed.
+- Test data names only libraries in `testing/`: a test on test data must never find a real library.

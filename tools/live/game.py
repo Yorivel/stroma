@@ -1,0 +1,146 @@
+"""A real game started through Stroma on the real setup, on a hidden desktop and in a profile of its own, and put back after.
+
+    python tools/live/game.py "Crimson Desert" CrimsonDesert.exe 60
+        --stroma dist/0.60.0/Stroma.exe   another Stroma than the installed one
+        --copy-of DefaultTest             the profile to start from (else the one in use)
+        --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
+        --saves <folder>                  the game's own saves, to keep a copy and watch them
+
+Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
+test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
+the installed Stroma again. Ends with 1 when the game didn't run until the end or something else changed.
+"""
+import argparse
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import psutil
+
+from live import (BACKUPS, INSTALLED, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, running, user32,
+                  windows)
+
+PROFILE = 'Claude Test'
+BUSY = ('leonida.exe', 'leonida-native-game.exe')  # (what the user plays outside Stroma)
+
+
+def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
+    """Game Output as it was."""
+    changes = compared(before, fingerprint(output))
+    for path in changes['new']:
+        Path(path).unlink()
+    for path in changes['gone'] + changes['changed']:
+        shutil.copy2(backup / Path(path).relative_to(output), path)
+    left = compared(before, fingerprint(output))
+    print('Game Output put back:', {what: len(found) for what, found in changes.items()}, 'left:', left)
+
+
+def installed_again(exe: Path) -> None:
+    """The games' notes name the Stroma that ran last: the installed one takes them back, once the other is out of the way."""
+    aside = exe.with_name(exe.name + '.aside')
+    exe.rename(aside)
+    try:
+        stroma = Live(INSTALLED)
+        time.sleep(8)
+        games = stroma.ask('games')
+        print('installed Stroma opened:', stroma.close())
+        for game in games:
+            for note in Path(game['install'] or 'none').rglob('StromaVFS.toml'):
+                named = [line for line in note.read_text(encoding='utf-8').splitlines() if line.startswith('notice')]
+                print(f'  {game["name"]}:', named)
+    finally:
+        aside.rename(exe)
+
+
+def play(stroma: Live, game: dict, name: str, seconds: int) -> bool:
+    """Launches it and watches it; whether it ran until the end."""
+    ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': False, 'unfit': False}}
+    print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
+    end = time.time() + 30
+    while not (found := running(name)):
+        if time.time() > end:
+            print('the game did not start')
+            return False
+        time.sleep(0.3)
+    process, end, seen = found[0], time.time() + seconds, set()
+    while time.time() < end and process.is_running():
+        mute(process.pid)
+        try:
+            seen |= {Path(m.path).name.lower() for m in process.memory_maps()}
+        except psutil.Error:
+            pass
+        time.sleep(1)
+    ran = process.is_running()
+    print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
+    print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
+    if ran:
+        for window in windows(process.pid):
+            user32.PostMessageW(window, 0x10, 0, 0)
+        try:
+            process.wait(12)
+        except psutil.TimeoutExpired:
+            process.kill()
+    time.sleep(6)
+    return ran
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('game')
+    parser.add_argument('exe')
+    parser.add_argument('seconds', type=int)
+    parser.add_argument('--stroma', type=lambda path: Path(path).resolve(), default=INSTALLED)
+    parser.add_argument('--copy-of')
+    parser.add_argument('--on', action='append', default=[])
+    parser.add_argument('--saves', type=Path)
+    args = parser.parse_args()
+    on_hidden_desktop(args.seconds + 300)
+    if busy := [name for name in ('Stroma.exe', args.exe, *BUSY) if running(name)]:
+        sys.exit(f'runs already: {busy}')
+
+    backup = BACKUPS / args.game
+    shutil.rmtree(backup, ignore_errors=True)
+    shutil.copytree(USER_DATA / 'User', backup / 'User')
+    if args.saves:
+        shutil.copytree(args.saves, backup / 'Saves')
+    stroma, made, ran = Live(args.stroma), False, False
+    profiles = output = None
+    try:
+        game = next(game for game in stroma.ask('games') if game['name'] == args.game)
+        setup = Path(game['library']) / game['name']
+        profiles, output = setup / 'Profiles', setup / 'Game Output'
+        if (profiles / PROFILE).exists():
+            sys.exit(f'{profiles / PROFILE} is there already: a run was cut short')
+        shutil.copytree(profiles, backup / 'Profiles')
+        shutil.copytree(output, backup / 'Game Output')
+        kept = {folder: fingerprint(folder) for folder in filter(None, (profiles, args.saves))}
+        written = fingerprint(output)
+        source = args.copy_of or game['profile']
+        stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=source)
+        made = True
+        for mod in args.on:
+            stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=[mod], enabled=True)
+        ran = play(stroma, game, args.exe, args.seconds)
+    finally:
+        if made:
+            try:
+                stroma.ask('delete_profile', game=game['id'], profile=PROFILE, main=None)
+            except RuntimeError as error:  # (without a Recycle Bin Stroma doesn't; it is this run's own)
+                print('removed by the test:', str(error)[:120])
+        print('Stroma:', stroma.close())
+        if made:
+            shutil.rmtree(profiles / PROFILE, ignore_errors=True)
+            put_back(output, backup / 'Game Output', written)
+        if args.stroma != INSTALLED:
+            installed_again(args.stroma)
+    other = {str(folder): compared(before, fingerprint(folder)) for folder, before in kept.items()}
+    good = ran and not any(found for changes in other.values() for found in changes.values())
+    print('profiles and saves:', other)
+    print('GOOD' if good else 'NOT GOOD')
+    return 0 if good else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

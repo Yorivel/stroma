@@ -1,0 +1,198 @@
+"""What the live tests share: a hidden desktop, starting, asking and closing a Stroma, comparing folders before and after.
+
+Everything they write goes into `testing/` in the repo (not committed): `data/` what tests start from, `runs/` what a run
+leaves (can be deleted), `backups/` the user's settings and saves as they were before the last run on the real setup,
+`games/` copies of games and other mod managers to compare with. Nothing goes anywhere else on the PC.
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes as wt
+import hashlib
+import json
+import msvcrt
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import psutil
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'parity'))
+from parity import Page, user32  # noqa: E402
+
+TESTING = ROOT / 'testing'
+DATA, RUNS, BACKUPS = TESTING / 'data', TESTING / 'runs', TESTING / 'backups'
+INSTALLED = Path(os.path.expandvars(r'%LOCALAPPDATA%\Programs\Stroma\Stroma.exe'))
+USER_DATA = Path(os.path.expandvars(r'%APPDATA%\Stroma'))
+PORT = 9377
+HIDDEN, STARTED = 'STROMA_LIVE_HIDDEN', RUNS / 'started.txt'
+
+
+class _STARTUPINFO(ctypes.Structure):
+    _fields_ = [('cb', wt.DWORD), ('r', wt.LPWSTR), ('desktop', wt.LPWSTR), ('title', wt.LPWSTR)] + [
+        (f'd{i}', wt.DWORD) for i in range(7)] + [
+        ('flags', wt.DWORD), ('show', wt.WORD), ('cb2', wt.WORD), ('r2', ctypes.c_void_p), ('stdin', wt.HANDLE),
+        ('stdout', wt.HANDLE), ('stderr', wt.HANDLE)]
+
+
+class _PROCESS(ctypes.Structure):
+    _fields_ = [('process', wt.HANDLE), ('thread', wt.HANDLE), ('pid', wt.DWORD), ('tid', wt.DWORD)]
+
+
+def on_hidden_desktop(seconds: int) -> None:
+    """Runs the calling script once more on a desktop of its own, which the user doesn't see, and ends here with its result.
+    There, returns. Stopped after `seconds`; a program it started and left (`started`) is ended in every case."""
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    if os.environ.get(HIDDEN):
+        return
+    RUNS.mkdir(parents=True, exist_ok=True)
+    STARTED.unlink(missing_ok=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    user32.CreateDesktopW.restype = wt.HANDLE
+    user32.CreateDesktopW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.c_void_p]
+    if not user32.CreateDesktopW('StromaLive', None, None, 0, 0x10000000, None):
+        sys.exit(f'no hidden desktop: {ctypes.get_last_error()}')
+    log = RUNS / f'{Path(sys.argv[0]).stem}.log'
+    code = wt.DWORD(1)
+    with open(log, 'wb') as out:
+        handle = msvcrt.get_osfhandle(out.fileno())
+        os.set_handle_inheritable(handle, True)
+        info = _STARTUPINFO(desktop='WinSta0\\StromaLive', flags=0x100, stdout=handle, stderr=handle)
+        info.cb = ctypes.sizeof(info)
+        os.environ.update({HIDDEN: '1', 'PYTHONUTF8': '1', 'PYTHONUNBUFFERED': '1'})
+        made, command = _PROCESS(), subprocess.list2cmdline([sys.executable, *sys.argv])
+        # (no console window, below normal priority)
+        if not kernel.CreateProcessW(None, ctypes.create_unicode_buffer(command), None, None, True, 0x08004000, None,
+                                     None, ctypes.byref(info), ctypes.byref(made)):
+            sys.exit(f'not started: {ctypes.get_last_error()}')
+        kernel.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+        kernel.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+        kernel.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+        late = kernel.WaitForSingleObject(made.process, seconds * 1000)
+        if late:
+            kernel.TerminateProcess(made.process, 9)
+        else:
+            kernel.GetExitCodeProcess(made.process, ctypes.byref(code))
+    print(log.read_text(encoding='utf-8', errors='replace'))
+    if late:
+        print(f'STOPPED after {seconds} s: look at what it left behind')
+    for line in STARTED.read_text().splitlines() if STARTED.exists() else []:
+        pid, since = line.split()
+        try:
+            process = psutil.Process(int(pid))
+            if abs(process.create_time() - float(since)) < 1:
+                print('left running, ended now:', process.name())
+                process.kill()
+        except psutil.Error:
+            pass
+    sys.exit(code.value)
+
+
+def started(pid: int) -> None:
+    """Remembers a program this run started."""
+    with open(STARTED, 'a') as out:
+        out.write(f'{pid} {psutil.Process(pid).create_time()}\n')
+
+
+def running(name: str) -> list[psutil.Process]:
+    return [p for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() == name.lower()]
+
+
+class Live:
+    """A running Stroma. `data`: its user data (without: the user's own)."""
+
+    def __init__(self, exe: Path, data: Path | None = None, **more: str):
+        self.port, self.exe = PORT, exe
+        hidden = ('STROMA_', 'ELECTRON_', 'VSCODE_', 'WEBVIEW2', 'PYTHON')
+        env = {k: v for k, v in os.environ.items() if not k.startswith(hidden)}
+        env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={PORT}'
+        if data:
+            env['STROMA_USER_DATA'] = str(data)
+            env['WEBVIEW2_USER_DATA_FOLDER'] = str(RUNS / 'webview')
+        self.process = subprocess.Popen([exe], env=env | more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started(self.process.pid)
+        self.page = self.window()
+
+    def window(self, seconds: float = 40) -> Page:
+        """Its window's page, once it shows."""
+        end, why = time.time() + seconds, 'its window shows no editor'
+        while time.time() < end:
+            try:
+                page = Page(self.port)
+                if page.js("!!document.querySelector('main.editor')"):
+                    return page
+            except Exception as error:  # noqa: BLE001 (not up yet, in whichever way)
+                why = repr(error)
+            time.sleep(0.3)
+        raise RuntimeError(f'Stroma did not come up: {why}')
+
+    def ask(self, command: str, **args):
+        """What the command answers; an error as RuntimeError."""
+        call = f'window.__TAURI_INTERNALS__.invoke({json.dumps(command)},{json.dumps(args)})'
+        said = self.page.js(f"{call}.then(v=>JSON.stringify({{v:v??null}}),"
+                            "e=>JSON.stringify({e:e.message||JSON.stringify(e)}))")
+        said = json.loads(said)
+        if 'e' in said:
+            raise RuntimeError(f'{command}: {said["e"]}')
+        return said['v']
+
+    def close(self) -> str:
+        """Closes it as its close button does; by force after 10 s."""
+        for process in [p for p in running(self.exe.name) if p.exe().lower() == str(self.exe).lower()]:
+            for window in windows(process.pid):
+                user32.PostMessageW(window, 0x10, 0, 0)
+            try:
+                process.wait(10)
+            except psutil.TimeoutExpired:
+                process.kill()
+                return 'ended by force'
+        return 'closed'
+
+
+def windows(pid: int) -> list[int]:
+    """The process's windows with a title, on this desktop."""
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(window, _):
+        owner = wt.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(window) and user32.GetWindowTextLengthW(window):
+            found.append(window)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found
+
+
+def mute(pid: int) -> None:
+    """Keeps the program quiet (it plays through the user's speakers, whatever desktop it is on)."""
+    from pycaw.pycaw import AudioUtilities
+    for session in AudioUtilities.GetAllSessions():
+        if session.ProcessId == pid:
+            session.SimpleAudioVolume.SetMute(1, None)
+
+
+def fingerprint(folder: Path, but: tuple[str, ...] = ()) -> dict[str, str]:
+    """Every file in `folder` with what is in it (large ones: size and time), without the folders called as in `but` and
+    the lock files an open Stroma keeps."""
+    found = {}
+    for at, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name not in but]
+        for name in files:
+            if name == 'Stroma.lock':
+                continue
+            path = os.path.join(at, name)
+            of = os.stat(path)
+            with open(path, 'rb') as file:
+                same = hashlib.sha256(file.read()).hexdigest() if of.st_size < 30_000_000 else f'{of.st_size} {of.st_mtime}'
+            found[path] = same
+    return found
+
+
+def compared(before: dict[str, str], after: dict[str, str]) -> dict[str, list[str]]:
+    return {'gone': [f for f in before if f not in after], 'new': [f for f in after if f not in before],
+            'changed': [f for f in before if f in after and before[f] != after[f]]}

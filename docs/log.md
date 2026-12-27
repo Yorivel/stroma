@@ -7,7 +7,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
   939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
-- **To put back:** the installed Stroma is still 0.59.1 (a game was running); its first start as 0.60.0 also makes the games' notes name it again, not the tested file in `dist`.
+- 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **Next:** nothing agreed is left; #44's rest needs the real screen, #45, #50 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (its issue is the newest one).
@@ -16,6 +16,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-27, one place for live tests
+
+- `tools/live` (its README says how): the update test for releases, a real game in a test profile, and what both share. Their data, runs, backups and copies of games are in `testing/`, which isn't
+  committed. Before, they lay in temporary folders and on a drive's root (the user pointed it out).
+- Both put back what they change and end what they started, also when cut short. TESTED: 0.59.1 to 0.60.0 three times. **`game.py` hasn't run a game yet** (it refused, rightly: one was being played).
+- Not moved: scripts written for single features, and the runner for comparisons with DMM. The next comparison gets one in `tools/live`, its copies in `testing/games`.
 
 ## 2026-12-27, the run in the game and the second review, before 0.60.0
 
