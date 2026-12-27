@@ -9,10 +9,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Crimson Desert mods can take entries out of the game's tables, and replace, remove or merge single items of a list (#50). Before, such changes were left out. Where one mod removes an entry another one changes, the Conflicts view says so
 - A Crimson Desert mod that says it needs the DLC isn't used without it, and the mod list and the start say why (#111). In a pack, only the modules that need it are left out
+- Crimson Desert mods can change the interface's pages with `.html.patch` and `.thtml.patch` files (#111), so several can change one page. Before, such files weren't used
 
 ### Fixed
 
 - Crimson Desert mods that keep their name, version and author in a `modinfo` block, or in a file with comments, show them after an install (#111)
+- A Crimson Desert mod whose changes are in a file called `mod.json`, `manifest.json` or `modinfo.json` keeps them when it is installed (#111). Before, the file was taken for its description and removed
+- Crimson Desert mods whose JSON files lack a comma, or have line breaks in a text, work (#111)
 
 ## [0.60.0] - 2026-12-27
 

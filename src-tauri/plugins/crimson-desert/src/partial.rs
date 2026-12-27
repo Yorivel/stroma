@@ -10,6 +10,7 @@
 //! - **`<name>.css.merge`** ([`change_css`]): rules, each property set in the target's rule of that selector; rules it
 //!   lacks go at its end. In a **`.css.patch`**, comments say what the rules after them do: `/* @merge */`,
 //!   `/* @replace */`, `/* @add */` (only new rules), `/* @remove ".selector" */`.
+//! - **`<name>.html.patch`**: `pages.rs`.
 //! - **JSON** at the mod's top (DMM's format 2, [`patch_bytes`]): bytes of files replaced.
 //!
 //! What can't be made is left out and told (`notes`), as the rest of the mod's changes still work.
@@ -445,7 +446,8 @@ pub struct Changed {
     pub tables: Vec<String>,
 }
 
-/// Reads a mod's JSON file. As in DMM, it may have comments, and a comma after the last of a list; and one that changes a
+/// Reads a mod's JSON file. As in DMM, it may have comments, a comma after the last of a list, one missing between two values,
+/// and tabs and line breaks in its texts; and one that changes a
 /// single table may name it beside its changes (`"target": "iteminfo.pabgb", "intents": [...]`): it is given as those that
 /// list theirs.
 pub fn read_json(bytes: &[u8]) -> Option<Value> {
@@ -469,10 +471,13 @@ pub fn needs_dlc(json: &Value) -> bool {
     })
 }
 
-/// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket.
+/// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket, with one between
+/// two values where it is missing, and with the signs its texts can't have as they are (a tab, a line break) written out.
 fn strict_json(json: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(json.len());
-    let (mut at, mut in_text) = (0, false);
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte);
+    // (`ended`: what stands last is a value, or a name)
+    let (mut at, mut in_text, mut ended) = (0, false, false);
     while let Some(&byte) = json.get(at) {
         let next = json.get(at + 1);
         let skip = |end: &[u8]| memchr::memmem::find(&json[at + 2..], end).map_or(json.len(), |n| at + 2 + n);
@@ -490,15 +495,27 @@ fn strict_json(json: &[u8]) -> Vec<u8> {
                 at = skip(b"*/") + 2;
                 continue;
             }
-            b']' | b'}' if !in_text => {
+            0..=0x1F if in_text => out.extend(format!("\\u{byte:04x}").bytes()),
+            _ if in_text => {
+                in_text = byte != b'"';
+                ended = !in_text;
+                out.push(byte);
+            }
+            b']' | b'}' => {
                 let end = out.trim_ascii_end().len();
                 if out[..end].ends_with(b",") {
                     out.truncate(end - 1);
                 }
+                ended = true;
                 out.push(byte);
             }
             _ => {
-                in_text ^= byte == b'"';
+                let word = is_word(byte);
+                if ended && (b"\"{[".contains(&byte) || word && !out.last().is_some_and(|last| is_word(*last))) {
+                    out.push(b',');
+                }
+                in_text = byte == b'"';
+                ended = word || ended && byte.is_ascii_whitespace();
                 out.push(byte);
             }
         }
@@ -813,5 +830,11 @@ mod tests {
             "a//": ["\" /* no */", 1, /* yes */ ], "b": {"c": 2,}, }"#;
         assert_eq!(read_json(loose).unwrap(), serde_json::json!({"a//": ["\" /* no */", 1], "b": {"c": 2}}));
         assert!(read_json(b"{ /* a").is_none());
+        let lacking = b"{\"a\": 1\n \"b\": [1.5 true {} [] \"x\ty\n\"] // z\n \"c\": \"\" \"d\": null}";
+        let whole = serde_json::json!({"a": 1, "b": [1.5, true, {}, [], "x\ty\n"], "c": "", "d": null});
+        assert_eq!(read_json(lacking).unwrap(), whole);
+        for wrong in [&b"{\"a\" 1}"[..], b"{\"a\": 1,, \"b\": 2}", b"{'a': 1}", b"{\"a\": 1", b"{} thanks"] {
+            assert!(read_json(wrong).is_none(), "{}", String::from_utf8_lossy(wrong));
+        }
     }
 }

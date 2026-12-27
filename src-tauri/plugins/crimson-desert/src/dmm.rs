@@ -375,7 +375,8 @@ fn native_to_bin64(root: &Path, parts: &[Part]) -> Result<Prepared> {
 }
 
 /// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
-/// them all.
+/// them all, but for one with the mod's changes in it when no other file has any. (DMM finds none in it either, but there the
+/// file is still to be seen.)
 fn take_metadata(root: &Path) -> Result<Prepared> {
     let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(root)
         .map_err(io("read", root))?
@@ -388,6 +389,18 @@ fn take_metadata(root: &Path) -> Result<Prepared> {
         .collect();
     found.sort();
     let metadata = found.iter().find_map(|(_, path)| std::fs::read(path).ok().and_then(|b| parse(&b)));
+    let changes = |path: &Path| {
+        let json = std::fs::read(path).ok().and_then(|bytes| partial::read_json(&bytes));
+        json.and_then(|json| partial::changed(&json)).is_some_and(|c| !c.bytes.is_empty() || !c.tables.is_empty())
+    };
+    let is_about = |path: &Path| found.iter().any(|(_, about)| about == path);
+    if found.iter().any(|(_, path)| changes(path)) {
+        let all = std::fs::read_dir(root).map_err(io("read", root))?.flatten().map(|e| e.path());
+        let mut others = all.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) && !is_about(p));
+        if !others.any(|path| changes(&path)) {
+            found.retain(|(_, path)| !changes(path));
+        }
+    }
     for (_, path) in &found {
         std::fs::remove_file(path).map_err(io("remove", path))?;
     }
@@ -616,6 +629,22 @@ mod tests {
         let meta = prepare(dir.path()).unwrap();
         assert_eq!((meta.title.as_deref(), meta.needs_dlc), (Some("Pack"), false));
         assert_eq!(meta.parts.unwrap().list.iter().map(|p| p.needs_dlc).collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn a_file_about_the_mod_stays_when_the_changes_are_in_it() {
+        let changes =
+            r#"{"modinfo": {"title": "Stacks"}, "format": 3, "targets": [{"file": "iteminfo.pabgb", "intents": []}]}"#;
+        for (files, left) in [
+            (&[("mod.json", changes), ("manifest.json", r#"{"title": "Stacks"}"#)][..], &["mod.json"][..]),
+            (&[("mod.json", changes), ("Stacks.field.json", changes)], &["Stacks.field.json"]),
+            (&[("modinfo.json", r#"{"title": "Stacks", "patches": []}"#), ("a.json", "{}")], &["a.json"]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), files);
+            assert_eq!(prepare(dir.path()).unwrap().title.as_deref(), Some("Stacks"));
+            assert_eq!(tree(dir.path()), left);
+        }
     }
 
     #[test]

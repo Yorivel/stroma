@@ -5,7 +5,8 @@ the game, on the hidden desktop, and keeps what it made. It is watched from outs
     python tools/live/dmm.py <lists.json> [name of a list ...]
 
 `--setup` makes the copy (about 9 GB, `testing/games` can be deleted after); the game is only read.
-`lists.json`: `{"name": ["mod folder", ...]}`, the folders in `testing/games/dmm/app/mods`, first in the load order first.
+`lists.json`: `{"name": ["mod folder", ...]}`, the folders in `testing/games/dmm/app/mods`, first in the load order first. (Changes in a
+file with the name of one about the mod are only turned on when it is listed itself: `"mod folder/modinfo.json"`.)
 What came of each: `testing/runs/dmm/<name>` (`dmm/files`: the files it made, `mount_log.txt`: what it said about them).
 
 `testing/games/dmm` holds `app` (DMM, unpacked), `steamapps/common/Crimson Desert` (of the game: every `.pamt`, `meta`, `bin64` without
@@ -97,6 +98,10 @@ def config(mods: list[str]) -> dict:
     """DMM's settings with `mods` turned on, in this order."""
     changes, files, order = [], [], []
     for mod in mods:
+        if mod.lower().endswith('.json'):
+            changes.append(mod)
+            order.append(mod)
+            continue
         there = list((APP / 'mods' / mod).iterdir())
         own = [f'{mod}/{f.name}' for f in there
                if f.suffix.lower() == '.json' and f.name.lower() not in ('modinfo.json', 'manifest.json', 'mod.json')]
@@ -149,6 +154,9 @@ def mount(name: str, mods: list[str]) -> str:
             said = re.search(r'Mounted \d+ mod[^\n]*|Mount failed[^\n]*|[Nn]othing to mount[^\n]*', shown)
             if said and LOG.exists() and time.time() - LOG.stat().st_mtime > 1.5:
                 return said[0]
+            gone = re.search(r'\d+ active mods? missing from disk: [^—\n]*', shown)
+            if gone and not LOG.exists() and len(settings['definitiveLoadOrder']) == 1:
+                return f'FAILED: it has none to turn on ({gone[0].strip()})'
         page.capture().save(out / 'stuck.png')
         (out / 'stuck.txt').write_text(shown, encoding='utf-8')
         return 'FAILED: it did not finish (stuck.png)'

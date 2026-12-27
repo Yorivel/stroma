@@ -367,13 +367,16 @@ fn clash(
     Clash { file: file.to_owned(), at, gets, instead, lost, won, settled }
 }
 
-/// The packed file `key` as a document: XML, or a style sheet's rules. None for others.
+/// The packed file `key` as a document: XML, a style sheet's rules or a page's elements. None for others.
 fn doc(key: &str, bytes: &[u8]) -> Option<Doc> {
     if make::is_xml(key) {
         Doc::parse(bytes).ok()
     } else if make::extension(key) == "css" {
         let text = bytes.strip_prefix(make::BOM).unwrap_or(bytes);
         Some(partial::css_doc(&String::from_utf8_lossy(text)))
+    } else if make::is_page(key) {
+        let text = bytes.strip_prefix(make::BOM).unwrap_or(bytes);
+        Some(crate::pages::page_doc(&String::from_utf8_lossy(text)))
     } else {
         None
     }
@@ -1208,9 +1211,14 @@ mod tests {
             let change = format!(r#"{{"offset":2,"original":"0202","patched":"{patched}","label":"Speed"}}"#);
             write(name, format!(r#"{{"patches":[{{"game_file":"x/y.bin","changes":[{change}]}}]}}"#).as_bytes())
         };
+        let page = |name: &str, css: u8| {
+            write(name, format!(r#"<insert into="A"><i id="I{css}"/></insert><set at="A" css="{css}"/>"#).as_bytes())
+        };
         let files = [
             ModFile { path: r"ui\h.css", copies: vec![copy(0, whole)] },
             ModFile { path: r"ui\h.css.merge", copies: vec![copy(1, blue), copy(2, green)] },
+            ModFile { path: r"ui\p.html", copies: vec![copy(0, write("p", b"<div id=\"A\" css=\"x\"/>"))] },
+            ModFile { path: r"ui\p.html.patch", copies: vec![copy(1, page("q", 1)), copy(2, page("r", 2))] },
             ModFile { path: r"x\y.bin", copies: vec![copy(0, write("y.bin", &[1, 1, 2, 2, 3]))] },
             ModFile { path: "one.json", copies: vec![copy(1, patch("one.json", "0909"))] },
             ModFile { path: "two.json", copies: vec![copy(2, patch("two.json", "0808"))] },
@@ -1221,6 +1229,7 @@ mod tests {
         };
         let expected = [
             r#"ui\h.css ui\h.css.merge<ui\h.css.merge .x: color "green"/"blue""#,
+            r#"ui\p.html ui\p.html.patch<ui\p.html.patch #a: css "2"/"1""#,
             r"x\y.bin two.json<one.json Speed the winner's change/the loser's",
         ];
         for _ in 0..2 {

@@ -34,14 +34,16 @@ With a new DMM version, go through its release notes and add what is new.
 
 ## Partial files
 
-| Form                                                                    | State                     |
-| ----------------------------------------------------------------------- | ------------------------- |
-| `.xml.merge`, `.xml.patch`, `.css.merge`, `.css.patch`                  | Same                      |
-| `.html.patch`, `.html.merge`, and `.thtml` (1.4.2, 4.2.0)               | Open: Stroma refuses them |
-| A look patch that misses part of its target is left out whole (4.5.0)   | Open                      |
-| Lists merged from two mods declare their real number of entries (3.1.1) | Open                      |
-| Palettes with more than 255 colours (4.5.0)                             | Same                      |
-| Action package lists of two mods (5.2.3)                                | Open                      |
+| Form                                                                                                                    | State                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.xml.merge`, `.xml.patch`, `.css.merge`, `.css.patch`                                                                  | Same                                                                                                                                                                                                                                         |
+| `.html.patch` and `.thtml.patch`: `set`, `insert`, `insert-before` and `insert-after` at an element's id (1.4.2, 4.2.0) | Same. TESTED on every id of the game's 204 pages with ids. On purpose, where DMM goes wrong: elements that are commented out are left alone, `insert-after` an `<input>` goes behind it, and an attribute without a space before it is found |
+| `replace`, `delete` and `unset` in a page's patch, and `.html.merge`                                                    | On purpose: DMM passes over them without a word, Stroma says that they aren't used                                                                                                                                                           |
+| Two whole copies of a page                                                                                              | Same: the later one                                                                                                                                                                                                                          |
+| A look patch that misses part of its target is left out whole (4.5.0)                                                   | Open                                                                                                                                                                                                                                         |
+| Lists merged from two mods declare their real number of entries (3.1.1)                                                 | Open                                                                                                                                                                                                                                         |
+| Palettes with more than 255 colours (4.5.0)                                                                             | Same                                                                                                                                                                                                                                         |
+| Action package lists of two mods (5.2.3)                                                                                | Open                                                                                                                                                                                                                                         |
 
 ## What a mod says about itself
 
@@ -50,11 +52,12 @@ With a new DMM version, go through its release notes and add what is new.
 | `requires_dlc` in the file with the changes                                                                   | Same                                                                                                                                                                                                |
 | `requires_dlc` in a mod's or module's `modinfo.json` or `manifest.json` (4.3.0)                               | Same for mods with files. On purpose: DMM still uses a JSON mod whose separate `modinfo.json` says so, Stroma leaves it out. Known at the install: a mod installed before has to be installed again |
 | Title, version and author inside a `modinfo` block, or in a file with comments (1.2.0, 2.5.1)                 | Same                                                                                                                                                                                                |
-| Changes in a file called `mod.json`, `manifest.json` or `modinfo.json`                                        | Open: Stroma takes such a file for the mod's facts                                                                                                                                                  |
+| Changes in a file called `mod.json`, `manifest.json` or `modinfo.json`                                        | On purpose: DMM doesn't list such a mod at all. Stroma uses the changes, unless another file of the mod has some                                                                                    |
+| `requires`: another mod it is an add-on of (3.3.0, 4.3.0; two mods at hand)                                   | Open                                                                                                                                                                                                |
 | `dmm_always_on` (5.2.2)                                                                                       | Open                                                                                                                                                                                                |
 | `load_order`: `after` (two mods at hand), `before`, `priority`, `conflicts_with`, `conflict_override` (2.3.0) | Open                                                                                                                                                                                                |
 | JSON with comments, commas at the end                                                                         | Same                                                                                                                                                                                                |
-| JSON with missing commas (1.2.0)                                                                              | Open                                                                                                                                                                                                |
+| JSON with missing commas (1.2.0), or tabs and line breaks in its texts                                        | Same, and commas missing within a line too                                                                                                                                                          |
 
 ## Textures, sound and looks
 
@@ -92,20 +95,19 @@ mod uses a form is no reason to stop.
 
 - Changes to tables compared and built (#50): `1e8cda1`, `923b0a1`. The list above from DMM's release notes: `4aab511`, `4433bf3`.
 - `tools/live/dmm.py --setup` (new) made DMM's copy of the game in `testing/games/dmm`. TESTED: two mods of #50 mount on it.
+- Page patches (`pages.rs`; probes `h1.py` to `h5.py`, `hcmp.py` compares), changes in files named like those about a mod, missing commas.
 - `requires_dlc` for whole mods and modules, the `modinfo` block, comments: built and tested with DMM (its Steam manifest without the DLC).
 
 ### Remaining work
 
-1. Changes in a file called `mod.json` or `manifest.json` (`take_metadata` in `plugins/crimson-desert/src/dmm.rs` deletes it): the test mods `m_*` are in
-   `testing/games/dmm/app/mods`, not mounted yet. `m_pack` shows whether DMM leaves out a single module without the DLC.
-2. Metadata with missing commas.
+1. `requires` (an add-on without its main mod is left out, with it loads after it), and `load_order` below.
+2. Adding to records another mod adds, by an add-on (2.7.0).
 3. `dmm_always_on` (12 files at hand), then `load_order` with `after` (two mods at hand: `"modinfo": {"load_order": {"after": ["<title>"]}}`), `before`,
    `priority`, `conflicts_with`, `conflict_override`. First see in DMM what each does; Stroma's own list decides the order, so what
    to do with them (a suggestion, a warning) goes through the ux-pass.
-4. `.html.patch`, `.html.merge` and `.thtml`: refused in `uses.rs` (`content`) and `make.rs` (`given`).
-5. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
-6. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
-7. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
+4. Format 3 for `.paac`, `.paatt`, `.pamhc`; flat byte patches; `preset_group`; what is said about `insert` and `rel_offset`.
+5. Shops, voices, head patches, older looks, shader defines, and the rest of the list.
+6. Then: changelog, guide, log, the states above, #111's boxes; delete this section when all is done.
 
 ### Decided
 

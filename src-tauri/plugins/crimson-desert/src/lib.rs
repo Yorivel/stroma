@@ -18,6 +18,7 @@ pub mod exe;
 pub mod make;
 mod merge;
 pub mod packs;
+mod pages;
 mod partial;
 pub mod place;
 mod prebuilt;

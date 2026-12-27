@@ -7,7 +7,7 @@ use std::path::Path;
 use stroma_game_api::{is_document, is_leftover, Use};
 
 use crate::dmm::GAME_ROOTS;
-use crate::make::{extension, has_place, is_xml, read};
+use crate::make::{extension, has_place, is_page, is_xml, read};
 use crate::packs;
 use crate::partial::{self, Changed};
 use crate::place::{self, Place};
@@ -90,9 +90,14 @@ fn content(path: &str, end: &str, file: &Path, game: Option<&Path>) -> Use {
     }
     let partial = ["merge", "patch"].contains(&end);
     let target = if partial { &path[..path.len() - end.len() - 1] } else { path };
-    if partial && extension(target) != "css" && !is_xml(target) {
+    if partial && is_page(target) && end == "merge" {
+        return Use::Broken(
+            "changes a page of the interface as a .merge file, and those can only be .patch files".into(),
+        );
+    }
+    if partial && extension(target) != "css" && !is_xml(target) && !is_page(target) {
         return Use::Broken(format!(
-            "changes a {} file, and Stroma can only change XML and CSS ones",
+            "changes a {} file, and only the game's XML files, style sheets and pages can be changed this way",
             extension(target)
         ));
     }
@@ -142,6 +147,8 @@ mod tests {
             (r"ui\x.css", ""),
             (r"UI\x.xml", "<a/>"),
             (r"ui\x.xml.merge", "<a b=\"1\"/>"),
+            (r"ui\x.html.patch", "<xml-patch/>"),
+            (r"ui\x.thtml.patch", "<xml-patch/>"),
             ("x.json", r#"{"patches":[{"game_file":"a/b.c"}]}"#),
         ] {
             assert_eq!(asked(path, text), Use::Used, "{path}");
@@ -152,6 +159,7 @@ mod tests {
         assert!(broken(asked("x.json", "{ oops")));
         assert!(broken(asked(r"ui\x.xml", "<a")));
         assert!(broken(asked(r"ui\x.dds.merge", "")));
+        assert!(broken(asked(r"ui\x.html.merge", "")));
         for pack in [r"0036\0.paz", r"meta\0.papgt", r"dlc\dlc_01\0020\0.pamt"] {
             assert!(broken(asked(pack, "")), "{pack}");
         }

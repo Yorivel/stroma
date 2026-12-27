@@ -459,7 +459,7 @@ pub(crate) fn given<'a>(
                 let top = !file.path.contains('\\');
                 if end == "merge" && merges {
                     each(Does::Merge, target);
-                } else if end == "patch" && merges {
+                } else if end == "patch" && (merges || is_page(target)) {
                     each(Does::Patch, target);
                 } else if top && end == "json" {
                     for copy in &file.copies {
@@ -528,8 +528,13 @@ pub(crate) fn is_xml(path: &str) -> bool {
     extension(path).ends_with("xml")
 }
 
+/// Whether it is one of the interface's pages by its name.
+pub(crate) fn is_page(path: &str) -> bool {
+    ["html", "thtml"].contains(&extension(path).as_str())
+}
+
 fn is_text(path: &str) -> bool {
-    is_xml(path) || ["css", "html", "thtml"].contains(&extension(path).as_str())
+    is_xml(path) || is_page(path) || extension(path) == "css"
 }
 
 /// A path's name without its folder.
@@ -765,7 +770,13 @@ fn with_change(
     let patch = matches!(does, Does::Patch);
     if !is_xml(key) {
         let of = |bytes: &[u8]| String::from_utf8_lossy(bytes.strip_prefix(BOM).unwrap_or(bytes)).into_owned();
-        return Ok(partial::change_css(&of(text), &of(change), patch).into_bytes());
+        let (text, change) = (of(text), of(change));
+        return Ok(if is_page(key) {
+            crate::pages::patch(&text, &change, notes)
+        } else {
+            partial::change_css(&text, &change, patch)
+        }
+        .into_bytes());
     }
     let mut doc = Doc::parse(text).map_err(|why| format!("the file it changes isn't XML ({why})"))?;
     let before = doc.clone();

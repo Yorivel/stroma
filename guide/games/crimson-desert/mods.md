@@ -6,13 +6,13 @@ description: What works, and several mods in one file
 
 ## What Works
 
-| Kind of mod                                  |                                         |
-| -------------------------------------------- | --------------------------------------- |
-| Replaced files, like textures and models     | Yes                                     |
-| JSON data changes                            | Yes                                     |
-| `.merge` and `.patch` files, for XML and CSS | Yes                                     |
-| ASI plugins (`bin64`)                        | Yes                                     |
-| Prebuilt packs (`.paz`, `.pamt`)             | No. Look for another version of the mod |
+| Kind of mod                                                         |                                         |
+| ------------------------------------------------------------------- | --------------------------------------- |
+| Replaced files, like textures and models                            | Yes                                     |
+| JSON data changes                                                   | Yes                                     |
+| `.merge` and `.patch` files, for XML, CSS and the interface's pages | Yes                                     |
+| ASI plugins (`bin64`)                                               | Yes                                     |
+| Prebuilt packs (`.paz`, `.pamt`)                                    | No. Look for another version of the mod |
 
 Some mods need the game's DLC. Without it, Stroma leaves them out: the mod list marks them, and Stroma tells you when the game starts.
 
