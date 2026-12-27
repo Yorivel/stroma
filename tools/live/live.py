@@ -170,20 +170,59 @@ class Live:
         return 'closed'
 
 
-def windows(pid: int) -> list[int]:
-    """The process's windows with a title, on this desktop."""
+def windows(pid: int, untitled: bool = False) -> list[int]:
+    """The process's windows with a title, on this desktop. `untitled`: every visible one of some size instead."""
     found: list[int] = []
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     def each(window, _):
         owner = wt.DWORD()
         user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(window) and user32.GetWindowTextLengthW(window):
-            found.append(window)
+        if owner.value == pid and user32.IsWindowVisible(window):
+            size = wt.RECT()
+            user32.GetClientRect(window, ctypes.byref(size))
+            if size.right > 300 if untitled else user32.GetWindowTextLengthW(window):
+                found.append(window)
         return True
 
     user32.EnumWindows(each, 0)
     return found
+
+
+def press(window: int, key: int) -> None:
+    """Presses a key in the window by messages: a hidden desktop gets no other input."""
+    code = user32.MapVirtualKeyW(key, 0) << 16
+    if key in (0x25, 0x26, 0x27, 0x28):
+        code |= 1 << 24
+    user32.PostMessageW(window, 0x06, 1, 0)  # (it is the active window)
+    user32.PostMessageW(window, 0x07, 0, 0)
+    user32.PostMessageW(window, 0x100, key, code | 1)
+    time.sleep(0.12)
+    user32.PostMessageW(window, 0x101, key, code | 0xC0000001)
+
+
+def picture(window: int, to: Path) -> str:
+    """A picture of the window as it draws itself, also where nobody sees it; how large, and how much of it isn't black."""
+    import win32gui
+    import win32ui
+    from PIL import Image
+    left, top, right, bottom = win32gui.GetClientRect(window)
+    size = (right - left, bottom - top)
+    screen = win32gui.GetDC(window)
+    source = win32ui.CreateDCFromHandle(screen)
+    memory, bitmap = source.CreateCompatibleDC(), win32ui.CreateBitmap()
+    bitmap.CreateCompatibleBitmap(source, *size)
+    memory.SelectObject(bitmap)
+    user32.PrintWindow(window, memory.GetSafeHdc(), 3)
+    image = Image.frombuffer('RGB', size, bitmap.GetBitmapBits(True), 'raw', 'BGRX', 0, 1)
+    win32gui.DeleteObject(bitmap.GetHandle())
+    memory.DeleteDC()
+    source.DeleteDC()
+    win32gui.ReleaseDC(window, screen)
+    to.parent.mkdir(parents=True, exist_ok=True)
+    image.save(to)
+    light = sum(image.convert('L').resize((64, 36)).point(lambda v: v > 12 and 1).getdata()) / (64 * 36)
+    return f'{size[0]}x{size[1]}, {light:.0%} not black'
 
 
 def mute(pid: int) -> None:

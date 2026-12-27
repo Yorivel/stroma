@@ -157,6 +157,15 @@ fn check_mods(
     Ok(Ok(()))
 }
 
+/// How the game is started. A live test (`tools/live/game.py`) has Stroma start each game itself: Steam would open it on
+/// the user's own desktop, not on the test's hidden one.
+fn start_of(plugin: &dyn stroma_game_api::GamePlugin) -> Start<'_> {
+    match plugin.start() {
+        Start::Store if std::env::var_os("STROMA_LIVE_HIDDEN").is_some() => Start::Exe { arguments: &[], through: &[] },
+        start => start,
+    }
+}
+
 /// The mods, prepared for a launch.
 #[derive(Debug, Default)]
 struct Ready {
@@ -241,7 +250,7 @@ pub async fn launch_game(
                 return Ok(Err(instead));
             }
             let dll = plugin.folder_dll();
-            let by_exe = matches!(plugin.start(), Start::Exe { .. });
+            let by_exe = matches!(start_of(plugin), Start::Exe { .. });
             if dll.is_none() && !by_exe {
                 put_in(&name, &setup, &order, &profile_dir, &folder, plugin)?;
                 return Ok(Ok(Ready { folder: checked, ..Ready::default() }));
@@ -261,7 +270,7 @@ pub async fn launch_game(
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
-            let loader = match plugin.start() {
+            let loader = match start_of(plugin) {
                 Start::Exe { through, .. } => crate::folder_dll::mods_loader(through, &ready.index),
                 Start::Store => None,
             };
@@ -282,7 +291,7 @@ pub async fn launch_game(
         Ok(ready) => ready,
         Err(instead) => return Ok(instead),
     };
-    let started = match plugin.start() {
+    let started = match start_of(plugin) {
         Start::Store => launching.start(&app, Some(&profile)),
         Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), &profile, None, || {
             let arguments = [arguments, &for_mods].concat();

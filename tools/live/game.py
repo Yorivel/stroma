@@ -1,11 +1,14 @@
 """A real game started through Stroma on the real setup, on a hidden desktop and in a profile of its own, and put back after.
 
     python tools/live/game.py "Crimson Desert" CrimsonDesert.exe 60
-        --stroma dist/0.60.0/Stroma.exe   another Stroma than the installed one
+        --stroma dist/0.60.0/Stroma.exe   another Stroma than the installed one (0.60.0 and older have Steam start the
+                                          game, on the user's desktop: such a run is ended at once)
         --copy-of DefaultTest             the profile to start from (else the one in use)
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --saves <folder>                  the game's own saves, to keep a copy and watch them
+        --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more;
+                                          pictures go to `testing/runs/pictures/<seconds>.png`)
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
 test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
@@ -20,8 +23,8 @@ from pathlib import Path
 
 import psutil
 
-from live import (BACKUPS, INSTALLED, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, running, user32,
-                  windows)
+from live import (BACKUPS, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, picture, press,
+                  running, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -57,7 +60,20 @@ def installed_again(exe: Path) -> None:
         aside.rename(exe)
 
 
-def play(stroma: Live, game: dict, name: str, seconds: int) -> bool:
+KEYS = {'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'tab': 0x09, 'left': 0x25, 'up': 0x26, 'right': 0x27, 'down': 0x28}
+
+
+def act(process: psutil.Process, at: int, what: str) -> None:
+    """Presses the key `what` in the program's window, or takes a picture of it."""
+    for window in windows(process.pid, untitled=True):
+        if what == 'picture':
+            print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}.png'))
+        else:
+            press(window, KEYS.get(what) or ord(what.upper()))
+            print(f'{at} s: {what}')
+
+
+def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
     """Launches it and watches it; whether it ran until the end."""
     ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': False, 'unfit': False}}
     print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
@@ -67,9 +83,15 @@ def play(stroma: Live, game: dict, name: str, seconds: int) -> bool:
             print('the game did not start')
             return False
         time.sleep(0.3)
-    process, end, seen = found[0], time.time() + seconds, set()
-    while time.time() < end and process.is_running():
+    process, since, seen = found[0], time.time(), set()
+    if process.parent() and process.parent().name().lower() == 'steam.exe':
+        process.kill()
+        print('Steam started the game, which opens it on the user\'s desktop: ended')
+        return False
+    while time.time() < since + seconds and process.is_running():
         mute(process.pid)
+        while acts and time.time() >= since + acts[0][0]:
+            act(process, *acts.pop(0))
         try:
             seen |= {Path(m.path).name.lower() for m in process.memory_maps()}
         except psutil.Error:
@@ -79,7 +101,7 @@ def play(stroma: Live, game: dict, name: str, seconds: int) -> bool:
     print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
     print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
     if ran:
-        for window in windows(process.pid):
+        for window in windows(process.pid, untitled=True):
             user32.PostMessageW(window, 0x10, 0, 0)
         try:
             process.wait(12)
@@ -99,8 +121,10 @@ def main() -> int:
     parser.add_argument('--on', action='append', default=[])
     parser.add_argument('--saves', type=Path)
     parser.add_argument('--files', type=Path)
+    parser.add_argument('--at', action='append', default=[])
     args = parser.parse_args()
     on_hidden_desktop(args.seconds + 300)
+    acts = sorted((int(at), what) for at, _, what in (act.partition('=') for act in args.at))
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
 
@@ -131,7 +155,7 @@ def main() -> int:
             if path.is_file() and not to.exists():  # (removed with what the run wrote)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, to)
-        ran = play(stroma, game, args.exe, args.seconds)
+        ran = play(stroma, game, args.exe, args.seconds, acts)
     finally:
         if made:
             try:
