@@ -171,6 +171,7 @@ pub(crate) fn targets<'a>(given: Vec<Given<'a>>, places: &Places, making: &mut M
         if let Some(name) = stale {
             let what = format!("it is made for a version of the game before 2.04, which called other files so ({name}), so it isn't used");
             making.notes.push(format!("{}: {path}: {what}", copy.from));
+            making.unused.push(copy.source.clone());
             continue;
         }
         let entry =
@@ -622,8 +623,16 @@ impl Places {
         }
         let names = names.chain(banks).chain(inside);
         let names = names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect();
-        let brought = given.iter().map(|(_, _, target, _)| name_of(target).to_ascii_lowercase()).collect();
-        Ok(Self { named: Self::named(game, names, progress)?, brought })
+        let mut places = Self { named: Self::named(game, names, progress)?, brought: HashSet::new() };
+        // (a prefab that isn't used is no reason to go on calling a part by its name)
+        let used = |(copy, _, target, does): &&Given| {
+            let key = matches!(does, Does::Replace).then(|| target.to_ascii_lowercase());
+            let key = key.filter(|key| extension(key) == "prefab");
+            key.is_none_or(|key| read(&copy.source).map_or(true, |bytes| older::stale(&key, &bytes, &places).is_none()))
+        };
+        let brought = given.iter().filter(used).map(|(_, _, target, _)| name_of(target).to_ascii_lowercase()).collect();
+        places.brought = brought;
+        Ok(places)
     }
 
     /// The packed files with these names. Reading every index takes a moment, so what was looked up stays for this run,
@@ -1218,6 +1227,18 @@ mod tests {
         mods.file(0, r"sound\windows\korean\7.bnk", bank(&[], &[(1, 0, 11, true), (2, 0, 77, false)]));
         assert_eq!(made(&mods)[0].1, bank(&[], &[(1, 0, 12, true), (2, 0, 77, false)]));
 
+        // (and one that byte patches change: both are in the one file made)
+        let mut mods = Mods { tmp: mods.tmp, files: Vec::new() };
+        let plain = korean(10);
+        let at = plain.windows(4).rposition(|four| four == 20_u32.to_le_bytes()).unwrap();
+        let patch = serde_json::json!({ "patches": [{ "game_file": "sound/windows/korean/7.bnk", "changes": [
+            { "offset": at, "original": "14000000", "patched": "15000000" },
+        ]}]});
+        mods.file(0, "louder.json", patch.to_string());
+        mods.file(1, r"sound\windows\media\korean\1.wem", [0; 12]);
+        let both = bank(&[], &[(1, 0, 12, true), (2, 0, 21, false)]);
+        assert_eq!(made(&mods), [(r"sound\windows\korean\7.bnk".into(), both)]);
+
         let mut mods = Mods { tmp: mods.tmp, files: Vec::new() };
         mods.file(0, r"sound\windows\media\2.wem", [0; 21]);
         let of_all = bank(&[], &[(1, 0, 10, true), (2, 0, 21, false)]);
@@ -1336,6 +1357,21 @@ mod tests {
         ];
         assert!(!made.iter().any(|(_, content)| *content == Content::Same(other.clone())));
         assert_eq!(made, expected.map(|(path, of)| (path.to_owned(), Content::Same(of.clone()))));
+    }
+
+    #[test]
+    fn a_prefab_with_old_names_isnt_used_and_changes_nothing() {
+        let mut mods = Mods::new();
+        let group = [("character/model/head.pac", &b"head"[..], 0), ("character/model/foot.pac", b"foot", 0)];
+        crate::packs::tests::group(&mods.game().join("0000"), &group);
+        // (its name is that of a part, which must stay "gone" for the other prefab)
+        let named = |file: &str| [b"\x19\0\0\0character/model/", file.as_bytes(), b"D\0"].concat();
+        let old = mods.file(0, r"character\prefab\cd_her.prefab", named("cd_head.pac"));
+        let good = mods.file(1, r"character\prefab\cd_him.prefab", named("foot.pac"));
+        let made = mods.make().unwrap();
+        assert_eq!(made.unused, [old]);
+        assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
+        assert!(!made.unused.contains(&good));
     }
 
     #[test]

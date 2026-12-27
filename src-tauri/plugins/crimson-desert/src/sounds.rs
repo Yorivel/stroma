@@ -75,7 +75,14 @@ pub(crate) fn fit(targets: &BTreeMap<String, Target>, places: &Places, making: &
             |source: &Source| sounds.get(format!("{}\\{}.wem", folder(source.of_language), source.sound).as_str());
         // (a mod may bring the bank too, for its own sounds: those of others are fitted into that)
         let target = targets.get(&bank.path);
-        let brought = target.and_then(winner).map(|from| read(&from)).transpose()?;
+        // (and what is made of it already, by a mod's byte patches, stays)
+        let path = target.map_or(&bank.path, |target| &target.path);
+        let there = making.made.iter().position(|made| made.path.eq_ignore_ascii_case(path));
+        let brought = match there.map(|at| &making.made[at].content) {
+            Some(Content::Bytes(bytes)) => Some(bytes.clone()),
+            Some(Content::Same(from) | Content::Copy(from)) => Some(read(from)?),
+            Some(Content::Made(_)) | None => target.and_then(winner).map(|from| read(&from)).transpose()?,
+        };
         // (most banks name none of them, and what is in them is large: that is read only for the others)
         let head = if brought.is_some() { None } else { Some(head(bank, &mut packs)?) };
         let sources = |bytes: &[u8]| Some(Bank::of(bytes)?.sources().iter().any(|s| new(s).is_some()));
@@ -86,8 +93,12 @@ pub(crate) fn fit(targets: &BTreeMap<String, Target>, places: &Places, making: &
                 let from_game = brought.is_none();
                 let bytes = brought.map_or_else(|| bank.read(), Ok)?;
                 let Some(made) = fitted(&bytes, &new)? else { continue };
+                if let Some(at) = there {
+                    making.made[at].content = Content::Bytes(made);
+                    continue;
+                }
                 making.made.push(Made {
-                    path: target.map_or_else(|| bank.path.clone(), |t| t.path.clone()),
+                    path: path.clone(),
                     content: Content::Bytes(made),
                     from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
                 });

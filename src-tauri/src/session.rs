@@ -192,7 +192,7 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, notes, arguments } = match plugin {
+    let Making { made, unready, unused, notes, arguments } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -226,12 +226,17 @@ pub fn prepare(
     for layer in layers.iter_mut().filter(|_| !unready.is_empty()) {
         layer.skip.extend(unready.iter().cloned());
     }
+    // (only that mod's: another may have a good one at the same place)
+    for layer in &mut layers {
+        let inside = unused.iter().filter_map(|file| file.strip_prefix(&layer.dir).ok());
+        layer.skip.extend(inside.map(|file| file.to_string_lossy().into_owned()));
+    }
     if !made.is_empty() {
         log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
         let over = Layer { name: "Generated".into(), dir: dir.clone(), target: String::new(), skip: Vec::new() };
         layers.push(over);
     }
-    if !made.is_empty() || !unready.is_empty() {
+    if !made.is_empty() || !unready.is_empty() || !unused.is_empty() {
         index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     }
     // (that file itself, not the one standing in for it: a copy on a drive without hard links)
@@ -746,12 +751,37 @@ mod tests {
                 content: Content::Same(file.copies[0].source.clone()),
                 from: Vec::new(),
             };
+            // (one mod's file that can't be used)
+            let unused = file.copies.iter().filter(|c| std::fs::read(&c.source).unwrap() == b"bad");
+            let unused = unused.map(|c| c.source.with_file_name("z.txt")).collect();
             // (a script mod's: a copy it writes into, which is what the game gets)
             let of = |path: &str, content| stroma_game_api::Made { path: path.into(), content, from: Vec::new() };
             let own = of("own\\x.txt", Content::Copy(file.copies[0].source.clone()));
             let given = of("data\\given.txt", Content::Made(own.path.clone()));
-            Ok(Making { made: vec![made, moved, own, given], ..Making::default() })
+            Ok(Making { made: vec![made, moved, own, given], unused, ..Making::default() })
         }
+    }
+
+    #[test]
+    fn a_file_that_cant_be_used_leaves_the_place_to_the_other_mods() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        crate::testing::files(&game, &[("data\\a.pak", "pak")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        crate::testing::files(&setup.mods_dir().join("A"), &[("data\\x.txt", "a"), ("data\\Z.txt", "good")]);
+        crate::testing::files(&setup.mods_dir().join("B"), &[("data\\x.txt", "bad"), ("data\\Z.txt", "bad")]);
+        let profile = FolderName::new(crate::library::FIRST_PROFILE).unwrap();
+        let mut order = setup.load_order(&profile).unwrap().0;
+        order.set_enabled("B", true).unwrap();
+        let folder = setup.profiles_dir().join(crate::library::FIRST_PROFILE);
+        let source = |order: &LoadOrder| {
+            let ready = prepare(&setup, order, &folder, &game, Some(&Makes), INDEX, &|_, _| Ok(())).unwrap();
+            ready.index.file("data\\z.txt").map(|file| std::fs::read_to_string(&file.source).unwrap())
+        };
+        assert_eq!(source(&order), None);
+        order.set_enabled("A", true).unwrap();
+        assert_eq!(source(&order).as_deref(), Some("good"));
     }
 
     #[test]
