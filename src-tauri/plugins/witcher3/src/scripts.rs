@@ -99,7 +99,7 @@ impl<'a> Known<'a> {
             let theirs = self.files.iter().filter(|file| {
                 let path = file.path.to_ascii_lowercase();
                 let own = path.split_once(r"\content\scripts\").map(|(_, name)| own.iter().any(|(own, _)| own == name));
-                path.ends_with(".ws") && own == Some(false)
+                own == Some(false) && path.split('.').next_back() == Some("ws")
             });
             let theirs = theirs.filter_map(|file| Some(file.copies.last()?.source.clone()));
             let paths = own.iter().map(|(_, path)| path.clone()).chain(theirs);

@@ -319,12 +319,15 @@ pub struct Own {
     /// [`GamePlugin::shares`].
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::clashes`].
-    pub clashes: Option<fn(&Path, &[ModFile], &Path) -> Clashes>,
+    pub clashes: Option<Clashing>,
     /// [`GamePlugin::packed`], in place of `[packed]`.
     pub packed: Option<Contests>,
     /// [`GamePlugin::mod_order`].
     pub order: Option<ModOrder>,
 }
+
+/// Where mods' files contradict each other, looked for by code.
+pub type Clashing = fn(&Path, &[ModFile], &Path) -> Clashes;
 
 /// The packed files several mods have, looked for by code.
 pub type Contests = fn(&Path, &[ModFile]) -> Vec<Contest>;

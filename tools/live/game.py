@@ -31,8 +31,13 @@ PROFILE = 'Claude Test'
 
 
 def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
-    """Game Output as it was."""
+    """Game Output as it was; what the run wrote is kept in `testing/runs/output`."""
     changes = compared(before, fingerprint(output))
+    shutil.rmtree(RUNS / 'output', ignore_errors=True)
+    for path in changes['new'] + changes['changed']:
+        kept = RUNS / 'output' / Path(path).relative_to(output)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, kept)
     for path in changes['new']:
         Path(path).unlink()
     for path in changes['gone'] + changes['changed']:

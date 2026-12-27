@@ -241,7 +241,7 @@ struct Proxies {
 
 impl Proxies {
     /// Those in `folder`, the exe's. One already loaded from there (a file of the game's own folder) stays; a mod's
-    /// in its place can't be used then, which the session log says.
+    /// in its place can't be used then, which the session log says unless the two are the same DLL.
     fn find(folder: &Path) -> Self {
         let Some(state) = crate::STATE.get() else { return Self::default() };
         // SAFETY: the images are loaded, their imports bound, and the game keeps what it imports.
@@ -253,11 +253,14 @@ impl Proxies {
         dlls.retain(|dll| {
             let wide = wide(dll);
             // SAFETY: a NUL-terminated path, alive for the call.
-            let loaded = unsafe { GetModuleHandleW(PCWSTR(wide.as_ptr())) }.is_ok();
-            if loaded && crate::from_a_mod(state, &wide[..wide.len() - 1]) {
-                say(&stroma_vfs::access::asi(&dll.file_name().unwrap_or_default().to_string_lossy(), false));
+            let Ok(loaded) = (unsafe { GetModuleHandleW(PCWSTR(wide.as_ptr())) }) else { return true };
+            if crate::from_a_mod(state, &wide[..wide.len() - 1]) {
+                // (what another mod manager left in the game's folder is often the very same DLL)
+                // SAFETY: a loaded image.
+                let same = std::fs::read(dll).is_ok_and(|file| unsafe { is_build_of(loaded.0 as usize, &file) });
+                say(&stroma_vfs::access::asi(&dll.file_name().unwrap_or_default().to_string_lossy(), same));
             }
-            !loaded
+            false
         });
         Self { imports, dlls }
     }
@@ -279,6 +282,19 @@ impl Proxies {
             }
         }
     }
+}
+
+/// Whether the image loaded at `base` is the DLL whose file this is, by what the linker wrote into its head: when it was made,
+/// where it starts, its size in memory and its checksum.
+///
+/// # Safety
+/// `base` is a mapped image.
+unsafe fn is_build_of(base: usize, file: &[u8]) -> bool {
+    let in_file = |at: usize| file.get(at..at + 4).and_then(|four| four.try_into().ok()).map(u32::from_le_bytes);
+    let Some(head) = in_file(0x3C).map(|at| at as usize) else { return false };
+    let in_memory = |at: usize| ((base + at) as *const u32).read_unaligned();
+    in_memory(0x3C) as usize == head
+        && [8, 24 + 16, 24 + 56, 24 + 64].iter().all(|at| in_file(head + at) == Some(in_memory(head + at)))
 }
 
 /// The base of every loaded image from the game's folder: the exe and its own DLLs.

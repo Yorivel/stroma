@@ -229,7 +229,7 @@ mod tests {
         let of_mod = OLD.replace("x = 1;", "x = 100;");
         let carried = known.carried(r"Game\A.ws", &new, &of_mod, &|_| true).unwrap();
         assert_eq!(carried.text.replace("\r\n", "\n"), new.replace("x = 1;", "x = 100;"));
-        assert!(carried.both.is_empty());
+        assert_eq!(carried.both, Vec::<String>::new());
         // (one made for the installed version, a script that isn't known, and one no update changed)
         assert_eq!(known.carried(r"game\a.ws", &new, &new.replace("x = 1;", "x = 100;"), &|_| true), None);
         assert_eq!(known.carried(r"game\b.ws", &new, &of_mod, &|_| true), None);

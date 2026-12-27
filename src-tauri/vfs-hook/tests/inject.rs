@@ -391,6 +391,26 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let failed = stroma_vfs::access::read(&log()).iter().any(|e| matches!(e, Event::Loader { ok: false, .. }));
     assert!(failed, "a loader that isn't there is said: {}", log());
 
+    // (that DLL is in the game's folder too, left there by another mod manager: it is the mod's if it is the same one)
+    let of_mod = root.join("Mod\\bin\\version.dll");
+    std::fs::copy(&of_mod, game.join("bin\\version.dll")).expect("(a copy)");
+    let says = || {
+        std::fs::remove_file(root.join("Session.log")).expect("(there)");
+        probe_as(&exe, None, &game, &game, &paths[..1], None);
+        let said = |e| match e {
+            Event::Asi { name, loaded } if name.eq_ignore_ascii_case("version.dll") => Some(loaded),
+            _ => None,
+        };
+        stroma_vfs::access::read(&log()).into_iter().find_map(said)
+    };
+    assert_eq!(says(), Some(true));
+    let mut other = std::fs::read(&of_mod).expect("(there)");
+    let head = u32::from_le_bytes(other[0x3C..0x40].try_into().expect("(four)")) as usize;
+    other[head + 8] ^= 0xFF; // (made at another time)
+    std::fs::write(&of_mod, other).expect("(written)");
+    assert_eq!(says(), Some(false));
+    std::fs::remove_file(game.join("bin\\version.dll")).expect("(there)");
+
     // (a game file the mods were made from changed: no mods, and the log says why)
     let gets =
         || probe_as(&exe, None, &game, &game, &paths[..1], None)[&("std".into(), "data\\replaced.txt".into())].clone();
