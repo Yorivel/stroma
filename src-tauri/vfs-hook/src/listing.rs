@@ -250,8 +250,11 @@ fn read_entries(state: &State, path: &str) -> Vec<Entry> {
         Entry { name: vec![u16::from(b'.')], info: info(&real_folder(path), true) },
         Entry { name: vec![u16::from(b'.'); 2], info: info(&parent, true) },
     ];
-    let mut children: Vec<(String, bool)> =
-        stored.list(path).unwrap_or_default().into_iter().map(|c| (c.name, c.dir)).collect();
+    // (a folder no mod adds to is not in the index: its own entries are read from the disk)
+    let mut children: Vec<(String, bool)> = match stored.list(path) {
+        Some(children) => children.into_iter().map(|c| (c.name, c.dir)).collect(),
+        None => on_disk(&in_game(state, path)),
+    };
     for (name, dir) in crate::output::children(path) {
         if !children.iter().any(|(n, _)| name::compare(n, &name).is_eq()) {
             children.push((name, dir));
@@ -279,6 +282,18 @@ pub(crate) fn in_game(state: &State, path: &str) -> Vec<u16> {
         real.extend(path.encode_utf16());
     }
     real
+}
+
+/// The names (with whether each is a folder) in the real folder `real`, past the hooks; none when it isn't there.
+fn on_disk(real: &[u16]) -> Vec<(String, bool)> {
+    let real = String::from_utf16_lossy(real);
+    crate::short::past_the_hooks(|| {
+        let Ok(entries) = std::fs::read_dir(real) else { return Vec::new() };
+        entries
+            .flatten()
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().is_ok_and(|t| t.is_dir())))
+            .collect()
+    })
 }
 
 /// The real file's information (a plain folder or file when it can't be read).

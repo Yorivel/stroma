@@ -479,8 +479,19 @@ unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Optio
     // SAFETY: as `inside_game` asks: this function's own promise.
     let Some(inside) = (unsafe { inside_game(state, attributes) }) else { return (None, None) };
     // SAFETY: as above: null or valid.
-    let redirected = unsafe { attributes.as_ref() }.and_then(|a| redirect(state, &inside, a));
+    let redirected = unsafe { attributes.as_ref() }
+        .and_then(|a| redirect(state, &inside, a).or_else(|| from_game(state, &inside, a)));
     (Some(inside), redirected)
+}
+
+/// The game's own `inside`, asked for relative to a folder that was opened elsewhere (one in `Game Output\`, or a
+/// mod's): only the game's folder has it, so it is named in full. A program's current folder is such a handle, and
+/// every relative name is opened against it.
+fn from_game(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
+    if !names::is_named(attributes.root_directory as usize) {
+        return None;
+    }
+    redirected(attributes, listing::in_game(state, inside), None)
 }
 
 /// The attributes to pass on: the redirected ones, or the caller's.
@@ -522,9 +533,13 @@ unsafe fn opened(
 }
 
 /// Whether folder `path`'s listing is answered from the index: a mod adds to it, or this session made or deleted
-/// something in it (else the real folder's listing stands).
+/// something in it, or it is in `Game Output\`, empty (that is the folder open then, not the game's). Else the real
+/// folder's listing stands.
 pub(crate) fn merged(state: &State, path: &str) -> bool {
-    state.index.has_folder(path) || !output::children(path).is_empty() || output::has_deleted_children(path)
+    state.index.has_folder(path)
+        || output::find(path).is_some()
+        || !output::children(path).is_empty()
+        || output::has_deleted_children(path)
 }
 
 #[allow(clippy::too_many_arguments)] // (NtCreateFile's own)

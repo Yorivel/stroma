@@ -36,6 +36,11 @@ pub(crate) fn name(handle: usize, path: String) {
     }
 }
 
+/// Whether `handle` was opened elsewhere than in the game's folder.
+pub(crate) fn is_named(handle: usize) -> bool {
+    NAMED.load(Ordering::Relaxed) != 0 && NAMES.lock().is_ok_and(|names| names.contains_key(&handle))
+}
+
 /// `handle` is being closed.
 pub(crate) fn forget(handle: usize) {
     if NAMED.load(Ordering::Relaxed) == 0 {

@@ -22,7 +22,8 @@
 //! A program started from a mod's folder as if from the game's (#56): `where:self` prints its own path
 //! (`GetModuleFileNameW`), `where:self-ansi` the same by `GetModuleFileNameA`, `where:cut` that call's answer with a
 //! buffer of four, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
-//! reads a file beside its own exe; `env:<name>` prints an environment variable (`unset` when there is none).
+//! reads a file beside its own exe; `cd:<path>` makes a folder the current one, `relread:<path>` reads a file by its name
+//! relative to that and `rellist:<pattern>` lists it; `env:<name>` prints an environment variable (`unset` when there is none).
 
 use std::path::Path;
 
@@ -98,6 +99,13 @@ fn printed(folder: &str, path: &str) -> Option<String> {
     if let Some(target) = path.strip_prefix("canon:") {
         return Some(format!("canon\t{target}\t{}", named(folder, target)));
     }
+    let wide = |path: &str| -> Vec<u16> { path.encode_utf16().chain([0]).collect() };
+    if let Some(target) = path.strip_prefix("relread:") {
+        return Some(format!("relread\t{target}\t{}", create_file(&wide(target))));
+    }
+    if let Some(target) = path.strip_prefix("rellist:") {
+        return Some(format!("rellist\t{target}\t{}", find(&wide(target))));
+    }
     if path == "where:cut" {
         let mut buffer = [b'x'; 4];
         // SAFETY: the buffer's length is passed on by the call; no module: this program.
@@ -163,6 +171,7 @@ fn main() {
                 "write" => write(&full),
                 // (CreateFileW itself: std::fs makes a relative path full first)
                 "relwrite" => write(Path::new(target)),
+                "cd" => std::env::set_current_dir(&full),
                 "mkdir" => std::fs::create_dir(&full),
                 "stdwrite" => std::fs::write(&full, "written!"),
                 "append" => {

@@ -842,6 +842,96 @@ fn removing_a_tree_works_through_opens_relative_to_a_folder() {
     }
 }
 
+/// The Witcher runs in its `System` folder: once a run had written a log there, that folder in `Game Output\` was the
+/// current one, and none of the game's own files were found by their relative names.
+#[test]
+fn a_current_folder_also_in_game_output_still_has_the_games_files() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        files(
+            &game,
+            &[("System\\game.ini", "vanilla"), ("System\\deep\\x.txt", "vanilla"), ("bare\\y.txt", "vanilla")],
+        );
+        files(&root.join("Mod"), &[("System\\mod.ini", "from the mod")]);
+        files(&root.join("Game Output"), &[("System\\run.log", "earlier")]);
+        std::fs::create_dir_all(root.join("Game Output\\bare")).expect("(a temp folder)");
+        let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+        let index_path = root.join("Index.bin");
+        std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes())
+            .expect("(written)");
+        let paths = [
+            "cd:System",
+            "relread:game.ini",
+            "relread:deep\\x.txt",
+            "relread:mod.ini",
+            "relread:run.log",
+            "relread:none.txt",
+            "rellist:*",
+            "relwrite:new.txt",
+            "relwrite:game.ini",
+            "cd:bare",
+            "relread:y.txt",
+            "rellist:*",
+            "bare\\*",
+        ];
+
+        // (`rellist:*` twice: the later answer is kept)
+        let seen = probe_as(&exe, None, &game, &game, &paths, Some(&index_path));
+        let read = |path: &str| seen[&("relread".into(), path.into())].clone();
+        assert_eq!(read("game.ini"), "vanilla");
+        assert_eq!(read("deep\\x.txt"), "vanilla");
+        assert_eq!(read("mod.ini"), "from the mod");
+        assert_eq!(read("run.log"), "earlier");
+        assert_eq!(read("none.txt"), "(none)");
+        assert_eq!(read("y.txt"), "vanilla", "(its folder in Game Output is empty)");
+        assert_eq!(seen[&("rellist".into(), "*".into())], "./|../|y.txt:7");
+        assert_eq!(seen[&("find".into(), "bare\\*".into())], "./|../|y.txt:7");
+        let own = std::fs::read_to_string(game.join("System\\game.ini")).expect("(there)");
+        assert_eq!(own, "vanilla", "the game's file is untouched");
+        assert!(!game.join("System\\new.txt").exists(), "nothing is written into the game");
+        for name in ["new.txt", "game.ini"] {
+            let made = std::fs::read_to_string(root.join("Game Output\\System").join(name)).expect("(made)");
+            assert_eq!(made, "written!", "{name} is in Game Output");
+        }
+    }
+}
+
+/// A folder no mod adds to isn't in the index: what the game wrote or deleted there was all its listing had.
+#[test]
+fn a_folder_the_game_changed_still_lists_its_own_files() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        let own = ["wrote\\a.txt", "wrote\\sub\\b.txt", "deleted\\c.txt", "deleted\\d.txt"];
+        files(&game, &own.map(|n| (n, "vanilla")));
+        let index_path = root.join("Index.bin");
+        std::fs::write(&index_path, Index::compile(&game, &[]).expect("(it compiles)").to_bytes()).expect("(written)");
+        let paths = [
+            "write:wrote\\new.txt",
+            "wrote\\*",
+            "del:deleted\\c.txt",
+            "deleted\\*",
+            "rmdir:deleted",
+            "write:wrote\\sub\\B.TXT",
+            "wrote\\sub\\*",
+        ];
+
+        let seen = probe_as(&exe, None, &game, &game, &paths, Some(&index_path));
+        let find = |path: &str| seen[&("find".into(), path.into())].clone();
+        assert_eq!(find("wrote\\*"), "./|../|a.txt:7|new.txt:8|sub/");
+        assert_eq!(find("deleted\\*"), "./|../|d.txt:7");
+        assert_eq!(seen[&("rmdir".into(), "deleted".into())], "failed", "(it still has a file)");
+        assert_eq!(find("wrote\\sub\\*"), "./|../|b.txt:8", "(replaced: once, with the new size)");
+        for name in own {
+            let text = std::fs::read_to_string(game.join(name)).expect("(there)");
+            assert_eq!(text, "vanilla", "the game's {name} is untouched");
+        }
+    }
+}
+
 /// Windows' 8.3 short form of `path`; None when its drive makes no short names.
 fn short_path(path: &Path) -> Option<PathBuf> {
     use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};

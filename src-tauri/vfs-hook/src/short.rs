@@ -12,13 +12,21 @@ use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 
 thread_local! {
-    /// This thread is writing a path long: the hooks stand aside.
+    /// This thread is reading the disk itself (a path is written long, a real folder listed): the hooks stand aside.
     static EXPANDING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether the hooks stand aside on this thread (a path is being written long).
+/// Whether the hooks stand aside on this thread.
 pub(crate) fn expanding() -> bool {
     EXPANDING.get()
+}
+
+/// What `read` finds on the disk itself, past the hooks.
+pub(crate) fn past_the_hooks<T>(read: impl FnOnce() -> T) -> T {
+    let before = EXPANDING.replace(true);
+    let found = read();
+    EXPANDING.set(before);
+    found
 }
 
 /// `path` (a full Win32 path, `D:\...`) with its short parts written long, when it has any (`~`) and Windows knows
@@ -27,10 +35,7 @@ pub(crate) fn long_form(path: &[u16]) -> Option<Vec<u16>> {
     if !path.contains(&u16::from(b'~')) || EXPANDING.get() {
         return None;
     }
-    EXPANDING.set(true);
-    let long = longest(path);
-    EXPANDING.set(false);
-    long
+    past_the_hooks(|| longest(path))
 }
 
 /// [`long_form`]'s search: the whole path, then without its last part, and so on while a short part is left.
