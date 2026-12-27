@@ -19,5 +19,7 @@ describe('ticking a mod’s modules', () => {
   });
   it('says what holds for it', () => {
     expect([main, low, { folder: 'Plain' }].map(partNote)).toEqual(['always on', 'one of cost', '']);
+    expect(partNote({ ...low, 'needs-dlc': true })).toBe('one of cost, needs the DLC');
+    expect(partNote({ folder: 'Ship', 'needs-dlc': true })).toBe('needs the DLC');
   });
 });

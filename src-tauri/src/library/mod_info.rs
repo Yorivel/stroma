@@ -42,6 +42,9 @@ pub struct ModInfo {
     /// When it was installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed: Option<toml::value::Datetime>,
+    /// Whether it needs a DLC of the game: without it, launches leave it out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub needs_dlc: bool,
     /// Whether its parts ([`Self::part`]) are modules or variants; none: the mod is one whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<PartsKind>,
@@ -397,6 +400,7 @@ each part's files in its own folder, and the profiles say which parts are used."
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("imported-from", "The other mod manager's folder it was copied from: another import doesn't copy it again."),
         ("installed", "When it was installed."),
+        ("needs-dlc", "Its author says it needs the game's DLC (true): without the DLC, Stroma leaves it out."),
         (
             "updates",
             "When its Nexus Mods page has a newer file: \"auto\" installs it (Premium accounts), \"ignore\" doesn't show it.\n\
@@ -419,8 +423,8 @@ each part's files in its own folder, and the profiles say which parts are used."
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
              on). \"variants\": the parts replace each other, and each profile uses one.",
         ),
-        ("part", "A part: its folder next to this file, what it does, whether it is required, and the set it\n\
-             is in, when only one of several can be on (one-of)."),
+        ("part", "A part: its folder next to this file, what it does, whether it is required, the set it is in,\n\
+             when only one of several can be on (one-of), and whether it needs the game's DLC (needs-dlc)."),
         (
             "layout",
             "How you sorted the files of its archive, for the next version: the folder whose contents go into the game's\n\
@@ -475,6 +479,7 @@ mod tests {
             description: None,
             required: false,
             one_of: set.map(str::to_owned),
+            needs_dlc: false,
         };
         let list =
             vec![part("c25", Some("cost")), part("c50", Some("cost")), part("x2", Some("regen")), part("ui", None)];
@@ -564,6 +569,7 @@ mod tests {
             source: Some("OutfitManager-0.7.1.zip".into()),
             imported_from: None,
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
+            needs_dlc: true,
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),
             notes: Some("F10 opens it\nhttps://example.com".into()),
@@ -575,8 +581,9 @@ mod tests {
                     description: Some("Shared".into()),
                     required: true,
                     one_of: None,
+                    needs_dlc: false,
                 },
-                Part { folder: "Kliff".into(), description: None, required: false, one_of: None },
+                Part { folder: "Kliff".into(), description: None, required: false, one_of: None, needs_dlc: false },
             ],
             layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],

@@ -166,6 +166,12 @@ pub trait GamePlugin: Sync {
         Use::Used
     }
 
+    /// Whether the game in the folder `game` has the DLC that a mod can say it needs ([`Prepared::needs_dlc`]); without it,
+    /// such a mod or part is left out. The default: yes.
+    fn has_dlc(&self, _game: &Path) -> bool {
+        true
+    }
+
     /// How Stroma starts it with its mods. Through its store by default, which needs a [`folder_dll`](Self::folder_dll)
     /// for the mods to reach it.
     fn start(&self) -> Start<'_> {
@@ -652,6 +658,8 @@ pub struct Prepared {
     pub author: Option<String>,
     /// What it does.
     pub description: Option<String>,
+    /// Whether it needs a DLC of the game ([`GamePlugin::has_dlc`]).
+    pub needs_dlc: bool,
     /// Its modules or variants, when the archive has them.
     pub parts: Option<Parts>,
 }
@@ -681,6 +689,9 @@ pub struct Part {
     /// Of a module: the set it is in, of which only one can be on (`spirit_cost`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub one_of: Option<String>,
+    /// Whether it needs a DLC of the game: a launch leaves it out without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_dlc: bool,
 }
 
 /// A mod's parts and what they are, as an archive brings them.

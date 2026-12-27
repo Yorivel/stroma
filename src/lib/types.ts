@@ -468,7 +468,7 @@ export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is 
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {
-  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken';
+  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken' | 'dlc';
   /** It in words for the user: a sentence about the mod. */
   why: string;
 }
@@ -537,6 +537,8 @@ export interface Part {
   required?: boolean;
   /** Of a module: the set it is in, of which only one can be on. */
   'one-of'?: string;
+  /** Whether it needs a DLC of the game: without it, launches leave it out. */
+  'needs-dlc'?: boolean;
 }
 
 /** Which parts are used (core: load_order::Choice): the modules that are on, or the one variant. */

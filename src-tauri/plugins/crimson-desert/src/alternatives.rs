@@ -68,6 +68,7 @@ pub fn split(root: &Path) -> Result<Option<Parts>> {
                 description: description.clone().filter(|_| differ),
                 required: false,
                 one_of: (sets.len() > 1).then(|| called.clone()),
+                needs_dlc: false,
             });
         }
     }

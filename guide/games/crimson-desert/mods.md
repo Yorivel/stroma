@@ -14,7 +14,7 @@ description: What works, and several mods in one file
 | ASI plugins (`bin64`)                        | Yes                                     |
 | Prebuilt packs (`.paz`, `.pamt`)             | No. Look for another version of the mod |
 
-Some mods need the game's DLC. Without it, Stroma leaves such a mod's changes out and tells you when the game starts.
+Some mods need the game's DLC. Without it, Stroma leaves them out: the mod list marks them, and Stroma tells you when the game starts.
 
 ## Several Mods, One File
 

@@ -60,6 +60,10 @@ impl GamePlugin for CrimsonDesert {
         dmm::prepare(root)
     }
 
+    fn has_dlc(&self, game: &Path) -> bool {
+        packs::has_dlc(game)
+    }
+
     /// `bin64\`: the ASI loader and the ASI mods with their files, real files there for a session (DMM puts them
     /// there too).
     fn deploys(&self, path: &str) -> bool {

@@ -45,6 +45,8 @@ pub enum Kind {
     Archive,
     /// A file of it can't be used.
     Broken,
+    /// It needs the game's DLC, which isn't there.
+    Dlc,
 }
 
 /// What the game gets from a mod.
@@ -73,7 +75,15 @@ impl Judge<'_> {
         if info.tool.is_some() {
             return None;
         }
-        self.judge(dir, info, 1).trouble
+        self.judge(dir, info, 1).trouble.or_else(|| {
+            let why = "It needs the game's DLC, which isn't installed.".into();
+            (info.needs_dlc && self.lacks_dlc()).then_some(Trouble { kind: Kind::Dlc, why })
+        })
+    }
+
+    /// Whether the game is known to be without its DLC.
+    pub fn lacks_dlc(&self) -> bool {
+        self.plugin.zip(self.game).is_some_and(|(plugin, game)| !plugin.has_dlc(game))
     }
 
     /// [`Self::look`] until `enough` files of use are found.
@@ -267,6 +277,21 @@ mod tests {
             })
             .collect();
         assert_eq!((on, left), (vec!["Beside".to_owned()], Vec::<String>::new()));
+    }
+
+    #[test]
+    fn a_mod_that_needs_the_dlc_is_left_out_without_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::testing::files(tmp.path(), &[("Mod\\ui\\a.css", ""), ("Game\\bin64\\x.exe", "")]);
+        let (dir, game) = (tmp.path().join("Mod"), tmp.path().join("Game"));
+        let judge = Judge { game: Some(&game), ..JUDGE };
+        let needs = ModInfo { needs_dlc: true, ..ModInfo::default() };
+        assert_eq!(judge.trouble(&dir, &needs).map(|t| t.kind), Some(Kind::Dlc));
+        assert_eq!(judge.look(&dir, &needs).trouble, None, "installing it asks nobody to sort its files");
+        assert_eq!(judge.trouble(&dir, &ModInfo::default()), None);
+        assert_eq!(JUDGE.trouble(&dir, &needs), None, "where the game is isn't known");
+        std::fs::create_dir_all(game.join("dlc\\dlc_01")).unwrap();
+        assert_eq!(judge.trouble(&dir, &needs), None);
     }
 
     /// What a real library's mods come to: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the game's,

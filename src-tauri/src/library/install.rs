@@ -226,6 +226,7 @@ impl Staged {
         self.info.version = self.info.version.take().or(meta.version);
         self.info.author = meta.author.or(self.info.author.take());
         self.info.description = meta.description.or(self.info.description.take());
+        self.info.needs_dlc = meta.needs_dlc;
         self.info.set_parts(meta.parts);
         self.look = match refused {
             Some(why) => Look { used: 0, some: Vec::new(), trouble: Some(Trouble { kind: Kind::Broken, why }) },

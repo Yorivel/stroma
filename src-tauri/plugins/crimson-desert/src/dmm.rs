@@ -136,7 +136,7 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     for folder in folders {
         let part = prepare_part(&root.join(&folder))?;
         let required = kind == PartsKind::Modules && folder.to_lowercase().contains(REQUIRED);
-        list.push(Part { folder, description: part.description, required, one_of: None });
+        list.push(Part { folder, description: part.description, required, one_of: None, needs_dlc: part.needs_dlc });
     }
     flatten(root)?;
     // (a plugin beside them is the mod's, whichever of them is used)
@@ -394,12 +394,12 @@ fn take_metadata(root: &Path) -> Result<Prepared> {
     Ok(metadata.unwrap_or_default())
 }
 
-/// A metadata file's facts (JSON, perhaps with a byte order mark; `title`, else `name`).
+/// A metadata file's facts (JSON as DMM reads it: [`partial::read_json`]; `title`, else `name`), at its top or in a `modinfo`
+/// block.
 fn parse(bytes: &[u8]) -> Option<Prepared> {
-    let text = String::from_utf8_lossy(bytes);
-    let value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let value = partial::read_json(bytes)?;
     let text_of = |key: &str| {
-        value.get(key).and_then(|v| match v {
+        [&value[key], &value["modinfo"][key]].into_iter().find_map(|v| match v {
             serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
             serde_json::Value::Number(n) => Some(n.to_string()),
             _ => None,
@@ -410,6 +410,7 @@ fn parse(bytes: &[u8]) -> Option<Prepared> {
         version: text_of("version"),
         author: text_of("author"),
         description: text_of("description"),
+        needs_dlc: partial::needs_dlc(&value),
         parts: None,
     })
 }
@@ -585,10 +586,36 @@ mod tests {
                 version: Some("2.4".into()),
                 author: None,
                 description: Some("Body".into()),
+                needs_dlc: false,
                 parts: None,
             }
         );
         assert_eq!(tree(dir.path()), ["0036/0.pamt", "0036/0.paz", "Kliff.json", "character/model/x.pac"]);
+    }
+
+    #[test]
+    fn reads_a_modinfo_block_with_comments_and_that_the_dlc_is_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let info =
+            "{ // its facts\n\"modinfo\": {\"title\": \"Sails\", \"version\": \"2\", \"requires_dlc\": true,}, }";
+        write(dir.path(), &[("mod.json", info), ("ui/hud.css", "")]);
+        let meta = prepare(dir.path()).unwrap();
+        assert_eq!((meta.title.as_deref(), meta.version.as_deref(), meta.needs_dlc), (Some("Sails"), Some("2"), true));
+        // (a module of a pack says it for itself)
+        let dir = tempfile::tempdir().unwrap();
+        let needs = r#"{"title": "Ship", "requires_dlc": "dlc_01"}"#;
+        write(
+            dir.path(),
+            &[
+                ("dmm_pack.json", r#"{"modinfo": {"title": "Pack"}}"#),
+                ("Ship/modinfo.json", needs),
+                ("Ship/files/0012/ui/a.css", ""),
+                ("Town/files/0012/ui/b.css", ""),
+            ],
+        );
+        let meta = prepare(dir.path()).unwrap();
+        assert_eq!((meta.title.as_deref(), meta.needs_dlc), (Some("Pack"), false));
+        assert_eq!(meta.parts.unwrap().list.iter().map(|p| p.needs_dlc).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]
@@ -682,9 +709,16 @@ mod tests {
                     folder: "Main (required)".into(),
                     description: Some("Shared files".into()),
                     required: true,
-                    one_of: None
+                    one_of: None,
+                    needs_dlc: false,
                 },
-                Part { folder: "Toggle - Kliff".into(), description: None, required: false, one_of: None },
+                Part {
+                    folder: "Toggle - Kliff".into(),
+                    description: None,
+                    required: false,
+                    one_of: None,
+                    needs_dlc: false
+                },
             ]
         );
         assert_eq!(tree(dir.path()), ["Main (required)/actionchart/a.xml", "README.txt", "Toggle - Kliff/Kliff.json"]);

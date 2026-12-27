@@ -11,8 +11,8 @@ export function ticked(list: Part[], on: string[], part: Part): string[] {
   return [...on.filter((folder) => !others.includes(folder)), part.folder];
 }
 
-/** What is said beside a module's name: that it can't be switched off, or the set it is one of. */
+/** What is said beside a module's name: that it can't be switched off, or the set it is one of, and that it needs the DLC. */
 export function partNote(part: Part): string {
-  if (part.required) return 'always on';
-  return part['one-of'] ? `one of ${part['one-of']}` : '';
+  const set = part['one-of'] && `one of ${part['one-of']}`;
+  return [part.required ? 'always on' : set, part['needs-dlc'] && 'needs the DLC'].filter(Boolean).join(', ');
 }

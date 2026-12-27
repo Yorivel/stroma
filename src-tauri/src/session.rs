@@ -23,7 +23,7 @@ use stroma_game_api::{mod_of, step, Content, GamePlugin, Making, ModCopy, ModFil
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
-use crate::files::{self, name_key, same_name, Document};
+use crate::files::{self, name_key, same_name, Document, FolderName};
 use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
@@ -97,6 +97,24 @@ fn leave_out_the_exe(layers: &mut [Layer], plugin: Option<&dyn GamePlugin>) -> V
     mods
 }
 
+/// Leaves out the `layers` of parts that need the game's DLC where it isn't installed, and names them. (A whole mod that
+/// does is left out before: [`GameSetup::without_broken`].)
+fn leave_out_dlc_parts(setup: &GameSetup, layers: &mut Vec<Layer>, judge: Judge) -> Vec<String> {
+    let mut left = Vec::new();
+    if judge.lacks_dlc() {
+        layers.retain(|layer| {
+            let Some((name, part)) = layer.name.split_once(PART) else { return true };
+            let Ok(name) = FolderName::new(name) else { return true };
+            let needs = setup.mod_info(&name).part.iter().any(|p| p.needs_dlc && p.folder == part);
+            if needs {
+                left.push(layer.name.clone());
+            }
+            !needs
+        });
+    }
+    left
+}
+
 /// What a launch builds.
 #[derive(Debug)]
 pub struct Built {
@@ -161,8 +179,13 @@ pub fn prepare(
     const COMPILED: f32 = 0.1;
     const MADE_ALL: f32 = 0.8;
     progress(0.0, "Reading the mods")?;
-    let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
+    let judge = Judge { plugin, game: Some(folder) };
+    let (order, mut left) = setup.without_broken(order, judge);
     let mut layers = layers(setup, &order);
+    let parts = leave_out_dlc_parts(setup, &mut layers, judge);
+    left.extend(
+        parts.iter().map(|part| format!("{part} was left out. It needs the game's DLC, which isn't installed.")),
+    );
     left.extend(leave_out_the_exe(&mut layers, plugin).into_iter().map(|(name, exe)| {
         format!("{name}: its {exe} isn't used, as Stroma starts the game's own. Delete it from the mod to not be told again.")
     }));
@@ -264,8 +287,10 @@ pub fn compile(
     folder: &Path,
     plugin: Option<&dyn stroma_game_api::GamePlugin>,
 ) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
-    let (order, _) = setup.without_broken(order, crate::library::check::Judge { plugin, game: Some(folder) });
+    let judge = Judge { plugin, game: Some(folder) };
+    let (order, _) = setup.without_broken(order, judge);
     let mut layers = layers(setup, &order);
+    leave_out_dlc_parts(setup, &mut layers, judge);
     leave_out_the_exe(&mut layers, plugin);
     let index = index_of(&layers, &order.rules, folder, plugin)?;
     Ok((index, layers))
@@ -531,7 +556,6 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::FolderName;
 
     /// What a game's mods come to in a real library, to compare with another way of putting them in order: each file's
     /// path and the file the game gets for it, written to `STROMA_OUT`. The library's game folder is `STROMA_LIBRARY`,
@@ -582,6 +606,29 @@ mod tests {
         fn deploys(&self, path: &str) -> bool {
             stroma_game_api::is_under(path, "bin64")
         }
+    }
+
+    #[test]
+    fn a_module_that_needs_the_dlc_is_left_out_without_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        crate::testing::files(&game, &[("bin64\\game.exe", "exe")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let info = "parts = \"modules\"\n[[part]]\nfolder = \"Ship\"\nneeds-dlc = true\n[[part]]\nfolder = \"Town\"\n";
+        let files = [("Mod.toml", info), ("Ship\\bin64\\a.asi", ""), ("Town\\bin64\\b.asi", "")];
+        crate::testing::files(&setup.mods_dir().join("Pack"), &files);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("Pack", true).unwrap();
+        let judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: Some(&game) };
+        let left = || {
+            let mut layers = layers(&setup, &order);
+            let left = leave_out_dlc_parts(&setup, &mut layers, judge);
+            (left, layers.iter().filter(|layer| layer.name.contains(PART)).count())
+        };
+        assert_eq!(left(), (vec![format!("Pack{PART}Ship")], 1));
+        std::fs::create_dir_all(game.join("dlc\\dlc_01")).unwrap();
+        assert_eq!(left(), (vec![], 2));
     }
 
     #[test]

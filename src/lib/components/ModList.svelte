@@ -800,7 +800,8 @@
   const checkText = (entry: Entry) =>
     [
       entry.brokenRecord && `${entry.brokenRecord}.\nOpen Mod.toml in its menu opens it.`,
-      entry.trouble && `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`,
+      entry.trouble &&
+        `${entry.trouble.why}\nLaunches leave it out.${entry.trouble.kind === 'dlc' ? '' : ' Fix Files... in its menu sorts them.'}`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&
