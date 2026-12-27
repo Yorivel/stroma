@@ -5,6 +5,7 @@
                                           game, on the user's desktop: such a run is ended at once)
         --copy-of DefaultTest             the profile to start from (else the one in use)
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
+        --off "Some Mod"                  one to turn off (again for more)
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
         --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
@@ -150,6 +151,7 @@ def main() -> int:
     parser.add_argument('--stroma', type=lambda path: Path(path).resolve(), default=INSTALLED)
     parser.add_argument('--copy-of')
     parser.add_argument('--on', action='append', default=[])
+    parser.add_argument('--off', action='append', default=[])
     parser.add_argument('--saves', type=Path)
     parser.add_argument('--own-saves', action='store_true')
     parser.add_argument('--setting', action='append', default=[])
@@ -186,8 +188,9 @@ def main() -> int:
         source = args.copy_of or game['profile']
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=source)
         made = True
-        for mod in args.on:
-            stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=[mod], enabled=True)
+        for mods, on in ((args.on, True), (args.off, False)):
+            if mods:
+                stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=mods, enabled=on)
         for kind in ['saves'] * args.own_saves + ['settings'] * bool(args.setting):
             if not (profiles / PROFILE / kind.capitalize()).exists():  # (the profile it is a copy of may have its own)
                 stroma.ask('set_own_folders', game=game['id'], profile=PROFILE, name=PROFILE, kind=kind, on=True,

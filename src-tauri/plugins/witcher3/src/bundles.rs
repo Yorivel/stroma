@@ -4,7 +4,7 @@
 //! The table's rows are 0x140 bytes in version 3 and 0x130 in version 5 (the Remaster's tools), a path of 0x100 before the
 //! numbers. Size and checksum are at 0x114 and 0x138, or at 0x118 and 0x120.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Path, PathBuf};
@@ -118,7 +118,15 @@ pub fn contests(files: &[ModFile]) -> Vec<Contest> {
             archives: std::iter::once(first).chain(others).map(holder).collect(),
         })
     };
-    held.into_iter().filter_map(contest).collect()
+    let found: Vec<Contest> = held.into_iter().filter_map(contest).collect();
+    // (a file's buffers, `a.w2mesh.1.buffer`, are a part of it: told where the file itself isn't)
+    let names: HashSet<&str> = found.iter().filter_map(|contest| contest.name.as_deref()).collect();
+    let is_part = |contest: &Contest| {
+        let base = contest.name.as_deref().and_then(|name| name.strip_suffix(".buffer")?.rsplit_once('.'));
+        base.is_some_and(|(base, _)| names.contains(base))
+    };
+    let keep: Vec<bool> = found.iter().map(|contest| !is_part(contest)).collect();
+    found.into_iter().zip(keep).filter_map(|(contest, keep)| keep.then_some(contest)).collect()
 }
 
 #[cfg(test)]
@@ -152,10 +160,27 @@ mod tests {
             path
         };
         let own = ("strings.list", 1, 1);
-        let one = put("1", &bundle(3, &[(r"items\Sword.w2mesh", 10, 7), (r"items\same.xbm", 5, 5)]));
-        let two = put("2", &bundle(5, &[own, (r"items\sword.w2mesh", 10, 8), (r"items\same.xbm", 5, 5)]));
+        let one = put(
+            "1",
+            &bundle(
+                3,
+                &[(r"items\Sword.w2mesh", 10, 7), (r"items\sword.w2mesh.1.buffer", 3, 3), (r"items\same.xbm", 5, 5)],
+            ),
+        );
+        let two = put(
+            "2",
+            &bundle(
+                5,
+                &[
+                    own,
+                    (r"items\sword.w2mesh", 10, 8),
+                    (r"items\sword.w2mesh.1.buffer", 3, 4),
+                    (r"items\same.xbm", 5, 5),
+                ],
+            ),
+        );
         let three = put("3", b"no bundle");
-        assert_eq!(read(&one).unwrap().len(), 2);
+        assert_eq!(read(&one).unwrap().len(), 3);
         assert!(read(&three).is_err());
         let file = |path, order, source: &PathBuf| ModFile {
             path,
@@ -167,9 +192,9 @@ mod tests {
             file(r"Mods\modC\content\blob0.bundle", 2, &three),
         ];
         let found = contests(&mods);
-        assert_eq!(found.len(), 1);
+        assert_eq!(found.len(), 1, "a buffer goes with its file");
         assert_eq!(found[0].name.as_deref(), Some(r"items\sword.w2mesh"));
-        assert_eq!(found[0].archives.iter().map(|a| (a.order, a.files)).collect::<Vec<_>>(), [(1, 2), (0, 2)]);
+        assert_eq!(found[0].archives.iter().map(|a| (a.order, a.files)).collect::<Vec<_>>(), [(1, 3), (0, 3)]);
         // (the same mod in two folders is no conflict between mods)
         let alone = [file(r"Mods\modA\content\a.bundle", 0, &one), file(r"Mods\modB\content\a.bundle", 0, &two)];
         assert_eq!(contests(&alone), []);
