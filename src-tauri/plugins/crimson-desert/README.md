@@ -42,8 +42,8 @@ virtual file system gives them mods' files as files.
 
 This plugin is Stroma's own code, and what it knows of the game comes from reverse engineering and investigating the game itself:
 
-- **The game's tables:** their layouts and field names are read from the game's own exe, on the user's PC (`src/exe/`). None
-  is written down here.
+- **The game's tables:** their layouts and field names are read from the game's own exe, on the user's PC (`src/exe/`). What is
+  written down in `src/tables/` is mostly the names and forms mods use where the game has others; how those were found is said there.
 - **Its packs and files:** worked out from the game's files, and checked against all of a kind where a rule is taken from them (its
   shops, for example).
 - **What mods contain:** from the mods themselves, and from the public description and release notes of DMM, the mod manager most of
