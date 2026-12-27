@@ -425,6 +425,11 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         update::start(app, data.updates(), |app| app.state::<commands::AppState>().update_mode());
         tools::start(app, data.tools());
         running::watch(app.handle(), data.clone());
+        let data = data.clone();
+        std::thread::spawn(move || {
+            let installs: Vec<_> = games::steam::installed_apps().into_iter().map(|app| app.folder).collect();
+            folder_dll::clear_old(&data, &installs);
+        });
     }
     app.manage(commands::AppState::new(user_data));
     // (a library's marker double-clicked in Explorer: Stroma started with its path)

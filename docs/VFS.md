@@ -237,7 +237,8 @@ game's folder, which the game loads itself, and the mods reach the game however 
   index (`Generated\Index.bin`), Game Output, the log (`Generated\Session.log`), `StromaVFS.dll`'s path and the
   exe that loads ASI mods. Readable and commented, as every file Stroma writes.
 - **What Stroma does (`folder_dll.rs`):** Stroma.exe carries both DLLs (its `build.rs` builds them). A launch writes
-  `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked), the folder DLL and the
+  `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked;
+  earlier versions' are cleared at a start of Stroma, except those a game's note names: `clear_old`), the folder DLL and the
   note into the game's folder (recorded first in `Generated\Folder DLL.toml`), and has Steam start the game
   (`running.rs`: started directly, Crimson Desert quits and has Steam start it again, without any variables Stroma
   gave it). So the note says what that start plays: the launched profile's index (`Generated\Launch Index.bin`),

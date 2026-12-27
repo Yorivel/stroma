@@ -11,6 +11,7 @@
 //! - [`remove`]: both files taken out again, when the game leaves Stroma or Stroma is uninstalled. A file there that
 //!   Stroma didn't write is left alone.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -88,7 +89,7 @@ to take it out again when the game leaves Stroma. Don't edit it.";
 }
 
 impl Document for Note {
-    const HEADER: &'static str = "Stroma's folder DLL beside this note (a pdh.dll the game loads) starts the game with
+    const HEADER: &'static str = "Stroma's folder DLL beside this note (a system DLL's name, as pdh.dll, which the game loads) starts the game with
 the mods of its default profile in Stroma, however the game is started, by reading this. Stroma writes it at each
 launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
@@ -514,6 +515,67 @@ fn carried(data: &UserData, name: &str, bytes: &[u8]) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Clears the DLLs earlier versions of Stroma left in the user data's `VFS\` (each version writes its own, [`carried`]).
+/// What this version carries stays, and what a game's note names: that game would start without its mods, and say so.
+/// `installs` are the installed games' folders, for a note no known library has a record of. When a note can't be read
+/// or looked for (a drive that isn't connected), nothing is cleared. How many folders were.
+pub fn clear_old(data: &UserData, installs: &[PathBuf]) -> usize {
+    let dir = data.dir.join("VFS");
+    let Ok(folders) = files::subfolders(&dir) else { return 0 };
+    let Some(mut kept) = named_by_notes(data, installs) else {
+        log::debug!("folder DLL: a game or library can't be looked at now, earlier versions' DLLs stay");
+        return 0;
+    };
+    let loaders = crate::plugins::installed().filter_map(|plugin| Some(plugin.folder_dll()?.loader?.dll));
+    kept.extend([VFS_DLL, VFS_DLL_X86].into_iter().chain(loaders).map(folder_of));
+    let is_carried = |name: &str| name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    // (one a program still runs from is locked, and goes another time)
+    let old = folders.iter().filter(|name| is_carried(name) && !kept.contains(&name.to_ascii_lowercase()));
+    let cleared = old.filter(|name| std::fs::remove_dir_all(dir.join(name)).is_ok()).count();
+    if cleared > 0 {
+        log::info!("folder DLL: cleared {cleared} folder(s) of earlier versions' DLLs");
+    }
+    cleared
+}
+
+/// The folders in `VFS\` the games' notes name; None when that can't be told for each of them.
+fn named_by_notes(data: &UserData, installs: &[PathBuf]) -> Option<BTreeSet<String>> {
+    let mut beside: BTreeSet<PathBuf> = BTreeSet::new();
+    let known = crate::libraries::known(data);
+    // (none known: a first start, or a list that can't be read)
+    if known.is_empty() {
+        return None;
+    }
+    for found in known {
+        let library = found.library?;
+        for game in library.games().ok()? {
+            let setup = GameSetup::at(library.dir.join(&game));
+            if let Some(record) = Record::read(&setup.generated_dir().join(RECORD)).ok()? {
+                beside.insert(record.game.join(&record.dll).parent()?.to_owned());
+            }
+        }
+    }
+    let places = crate::plugins::installed().filter_map(|plugin| Path::new(plugin.folder_dll()?.path).parent());
+    for place in places {
+        beside.extend(installs.iter().map(|install| install.join(place)));
+    }
+    let mut named = BTreeSet::new();
+    for folder in beside {
+        // (its drive isn't connected)
+        if !folder.ancestors().last().is_some_and(Path::exists) {
+            return None;
+        }
+        let path = folder.join(NOTE);
+        if let Some(note) = Note::read(&folder) {
+            let dlls = std::iter::once(note.vfs).chain(note.loader);
+            named.extend(dlls.filter_map(|dll| Some(dll.parent()?.file_name()?.to_str()?.to_ascii_lowercase())));
+        } else if !matches!(path.try_exists(), Ok(false)) {
+            return None;
+        }
+    }
+    Some(named)
+}
+
 /// `StromaVFS.dll` of `exe`'s kind (64-bit or 32-bit), written out.
 fn vfs_for(data: &UserData, exe: &Path) -> Result<PathBuf> {
     carried(data, DLL, vfs_dll(Machine::of_exe(exe).map_err(io("read", exe))?))
@@ -670,6 +732,52 @@ mod tests {
         let now = Note::read(&game.join("bin64")).expect("(there)");
         assert_eq!(now.notice, std::env::current_exe().ok(), "taken over once the other is gone");
         assert_eq!(std::fs::read(now.loader.expect("(named)")).expect("(written)"), b"newer");
+    }
+
+    #[test]
+    fn earlier_versions_dlls_are_cleared_but_not_those_a_games_note_names() {
+        let (dir, data, _setup, game) = setup();
+        let library = crate::libraries::add(&data, &dir.path().join("library")).expect("(a library)");
+        let setup = GameSetup::at(library.dir.join("Game"));
+        std::fs::create_dir_all(&setup.dir).expect("(made)");
+        std::fs::write(setup.dir.join(crate::games::GAME_FILE), "").expect("(written)");
+        let mut note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        let at = game.join("bin64").join(NOTE);
+        let old = |bytes: &[u8]| carried(&data, DLL, bytes).expect("(written)");
+        note.vfs = old(b"the note's");
+        note.write(&at).expect("(written)");
+        // (a game of a library Stroma no longer knows)
+        let other = dir.path().join("other game");
+        let forgotten = Note { vfs: old(b"the forgotten one's"), ..note.clone() };
+        let place =
+            crate::plugins::installed().find_map(stroma_game_api::GamePlugin::folder_dll).expect("(a plugin has one)");
+        let there = other.join(place.path).with_file_name(NOTE);
+        std::fs::create_dir_all(there.parent().expect("(in a folder)")).expect("(made)");
+        forgotten.write(&there).expect("(written)");
+        let (mine, gone) = (old(VFS_DLL), old(b"an old one"));
+        let not_a_copy = data.dir.join("VFS").join("Notes");
+        std::fs::create_dir_all(&not_a_copy).expect("(made)");
+        let installs = [other];
+
+        // (a note that can't be read: nothing goes)
+        let text = std::fs::read(&at).expect("(there)");
+        std::fs::write(&at, "vfs = ").expect("(written)");
+        assert_eq!(clear_old(&data, &installs), 0);
+        std::fs::write(&at, text).expect("(written)");
+        // (nor while a library isn't there)
+        let away = dir.path().join("away");
+        let second = crate::libraries::add(&data, &dir.path().join("second")).expect("(a library)");
+        std::fs::rename(&second.dir, &away).expect("(moved)");
+        assert_eq!(clear_old(&data, &installs), 0);
+        std::fs::rename(&away, &second.dir).expect("(back)");
+        assert!(gone.is_file());
+
+        assert_eq!(clear_old(&data, &installs), 1);
+        assert!(!gone.exists() && not_a_copy.is_dir());
+        for kept in [&note.vfs, &forgotten.vfs, &mine, note.loader.as_ref().expect("(named)")] {
+            assert!(kept.is_file(), "{}", kept.display());
+        }
+        assert_eq!(clear_old(&data, &installs), 0, "nothing left to clear");
     }
 
     #[test]

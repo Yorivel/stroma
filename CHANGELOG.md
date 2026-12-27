@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Every update of Stroma left its earlier DLLs in the user data for good. They are cleared at a start now, except those a game still starts with
+
 ## [0.59.1] - 2026-12-27
 
 ### Fixed
