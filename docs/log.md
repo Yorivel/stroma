@@ -3,16 +3,14 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-27, midday)
+## Where things stand (2026-12-27, afternoon)
 
-- **0.59.0 is released** (`main`, tag v0.59.0): updates of mods looked for by itself (#81, off by default), the status bar's color (#104), adult content as the account has it, the Steam
-  overlay left off where the user has it off (#106), Crimson Desert's mods as DMM 5.6.5 makes them (#98, #50), the backup import (#77).
-  TESTED before publishing: the genuine 0.58.0 updated to the real files on test data, nothing lost or changed. After: an installed copy with three real games
-  updated through its Update button, no file in its libraries written, all profiles and tabs there.
-- **A fault in every version up to 0.59.0, repaired on `main`, to be released as 0.59.1:** The Witcher crashed at every start once a run had written a log into Game Output (entry
-  below). TESTED in the game with the first repair; the version after the review only by the tests, as the user was playing something else then.
-- **Next:** the last version of the repair in The Witcher, then through a whole Stroma build (this also ends #106), then 0.59.1. Then Crimson Desert's start (#44) in a test profile,
-  saves copied first. Then a plan for #107 (several mods with whole copies of one file; the user sees it first), then the conditions the game removed (below), then the audit #77.
+- **0.59.1 is released** (`main`, tag v0.59.1) and installed through the Update button. It repairs The Witcher's crash at every start (entry below) and keeps Steam's overlay out of
+  games that run through Vulkan (#106, closed).
+  TESTED before publishing: the genuine 0.59.0 updated to the real files on test data, nothing lost or changed; The Witcher 30 s with all mods, no overlay in it; Crimson Desert 60 s up
+  to its title screen with 922 packed files and 19 plugins, saves and profiles as before. Both on a hidden desktop, in test profiles that are gone again.
+- **Next:** #107 (several mods with whole copies of one table) once the user says yes to the plan in it; then the conditions the game removed (below); then the audit #77.
+- **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Download history (#108):** the user's idea, kept for later: not to be worked on yet.
 - **Conditions the game removed (#98):** to be worked out from the game's own tables, old against new; the launch version's and those of 2026-11-06 are at hand. DMM isn't opened up for
   it (it is closed; the user agrees).
@@ -20,7 +18,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
   if the scan isn't allowed, the download history is rethought (the user).
 - **#98 stays open** for what is still refused (see its comment).
-- **Waits for the user:** the issues with `needs-user` (#44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
+- **Waits for the user:** the issues with `needs-user` (#107, #44, #45, #50, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
 ## 2026-12-27, The Witcher crashed at every start
