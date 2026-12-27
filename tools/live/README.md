@@ -36,6 +36,8 @@ else on the PC.
 ## On the real setup
 
 - Two runs at once: the second waits for the first (`live.py`), as each ends what was left running.
+- The game opens on the hidden desktop only when Stroma starts it itself (newer than 0.60.0); one Steam starts would be on the user's, and is ended at once.
+- `game.py --at 38=e --at 95=picture --at 97=level` presses keys in the game, pictures its window (`runs/pictures`) and measures how loud it is.
 - `game.py --files <folder>` lays a folder of the game's files, by their paths in its packs, over the mods for that run.
 - `game.py` refuses to start while Stroma or the same game runs (another game may be played meanwhile), never touches the user's profiles, and says so if one changed.
 - Test data names only libraries in `testing/`: a test on test data must never find a real library.

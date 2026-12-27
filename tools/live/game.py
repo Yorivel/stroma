@@ -7,8 +7,8 @@
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --saves <folder>                  the game's own saves, to keep a copy and watch them
-        --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more;
-                                          pictures go to `testing/runs/pictures/<seconds>.png`)
+        --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
+                                          pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
 test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
@@ -23,8 +23,8 @@ from pathlib import Path
 
 import psutil
 
-from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, mute, on_hidden_desktop, picture, press,
-                  running, user32, windows)
+from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, level, mute, on_hidden_desktop, picture,
+                  press, running, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -65,6 +65,9 @@ KEYS = {'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'tab': 0x09, 'left': 0x25, 'u
 
 def act(process: psutil.Process, at: int, what: str) -> None:
     """Presses the key `what` in the program's window, or takes a picture of it."""
+    if what == 'level':
+        print(f'{at} s: level', level(process.pid))
+        return
     for window in windows(process.pid, untitled=True):
         if user32.IsHungAppWindow(window):  # (a picture of it would never come)
             print(f'{at} s: the game does not answer')

@@ -233,6 +233,17 @@ def mute(pid: int) -> None:
             session.SimpleAudioVolume.SetMute(1, None)
 
 
+def level(pid: int, seconds: float = 4) -> str:
+    """How loud the program is: Windows measures it before the muting."""
+    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+    meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in AudioUtilities.GetAllSessions() if s.ProcessId == pid]
+    heard, end = [], time.time() + seconds
+    while meters and time.time() < end:
+        heard.append(max(meter.GetPeakValue() for meter in meters))
+        time.sleep(0.02)
+    return f'{sum(heard) / len(heard):.4f} on average, {max(heard):.4f} at most' if heard else 'no sound yet'
+
+
 def fingerprint(folder: Path, but: tuple[str, ...] = ()) -> dict[str, str]:
     """Every file in `folder` with what is in it (large ones: size and time), without the folders called as in `but` and
     the lock files an open Stroma keeps."""

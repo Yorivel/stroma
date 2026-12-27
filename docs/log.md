@@ -3,15 +3,14 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-27, afternoon)
+## Where things stand (2026-12-27, night)
 
 - **0.60.0 is released** (`main`, tag v0.60.0): #77, #79, #98 and #107 (entries below). TESTED before publishing: the genuine 0.59.1 updated to the real files on test data, nothing lost or changed; Crimson Desert 50 s with
-  939 packed files and 20 plugins on a hidden desktop, in a test profile that is gone again.
+  939 packed files and 20 plugins, in a test profile that is gone again.
 - 0.60.0 is installed too, and the games' notes name it. Nothing is left to put back.
 - **On `main`, not released:** #50, the last forms of changes to Crimson Desert's tables, and of #111 `requires_dlc`, page patches, lenient JSON, what mods say about each other, older byte patches, shops, lists in XML files, action package lists, voice and sound mods, and mods made for an older version of the game (entries below).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow.
-- **Next:** every gap against DMM, also what no mod uses yet (the user: standing). The list with each point's state: `docs/CRIMSON-DESERT-FORMATS.md`; work through its open points (#111).
-  How to go on is at that file's end (Handoff).
+- **Next:** a release: `/code-review`, then the usual steps. Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
@@ -21,12 +20,24 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-27, old looks, models and sounds seen in the running game (#111)
+
+- **Correction:** until now `tools/live/game.py` did _not_ start Crimson Desert on the hidden desktop: Steam started it, on the user's own. Found by looking at every desktop during a run. Stroma now starts the game
+  itself when a live test asks for it (`STROMA_LIVE_HIDDEN`, `launch.rs`), checked the same way; a game Steam starts is ended at once. The results of the earlier runs hold, only "hidden" was wrong.
+- `game.py --at <seconds>=<key>|picture|level`: keys as window messages, pictures of the game's window, how loud it is. E at the title loads the last save, from the test profile's copy.
+- TESTED, each beside a run without the mod, one save, with files made from the game's own under names from before 2.04: a look (its body and head sizes show; hair and head are what the save chose at the barber), a skin
+  texture, a model with its `.pac_xml`. All three show.
+- Sounds OBSERVED by level, not heard: with the shared banks emptied under `soundcommon` the game reads 20 to 24 of them and the scene is quieter (0.006 on average, 0.009 to 0.018 without). Streamed sounds weren't played there: untested.
+- One of nine runs hung at the game's start, before its window came, with the old look on; the same run again went through, and so did the others with it. Cause unknown.
+- Head patches: Nexus Mods can be searched for the files inside uploads. No file of the game's mods is named like one, and the head and face mods (208) hold only kinds Stroma knows. The form stays unknown.
+- Profiles and saves compared after each run: unchanged.
+
 ## 2026-12-27, mods made for an older version of the game (#111)
 
 - Built `older.rs`: looks from before 2.04, textures named in `.pac_xml`, prefabs that name renamed files, and render passes. `Places` follows every renamed file, also where its folders were renamed, and `sound` to `soundcommon`; the old name is served too.
-- TESTED in the running game (hidden, 45 s, everything put back): it ends while loading with a `Define` changed, added or gone, and with a switch added or changed in more than its `Default`. It bears other defaults, changes in
+- TESTED in the running game (45 s, everything put back): it ends while loading with a `Define` changed, added or gone, and with a switch added or changed in more than its `Default`. It bears other defaults, changes in
   `shaderdefines.xml`, passes added or gone and switches gone. A real graphics mod (Nexus 602) ends it; with only its settings taken over the game runs.
-- Looks: three face mods from before 2.04 come out with the names, brows and lashes, or for one head nobody in the game has those of the character, that their authors' own updates have. Compared with DMM 5.6.5. **Not seen in the running game**, nor are the followed models and sounds.
+- Looks: three face mods from before 2.04 come out with the names, brows and lashes, or for one head nobody in the game has those of the character, that their authors' own updates have. Compared with DMM 5.6.5. Seen in the running game: the entry above.
 - Textures: DMM and Stroma do the same with nine forms of one (`testing/data/textures`), since `textures.rs` clears lengths in the header that aren't the file's. Plugins packed with the whole game folder: `without_the_games`.
 - All 67 installed mods made with it: only one changes, two textures of a dragon that were missing.
 - `tools/live`: runs wait for each other now (two at once ended each other's programs), `game.py --files`, and `dmm.py` leaves no browser behind.
@@ -115,7 +126,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-27, the run in the game and the second review, before 0.60.0
 
-- TESTED in the game (hidden desktop, a test profile that is gone again): 75 s with all mods, 939 packed files and 20 plugins, nothing failed. Loading Screen Character Idle finds its folder and
+- TESTED in the game (a test profile that is gone again): 75 s with all mods, 939 packed files and 20 plugins, nothing failed. Loading Screen Character Idle finds its folder and
   swaps its scenes (#79), its files and the game's stay as they were, and so do the saves and the other profiles. No mod there has a whole copy of a table or names a dropped condition:
   #107 and #98 are compared on the game's files only, not seen in the running game.
 - The review of #107's repairs and of #98 found ten faults, all repaired. Most were in the order of the mods. It is one per mod now, its parts after its own files; a rule for a file counts over one
@@ -155,7 +166,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - The review found seven more points, all repaired: links to the mod's own files that a script could have written into, a drive without hard links, a scene of another length, files Stroma
   changes for the game, the closest of several named folders, memory with large mods; and old DLLs cleared while a Steam library's drive is away. Tested by the suites; the run in the game
   below was before these and has to be repeated.
-- TESTED in the running game (75 s, hidden desktop, a test profile with Loading Screen Character Idle on): the mod found its folder and its 76 variants, put other scenes in up to 13 times, and
+- TESTED in the running game (75 s, a test profile with Loading Screen Character Idle on): the mod found its folder and its 76 variants, put other scenes in up to 13 times, and
   what the game is given was the same each time; the mod's own files didn't change. Not seen: a loading scene on the screen, as no save was loaded.
 
 ## 2026-12-27, the audit (#77) is done
