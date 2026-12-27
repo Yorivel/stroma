@@ -1,4 +1,4 @@
-//! What Stroma makes from mods, without launching anything: a dry run on real mods, after a game update for one.
+//! What Stroma makes from mods, and where they contradict each other, without launching anything: a dry run on real mods, after a game update for one.
 //!
 //! `cargo run --release -p stroma-crimson-desert --example make -- <game folder> <folder for the made files> <mod folder>...`
 //! (the mod folders as they are in `Mods\\`, lowest in the load order first).
@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use stroma_crimson_desert::make::make;
+use stroma_crimson_desert::{clashes::find, make::make};
 use stroma_game_api::{Content, ModCopy, ModFile};
 
 fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -70,4 +70,13 @@ fn main() {
     }
     making.unready.iter().for_each(|path| println!("UNREADY {path}"));
     making.notes.iter().for_each(|note| println!("NOTE {note}"));
+    let start = std::time::Instant::now();
+    let clashes = find(game, &files);
+    println!("{} clashes in {:?}", clashes.found.len(), start.elapsed());
+    for clash in &clashes.found {
+        let (loser, winner) = (&names[clash.lost.order], &names[clash.won.order]);
+        let at = clash.at.as_deref().unwrap_or("whole");
+        println!("CLASH {}: {at}: {winner} {} / {loser} {} {:?}", clash.file, clash.gets, clash.instead, clash.settled);
+    }
+    clashes.unread.iter().for_each(|why| println!("UNREAD {why}"));
 }

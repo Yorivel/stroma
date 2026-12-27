@@ -12,7 +12,8 @@
 //!   Without its row in the table, the game reads a texture's own header. The row of each texture a mod replaces is
 //!   left out.
 //! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
-//! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]).
+//! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]), and so is
+//!   what mods' whole copies of tables and texts have otherwise than the game's.
 //! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in. A mod
 //!   that looks for its folder there gets one (`by_group.rs`).
 
@@ -30,7 +31,7 @@ use crate::by_group;
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Changed, Patches};
 use crate::place::{self, Place};
-use crate::tables::{self, Change};
+use crate::tables::{self, copies::Copy, Change};
 use crate::xml::{Doc, TOP};
 
 /// The base game's texture table.
@@ -110,6 +111,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
         return Err(why);
     }
     let mut textures = HashSet::new();
+    let mut copies = Vec::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
         step(progress, [LOOKED, PLACED], done, all, &target.doing())?;
@@ -118,6 +120,10 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             textures.insert(texture_key(key));
         }
         let own = places.own(key);
+        if let Some(own) = own.filter(|_| comes_together(key, target)) {
+            copies.extend(copies_of(target, own, &mut making.notes)?);
+            continue;
+        }
         let made = content(key, target, own, &mut making.notes, &mut Vec::new())?;
         making.made.extend(made.map(|(content, from_game)| Made {
             path: target.path.clone(),
@@ -125,7 +131,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
         }));
     }
-    change_tables(game, &places, &targets, &changes, &mut making, &|done, doing| {
+    change_tables(game, &places, &targets, (&changes, &copies), &mut making, &|done, doing| {
         progress(PLACED + done * (1.0 - PLACED), doing)
     })?;
     progress(1.0, "Fitting the game's texture tables")?;
@@ -172,13 +178,19 @@ pub(crate) fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Pla
         Some((of.modified().ok()?, of.len()))
     };
     let game_is = written(packs);
-    let is_whole = |target: &Target| target.files.iter().any(|f| matches!(f.2, Does::Replace));
-    let named = |name: &str| places.0.get(name).map_or(&[][..], Vec::as_slice);
+    let wholes = |target: &Target| -> Vec<usize> {
+        target.files.iter().filter(|f| matches!(f.2, Does::Replace)).map(|f| f.0.order).collect()
+    };
+    let named = |name: &str| places.named_so(name);
     let game = tables::Game { exe: Path::new(""), named: &named, now: &|file| file.read() };
     let mut copies = Vec::new();
-    for (key, target) in targets.iter_mut().filter(|(_, target)| !is_whole(target)) {
+    for (key, target) in targets.iter_mut() {
+        let its_own = wholes(target);
         for (copy, path, does) in &mut target.files {
             let Does::Bytes(patches) = does else { continue };
+            if its_own.contains(&copy.order) {
+                continue;
+            }
             let (id, stamp) = ((key.clone(), copy.source.clone()), [written(&copy.source), game_is]);
             let known = before.remove(&id).filter(|(was, _)| *was == stamp && !stamp.contains(&None));
             let found = match known.map_or_else(|| tables::placed(key, patches, &game, &mut seen), |(_, of)| Ok(of)) {
@@ -204,7 +216,7 @@ pub(crate) fn place_patches(targets: &mut BTreeMap<String, Target>, places: &Pla
     }
     for (body, file) in copies {
         let target = targets.entry(body.to_ascii_lowercase()).or_insert_with(|| Target { path: body, files: vec![] });
-        if !is_whole(target) {
+        if !wholes(target).contains(&file.0.order) {
             target.files.push(file);
         }
     }
@@ -217,10 +229,11 @@ fn change_tables(
     game: &Path,
     places: &Places,
     targets: &BTreeMap<String, Target>,
-    changes: &[Change],
+    (changes, copies): (&[Change], &[Copy]),
     making: &mut Making,
     progress: Progress,
 ) -> Result<()> {
+    let is_copied = |path: &str| copies.iter().any(|copy| copy.path.eq_ignore_ascii_case(path));
     let made = {
         // (a mod's own copy of a table, or what is made of one, is what is changed)
         let now = |file: &Packed| {
@@ -231,18 +244,78 @@ fn change_tables(
                 Some(Content::Same(source) | Content::Copy(source)) => read(source),
                 // (`by_group.rs` comes after the tables)
                 Some(Content::Made(_)) => file.read(),
+                None if is_copied(&file.path) => file.read(),
                 None => winner().map_or_else(|| file.read(), |f| read(&f.0.source)),
             }
         };
-        let named = |name: &str| places.0.get(name).map_or(&[][..], Vec::as_slice);
+        let named = |name: &str| places.named_so(name);
         let game = tables::Game { exe: &game.join(crate::EXE), named: &named, now: &now };
-        tables::make(changes, &game, &mut making.notes, progress)?
+        tables::make(changes, copies, &game, &mut making.notes, progress)?
     };
     for (path, bytes) in made {
         making.made.retain(|m| !m.path.eq_ignore_ascii_case(&path));
         making.made.push(Made { path, content: Content::Bytes(bytes), from: vec![packs::GROUPS.to_owned()] });
     }
+    // (what can't be told apart, after a game update for one: the last mod's copy is used whole)
+    for (key, target) in targets.iter().filter(|(key, _)| is_copied(key)) {
+        if making.made.iter().any(|m| m.path.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        let whole = || target.files.iter().rev().filter(|f| matches!(f.2, Does::Replace));
+        let Some((winner, ..)) = whole().next() else { continue };
+        let left = whole().filter(|f| f.0.order != winner.order);
+        making.notes.extend(left.map(|(copy, file, _)| {
+            let why = "as this version of Stroma can't read the game's to put them together";
+            format!("{}: {file}: it isn't used, but {}'s copy is, {why}", copy.from, winner.from)
+        }));
+        let made = content(key, target, places.own(key), &mut making.notes, &mut Vec::new())?;
+        making.made.extend(made.map(|(content, from_game)| Made {
+            path: target.path.clone(),
+            content,
+            from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
+        }));
+    }
     Ok(())
+}
+
+/// Whether the mods' files for the packed file `key` come together as [`tables::copies`] has it: one is a whole copy.
+pub(crate) fn comes_together(key: &str, target: &Target) -> bool {
+    tables::merges(key) && target.files.iter().any(|f| matches!(f.2, Does::Replace))
+}
+
+/// The mods' copies of the game's file `own`, in the order of `target`; what one's byte patches make of it is one too.
+///
+/// # Errors
+/// A file can't be read.
+pub(crate) fn copies_of<'a>(target: &Target<'a>, own: &Packed, notes: &mut Vec<String>) -> Result<Vec<Copy<'a>>> {
+    let mut copies: Vec<Copy> = Vec::new();
+    let new = |copy: &ModCopy<'a>, file: &'a str, bytes| Copy {
+        order: copy.order,
+        from: copy.from,
+        file,
+        path: target.path.clone(),
+        bytes,
+    };
+    // (of a mod with several files for it, the last is used, as anywhere)
+    for (copy, file, _) in target.files.iter().filter(|f| matches!(f.2, Does::Replace)) {
+        copies.retain(|other| other.order != copy.order);
+        copies.push(new(copy, file, read(&copy.source)?));
+    }
+    for (copy, file, does) in &target.files {
+        let Does::Bytes(patches) = does else { continue };
+        let at = copies.iter().position(|other| other.order == copy.order);
+        let mut bytes = at.map_or_else(|| own.read(), |at| Ok(copies[at].bytes.clone()))?;
+        let mut said = Vec::new();
+        partial::patch_bytes(&mut bytes, patches, &mut said);
+        notes.extend(said.iter().map(|what| format!("{}: {file}: {what}", copy.from)));
+        if let Some(at) = at {
+            copies[at].bytes = bytes;
+        } else {
+            let place = copies.iter().position(|other| other.order > copy.order).unwrap_or(copies.len());
+            copies.insert(place, new(copy, file, bytes));
+        }
+    }
+    Ok(copies)
 }
 
 /// Whether several mods' files at `path` all reach the game, or none of them.
@@ -250,7 +323,7 @@ pub(crate) fn shares(path: &str) -> bool {
     match place::of(path) {
         Place::GameFolder => false,
         Place::Document => true,
-        Place::Packed => is_xml(path),
+        Place::Packed => is_xml(path) || tables::merges(path),
         Place::Unready => ["merge", "patch", "json"].contains(&extension(path).as_str()),
     }
 }
@@ -307,6 +380,7 @@ pub(crate) fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result
                             order: copy.order,
                             from: copy.from,
                             file: file.path,
+                            source: &copy.source,
                             target,
                             json: json.clone(),
                         }));
@@ -357,6 +431,8 @@ impl Places {
     /// Looks them up in the packs of `game`.
     pub fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
         let names = given.iter().flat_map(|(_, _, target, _)| spellings(target));
+        let copied = given.iter().filter(|g| matches!(g.3, Does::Replace) && tables::merges(&g.2));
+        let names = names.chain(copied.flat_map(|(_, _, target, _)| tables::names(target)));
         let patched = given.iter().filter(|g| matches!(g.3, Does::Bytes(_)));
         let names = names.chain(patched.flat_map(|(_, _, target, _)| tables::parts(target)));
         Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
@@ -376,6 +452,11 @@ impl Places {
         let mut found = packs::find(game, &new, progress)?;
         all.extend(new.into_iter().map(|name| (found.remove(&name).unwrap_or_default(), name)).map(|(f, n)| (n, f)));
         Ok(Self(names.into_iter().filter_map(|n| all.get(&n).map(|f| (n.clone(), f.clone()))).collect()))
+    }
+
+    /// Its packed files called `name`.
+    pub fn named_so(&self, name: &str) -> &[Packed] {
+        self.0.get(name).map_or(&[], Vec::as_slice)
     }
 
     /// The game's own file at `path`.
@@ -1049,6 +1130,37 @@ mod tests {
         assert!(making.notes[0].contains("read"), "no exe: {}", making.notes[0]);
         assert!(making.notes[1].contains("its change to iteminfo can't be made (how the game reads the table"));
         assert!(making.notes[2].contains("1 of its 3 changes to localizationstring_eng"), "{}", making.notes[2]);
+    }
+
+    #[test]
+    fn whole_copies_of_a_games_file_come_together_or_say_so() {
+        use crate::tables::{info::tests::table, texts::tests as texts};
+        let mut mods = Mods::new();
+        let [header, body] = table();
+        let words = texts::file(7, &[("5", "Sword"), ("6", "Axe"), ("7", "Bow")]);
+        let group: &[(&str, &[u8], u16)] = &[
+            ("text/eng/item.paloc", &words, 2),
+            ("gamedata/bin/iteminfo.staticinfoheader", &header, 2),
+            ("gamedata/bin/iteminfo.staticinfobody", &body, 2),
+        ];
+        crate::packs::tests::group(&mods.game().join("0000"), group);
+        mods.file(0, r"text\eng\item.paloc", texts::file(7, &[("5", "Blade"), ("6", "Hatchet"), ("7", "Bow")]));
+        mods.file(1, r"text\eng\item.paloc", texts::file(7, &[("5", "Sword"), ("6", "Cleaver"), ("8", "New")]));
+        // (there is no exe here: the tables can't be told apart)
+        let last = body.iter().map(|_| 9).collect::<Vec<u8>>();
+        mods.file(0, r"gamedata\bin\iteminfo.staticinfobody", &body);
+        mods.file(2, r"gamedata\bin\iteminfo.staticinfobody", &last);
+        let making = mods.make().unwrap();
+        let of_texts = making.made.iter().find(|m| m.path.ends_with("item.paloc")).unwrap();
+        let pair = |(n, t): (&str, &str)| (n.to_owned(), t.to_owned());
+        let expected = [("5", "Blade"), ("6", "Cleaver"), ("7", "Bow"), ("8", "New")].map(pair);
+        assert_eq!(texts::list(bytes(of_texts)), expected, "by text, the last wins, none is lost");
+        assert_eq!(making.made.len(), 1, "the last mod's table is used as it is: {:?}", making.made);
+        assert!(
+            making.notes.iter().any(|n| n.starts_with("One: ") && n.contains("Three's copy is")),
+            "{:?}",
+            making.notes
+        );
     }
 
     #[test]

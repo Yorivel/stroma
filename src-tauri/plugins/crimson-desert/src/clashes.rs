@@ -3,6 +3,8 @@
 //!
 //! - **XML and style sheets**: every change a mod's file makes to the game's own is looked for in what the mods' files
 //!   become together. One that isn't in it is lost, to the mod whose change of the same place is.
+//! - **Whole copies of tables and of files of texts** come together by the fields each changes ([`tables::copies`]): one that
+//!   another mod sets otherwise too is the last mod's; a new record under a key another mod has too is the first's.
 //! - **Other files**, and copies that aren't XML: the last mod's is the game's, the others' are lost as a whole. (Alike or
 //!   not, as everywhere: nothing of them is read.)
 //! - **A partial file** that can't be made after another mod's, and could alone, is lost as a whole too.
@@ -62,19 +64,48 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut before = known.take().unwrap_or_default();
     let mut now = HashMap::new();
-    for (key, mut target) in targets {
+    for (key, target) in &mut targets {
+        target.arrange(key);
+    }
+    let together = Together { game, places: &places, targets: &targets, changes: &changes };
+    let mut done = HashSet::new();
+    for (table, keys) in together.tables() {
+        let stamp = together.stamp(&keys, &packs);
+        let mods = together.mods(&keys);
+        let kept = before.remove(&table).filter(|(same, _)| *same == stamp).map(|(_, found)| Ok(Some(found)));
+        match kept.unwrap_or_else(|| together.clashes(&keys, &mods)) {
+            Ok(Some(found)) => {
+                all.found.extend(found.iter().cloned().map(|mut clash| {
+                    for side in [&mut clash.lost, &mut clash.won] {
+                        side.order = mods[side.order];
+                    }
+                    clash
+                }));
+                now.insert(table, (stamp, found));
+                done.extend(keys);
+            }
+            Ok(None) => {}
+            Err(why) => {
+                all.unread.push(why.to_string());
+                done.extend(keys);
+            }
+        }
+    }
+    for (key, target) in &targets {
+        if done.contains(key) {
+            continue;
+        }
         let mods: Vec<usize> = target.files.iter().map(|f| f.0.order).collect::<BTreeSet<_>>().into_iter().collect();
         if mods.len() < 2 {
             continue;
         }
-        target.arrange(&key);
         let which = |order: usize| mods.binary_search(&order).unwrap_or_default();
         let of = |path: &Path, which| (path.to_owned(), which, written(path));
         let files = target.files.iter().map(|f| of(&f.0.source, which(f.0.order)));
         let stamp: Stamp = files.chain([of(&packs, 0)]).collect();
-        let found = match before.remove(&key) {
+        let found = match before.remove(key) {
             Some((same, found)) if same == stamp => found,
-            _ => match of_target(&key, &target, places.own(&key)) {
+            _ => match of_target(key, target, places.own(key)) {
                 Ok(mut found) => {
                     found.iter_mut().flat_map(|c| [&mut c.lost, &mut c.won]).for_each(|s| s.order = which(s.order));
                     found
@@ -92,7 +123,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
             }
             clash
         }));
-        now.insert(key, (stamp, found));
+        now.insert(key.clone(), (stamp, found));
     }
     *known = Some(now);
     all.found.extend(tables);
@@ -102,6 +133,84 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
 fn written(path: &Path) -> Option<(SystemTime, u64)> {
     let of = std::fs::metadata(path).ok()?;
     Some((of.modified().ok()?, of.len()))
+}
+
+/// The tables and files of texts that mods have whole copies of.
+struct Together<'t, 'a> {
+    game: &'t Path,
+    places: &'t Places,
+    targets: &'t BTreeMap<String, Target<'a>>,
+    changes: &'t [Change<'a>],
+}
+
+impl<'a> Together<'_, 'a> {
+    /// By table, or language: the packed files of it that mods have copies of or patch.
+    fn tables(&self) -> BTreeMap<String, Vec<String>> {
+        let mut tables: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (key, target) in self.targets {
+            if make::comes_together(key, target) && self.places.own(key).is_some() {
+                tables.entry(tables::whole(key)).or_default().push(key.clone());
+            }
+        }
+        tables
+    }
+
+    /// The changes to the table `keys` are of.
+    fn its_changes(&self, keys: &[String]) -> Vec<&Change<'a>> {
+        let table = keys.first().map(|key| tables::whole(key));
+        self.changes.iter().filter(|change| Some(tables::whole(&change.target)) == table).collect()
+    }
+
+    /// The mods, by their places in the list.
+    fn mods(&self, keys: &[String]) -> Vec<usize> {
+        let of_files = keys.iter().flat_map(|key| &self.targets[key].files).map(|f| f.0.order);
+        let all: BTreeSet<usize> = of_files.chain(self.its_changes(keys).iter().map(|c| c.order)).collect();
+        all.into_iter().collect()
+    }
+
+    fn stamp(&self, keys: &[String], packs: &Path) -> Stamp {
+        let mods = self.mods(keys);
+        let of = |path: &Path, order: usize| {
+            (path.to_owned(), mods.binary_search(&order).unwrap_or_default(), written(path))
+        };
+        let files = keys.iter().flat_map(|key| &self.targets[key].files).map(|f| of(&f.0.source, f.0.order));
+        let changes = self.its_changes(keys);
+        let changes = changes.iter().map(|change| of(change.source, change.order));
+        files.chain(changes).chain([(packs.to_owned(), 0, written(packs))]).collect()
+    }
+
+    /// Where the mods contradict each other in the table, the sides' `order` counted in `mods`. None: it can't be told.
+    fn clashes(&self, keys: &[String], mods: &[usize]) -> Result<Option<Vec<Clash>>> {
+        if mods.len() < 2 {
+            return Ok(Some(Vec::new()));
+        }
+        let mut copies = Vec::new();
+        for key in keys {
+            if let Some(own) = self.places.own(key) {
+                copies.extend(make::copies_of(&self.targets[key], own, &mut Vec::new())?);
+            }
+        }
+        // (named by the file with the records, which most mods have)
+        copies.sort_by_key(|copy| copy.path.to_ascii_lowercase().ends_with("header"));
+        let changes = self.its_changes(keys);
+        let named = |name: &str| self.places.named_so(name);
+        let exe = self.game.join(crate::EXE);
+        let game = tables::Game { exe: &exe, named: &named, now: &|file| file.read() };
+        let Some(found) = tables::contrary(&copies, &changes, &game)? else { return Ok(None) };
+        let of = |at: usize| {
+            let (order, path) = match copies.get(at) {
+                Some(copy) => (copy.order, copy.file),
+                None => (changes[at - copies.len()].order, changes[at - copies.len()].file),
+            };
+            ClashSide { order: mods.binary_search(&order).unwrap_or_default(), path: path.to_owned() }
+        };
+        let file = &copies[0].path;
+        let each = found.into_iter().map(|c| {
+            let settled = if c.first { Settled::First } else { Settled::Later };
+            clash(file, (Some(c.at), c.gets, c.instead), (of(c.loser), of(c.winner)), settled)
+        });
+        Ok(Some(each.collect()))
+    }
 }
 
 /// A mod's file for the packed one.
@@ -530,7 +639,7 @@ fn cut(text: &str) -> String {
     }
 }
 
-fn quoted(value: &str) -> String {
+pub(crate) fn quoted(value: &str) -> String {
     format!("\"{}\"", cut(&plain(value)))
 }
 
@@ -819,7 +928,7 @@ mod tests {
         let read = |(order, intents): &(usize, &str)| {
             let json = format!(r#"{{"targets":[{{"file":"{target}","intents":[{intents}]}}]}}"#);
             let json = std::rc::Rc::new(serde_json::from_str(&json).unwrap());
-            Change { order: *order, from: "", file: "a.json", target: target.into(), json }
+            Change { order: *order, from: "", file: "a.json", source: Path::new(""), target: target.into(), json }
         };
         let changes: Vec<Change> = changes.iter().map(read).collect();
         let told = |c: Clash| {
@@ -879,7 +988,14 @@ mod tests {
         let in_dlc = |order, target: &str, new| {
             let json =
                 serde_json::json!({"targets": [{"file": target, "intents": [{"key": 5, "field": "a", "new": new}]}]});
-            Change { order, from: "", file: "a.json", target: target.into(), json: std::rc::Rc::new(json) }
+            Change {
+                order,
+                from: "",
+                file: "a.json",
+                source: Path::new(""),
+                target: target.into(),
+                json: std::rc::Rc::new(json),
+            }
         };
         let both = [in_dlc(0, "iteminfo.pabgb", 1), in_dlc(1, "iteminfo.dlc_01.pabgb", 2)];
         assert_eq!(of_tables(&both).len(), 1, "the DLC's copy of a record is the one the game takes");

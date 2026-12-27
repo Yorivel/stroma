@@ -197,6 +197,9 @@ machine code of the game's own record readers is played on a record, which tells
 - A table is its base part (`<table>.staticinfoheader`, `.staticinfobody`) with the DLC's (`<table>.dlc_01...`) laid over
   it by key. A changed record is changed in every part that has it, a new one goes into each. A record's number is its
   place in the base part; in the DLC's, numbers run on through both without a gap.
+- A mod's whole copy of a table is compared with the game's and what differs is made field by field, a list being one field
+  (`tables/copies.rs`, #107): as DMM does, but where two mods add different records under one key only the second's record is
+  left out, not the whole mod.
 - DMM's names are the game's without `_` and case, but for a few (`tables/record.rs`, `NAMES`).
 - A shop numbers its rows and counts them; that is done again after a change (`tables/info.rs`, `numbered`).
 

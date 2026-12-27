@@ -8,6 +8,11 @@
 //! u32         how many
 //! ```
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use super::copies::Said;
+
 /// The bytes before the texts.
 const HEADER: usize = 512;
 
@@ -79,7 +84,11 @@ pub fn has(texts: &[Text], number: &str) -> bool {
 /// # Errors
 /// It is a new one and not a number. (A few kinds have names instead, in an order of their own.)
 pub fn set(texts: &mut Vec<Text>, kind: u64, number: &str, text: &str) -> Result<(), String> {
-    let new = Text { kind, number: number.into(), words: text.into() };
+    set_words(texts, kind, number, text.into())
+}
+
+fn set_words(texts: &mut Vec<Text>, kind: u64, number: &str, words: Vec<u8>) -> Result<(), String> {
+    let new = Text { kind, number: number.into(), words };
     if let Some(there) = texts.iter_mut().find(|t| t.number == new.number) {
         *there = new;
         return Ok(());
@@ -88,6 +97,70 @@ pub fn set(texts: &mut Vec<Text>, kind: u64, number: &str, text: &str) -> Result
     let at = texts.iter().position(|t| t.order() > order).unwrap_or(texts.len());
     texts.insert(at, new);
     Ok(())
+}
+
+/// Makes what a mod's `copy` of the game's file `own` has otherwise, in the files as they are by now: the one it is of
+/// (`true`), and those of the DLCs with the same wording. A text the copy doesn't have stays. The texts that can't be added.
+pub fn lay(now: &mut [(bool, &mut Vec<Text>)], own: &[Text], copy: Vec<Text>) -> Vec<String> {
+    let was = by_number(own);
+    let there: Vec<HashMap<Vec<u8>, usize>> = now
+        .iter()
+        .map(|(_, texts)| by_number(texts).into_iter().map(|(number, (at, _))| (number.to_vec(), at)).collect())
+        .collect();
+    let (mut new, mut wrong) = (Vec::new(), Vec::new());
+    for text in copy {
+        let own = was.get(&text.number[..]).map(|(_, text)| *text);
+        if own.is_some_and(|own| own.words == text.words) {
+            continue;
+        }
+        for ((is, texts), there) in now.iter_mut().zip(&there) {
+            match there.get(&text.number) {
+                Some(&at) if *is || own.is_some_and(|own| own.words == texts[at].words) => {
+                    texts[at].words.clone_from(&text.words);
+                }
+                None if *is => new.push((String::from_utf8_lossy(&text.number).into_owned(), text.words.clone())),
+                _ => {}
+            }
+        }
+    }
+    let Some((_, texts)) = now.iter_mut().find(|(is, _)| *is) else { return wrong };
+    let Some(kind) = own.first().map(|text| text.kind) else { return wrong };
+    for (number, words) in new {
+        wrong.extend(set_words(texts, kind, &number, words).err());
+    }
+    wrong
+}
+
+/// The first text of each number, and where it is.
+fn by_number(texts: &[Text]) -> HashMap<&[u8], (usize, &Text)> {
+    let mut all = HashMap::with_capacity(texts.len());
+    for (at, text) in texts.iter().enumerate() {
+        all.entry(&text.number[..]).or_insert((at, text));
+    }
+    all
+}
+
+/// One number for a text of a kind.
+pub fn id(kind: u64, number: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (kind, number).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A mod's wording of a text.
+pub fn says(number: &str, words: &str) -> Said {
+    Said { name: number.to_owned(), new: false, fields: vec![(Vec::new(), words.into())] }
+}
+
+/// What a mod's `copy` of the game's file `own` says, by [`id`].
+pub(super) fn said(own: &[Text], copy: &[Text], said: &mut HashMap<u64, Said>) {
+    let was = by_number(own);
+    for text in copy {
+        if was.get(&text.number[..]).is_none_or(|(_, own)| own.words != text.words) {
+            let of = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+            said.entry(id(text.kind, &text.number)).or_insert_with(|| says(&of(&text.number), &of(&text.words)));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -105,6 +178,19 @@ pub(crate) mod tests {
     pub(crate) fn list(file: &[u8]) -> Vec<(String, String)> {
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         read(file).unwrap().into_iter().map(|t| (text(t.number), text(t.words))).collect()
+    }
+
+    #[test]
+    fn a_dlcs_wording_that_was_the_games_changes_with_it() {
+        let own = read(&file(7, &[("5", "five"), ("6", "six"), ("7", "seven")])).unwrap();
+        let (mut now, mut dlc) = (read(&file(7, &[("5", "five"), ("6", "six"), ("7", "seven")])).unwrap(), Vec::new());
+        dlc.extend(read(&file(7, &[("5", "five"), ("6", "its own")])).unwrap());
+        let copy = read(&file(7, &[("5", "V"), ("6", "VI"), ("8", "VIII")])).unwrap();
+        assert_eq!(lay(&mut [(true, &mut now), (false, &mut dlc)], &own, copy), [""; 0]);
+        let words =
+            |texts: &[Text]| texts.iter().map(|t| String::from_utf8_lossy(&t.words).into_owned()).collect::<Vec<_>>();
+        assert_eq!(words(&now), ["V", "VI", "seven", "VIII"]);
+        assert_eq!(words(&dlc), ["V", "its own"]);
     }
 
     #[test]

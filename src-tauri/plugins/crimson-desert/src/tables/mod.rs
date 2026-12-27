@@ -12,11 +12,15 @@
 //! A DLC has tables of its own beside the game's ([`info`]). A change to `iteminfo.pabgb` is made in both, one to
 //! `iteminfo.dlc_01.pabgb` in the DLC's alone.
 //!
+//! A mod can bring a whole copy of a table or of a file of texts too: what it has otherwise than the game's is made in the
+//! game's, in the mod's place in the list ([`copies`]).
+//!
 //! The mods' changes are made in the order of the mod list, each in what the ones before it left. One that can't be
 //! made is said and left out; the others are made, but for those that name a record the same mod couldn't add: a shop
 //! would sell, or an enemy carry, an item the game doesn't have ([`Missing`]).
 
 pub mod buffs;
+pub mod copies;
 pub mod forms;
 pub mod info;
 pub mod older;
@@ -25,7 +29,7 @@ pub mod record;
 pub mod texts;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -35,6 +39,7 @@ use stroma_game_api::{step, Progress, Result};
 
 use crate::exe::{run, Exe};
 use crate::packs::Packed;
+use copies::{Contrary, Copy, Said, Whole};
 use info::{Editor, Table};
 pub use older::{placed, Seen};
 
@@ -51,6 +56,8 @@ pub struct Change<'a> {
     pub from: &'a str,
     /// Its file.
     pub file: &'a str,
+    /// Where that is on the disk.
+    pub source: &'a Path,
     /// The game's, as DMM names it.
     pub target: String,
     /// What the mod's file says.
@@ -188,6 +195,8 @@ enum Stopped {
 /// The changes one after the other, and why some can't be made: for each mod's file the first reason stands for all.
 struct Changes<'c> {
     of: Vec<&'c Change<'c>>,
+    /// The mods' whole copies of its files, in the order of the list.
+    copies: Vec<&'c Copy<'c>>,
     /// The game's file, as the user knows it. (Each change may name a DLC's of it: [`Change::table`].)
     name: String,
     missing: &'c Missing,
@@ -265,11 +274,17 @@ impl Changes<'_> {
         refused.or_else(|| self.missing.needed(change.from, each).map(Stopped::Needs))
     }
 
-    /// How many of them name a record that is missing by now.
+    /// How many of them name a record that is missing by now. (What a whole copy names isn't known: all that are missing of its
+    /// mod count, but for those of the table itself.)
     fn in_need(&self) -> usize {
+        let mods: HashSet<&str> = self.copies.iter().map(|copy| copy.from).collect();
+        let missing = self.missing.0.borrow();
+        let elsewhere = |of_it: &&Vec<Failed>| of_it.iter().any(|failed| of_dlc(&failed.table).0 != self.name);
+        let of_copies = mods.iter().filter_map(|from| missing.get(*from)).flat_map(HashMap::values);
+        let of_copies = of_copies.filter(elsewhere).count();
         let needs = |change: &Change, each: &Value| matches!(self.stopped(change, each), Some(Stopped::Needs(_)));
         let of = |change: &&Change| change.each().filter(|each| needs(change, each)).count();
-        self.of.iter().map(of).sum()
+        of_copies + self.of.iter().map(of).sum::<usize>()
     }
 }
 
@@ -278,7 +293,7 @@ pub fn names(target: &str) -> Vec<String> {
     let target = target.to_ascii_lowercase().replace('\\', "/");
     let name = target.rsplit('/').next().unwrap_or_default();
     match name.rsplit_once('.') {
-        Some((table, "pabgb" | "staticinfobody")) => {
+        Some((table, "pabgb" | "staticinfobody" | "staticinfoheader")) => {
             // (a change to any table may name a condition)
             let tables = [of_dlc(table).0, CONDITIONS];
             tables.iter().flat_map(|table| ["header", "body"].map(|part| pattern(table, part))).collect()
@@ -286,6 +301,17 @@ pub fn names(target: &str) -> Vec<String> {
         Some((_, "paloc")) => vec![ALL_TEXTS.to_owned()],
         _ => vec![name.to_owned()],
     }
+}
+
+/// Whether mods' whole copies of the game's `path` come together field by field ([`copies`]).
+pub fn merges(path: &str) -> bool {
+    let end = path.rsplit('.').next().unwrap_or_default();
+    ["staticinfoheader", "staticinfobody", "paloc"].iter().any(|known| end.eq_ignore_ascii_case(known))
+}
+
+/// Whether it is a file of texts by its name.
+fn is_texts(path: &str) -> bool {
+    path.rsplit('.').next().is_some_and(|end| end.eq_ignore_ascii_case("paloc"))
 }
 
 /// The files of the data table whose body is `target`, by name; none when it is something else.
@@ -326,17 +352,19 @@ pub struct Game<'a, 'n> {
     pub now: &'n dyn Fn(&Packed) -> Result<Vec<u8>>,
 }
 
-/// The files that `changes` (in the order they are made in) change, by path. What can't be changed is said in `notes`.
+/// The files that `changes` and `copies` (both in the order they are made in) change, by path. What can't be changed is said
+/// in `notes`. (A file mods have copies of and that isn't among them: it can't be told what they change in it.)
 ///
 /// # Errors
 /// The game's files can't be read.
 pub fn make(
     changes: &[Change],
+    copies: &[Copy],
     game: &Game,
     notes: &mut Vec<String>,
     progress: Progress,
 ) -> Result<Vec<(String, Vec<u8>)>> {
-    let mut targets: BTreeMap<String, Vec<&Change>> = BTreeMap::new();
+    let mut targets: BTreeMap<String, (Vec<&Change>, Vec<&Copy>)> = BTreeMap::new();
     for change in changes {
         // (a table is changed in one go, however mods name it, its DLCs' parts too: in the order of the list)
         let target = change.target.to_ascii_lowercase();
@@ -345,22 +373,37 @@ pub fn make(
             (_, Some((_, "paloc"))) => file_of(&target),
             _ => target,
         };
-        targets.entry(target).or_default().push(change);
+        targets.entry(target).or_default().0.push(change);
+    }
+    for copy in copies {
+        let target = if is_texts(&copy.path) { file_of(&copy.path) } else { format!("{}.pabgb", whole(&copy.path)) };
+        targets.entry(target).or_default().1.push(copy);
     }
     let missing = Missing::default();
-    let of_items = targets.iter().filter(|(target, _)| whole(target) == ITEMS).flat_map(|(_, of)| of);
-    let items: HashSet<u64> = of_items.flat_map(|change| change.each().filter_map(added)).collect();
+    let of_items = || targets.iter().filter(|(target, _)| whole(target) == ITEMS).map(|(_, of)| of);
+    let mut items: HashSet<u64> =
+        of_items().flat_map(|of| &of.0).flat_map(|change| change.each().filter_map(added)).collect();
+    if of_items().any(|of| !of.1.is_empty()) {
+        if let Ok(opened) = open(ITEMS, game)? {
+            let copies: Vec<&Copy> = of_items().flat_map(|of| of.1.iter().copied()).collect();
+            let wholes = copies::wholes(&copies, &opened.pairs, &opened.parts);
+            let keys = wholes.iter().filter_map(|whole| whole.table.as_ref()).flat_map(Table::each).map(|r| r.0);
+            items.extend(keys.filter(|key| opened.parts.iter().all(|part| part.record(*key).is_none())));
+        }
+    }
     let targets: Vec<(String, Changes)> = targets
         .into_iter()
-        .map(|(target, of)| {
+        .map(|(target, (of, copies))| {
             let short = target.rsplit(['/', '\\']).next().unwrap_or(&target).to_owned();
             let name = short.rsplit_once('.').map_or(&*short, |(name, _)| name).to_owned();
-            (short, Changes { of, name, missing: &missing, items: &items })
+            (short, Changes { of, copies, name, missing: &missing, items: &items })
         })
         .collect();
     // (those that add records first, as the others may name them; and once more, each that had a change made which names
     // one that turned out to be missing)
-    let adds = |changes: &Changes| changes.of.iter().any(|change| change.each().any(|each| added(each).is_some()));
+    let adds = |changes: &Changes| {
+        !changes.copies.is_empty() || changes.of.iter().any(|change| change.each().any(|each| added(each).is_some()))
+    };
     let (mut next, others): (Vec<usize>, Vec<usize>) = (0..targets.len()).partition(|&at| adds(&targets[at].1));
     next.extend(others);
     // (and the conditions before all, as any other may name one of those mods add)
@@ -501,6 +544,8 @@ fn info(
         }
     };
     let Opened { parts, named: dlcs, pairs } = opened;
+    let own = if changes.copies.is_empty() { Vec::new() } else { parts.clone() };
+    let mut wholes = VecDeque::from(copies::wholes(&changes.copies, &pairs, &own));
     let code = code.get_or_insert_with(|| {
         let exe = Exe::read(game.exe).map_err(|why| notes.push(why.to_string())).ok()?;
         let readers = exe.record_readers();
@@ -542,7 +587,12 @@ fn info(
     let mut editor = Editor::new(parts, &read);
     editor.conditions = Some(&condition);
     editor.items = Some(changes.items);
+    let mut said = Vec::new();
     changes.make_runs(notes, Editor::go_together, |by, run| {
+        // (a mod's copy first, then what it changes besides)
+        while let Some(whole) = wholes.pop_front_if(|whole| whole.by.order <= by.order) {
+            lay(&mut editor, &whole, &own, &dlcs, changes.missing, &mut said);
+        }
         let named = by.table();
         let only = of_dlc(&named).1.map(|_| dlcs.iter().position(|of| *of == named));
         let made = match only {
@@ -560,7 +610,11 @@ fn info(
         }
         made
     });
+    for whole in wholes {
+        lay(&mut editor, &whole, &own, &dlcs, changes.missing, &mut said);
+    }
     progress(0.0, "")?;
+    notes.append(&mut said);
     let parts = match editor.done() {
         Ok(parts) => parts,
         Err(why) => {
@@ -574,6 +628,38 @@ fn info(
         return Ok(Vec::new());
     };
     Ok(pairs.into_iter().zip(written).flat_map(|(paths, files)| paths.into_iter().zip(files)).collect())
+}
+
+/// Makes what a mod's copy has otherwise than the game's own parts (`own`, called `dlcs`).
+fn lay(editor: &mut Editor, whole: &Whole, own: &[Table], dlcs: &[String], missing: &Missing, notes: &mut Vec<String>) {
+    let (by, table) = (whole.by, &dlcs[whole.part]);
+    let known: Vec<u64> = missing.0.borrow().get(by.from).map_or_else(Vec::new, |keys| keys.keys().copied().collect());
+    let laid = whole.table.as_ref().and_then(|copy| editor.lay(by.from, own, whole.part, copy, &known));
+    let Some(laid) = laid else {
+        notes.push(older(by, table));
+        return;
+    };
+    for (key, why) in &laid.failed {
+        if let Some(key) = key.filter(|key| !editor.has(*key) || why.contains("already")) {
+            missing.note(by.from, table, &serde_json::json!({"op": "new_record", "new_key": key}), why);
+        }
+    }
+    if let Some((_, first)) = laid.failed.first() {
+        let many = match laid.all {
+            1 => format!("the one entry it changes in {table}"),
+            all => format!("{} of the {all} entries it changes in {table}", laid.failed.len()),
+        };
+        let first = if laid.failed.len() == 1 { first.clone() } else { format!("the first: {first}") };
+        notes.push(format!("{}: {}: {many} can't be used whole ({first})", by.from, by.file));
+    }
+}
+
+/// Said of a copy that isn't used.
+fn older(by: &Copy, table: &str) -> String {
+    format!(
+        "{}: {}: its copy of {table} is made for another version of the game, so it isn't used (its author has to update it)",
+        by.from, by.file
+    )
 }
 
 /// The game's conditions, read when the first is asked for.
@@ -641,6 +727,61 @@ fn reader_of(table: &str, readers: &[(String, u64)], mut reads: impl FnMut(u64) 
 /// A file of texts, as it is in the game and read.
 type OpenTexts<'f> = (&'f Packed, Vec<u8>, Vec<texts::Text>);
 
+/// The texts of a language.
+struct Texts<'f> {
+    /// Its files, the game's own first.
+    files: &'f [&'f Packed],
+    kinds: &'f Kinds,
+    /// A packed file as the mods have it so far.
+    now: &'f dyn Fn(&Packed) -> Result<Vec<u8>>,
+    /// By kind, the files changed so far: as they were, and their texts.
+    open: BTreeMap<u64, Vec<OpenTexts<'f>>>,
+    /// A file couldn't be read.
+    failed: Option<stroma_game_api::Error>,
+}
+
+impl Texts<'_> {
+    /// Opens the files of `kind`.
+    fn read(&mut self, kind: u64) -> Made {
+        if self.open.contains_key(&kind) {
+            return Ok(());
+        }
+        let mut of_kind = Vec::new();
+        for name in self.kinds.get(&kind).into_iter().flatten() {
+            let Some(&file) = self.files.iter().find(|f| name_of(f) == name) else { continue };
+            let bytes = match (self.now)(file) {
+                Ok(bytes) => bytes,
+                Err(why) => {
+                    let said = why.to_string();
+                    self.failed.get_or_insert(why);
+                    return Err(said);
+                }
+            };
+            let texts = texts::read(&bytes).ok_or("the texts aren't laid out as this version of Stroma knows")?;
+            of_kind.push((file, bytes, texts));
+        }
+        self.open.insert(kind, of_kind);
+        Ok(())
+    }
+
+    /// Makes what a mod's copy of one of them has otherwise; what can't be made. (One of the game's that can't be read isn't
+    /// opened: the mods' copies of it stay as they are.)
+    fn lay(&mut self, by: &Copy) -> Option<String> {
+        let is = |file: &Packed| file.path.eq_ignore_ascii_case(&by.path);
+        let own = texts::read(&self.files.iter().find(|file| is(file))?.read().ok()?)?;
+        let kind = own.first()?.kind;
+        self.read(kind).ok()?;
+        let of_kind = self.open.get_mut(&kind).into_iter().flatten();
+        let mut now: Vec<(bool, &mut Vec<texts::Text>)> = of_kind.map(|(file, _, texts)| (is(file), texts)).collect();
+        let Some(copy) = texts::read(&by.bytes).filter(|copy| copy.iter().all(|text| text.kind == kind)) else {
+            return Some(older(by, name_of_path(&by.path)));
+        };
+        let wrong = texts::lay(&mut now, &own, copy);
+        let first = wrong.first()?;
+        Some(format!("{}: {}: {} of its texts can't be added (the first: {first})", by.from, by.file, wrong.len()))
+    }
+}
+
 /// The text files of a language with the changes. `kinds`: which files have which kind of text, the game's own first, then
 /// the DLCs'.
 fn texts(
@@ -661,10 +802,13 @@ fn texts(
             }
         }
     }
-    // (by kind, the files open: as they were, and their texts)
-    let mut open: BTreeMap<u64, Vec<OpenTexts>> = BTreeMap::new();
-    let mut failed = None;
-    changes.make(notes, |_, change| {
+    let mut open = Texts { files: &files, kinds, now: game.now, open: BTreeMap::new(), failed: None };
+    let mut copies = VecDeque::from(changes.copies.clone());
+    let mut said = Vec::new();
+    changes.make(notes, |by, change| {
+        while let Some(copy) = copies.pop_front_if(|copy| copy.order <= by.order) {
+            said.extend(open.lay(copy));
+        }
         let op = change["op"].as_str().unwrap_or("set");
         if op != "set" && op != "new_record" {
             return Err(format!("{op} isn't a change this version of Stroma knows"));
@@ -672,21 +816,8 @@ fn texts(
         let kind = change["key"].as_u64().ok_or("it doesn't say what kind of text it is")?;
         let entry = change["entry"].as_str().ok_or("it doesn't say which text")?;
         let text = change["new"].as_str().or_else(|| change["value"].as_str()).ok_or("it has no text")?;
-        if let std::collections::btree_map::Entry::Vacant(new) = open.entry(kind) {
-            let names = kinds.get(&kind).map_or(&[][..], Vec::as_slice);
-            let mut of_kind = Vec::new();
-            for file in names.iter().filter_map(|name| files.iter().find(|f| name_of(f) == name)) {
-                let bytes = (game.now)(file).map_err(|why| {
-                    let said = why.to_string();
-                    failed.get_or_insert(why);
-                    said
-                })?;
-                let texts = texts::read(&bytes).ok_or("the texts aren't laid out as this version of Stroma knows")?;
-                of_kind.push((*file, bytes, texts));
-            }
-            new.insert(of_kind);
-        }
-        let of_kind = open.get_mut(&kind).into_iter().flatten();
+        open.read(kind)?;
+        let of_kind = open.open.get_mut(&kind).into_iter().flatten();
         let mut none = true;
         for (i, (_, _, texts)) in of_kind.enumerate() {
             none = false;
@@ -700,11 +831,196 @@ fn texts(
         }
         Ok(())
     });
-    if let Some(why) = failed {
+    for copy in copies {
+        said.extend(open.lay(copy));
+    }
+    if let Some(why) = open.failed {
         return Err(why);
     }
-    let files = open.into_values().flatten();
+    notes.append(&mut said);
+    let files = open.open.into_values().flatten();
     Ok(files.filter_map(|(file, bytes, texts)| Some((file.path.clone(), texts::write(&bytes, &texts)?))).collect())
+}
+
+/// Who has a copy of a table, or changes for it, in the order those are made in.
+struct Mods<'m, 'a> {
+    copies: &'m [Copy<'a>],
+    changes: &'m [&'m Change<'a>],
+    each: Vec<One>,
+}
+
+/// One of them: its first copy, or the first of its changes (a mod with both is there twice).
+struct One {
+    /// Its place in the load order.
+    order: usize,
+    /// Counted through the copies, then the changes.
+    at: usize,
+    is_change: bool,
+}
+
+/// What each says, by the keys of the records.
+type Says = Vec<HashMap<u64, Said>>;
+
+impl<'m, 'a> Mods<'m, 'a> {
+    fn new(copies: &'m [Copy<'a>], changes: &'m [&'m Change<'a>]) -> Self {
+        let mut each: Vec<One> = Vec::new();
+        for (at, copy) in copies.iter().enumerate() {
+            if !each.iter().any(|one| one.order == copy.order) {
+                each.push(One { order: copy.order, at, is_change: false });
+            }
+        }
+        for (at, change) in changes.iter().enumerate() {
+            if !each.iter().any(|one| one.is_change && one.order == change.order) {
+                let place = each.iter().position(|one| one.order > change.order).unwrap_or(each.len());
+                each.insert(place, One { order: change.order, at: copies.len() + at, is_change: true });
+            }
+        }
+        Self { copies, changes, each }
+    }
+
+    /// The copies of `one`.
+    fn copies_of(&self, one: &One) -> impl Iterator<Item = &'m Copy<'a>> {
+        let order = one.order;
+        self.copies.iter().filter(move |copy| copy.order == order)
+    }
+
+    /// The changes of `one`.
+    fn changes_of(&self, one: &One) -> impl Iterator<Item = &'m Change<'a>> {
+        let order = one.order;
+        self.changes.iter().copied().filter(move |change| change.order == order)
+    }
+
+    /// What they say of the texts of `language`. None: the game's can't be read.
+    fn of_texts(&self, language: &str, game: &Game) -> Result<Option<Says>> {
+        let mut own: HashMap<String, Vec<texts::Text>> = HashMap::new();
+        for file in (game.named)(ALL_TEXTS).iter().filter(|p| p.path.rsplit('\\').nth(1) == Some(language)) {
+            let Some(texts) = texts::read(&file.read()?) else { return Ok(None) };
+            own.insert(file.path.to_ascii_lowercase(), texts);
+        }
+        let each = self.each.iter().map(|one| {
+            let mut said = HashMap::new();
+            if one.is_change {
+                for change in self.changes_of(one).flat_map(Change::each) {
+                    let text = change["new"].as_str().or_else(|| change["value"].as_str());
+                    if let (Some(kind), Some(entry), Some(text)) =
+                        (change["key"].as_u64(), change["entry"].as_str(), text)
+                    {
+                        said.insert(texts::id(kind, entry.as_bytes()), texts::says(entry, text));
+                    }
+                }
+            } else {
+                for copy in self.copies_of(one) {
+                    let own = own.get(&copy.path.to_ascii_lowercase()).map_or(&[][..], Vec::as_slice);
+                    texts::said(own, &texts::read(&copy.bytes).unwrap_or_default(), &mut said);
+                }
+            }
+            said
+        });
+        Ok(Some(each.collect()))
+    }
+
+    /// What they say of the data table `table`. None: how the game reads it isn't known.
+    fn of_table(&self, table: &str, game: &Game) -> Result<Option<Says>> {
+        let Ok(Opened { parts, pairs, .. }) = open(table, game)? else { return Ok(None) };
+        // (what a mod's changes make of the game's own, as if they were a copy)
+        let (missing, items) = (Missing::default(), HashSet::new());
+        let (mut code, mut made): (Code, HashMap<usize, Files>) = (None, HashMap::new());
+        for one in self.each.iter().filter(|one| one.is_change) {
+            let (of, name) = (self.changes_of(one).collect(), table.to_owned());
+            let alone = Changes { of, copies: Vec::new(), name, missing: &missing, items: &items };
+            made.insert(one.at, info(table, &alone, game, &mut code, &mut Vec::new(), &|_, _| Ok(()))?);
+        }
+        let (exe, mut known, readers) = match code {
+            Some(Some(code)) => code,
+            Some(None) => return Ok(None),
+            None => {
+                let Ok(exe) = Exe::read(game.exe) else { return Ok(None) };
+                let readers = exe.record_readers();
+                (exe, run::Known::default(), readers)
+            }
+        };
+        let reader = reader_of(table, &readers, |at| {
+            parts.iter().flat_map(Table::samples).all(|r| run::read(&exe, &mut known, at, r).is_ok())
+        });
+        let Some(reader) = reader else { return Ok(None) };
+        let learned = Mutex::new(vec![known]);
+        let of_exe = || learned.lock().unwrap_or_else(PoisonError::into_inner);
+        let read = |record: &[u8]| {
+            let mut known = of_exe().pop().unwrap_or_default();
+            let read = run::read(&exe, &mut known, reader, record);
+            of_exe().push(known);
+            read
+        };
+        let all: Vec<&Copy> = self.copies.iter().collect();
+        let wholes = copies::wholes(&all, &pairs, &parts);
+        let each = self.each.iter().map(|one| {
+            let mut said = HashMap::new();
+            if let Some(made) = made.get(&one.at) {
+                for (part, pair) in pairs.iter().enumerate() {
+                    let of = |path: &String| made.iter().find(|m| m.0 == *path).map(|m| &m.1[..]);
+                    let [header, body] = pair.each_ref().map(of);
+                    if let Some(copy) = header.zip(body).and_then(|(header, body)| Table::read(header, body)) {
+                        copies::said(&parts, part, &copy, &read, &mut said);
+                    }
+                }
+            } else {
+                for whole in wholes.iter().filter(|whole| whole.by.order == one.order) {
+                    if let Some(copy) = &whole.table {
+                        copies::said(&parts, whole.part, copy, &read, &mut said);
+                    }
+                }
+            }
+            said
+        });
+        Ok(Some(each.collect()))
+    }
+
+    /// Whether what `one` changes in the `field` of a record only adds to what is there.
+    fn adds(&self, one: &One, table: &str, (key, name): (u64, &str), field: &str) -> bool {
+        let field = record::plain(field);
+        one.is_change
+            && self.changes_of(one).flat_map(Change::each).any(|change| {
+                let (entry, number) = info::record_of(change);
+                let path = record::path_in(table, change["field"].as_str().unwrap_or_default());
+                let sets = matches!(change["op"].as_str().unwrap_or("set"), "set" | "clone_record" | "new_record");
+                !sets && (entry == name || number == Some(key)) && path.split(['.', '[']).next() == Some(&field)
+            })
+    }
+}
+
+/// Where the mods contradict each other in one table, or in the texts of one language, as far as their whole copies go.
+/// `copies` and `changes`: all of them for it, in the order they are made in; the sides of what is found are counted through
+/// the copies, then the changes. None: it can't be told, as the game's own can't be read.
+///
+/// # Errors
+/// The game's files can't be read.
+pub fn contrary(copies: &[Copy], changes: &[&Change], game: &Game) -> Result<Option<Vec<Contrary>>> {
+    let Some(first) = copies.first() else { return Ok(Some(Vec::new())) };
+    let mods = Mods::new(copies, changes);
+    let (table, texts) = (whole(&first.path), is_texts(&first.path));
+    let says = if texts {
+        let language = table.strip_prefix(TEXTS).and_then(|table| table.strip_suffix(".paloc"));
+        mods.of_texts(language.unwrap_or(&table), game)?
+    } else {
+        mods.of_table(&table, game)?
+    };
+    let Some(says) = says else { return Ok(None) };
+    // (the changes among themselves are compared as they are written)
+    let compared = |one: usize, other: usize| {
+        let (one, other) = (&mods.each[one], &mods.each[other]);
+        one.order != other.order && !(one.is_change && other.is_change)
+    };
+    let adds = |at: usize, record: (u64, &str), field: &str| mods.adds(&mods.each[at], &table, record, field);
+    let show = |value: &[u8]| {
+        if texts {
+            Some(crate::clashes::quoted(&String::from_utf8_lossy(value)))
+        } else {
+            copies::number(value)
+        }
+    };
+    let found = copies::contrary(&says, compared, adds, show).into_iter();
+    let of = |at: usize| mods.each[at].at;
+    Ok(Some(found.map(|c| Contrary { loser: of(c.loser), winner: of(c.winner), ..c }).collect()))
 }
 
 /// The part prefab table with the changes.
@@ -738,10 +1054,22 @@ mod tests {
             {"op": "list_append", "key": 3, "field": "rows", "new": {"drops": 5001}},
             {"op": "set", "key": 5000, "field": "count", "new": 7},
             {"op": "set", "key": 3, "field": "count", "new": 7, "label": "beside 5000"}]}]});
-        let change =
-            |from| Change { order: 0, from, file: "a.json", target: "shops".into(), json: Rc::new(json.clone()) };
+        let change = |from| Change {
+            order: 0,
+            from,
+            file: "a.json",
+            source: Path::new(""),
+            target: "shops".into(),
+            json: Rc::new(json.clone()),
+        };
         let (one, two, missing) = (change("One"), change("Two"), Missing::default());
-        let changes = Changes { of: vec![&one, &two], name: "shops".into(), missing: &missing, items: &HashSet::new() };
+        let changes = Changes {
+            of: vec![&one, &two],
+            copies: Vec::new(),
+            name: "shops".into(),
+            missing: &missing,
+            items: &HashSet::new(),
+        };
         let clone = |key: u64| serde_json::json!({"op": "clone_record", "new_key": key});
         missing.note("One", "items", &clone(7), "why");
         assert_eq!(changes.in_need(), 0, "an amount");
@@ -777,9 +1105,22 @@ mod tests {
         let json = serde_json::json!({"targets": [{"file": "items", "intents": [
             clone(1), {"op": "set", "key": 3, "field": "gives", "new": 5000}, clone(2),
             {"op": "set", "key": 4, "field": "gives", "new": 5000}]}]});
-        let change = Change { order: 0, from: "One", file: "a.json", target: "items".into(), json: Rc::new(json) };
+        let change = Change {
+            order: 0,
+            from: "One",
+            file: "a.json",
+            source: Path::new(""),
+            target: "items".into(),
+            json: Rc::new(json),
+        };
         let missing = Missing::default();
-        let changes = Changes { of: vec![&change], name: "items".into(), missing: &missing, items: &HashSet::new() };
+        let changes = Changes {
+            of: vec![&change],
+            copies: Vec::new(),
+            name: "items".into(),
+            missing: &missing,
+            items: &HashSet::new(),
+        };
         for _again in 0..2 {
             let (mut notes, mut made) = (Vec::new(), Vec::new());
             changes.make(&mut notes, |by, each| {

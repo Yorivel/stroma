@@ -12,7 +12,7 @@ use stroma_game_api::{
 
 mod alternatives;
 mod by_group;
-mod clashes;
+pub mod clashes;
 pub mod dmm;
 pub mod exe;
 pub mod make;
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn merged_files_are_shared() {
-        for path in [r"ui\x.XML", r"ui\x.css.merge", "changes.json", "readme.txt"] {
+        for path in [r"ui\x.XML", r"ui\x.css.merge", "changes.json", "readme.txt", r"gamedata\x.staticinfobody"] {
             assert!(PLUGIN.shares(path), "{path}");
         }
         for path in [r"ui\x.css", r"ui\x.dds", r"bin64\x.xml", r"0036\0.paz"] {

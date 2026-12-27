@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Several Crimson Desert mods that each bring a whole copy of the same game table or text file work together now (#107). Before, only the lowest one counted. Each change goes into the game's own table: where two mods change the same value the lower one wins, and everything else of both stays. The Conflicts view names the entry and the value
+- A copy of a table that was made for an older version of Crimson Desert isn't given to the game any more, and Stroma says which mod needs an update
+- When two Crimson Desert mods add a different new item under the same number, only the second one's item and what sells or uses it is left out, and the message at the start names both mods
+
 ### Fixed
 
 - Every update of Stroma left its earlier DLLs in the user data for good. They are cleared at a start now, except those a game still starts with

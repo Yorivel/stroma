@@ -35,8 +35,8 @@ const BASES: usize = 64;
 const SPREAD: usize = 97;
 
 /// How many records are read side by side when a change is for all that are alike, and on how many threads.
-const AT_ONCE: usize = 256;
-const READERS: usize = 4;
+pub(super) const AT_ONCE: usize = 256;
+pub(super) const READERS: usize = 4;
 
 /// A change for all records that are alike: which, the field's path, what is done to it, and with what.
 type Alike = (Asked, String, String, Value);
@@ -54,20 +54,22 @@ enum Read {
     Other(Vec<Part>),
 }
 
-struct Record {
-    key: u64,
-    name: Vec<u8>,
-    bytes: Vec<u8>,
+#[derive(Clone)]
+pub(super) struct Record {
+    pub(super) key: u64,
+    pub(super) name: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
 }
 
 /// A table's records, and how wide its counts and keys are.
+#[derive(Clone)]
 pub struct Table {
     count: usize,
     key: usize,
-    records: Vec<Record>,
+    pub(super) records: Vec<Record>,
     /// Where a name's and a key's first record is.
     names: HashMap<Vec<u8>, usize>,
-    keys: HashMap<u64, usize>,
+    pub(super) keys: HashMap<u64, usize>,
 }
 
 impl Record {
@@ -109,7 +111,7 @@ impl Table {
         (at == header.len() && next == body.len()).then(|| Self::of(count, key, records))
     }
 
-    fn of(count: usize, key: usize, records: Vec<Record>) -> Self {
+    pub(super) fn of(count: usize, key: usize, records: Vec<Record>) -> Self {
         let mut table = Self { count, key, records, names: HashMap::new(), keys: HashMap::new() };
         table.index();
         table
@@ -205,8 +207,8 @@ type Seen = HashMap<Field, Option<(Vec<Part>, Vec<u8>)>>;
 
 /// A table being changed: the game's, then what each DLC has over it.
 pub struct Editor<'a> {
-    parts: Vec<Table>,
-    reader: &'a Reader<'a>,
+    pub(super) parts: Vec<Table>,
+    pub(super) reader: &'a Reader<'a>,
     seen: RefCell<Seen>,
     /// The keys of the records that had the form of what a new one had, the last first.
     fitted: Vec<u64>,
@@ -299,7 +301,7 @@ impl<'a> Editor<'a> {
         Ok(self.parts)
     }
 
-    fn read(&self, record: &[u8]) -> Result<Vec<Part>, Why> {
+    pub(super) fn read(&self, record: &[u8]) -> Result<Vec<Part>, Why> {
         if let Some((_, parts)) = self.last.borrow().iter().find(|last| last.0 == record) {
             return Ok(parts.clone());
         }
@@ -682,7 +684,7 @@ impl<'a> Editor<'a> {
     }
 
     /// Gives a record another name. (Other changes find it by the one it had too.)
-    fn rename(&mut self, entry: &str, key: Option<u64>, name: &str) -> Result<(), Why> {
+    pub(super) fn rename(&mut self, entry: &str, key: Option<u64>, name: &str) -> Result<(), Why> {
         let wanted = self.wanted();
         let of_it = |part: &Table| part.find(entry, key);
         if self.parts[wanted.clone()].iter().all(|part| of_it(part).is_none()) {
@@ -910,7 +912,7 @@ impl<'a> Editor<'a> {
     }
 
     /// Adds the record of this key and name that `bytes` are to the parts the change is for.
-    fn put_new(&mut self, from: &str, key: u64, name: &[u8], bytes: &[u8]) -> Result<(), Why> {
+    pub(super) fn put_new(&mut self, from: &str, key: u64, name: &[u8], bytes: &[u8]) -> Result<(), Why> {
         let own = self.parts.first().map_or(0, |part| part.key);
         if let Some(other) = self.added.get(&key).filter(|other| *other != from) {
             let there = self.parts.iter().rev().find_map(|p| Some(&p.records[*p.keys.get(&key)?]));

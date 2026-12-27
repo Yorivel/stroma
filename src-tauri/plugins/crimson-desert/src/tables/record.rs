@@ -406,7 +406,7 @@ pub fn for_place<'v>(path: &str, value: &'v Value) -> Cow<'v, Value> {
 }
 
 /// A name in the form names are compared in: DMM writes `prefab_data_list` for the game's `_prefabDataList`.
-fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> String {
     name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
 }
 
@@ -461,7 +461,7 @@ pub fn path_in(table: &str, path: &str) -> String {
 }
 
 /// How a field is called to the user: the game's name without its underscore.
-fn shown(field: Option<&Field>) -> &str {
+pub fn shown(field: Option<&Field>) -> &str {
     field.map_or("it", |f| f.name.trim_start_matches('_'))
 }
 
@@ -568,7 +568,7 @@ fn list<'a>(shape: &'a [Part], record: &[u8]) -> Option<List<'a>> {
 }
 
 /// What is in `shape` when it is a group that may be missing, and is there: a byte says so.
-fn optional<'a>(shape: &'a [Part], record: &[u8]) -> Option<&'a [Part]> {
+pub fn optional<'a>(shape: &'a [Part], record: &[u8]) -> Option<&'a [Part]> {
     match shape {
         [there, group] if there.number(1, record) == Some(1) && !group.single() => Some(&group.parts),
         _ => None,
