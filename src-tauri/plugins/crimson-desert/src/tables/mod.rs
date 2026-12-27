@@ -27,6 +27,7 @@ pub mod info;
 pub mod older;
 pub mod prefabs;
 pub mod record;
+mod shops;
 pub mod texts;
 
 use std::cell::{OnceCell, RefCell};
@@ -43,6 +44,7 @@ use crate::packs::Packed;
 use copies::{Contrary, Copy, Said, Whole};
 use info::{Editor, Table};
 pub use older::{placed, Seen};
+use shops::Goods;
 
 /// Every text file of the game, as [`crate::packs::find`] is asked for it.
 const ALL_TEXTS: &str = "*.paloc";
@@ -356,6 +358,9 @@ const CONDITIONS: &str = "conditioninfo";
 /// The table of its items.
 const ITEMS: &str = "iteminfo";
 
+/// The table of the shops.
+const SHOPS: &str = "storeinfo";
+
 /// The files of a data table, its DLCs' too, as [`crate::packs::find`] is asked for them.
 fn pattern(table: &str, part: &str) -> String {
     format!("{table}*.staticinfo{part}")
@@ -572,7 +577,7 @@ fn info(
         }
     };
     let Opened { parts, named: dlcs, pairs } = opened;
-    let own = if changes.copies.is_empty() { Vec::new() } else { parts.clone() };
+    let own = if changes.copies.is_empty() && table != SHOPS { Vec::new() } else { parts.clone() };
     let mut wholes = VecDeque::from(copies::wholes(&changes.copies, &pairs, &own));
     let code = code.get_or_insert_with(|| {
         let exe = Exe::read(game.exe).map_err(|why| notes.push(why.to_string())).ok()?;
@@ -616,6 +621,8 @@ fn info(
     let mut editor = Editor::new(parts, &read);
     editor.conditions = Some(&condition);
     editor.items = Some(changes.items);
+    let only_there = |part: usize| only_in(&dlcs[part], game);
+    editor.goods = (table == SHOPS).then_some(Goods { own: &own, of_dlc: &only_there });
     let mut said = Vec::new();
     changes.make_runs(notes, Editor::go_together, |by, run| {
         // (a mod's copy first, then what it changes besides)
@@ -657,6 +664,16 @@ fn info(
         return Ok(Vec::new());
     };
     Ok(pairs.into_iter().zip(written).flat_map(|(paths, files)| paths.into_iter().zip(files)).collect())
+}
+
+/// The items that only the DLC has which the part called `named` of another table is of.
+fn only_in(named: &str, game: &Game) -> std::result::Result<HashSet<u64>, String> {
+    let opened = open(ITEMS, game).map_err(|why| why.to_string())??;
+    let dlc = of_dlc(named).1;
+    let is_of_it = |at: &usize| of_dlc(&opened.named[*at]).1 == dlc;
+    let Some(at) = (1..opened.parts.len()).find(is_of_it) else { return Ok(HashSet::new()) };
+    let keys = opened.parts[at].each().map(|(key, ..)| key);
+    Ok(keys.filter(|key| opened.parts[0].record(*key).is_none()).collect())
 }
 
 /// Makes what a mod's copy has otherwise than the game's own parts (`own`, called `dlcs`).

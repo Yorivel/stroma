@@ -652,7 +652,8 @@ mod tests {
         // (number, save number, sold, bought, to be bought back, item)
         let shop_of = |bought: u8, rows: &[[u8; 6]]| {
             let count = u8::try_from(rows.len()).unwrap();
-            let bytes = [&[1, 0, 0, 0, 0, 0, 0, 0, bought, 0, count, 0, 0, 0][..], &rows.concat()].concat();
+            let rows: Vec<u8> = rows.iter().flat_map(|row| [&row[..], &[0; 3]].concat()).collect();
+            let bytes = [&[1, 0, 0, 0, 0, 0, 0, 0, bought, 0, count, 0, 0, 0][..], &rows].concat();
             Table::of(2, 4, vec![Record { key: 1, name: b"Shop".to_vec(), bytes }])
         };
         let row = |at: u8, item: u8| [at, at, 0, 1, 0, item];

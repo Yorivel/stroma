@@ -21,6 +21,7 @@ use serde_json::Value;
 
 use super::forms;
 use super::record::{self, Elsewhere, Finder, Like, Part, Why};
+use super::shops::Goods;
 use crate::exe::run::Node;
 use crate::exe::Field;
 
@@ -121,7 +122,7 @@ impl Record {
     }
 }
 
-fn number(bytes: &[u8], at: usize, size: usize) -> Option<u64> {
+pub(super) fn number(bytes: &[u8], at: usize, size: usize) -> Option<u64> {
     let bytes = bytes.get(at..at.checked_add(size)?)?;
     Some(bytes.iter().rev().fold(0, |all, byte| all << 8 | u64::from(*byte)))
 }
@@ -293,6 +294,8 @@ pub struct Editor<'a> {
     pub conditions: Option<&'a Conditions<'a>>,
     /// The keys of the items the mods add.
     pub items: Option<&'a HashSet<u64>>,
+    /// What is asked of the game about what its shops sell.
+    pub goods: Option<Goods<'a>>,
 }
 
 /// The game's conditions, by number, as it has them in place.
@@ -328,7 +331,7 @@ const EACH: &str = "[*]";
 const WHOLE: &str = "_blob_b64";
 
 /// A shop's rows, and what numbers them.
-const ROWS: &str = "stockdatalist";
+pub(super) const ROWS: &str = "stockdatalist";
 
 impl<'a> Editor<'a> {
     /// To change the table in `parts`, whose records `reader` reads.
@@ -348,6 +351,7 @@ impl<'a> Editor<'a> {
             only: None,
             conditions: None,
             items: None,
+            goods: None,
         }
     }
 
@@ -364,11 +368,9 @@ impl<'a> Editor<'a> {
     /// The changed parts.
     ///
     /// # Errors
-    /// A shop's rows can't be numbered.
+    /// A shop can't be made as the game has its own.
     pub fn done(mut self) -> Result<Vec<Table>, Why> {
-        for (part, at) in std::mem::take(&mut self.shops) {
-            self.parts[part].records[at].bytes = self.numbered(&self.parts[part].records[at].bytes)?;
-        }
+        self.finish_shops()?;
         Ok(self.parts)
     }
 
@@ -405,66 +407,6 @@ impl<'a> Editor<'a> {
             let done = each.into_iter().map(|t| t.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
             done.flatten().collect()
         })
-    }
-
-    /// Whether the shop's `row` sells an item that a mod adds. (It can't be there to be bought back after it was lost, which
-    /// is what `is_restore_item` is for: DMM takes that from it too, and leaves it to the game's own.)
-    fn is_new(&self, shop: &[u8], parts: &[Part], row: &str) -> bool {
-        let item = record::find(&format!("{row}.drop_info_data.key_raw"), parts, shop).ok();
-        let item = item.and_then(|place| record::number_in(place.shape, shop));
-        self.items.zip(item).is_some_and(|(items, item)| items.contains(&item))
-    }
-
-    /// A shop with its rows numbered as in every shop of the game, whatever the mods that added some say: a row's
-    /// stock index is its place, the index saves know it by is its own, and the shop knows how many can be bought and
-    /// sold. First come those that can be bought, as in all 441 shops of the game's 2.07.
-    pub(super) fn numbered(&self, shop: &[u8]) -> Result<Vec<u8>, Why> {
-        let parts = self.read(shop)?;
-        let places = record::items(ROWS, &parts, shop);
-        let is_bought = |row: &usize| {
-            let place = record::find(&format!("{ROWS}[{row}].is_stock_buyable"), &parts, shop);
-            place.is_ok_and(|place| shop[place.range()] != [0])
-        };
-        let (mut order, others): (Vec<usize>, Vec<usize>) = (0..places.len()).partition(is_bought);
-        order.extend(others);
-        let ordered = match (places.first(), places.last()) {
-            (Some(first), Some(last)) => {
-                let rows: Vec<&[u8]> = order.iter().map(|row| &shop[places[*row].clone()]).collect();
-                [&shop[..first.start], &rows.concat(), &shop[last.end..]].concat()
-            }
-            _ => shop.to_vec(),
-        };
-        let shop = &ordered[..];
-        let (mut bytes, parts) = (shop.to_vec(), self.read(shop)?);
-        let at = |path: &str| record::find(path, &parts, shop).map(|place| place.range());
-        let mut put = |path: &str, value: u64| {
-            let range = at(path)?;
-            let value = value.to_le_bytes();
-            let len = range.len().min(value.len());
-            bytes[range].copy_from_slice(&value[..len]);
-            Ok::<_, Why>(())
-        };
-        let rows = places.len();
-        let get = |path: &str| Ok::<_, Why>(number(shop, at(path)?.start, at(path)?.len()).unwrap_or_default());
-        let row = |row: usize, field: &str| format!("{ROWS}[{row}].{field}");
-        let saves = (0..rows).map(|i| get(&row(i, "important_save_index"))).collect::<Result<Vec<_>, _>>()?;
-        let (mut taken, mut next) = (HashSet::new(), saves.iter().max().map_or(0, |max| max + 1));
-        let (mut bought, mut sold) = (0, 0);
-        for (i, save) in saves.into_iter().enumerate() {
-            put(&row(i, "stock_index"), i as u64)?;
-            if self.is_new(shop, &parts, &format!("{ROWS}[{i}]")) {
-                put(&row(i, "is_restore_item"), 0)?;
-            }
-            if !taken.insert(save) {
-                put(&row(i, "important_save_index"), next)?;
-                next += 1;
-            }
-            bought += u64::from(get(&row(i, "is_stock_buyable"))? != 0);
-            sold += u64::from(get(&row(i, "is_stock_sellable"))? != 0);
-        }
-        put("buyable_stock_count", bought)?;
-        put("sellable_stock_count", sold)?;
-        Ok(bytes)
     }
 
     /// Makes several of the changes of the mod `from`, all to the same record: whether each could be made, as
@@ -1424,37 +1366,14 @@ pub(crate) mod tests {
         let mut nodes = vec![one("S._key", 0, 4), one("S._staticInfoIndex", 4, 4)];
         nodes.extend([one("S._buyableStockCount", 8, 1), one("S._sellableStockCount", 9, 1)]);
         nodes.push(one("S._stockDataList", 10, 4));
-        for at in (14..record.len()).step_by(6) {
+        for at in (14..record.len()).step_by(9) {
             let names = ["stockIndex", "importantSaveIndex", "isStockSellable", "isStockBuyable", "isRestoreItem"];
             let mut row: Vec<Node> =
                 names.iter().enumerate().map(|(i, name)| one(&format!("R._{name}"), at + i, 1)).collect();
-            row.push(of("R._dropInfoData", vec![one("D._keyRaw", at + 5, 1), one("D._none", at + 6, 0)]));
+            row.push(of("R._dropInfoData", vec![one("D._keyRaw", at + 5, 4), one("D._none", at + 9, 0)]));
             nodes.push(of("S._stockDataList", row));
         }
         Ok(nodes)
-    }
-
-    #[test]
-    fn a_shops_rows_are_in_the_games_order() {
-        // (number, save number, sold, bought, to be bought back, item)
-        let rows = [[0, 0, 0, 1, 1, 7], [1, 1, 1, 0, 0, 8], [9, 1, 0, 1, 1, 9], [9, 4, 0, 1, 1, 7]];
-        let shop_of = |head: [u8; 2], rows: &[[u8; 6]]| {
-            [&[1, 0, 0, 0, 0, 0, 0, 0][..], &head, &[4, 0, 0, 0], &rows.concat()].concat()
-        };
-        let mut editor = Editor::new(Vec::new(), &shop);
-        let new = HashSet::from([9]);
-        editor.items = Some(&new);
-        let after = [[0, 0, 0, 1, 1, 7], [1, 1, 0, 1, 0, 9], [2, 4, 0, 1, 1, 7], [3, 5, 1, 0, 0, 8]];
-        assert_eq!(editor.numbered(&shop_of([1, 1], &rows)).unwrap(), shop_of([3, 1], &after));
-
-        // (a shop mods add is one too)
-        let record = Record { key: 1, name: b"Shop".to_vec(), bytes: shop_of([1, 1], &rows) };
-        let mut editor = Editor::new(vec![Table::of(2, 4, vec![record])], &shop);
-        editor.items = Some(&new);
-        editor.edit("One", &json!({"op": "clone_record", "source_key": 1, "new_key": 2})).unwrap();
-        let made = editor.done().unwrap().remove(0);
-        assert_eq!(made.records[0].bytes, shop_of([1, 1], &rows), "the game's own stays");
-        assert_eq!(made.records[1].bytes[8..], shop_of([3, 1], &after)[8..]);
     }
 
     #[test]
