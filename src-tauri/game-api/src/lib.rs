@@ -30,6 +30,8 @@ use serde::{Deserialize, Serialize};
 /// The facts about a game that Stroma needs to find and name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Game {
+    /// Its name, as its maker writes it.
+    pub name: &'static str,
     /// Steam's app id.
     pub steam_app_id: u32,
     /// The game's exe, relative to its install folder (its version info names the game).

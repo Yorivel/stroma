@@ -4441,6 +4441,8 @@
   let homeGames = $state<HomeGame[] | null>(null);
   /** The supported games found on this PC, offered while no game is managed. */
   let candidates = $state<Candidate[]>([]);
+  /** The names of the games Stroma starts with mods (what an empty Home says). */
+  let knownGames = $state<string[]>([]);
   /** The games in the user's own order, by id (ui state `home-order`). */
   let homeOrder = $state<string[]>([]);
   /** The games whose mods were offered their Nexus pages' names (once each). */
@@ -4452,9 +4454,10 @@
     const found = await call<HomeGame[]>('home');
     if (!found) return;
     homeGames = found;
-    if (!found.length)
+    if (!found.length) {
       candidates = ((await call<Candidate[]>('game_candidates')) ?? []).filter((c) => c.supported && !c.managed);
-    else void storage.load(true); // (a game's menu names its library)
+      knownGames = (await call<string[]>('known_games')) ?? [];
+    } else void storage.load(true); // (a game's menu names its library)
   }
   // (read as it shows, and while it does when the games or what runs change)
   $effect(() => {
@@ -6582,6 +6585,7 @@
           <Home
             games={homeList}
             {candidates}
+            known={knownGames}
             view={settings['home-view']}
             order={settings['home-order']}
             {running}

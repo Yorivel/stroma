@@ -277,8 +277,6 @@ struct RebuiltTable {
 /// A game described by a file.
 #[derive(Debug)]
 pub struct Described {
-    /// The game's name, for people.
-    pub name: String,
     called: Option<String>,
     game: Game,
     arguments: Vec<&'static str>,
@@ -550,7 +548,6 @@ impl Described {
             })
         };
         Ok(Self {
-            name: file.game.name,
             called: file.game.called,
             game: Game {
                 steam_app_id: file.game.steam_app_id,
@@ -568,6 +565,7 @@ impl Described {
                 .map(keep)
                 .collect(),
             game_folder: file.mods.game_folder,
+                name: keep(file.game.name),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             by_name: file.mods.by_name,
             loose_files: loose.collect::<std::result::Result<_, String>>()?,

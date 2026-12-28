@@ -67,6 +67,12 @@ pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
     answer(state.user_data().and_then(|data| games::candidates(data, &state.steam_apps(true))))
 }
 
+/// The names of the games Stroma starts with mods, for Home.
+#[tauri::command]
+pub fn known_games() -> Vec<&'static str> {
+    crate::plugins::names()
+}
+
 /// Adds an installed Steam game: its mods in `own` (a folder of the user's own) or, without one, its drive's library.
 /// A game whose anti-cheat may ban for mods is added only once the player accepts the risk (#59): None when not.
 #[tauri::command]

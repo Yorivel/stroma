@@ -175,6 +175,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::home,
         commands::game_art,
         commands::game_candidates,
+        commands::known_games,
         commands::add_game,
         commands::set_mods_outside,
         commands::steam_launch_line,

@@ -36,7 +36,13 @@ use place::Place;
 const EXE: &str = r"bin64\CrimsonDesert.exe";
 
 /// Crimson Desert on Steam, and on Nexus Mods.
-pub const GAME: Game = Game { steam_app_id: 3_321_460, exe: EXE, nexus_domain: "crimsondesert", nexus_game_id: 8969 };
+pub const GAME: Game = Game {
+    name: "Crimson Desert",
+    steam_app_id: 3_321_460,
+    exe: EXE,
+    nexus_domain: "crimsondesert",
+    nexus_game_id: 8969,
+};
 
 /// The loader (`loader\`), as this build of the plugin carries it.
 const LOADER: Loader = Loader {

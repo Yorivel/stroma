@@ -31,6 +31,13 @@ pub fn installed() -> impl Iterator<Item = &'static dyn GamePlugin> {
     INSTALLED.iter().map(|plugin| &**plugin as &dyn GamePlugin)
 }
 
+/// The names of the games they are for, in order.
+pub fn names() -> Vec<&'static str> {
+    let mut names: Vec<_> = installed().map(|p| p.called().unwrap_or(p.game().name)).collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
 /// The plugin for the Steam app `app_id`, if Stroma has one.
 pub fn for_steam(app_id: u32) -> Option<&'static dyn GamePlugin> {
     installed().find(|p| p.game().steam_app_id == app_id)
@@ -49,6 +56,8 @@ mod tests {
         stroma_witcher3::plugin().unwrap();
         stroma_hogwarts::plugin().unwrap();
         assert_eq!(installed().count(), 4 + DESCRIBED.len());
+        assert_eq!(names().len(), installed().count());
+        assert!(names().contains(&"Skyrim Special Edition"), "by what Stroma calls it");
     }
 
     #[test]

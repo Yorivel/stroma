@@ -47,6 +47,7 @@
   let {
     games,
     candidates,
+    known,
     view,
     order,
     running,
@@ -72,6 +73,8 @@
     games: HomeGame[] | null;
     /** The supported games found on this PC (asked for while no game is managed). */
     candidates: Candidate[];
+    /** The names of the games Stroma starts with mods; empty until they are read. */
+    known: string[];
     view: View;
     order: Order;
     /** The ids of the games running or starting. */
@@ -471,9 +474,11 @@
           Each game you add gets its own folder in a Stroma library (a Stroma folder on the game's drive), with its mods
           and profiles. The game's own folder stays untouched.
         </p>
-        <p class="detail">
-          Stroma can start Crimson Desert and Cyberpunk 2077 with mods. Other games can be added to organise their mods.
-        </p>
+        {#if known.length}
+          <p class="detail">
+            Stroma can start these with mods: {known.join(', ')}. Other games can be added to organise their mods.
+          </p>
+        {/if}
       </div>
     {/if}
     <footer>
