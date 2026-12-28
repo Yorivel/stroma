@@ -39,6 +39,12 @@ pub struct ModInfo {
     /// The folder it was copied from, when it came with another mod manager's setup (`crate::other_managers`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub imported_from: Option<String>,
+    /// Its page, where that isn't on Nexus Mods (`https://`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// What it was in the game's own folder, its files and folders there, when it was moved out of it (`from_game.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub from_game: Vec<String>,
     /// When it was installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed: Option<toml::value::Datetime>,
@@ -405,6 +411,8 @@ each part's files in its own folder, and the profiles say which parts are used."
         ("picture", "Its picture, from its Nexus Mods page: a file next to this one."),
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("imported-from", "The other mod manager's folder it was copied from: another import doesn't copy it again."),
+        ("page", "Its page, when that isn't on Nexus Mods."),
+        ("from-game", "It was in the game's own folder, as these files and folders: Move Back to the Game puts it there again."),
         ("installed", "When it was installed."),
         ("needs-dlc", "Its author says it needs the game's DLC (true): without the DLC, Stroma leaves it out."),
         (
@@ -584,6 +592,8 @@ mod tests {
             picture: None,
             source: Some("OutfitManager-0.7.1.zip".into()),
             imported_from: None,
+            page: None,
+            from_game: Vec::new(),
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             needs_dlc: true,
             ignored_relations: vec!["Old Bags".into()],

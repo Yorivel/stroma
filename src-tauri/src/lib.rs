@@ -223,6 +223,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::settle_mods,
         commands::rename_mod,
         commands::delete_mods,
+        commands::move_game_mods,
+        commands::reveal_game_mod,
         commands::unused_mods,
         commands::mod_files,
         commands::hide_mod_files,

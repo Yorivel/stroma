@@ -145,10 +145,10 @@ fn contested(
         let paths = std::iter::once(&file.path).chain(file.named.iter().map(|(_, path)| path)).map(|p| name_key(p));
         add((name_key(known_by), 0), file.path.clone(), Decided::List, mods, paths.collect());
     }
-    let (packed, _) = packed_contests((&index, &layers), order, folder, plugin, names)?;
+    let (packed, _) = packed_contests((&index, &layers, &[]), order, folder, plugin, names)?;
     for contest in packed {
         let Some(first) = contest.archives.first() else { continue };
-        let decided = if first.by == By::Order { Decided::Archives } else { Decided::Plugins };
+        let decided = if matches!(first.by, By::Order | By::List) { Decided::Archives } else { Decided::Plugins };
         let mods = contest.archives.iter().map(|holder| mod_of(holder.order)).collect();
         add(
             (String::new(), contest.hash),

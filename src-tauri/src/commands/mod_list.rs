@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::library::check::Kind;
-use crate::library::load_order::EntryRef;
+use crate::library::from_game::{self, GameMod};
+use crate::library::load_order::{EntryRef, Place};
 use crate::library::relations::{self, Listed};
 use crate::library::rules::Rule;
 use crate::library::GameSetup;
@@ -51,6 +52,10 @@ pub struct EntryView {
     update_note: Option<crate::games::update::Note>,
     /// Its Nexus Mods page (from its `Mod.toml`).
     nexus_id: Option<u64>,
+    /// Its page elsewhere.
+    page: Option<String>,
+    /// It was moved here out of the game's own folder, and can go back.
+    from_game: bool,
     /// What Stroma does with its updates (`Mod.toml`; none: shows them).
     updates: Option<crate::library::mod_info::Updates>,
     /// How many changes the user made to its files (`library/mod_changes.rs`).
@@ -189,6 +194,8 @@ pub struct GameView {
     game: Game,
     profiles: Vec<ProfileView>,
     entries: Vec<EntryView>,
+    /// The mods that lie in the game's own folder: every mod of the list wins over them.
+    there: Vec<GameMod>,
     /// Which mod wins where another than the list says (#89).
     rules: Vec<Rule>,
     /// How many files `Game Output` holds.
@@ -266,6 +273,8 @@ pub(super) fn entry_views(
                 parts: None,
                 update_note: None,
                 nexus_id: None,
+                page: None,
+                from_game: false,
                 updates: None,
                 author: None,
                 installed: None,
@@ -299,6 +308,8 @@ pub(super) fn entry_views(
                     missing,
                     update_note: notes.get(name.as_str()).cloned(),
                     nexus_id: info.nexus_id,
+                    page: info.page,
+                    from_game: !info.from_game.is_empty(),
                     updates: info.updates,
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
@@ -346,6 +357,8 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
         Ok(ModInfo { nexus_id: game.page_of(name, &info), ..info })
     };
     let entries = entry_views(&order, &report, info_of, trouble_of, includes, &notes);
+    let taken: Vec<&str> = order.entries.iter().filter_map(|e| e.mod_name()).map(FolderName::as_str).collect();
+    let there = from_game::list(judge.plugin, judge.game, &taken);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     let has = |redo| lock(&state.histories).get(&history_of(game)).is_some_and(|h| h.has(redo));
     let (can_undo, can_redo) = (has(false), has(true));
@@ -353,6 +366,7 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
         game: game.summary(data, apps)?,
         profiles: profile_views(game)?,
         entries,
+        there,
         rules: order.rules.clone(),
         output,
         can_undo,
@@ -1082,6 +1096,129 @@ pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
 #[tauri::command(async)]
 pub fn delete_mods(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_mods(&names))
+}
+
+/// How far mods are that move out of the game's folder or back.
+#[derive(Debug, Clone, Serialize)]
+pub struct MoveStep {
+    /// The mod.
+    name: String,
+    /// Which of how many.
+    at: usize,
+    of: usize,
+    /// How many of its files are there, and in all.
+    files: [usize; 2],
+}
+
+/// Moves mods between the game's folder and Stroma (`library/from_game.rs`). `names`: as the mod list has them; `back`: into the
+/// game's folder again. `place`: where in the list they go (None: above all others, as every mod won over them). They are
+/// on in every profile, as the game used them whatever the profile was, or off when the game had them off. One that can't be
+/// moved doesn't keep the others: it is named in the answer.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
+pub async fn move_game_mods(
+    app: tauri::AppHandle,
+    game: String,
+    profile: Option<String>,
+    names: Vec<String>,
+    back: bool,
+    place: Option<Place>,
+    progress: tauri::ipc::Channel<MoveStep>,
+) -> Answer<GameModsMoved> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (mut moved, mut failed) = (Vec::new(), Vec::new());
+        let view = change_files(&state, &game, profile.as_deref(), |g| {
+            let folder = super::game_check::installed(&state, g, false)?.folder;
+            let told = |name: &str, at: usize, files: usize| {
+                let of = names.len();
+                let _ = progress.send(MoveStep { name: name.to_owned(), at: at + 1, of, files: [files, files] });
+            };
+            if back {
+                for (at, name) in names.iter().enumerate() {
+                    let mut files = 0;
+                    let mut step = |_: &str| {
+                        files += 1;
+                        told(name, at, files);
+                    };
+                    match g.setup.move_to_game(&folder, name, &mut step) {
+                        Ok(()) => moved.push(name.clone()),
+                        Err(e) => failed.push((name.clone(), e.to_string())),
+                    }
+                }
+                return Ok(());
+            }
+            let (order, _) = g.load_order()?;
+            let taken: Vec<&str> = order.entries.iter().filter_map(|e| e.mod_name()).map(FolderName::as_str).collect();
+            // (in the order the game takes them, whatever order they were picked in)
+            let mut there = from_game::list(g.plugin(), Some(&folder), &taken);
+            there.retain(|one| names.contains(&one.name));
+            let gone = names.iter().filter(|name| !there.iter().any(|one| one.name == **name));
+            failed.extend(gone.map(|name| (name.clone(), "it isn't in the game's folder any more".to_owned())));
+            let mut on = Vec::new();
+            for (at, one) in there.iter().enumerate() {
+                let mut files = 0;
+                let mut step = |_: &str| {
+                    files += 1;
+                    told(&one.name, at, files);
+                };
+                match g.setup.move_from_game(&folder, one, &mut step) {
+                    Ok(name) => {
+                        on.push(one.enabled);
+                        moved.push(name.to_string());
+                    }
+                    Err(e) => failed.push((one.name.clone(), e.to_string())),
+                }
+            }
+            let new: Vec<(&str, bool)> = moved.iter().map(String::as_str).zip(on).collect();
+            take_in(g, &new, place.as_ref())
+        })?;
+        Ok(GameModsMoved { view, moved, failed })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What [`move_game_mods`] did.
+#[derive(Serialize)]
+pub struct GameModsMoved {
+    view: GameView,
+    /// The mods, by the names they have now.
+    moved: Vec<String>,
+    /// Those that couldn't be moved, and why.
+    failed: Vec<(String, String)>,
+}
+
+/// Puts the mods `new`, each on or off, together into the lists of all profiles: at `place` in the shown one's, else above
+/// all others.
+fn take_in(game: &ManagedGame, new: &[(&str, bool)], place: Option<&Place>) -> Result<()> {
+    let names: Vec<&str> = new.iter().map(|(name, _)| *name).collect();
+    let put = |order: &mut LoadOrder, place: Option<&Place>| -> Result<()> {
+        new.iter().try_for_each(|(name, on)| order.set_enabled(name, *on))?;
+        let first = order.entries.iter().find(|e| e.mod_name().is_none_or(|name| !names.contains(&name.as_str())));
+        let above = first.map(|e| EntryRef { name: e.name().to_owned(), separator: e.separator().is_some() });
+        let top = Place { above, group: None, before: Vec::new() };
+        order.put_at(&names, place.unwrap_or(&top), |_| None)
+    };
+    for profile in game.setup.profile_names()? {
+        let is_shown = profile == *game.profile();
+        let (mut order, _) = game.setup.load_order(&profile)?;
+        put(&mut order, place.filter(|_| is_shown))?;
+        game.setup.save_load_order(&profile, &order)?;
+    }
+    Ok(())
+}
+
+/// Shows a mod of the game's own folder in Explorer, selected.
+#[tauri::command]
+pub async fn reveal_game_mod(state: State<'_>, game: String, path: String) -> Answer<()> {
+    let folder = answer(state.game(&game).and_then(|g| super::game_check::installed(&state, &g, false)))?.folder;
+    let path = folder.join(path);
+    // (only what is in the game's folder: the path is the interface's)
+    if path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(&folder) {
+        return Err("That isn't in the game's folder.".to_owned());
+    }
+    reveal_in_windows(path).await
 }
 
 /// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).

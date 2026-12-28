@@ -206,7 +206,7 @@ pub fn contests(files: &[ModFile], merged: &BTreeSet<String>) -> Vec<Contest> {
     }
     let holder = |at: usize| {
         let (_, _, path, order, packed) = &bundles[at];
-        Holder { path: (*path).to_owned(), order: *order, files: packed.len(), by: By::Order }
+        Holder { path: (*path).to_owned(), order: *order, files: packed.len(), by: By::List }
     };
     let contest = |(path, by): (&str, Holders)| {
         let (first, version) = by[0];

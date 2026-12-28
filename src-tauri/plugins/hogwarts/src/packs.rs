@@ -178,7 +178,7 @@ pub fn contests(game: &Path, files: &[ModFile]) -> Vec<Contest> {
         path: packs[at].path.to_owned(),
         order: packs[at].order,
         files: known(packs[at].source).len(),
-        by: By::Order,
+        by: if packs[at].is_there { By::There } else { By::List },
     };
     let contest = |(asset, by): Shared| {
         let (won, version) = by[by.len() - 1];

@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_game_api::packed::By;
-use stroma_game_api::{Clash, ClashSide, Clashes, GamePlugin, ModFile, Settled};
+use stroma_game_api::{Clash, ClashSide, Clashes, GamePlugin, ModCopy, ModFile, Settled};
 
 use crate::error::Result;
+use crate::files::FolderName;
+use crate::library::from_game::{self, GameMod};
 use crate::library::load_order::LoadOrder;
 use crate::library::rules::Rule;
 use crate::library::GameSetup;
@@ -107,6 +109,10 @@ pub enum Decided {
     },
     /// The other's lies loose in the folder.
     Loose,
+    /// Files in archives whose order is the mod list's.
+    List,
+    /// It lies in the game's own folder, where every mod of the list wins over it.
+    There,
     /// How the mods' changes are merged. `first`: the one further up the list wins there (of two that add the same, the
     /// first); else the other one does wherever they are.
     Merging { first: bool },
@@ -118,6 +124,7 @@ impl Decided {
     fn of(own: &By, winner: &By, plugins: &[Plugin]) -> Option<Self> {
         match (own, winner) {
             (_, By::Loose) => Some(Self::Loose),
+            (By::There, _) => Some(Self::There),
             (By::Plugin(own), By::Plugin(winner)) => {
                 let cannot = plugin_files::cannot_follow(plugins, own, winner);
                 Some(Self::Plugins { own: own.clone(), winner: winner.clone(), cannot })
@@ -188,12 +195,17 @@ pub fn find(
     names: Option<(&Path, &str)>,
 ) -> Result<Found> {
     let (index, layers) = session::compile(setup, order, folder, plugin)?;
-    let owner = |layer: usize| owner(&layers[layer]).to_owned();
-    // (keyed by the first layer of each mod: load order)
-    let mut found: BTreeMap<usize, ModConflicts> = BTreeMap::new();
-    let mut first_layer: BTreeMap<String, usize> = BTreeMap::new();
-    for (at, _) in layers.iter().enumerate() {
-        first_layer.entry(owner(at)).or_insert(at);
+    let there = there(order, folder, plugin);
+    // (the mods in the game's folder come after the layers)
+    let owner = |layer: usize| match layer.checked_sub(layers.len()) {
+        None => owner(&layers[layer]).to_owned(),
+        Some(at) => there[at].name.clone(),
+    };
+    // (keyed by the first layer of each mod: load order, with those in the game's folder first)
+    let mut found: BTreeMap<(bool, usize), ModConflicts> = BTreeMap::new();
+    let mut first_layer: BTreeMap<String, (bool, usize)> = BTreeMap::new();
+    for at in 0..layers.len() + there.len() {
+        first_layer.entry(owner(at)).or_insert((at < layers.len(), at));
     }
     let mut entry = |name: &str, side: fn(&mut ModConflicts) -> &mut Vec<Contest>, contest: Contest| {
         let mods = found.entry(first_layer[name]);
@@ -218,7 +230,7 @@ pub fn find(
             own.chain(provided.named.iter().map(|(at, path)| (mods[*at], path.as_str()))).collect();
         for (name, won, mut contest) in loose_contests(provided, &owner) {
             if !won {
-                contest.decided = by_rule(provided.winner, first_layer[&name], Some(&copies));
+                contest.decided = by_rule(provided.winner, first_layer[&name].1, Some(&copies));
             }
             entry(&name, if won { |m| &mut m.wins } else { |m| &mut m.loses }, contest);
         }
@@ -254,7 +266,7 @@ pub fn find(
         entry(&owner(lost.order), |m| &mut m.loses, loses);
         entry(&owner(won.order), |m| &mut m.wins, wins);
     }
-    let (packed, plugins) = packed_contests((&index, &layers), order, folder, plugin, names)?;
+    let (packed, plugins) = packed_contests((&index, &layers, &there), order, folder, plugin, names)?;
     for contest in packed.clone() {
         let inside = Some(Inside { name: contest.name, files: 1 });
         let Some((first, others)) = contest.archives.split_first() else { continue };
@@ -264,8 +276,10 @@ pub fn find(
             let name = owner(holder.order);
             if name != winner && !losers.contains(&name) {
                 let mut contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
-                contest.decided =
-                    Decided::of(&holder.by, &first.by, &plugins).or_else(|| by_rule(first.order, holder.order, None));
+                let by_list = || (first.by == By::List).then_some(Decided::List);
+                let is_ruled = holder.by != By::There && first.by != By::There;
+                let ruled = || is_ruled.then(|| by_rule(first.order, holder.order, None)).flatten();
+                contest.decided = Decided::of(&holder.by, &first.by, &plugins).or_else(ruled).or_else(by_list);
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
@@ -292,6 +306,14 @@ pub fn find(
     }
     let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
     Ok(Found { mods: found.into_values().collect(), unread, unfit })
+}
+
+/// The mods in the game's `folder` that it uses, without Stroma's.
+fn there(order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Vec<GameMod> {
+    let taken: Vec<&str> = order.entries.iter().filter_map(|e| e.mod_name()).map(FolderName::as_str).collect();
+    let mut all = from_game::list(plugin, Some(folder), &taken);
+    all.retain(|one| one.enabled);
+    all
 }
 
 /// The sides of `clashes` by the game's file, each once: two copies can differ in thousands of values.
@@ -378,16 +400,26 @@ fn clash_contest(clash: &Clash, own: &ClashSide, other: &ClashSide, owner: &impl
 }
 
 /// The files inside the mods' packed files that several have, in the order the game takes them, and the game's plugins that
-/// say so for some. `names` as for [`find`].
+/// say so for some. `there`: the mods in the game's folder, whose place is after the layers'. `names` as for [`find`].
 pub fn packed_contests(
-    (index, layers): (&stroma_vfs::Index, &[stroma_vfs::Layer]),
+    (index, layers, there): (&stroma_vfs::Index, &[stroma_vfs::Layer], &[GameMod]),
     order: &LoadOrder,
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
     names: Option<(&Path, &str)>,
 ) -> Result<(Vec<stroma_game_api::packed::Contest>, Vec<Plugin>)> {
     let over = session::wins_over(order, layers);
-    let files = session::mod_files(index, layers, &over);
+    let mut files = session::mod_files(index, layers, &over);
+    let paths: Vec<(usize, String)> = there
+        .iter()
+        .enumerate()
+        .flat_map(|(at, one)| one.files(folder).into_iter().map(move |path| (at, path)))
+        .collect();
+    let of_mods: HashSet<String> = files.iter().map(|file| file.path.to_lowercase()).collect();
+    for (at, path) in paths.iter().filter(|(_, path)| !of_mods.contains(&path.to_lowercase())) {
+        let copy = ModCopy { order: layers.len() + at, from: &there[*at].name, source: folder.join(path), over: &[] };
+        files.push(ModFile { path, copies: vec![copy] });
+    }
     let plugins = match plugin.and_then(GamePlugin::plugin_files) {
         Some(its) => {
             let found = plugin_files::found(its, folder, index, layers)?;
@@ -455,11 +487,15 @@ fn kept_files(
     for holder in packed.iter().flat_map(|c| c.archives.iter().skip(1)) {
         lost.entry(holder.path.as_str()).or_insert((0, holder.files)).0 += 1;
     }
+    // (what belongs to an archive has its name: Unreal's `.utoc`, `.ucas` and `.pak`)
+    let stem = |path: &str| path.rsplit_once('.').map_or(path, |(stem, _)| stem).to_lowercase();
+    let empty: HashSet<String> =
+        lost.iter().filter(|(_, (lost, of))| lost >= of && *of > 0).map(|(path, _)| stem(path)).collect();
     let mut kept: BTreeMap<String, bool> = BTreeMap::new();
     for file in files.iter().filter(|f| !shared(f.path)) {
         let winner = file.copies.len() - 1;
         for (at, copy) in file.copies.iter().enumerate() {
-            let all_lost = lost.get(file.path).is_some_and(|&(lost, of)| lost >= of && of > 0);
+            let all_lost = empty.contains(&stem(file.path));
             let keeps = at == winner && !all_lost && !lost_whole(copy.order, file.path);
             *kept.entry(owner(copy.order)).or_default() |= keeps;
         }
@@ -489,7 +525,6 @@ pub fn path_in_mod(setup: &GameSetup, order: &LoadOrder, name: &str, path: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::FolderName;
     use stroma_game_api::packed::{Contest as Packed, Holder};
 
     fn find(
@@ -844,6 +879,55 @@ mod tests {
                 contest("a.pak", None, 1, "B")
             ]
         );
+    }
+
+    #[test]
+    fn mods_in_the_games_folder_lose_to_the_lists() {
+        /// Three archives with one file, the first in the game's folder.
+        struct Packs;
+        impl GamePlugin for Packs {
+            fn game(&self) -> &stroma_game_api::Game {
+                &stroma_crimson_desert::GAME
+            }
+            fn mods_there(&self, _: &Path) -> Vec<stroma_game_api::ModThere> {
+                let one = |name: &str, enabled| stroma_game_api::ModThere {
+                    name: name.into(),
+                    enabled,
+                    paths: vec![name.to_owned()],
+                    ..stroma_game_api::ModThere::default()
+                };
+                vec![one("Its", true), one("Off", false)]
+            }
+            fn packed(&self, game: &Path, files: &[ModFile], _: &[String]) -> Vec<Packed> {
+                let mut archives: Vec<Holder> = files
+                    .iter()
+                    .filter(|f| f.path.to_lowercase().ends_with(".utoc"))
+                    .map(|f| {
+                        let is_there = f.source().starts_with(game);
+                        let by = if is_there { By::There } else { By::List };
+                        Holder { path: f.path.into(), order: f.copies[0].order, files: 1, by }
+                    })
+                    .collect();
+                archives.sort_by_key(|a| (a.by == By::There, std::cmp::Reverse(a.order)));
+                vec![Packed { hash: 1, name: Some("cat".into()), archives }]
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        crate::testing::touch(&setup.mods_dir(), &["A\\a.utoc", "A\\a.ucas", "B\\b.utoc"]);
+        let game = tmp.path().join("Game");
+        crate::testing::touch(&game, &["Its\\its.utoc", "Off\\off.utoc"]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        for name in ["A", "B"] {
+            order.set_enabled(name, true).unwrap();
+        }
+        let found = find(&setup, &order, &game, Some(&Packs), None).unwrap();
+        let [its, a, b] = &found[..] else { panic!("{found:?}") };
+        assert_eq!((its.name.as_str(), &its.loses[0].decided), ("Its", &Some(Decided::There)));
+        assert_eq!((a.name.as_str(), &a.loses[0].decided), ("A", &Some(Decided::List)));
+        assert!(a.overridden, "what belongs to its archive is lost with it");
+        assert_eq!(b.wins[0].mods, ["A", "Its"]);
     }
 
     #[test]

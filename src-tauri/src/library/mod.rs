@@ -35,6 +35,7 @@ pub mod downloaded_saves;
 pub mod downloads;
 pub mod fomod;
 pub mod found;
+pub mod from_game;
 pub mod install;
 pub mod layout;
 pub mod load_order;
@@ -301,15 +302,24 @@ impl GameSetup {
         for name in &mods {
             log::info!("mod deleted: {name}");
         }
+        deleted.and(self.forget_in(orders, &mods))
+    }
+
+    /// Takes the entries of `mods`, which are gone, out of every profile.
+    fn forget_mods(&self, mods: &[FolderName]) -> Result<()> {
+        self.forget_in(self.saved_load_orders()?, mods)
+    }
+
+    fn forget_in(&self, orders: Vec<(FolderName, LoadOrder)>, mods: &[FolderName]) -> Result<()> {
         // (every profile, also when one before it couldn't be written)
         let mut written = Ok(());
         for (profile, mut order) in orders {
-            for name in &mods {
+            for name in mods {
                 order.remove_mod(name);
             }
             written = written.and(self.save_load_order(&profile, &order));
         }
-        deleted.and(written)
+        written
     }
 
     /// Every profile's saved load order (not brought in step with the mod folders: opening a profile does that).

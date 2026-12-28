@@ -38,6 +38,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         make: Some(make),
         place: Some(place),
         whole: None,
+        there: None,
         shares: Some(menus::is_merged),
         clashes: Some(clashes),
         unfit: Some(unfit),

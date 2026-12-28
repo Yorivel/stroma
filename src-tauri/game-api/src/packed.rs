@@ -169,6 +169,10 @@ pub enum By {
     Plugin(String),
     /// It isn't in an archive: it wins over all of them.
     Loose,
+    /// The mod list's order: the game's plugin sees to it that the archives have it.
+    List,
+    /// The archive lies in the game's own folder: every mod's wins over it.
+    There,
 }
 
 /// A list of the game's own paths inside its archives, with their hashes, for the files whose archive keeps no list:
