@@ -580,6 +580,7 @@ pub fn write(
         .map(|name| format!("The game can't load {name}: its name has characters its list can't hold."))
         .collect();
     notes.extend(troubles(&plugins).into_iter().filter(|(_, t)| t.stops()).map(|(name, t)| t.told(&name)));
+    notes.extend(too_many(&plugins));
     let to = at.to_string_lossy().into_owned();
     let maps = crate::profile_folders::real(files.list)
         .iter()
@@ -652,6 +653,18 @@ pub fn troubles(plugins: &[Plugin]) -> Vec<(String, Trouble)> {
         );
     }
     troubles
+}
+
+/// That more plugins are on than the game takes, for the user.
+fn too_many(plugins: &[Plugin]) -> Option<String> {
+    let (_, full, light) = numbers(plugins);
+    let over = |on: usize, most: usize, kind: &str| {
+        (on > most).then(|| format!("{on} {kind} plugins are on, and the game takes {most}"))
+    };
+    let over = [over(full, MAX_FULL, "full"), over(light, MAX_LIGHT, "light")];
+    let over: Vec<String> = over.into_iter().flatten().collect();
+    (!over.is_empty())
+        .then(|| format!("{}. It can't start with them: turn some off in the Plugins view.", over.join("; ")))
 }
 
 /// Each plugin's number as the game gives it (`0A`, `FE 01C`; the first two digits of its forms' ids), None for one that is
@@ -810,6 +823,25 @@ pub(crate) mod tests {
         let text = String::from_utf8(text).unwrap();
         assert_eq!(text.split_once("\r\n").unwrap().1, "*n.esp\r\n*m.esm\r\nb.esp\r\n*a.esp\r\n");
         assert_eq!(left, [] as [String; 0]);
+    }
+
+    #[test]
+    fn more_plugins_than_the_game_takes_are_told() {
+        let (dir, found) = game(&[("a.esp", 0, &[]), ("light.esl", 0, &[])]);
+        let plugins = arrange(&files(), dir.path(), &[], found);
+        let is = |name: &str| plugins.iter().find(|p| p.found.name == name).unwrap().clone();
+        let own = plugins.iter().filter(|p| !p.header.light).count() - 1;
+        let with = |full: usize, light: usize| [vec![is("a.esp"); full], vec![is("light.esl"); light]].concat();
+        assert_eq!((own, too_many(&with(MAX_FULL, MAX_LIGHT))), (1, None));
+        let told = too_many(&with(MAX_FULL + 1, 1)).unwrap();
+        assert_eq!(
+            told,
+            "255 full plugins are on, and the game takes 254. It can't start with them: turn some off in the Plugins view."
+        );
+        assert!(too_many(&with(300, 5000)).unwrap().contains("; 5000 light plugins are on, and the game takes 4096."));
+        let mut off = with(MAX_FULL + 1, 0);
+        off[0].enabled = false;
+        assert_eq!(too_many(&off), None);
     }
 
     #[test]

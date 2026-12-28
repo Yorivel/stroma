@@ -21,6 +21,8 @@
 //! folders = ["archive", "bin"]            # the game's folders mods add to
 //! inside = 'Data'                         # most archives start in this folder: with a top folder or a loose file of it,
 //!                                         # all else at the archive's top goes there too, but documents and top files
+//! game-folder = 'Root'                    # a folder beside those that stands for the game's own (Root Builder's, for Mod
+//!                                         # Organizer 2): what is in it goes to the top
 //! top-files = ["*.dll", "*enblocal.ini"]  # files that belong beside the exe, at the game folder's top
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go, and with each the files of its name
@@ -245,6 +247,7 @@ struct ModsTable {
     #[serde(default)]
     by_name: Vec<String>,
     inside: Option<String>,
+    game_folder: Option<String>,
     #[serde(default)]
     top_files: Vec<String>,
     #[serde(default)]
@@ -291,6 +294,8 @@ pub struct Described {
     loose_files: Vec<(String, String)>,
     /// The folder most archives start in.
     inside: Option<String>,
+    /// The folder of a mod that stands for the game's own.
+    game_folder: Option<String>,
     /// The endings of the files that belong at the game folder's top.
     top_files: Vec<String>,
     /// Folders at a mod's top (`Override`), each with the folder it belongs in (`Data\Override`).
@@ -502,18 +507,11 @@ impl Described {
             .chain(packed)
             .try_for_each(inside)?;
         if let Some(official) = &file.official {
-            let listed = official.listed.iter().flat_map(|l| [&l.list, &l.folder]);
-            listed.chain(official.unpacked.iter().flat_map(|(zip, to)| [zip, to])).try_for_each(inside)?;
-            let folder = |path: &String| path.strip_suffix(r"\*").unwrap_or(path).to_owned();
-            official.written.iter().map(folder).try_for_each(|path| {
-                if path.contains('*') {
-                    return Err(format!("\"{path}\" has a * that isn't its last folder's, like Logs\\*"));
-                }
-                inside(&path)
-            })?;
+            official_places(official)?;
         }
         folder_dll(&file)?;
-        if let Some(name) = file.mods.top_folders.keys().find(|name| inside(name).is_err() || name.contains('\\')) {
+        let mut names = file.mods.top_folders.keys().chain(&file.mods.game_folder);
+        if let Some(name) = names.find(|name| inside(name).is_err() || name.contains('\\')) {
             return Err(format!("\"{name}\" isn't a folder's name, like Override"));
         }
         let mut other_folders = Vec::new();
@@ -564,7 +562,12 @@ impl Described {
             through: file.start.through.into_iter().map(keep).collect(),
             folder_dll: file.start.folder_dll.map(keep),
             from_store: file.start.from_store.into_iter().map(keep).collect(),
-            content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
+            content: (file.mods.folders.iter().chain(file.mods.top_folders.keys()))
+                .chain(&file.mods.game_folder)
+                .cloned()
+                .map(keep)
+                .collect(),
+            game_folder: file.mods.game_folder,
             folders: file.mods.folders.into_iter().map(keep).collect(),
             by_name: file.mods.by_name,
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
@@ -593,6 +596,19 @@ impl Described {
     pub fn with(self, own: Own) -> Self {
         Self { own, ..self }
     }
+}
+
+/// Checks the places the file names of the game's own files.
+fn official_places(official: &OfficialTable) -> std::result::Result<(), String> {
+    let listed = official.listed.iter().flat_map(|l| [&l.list, &l.folder]);
+    listed.chain(official.unpacked.iter().flat_map(|(zip, to)| [zip, to])).try_for_each(inside)?;
+    let folder = |path: &String| path.strip_suffix(r"\*").unwrap_or(path).to_owned();
+    official.written.iter().map(folder).try_for_each(|path| {
+        if path.contains('*') {
+            return Err(format!("\"{path}\" has a * that isn't its last folder's, like Logs\\*"));
+        }
+        inside(&path)
+    })
 }
 
 /// The names in `dir`, each with whether it is a folder.
@@ -663,6 +679,11 @@ impl Described {
         })
     }
 
+    /// Whether a mod's folder `name` has a place of its own.
+    fn is_top_folder(&self, name: &str) -> bool {
+        self.top_folders.iter().map(|(top, _)| top).chain(&self.game_folder).any(|top| top.eq_ignore_ascii_case(name))
+    }
+
     /// Whether the archive's files at `root` start in the `inside` folder: something of it is there, and neither a tool
     /// nor any of the game's own top folders.
     fn starts_inside(&self, root: &Path) -> bool {
@@ -670,22 +691,22 @@ impl Described {
         let is_in = |folder: &str, name: &str| folder.eq_ignore_ascii_case(name);
         !self.is_tool(&names)
             && !names.iter().any(|(name, dir)| *dir && self.folders.iter().any(|f| is_in(f, name)))
-            && names.iter().any(|(name, dir)| {
-                if *dir {
-                    self.top_folders.iter().any(|(top, _)| is_in(top, name))
-                } else {
-                    self.loose_place(name).is_some()
-                }
-            })
+            && names.iter().any(
+                |(name, dir)| {
+                    if *dir {
+                        self.is_top_folder(name)
+                    } else {
+                        self.loose_place(name).is_some()
+                    }
+                },
+            )
     }
 
     /// Moves what is at `root` into its folder `inside`, but documents, top files, and what has a place of its own.
     fn gather(&self, root: &Path, inside: &str) -> Result<()> {
         for (name, dir) in names(root)? {
             let stays = if dir {
-                is_leftover(&format!("{name}\\"))
-                    || self.top_folders.iter().any(|(top, _)| top.eq_ignore_ascii_case(&name))
-                    || !has_content(&root.join(&name))
+                is_leftover(&format!("{name}\\")) || self.is_top_folder(&name) || !has_content(&root.join(&name))
             } else {
                 is_leftover(&name)
                     || is_document(&name)
@@ -805,6 +826,14 @@ impl Described {
     fn lay_out(&self, root: &Path) -> Result<()> {
         if let Some(inside) = self.inside.as_ref().filter(|_| self.starts_inside(root)) {
             self.gather(root, inside)?;
+        }
+        // (beside the mod's other files: at the top, or in the folder those start in)
+        if let Some(name) = &self.game_folder {
+            for dir in [Some(root.join(name)), self.inside.as_ref().map(|inside| root.join(inside).join(name))] {
+                if let Some(dir) = dir.filter(|dir| dir.is_dir()) {
+                    merge_into(&dir, root)?;
+                }
+            }
         }
         for entry in std::fs::read_dir(root).map_err(io("read", root))? {
             let entry = entry.map_err(io("read", root))?;
@@ -960,7 +989,7 @@ impl GamePlugin for Described {
     }
 
     fn knows(&self, name: &str) -> bool {
-        self.loose_place(name).is_some()
+        self.loose_place(name).is_some() || self.is_top_file(name)
     }
 
     fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {
@@ -975,6 +1004,13 @@ impl GamePlugin for Described {
         }
         if !path.contains('\\') && self.exe_folder().is_empty() && is_reshade_preset(file) {
             return Use::Used;
+        }
+        let is_named = |part: Option<&str>, name: &Option<String>| {
+            part.zip(name.as_deref()).is_some_and(|(part, name)| part.eq_ignore_ascii_case(name))
+        };
+        let mut parts = path.split('\\');
+        if is_named(parts.next(), &self.inside) && is_named(parts.next(), &self.game_folder) && parts.next().is_some() {
+            return Use::Elsewhere;
         }
         // (the game looks for its plugins in their folder, not in one there: an author's other version of it)
         if self.plugin_files.as_ref().is_some_and(|p| {
@@ -1270,6 +1306,30 @@ top-folders = { Meshes = 'Data\meshes' }",
         let preset = root.join("My Look 1.4.ini");
         assert_eq!(game.uses("My Look 1.4.ini", &preset, None), Use::Used);
         assert_ne!(game.uses("other.ini", &root.join("other.ini"), None), Use::Used);
+    }
+
+    #[test]
+    fn a_folder_that_stands_for_the_games_goes_to_the_top() {
+        let text = TEXT
+            .replace("[mods]", "[mods]\ninside = 'Data'\ngame-folder = 'Root'\ntop-files = ['*.dll']")
+            .replace(r#""archive", "bin""#, r#""Data", "enb""#)
+            .replace(r#"{ "*.Archive" = 'archive\mod' }"#, r"{ '*.esp' = 'Data', '*.pex' = 'Data\scripts' }")
+            + "\n[mods.top-folders]\nScripts = 'Data\\scripts'\nMeshes = 'Data\\meshes'";
+        let game = Described::read(&text).unwrap();
+        let laid = |files: &[&str]| laid_out(&game, files).0;
+        let skse = [r"data\scripts\a.pex", "loader.exe", "skse.dll"];
+        for files in [
+            [r"Root\loader.exe", r"Root\skse.dll", r"Scripts\a.pex"],
+            [r"Data\Root\loader.exe", r"Data\Root\skse.dll", r"Data\Scripts\a.pex"],
+            [r"root\loader.exe", r"root\skse.dll", r"root\Data\Scripts\a.pex"],
+        ] {
+            assert_eq!(laid(&files), skse);
+        }
+        assert_eq!(laid(&[r"Root\enb\a.fx", r"Pictures\b.dds"]), [r"data\pictures\b.dds", r"enb\a.fx"]);
+        assert_eq!(laid(&[r"Root\meshes\a.nif"]), [r"data\meshes\a.nif"], "an author's own word for all of it");
+        let uses = |path: &str| game.uses(path, Path::new(path), None);
+        assert_eq!((uses(r"Data\Root\a.dll"), uses(r"Root\a.dll")), (Use::Elsewhere, Use::Elsewhere));
+        assert_eq!(uses(r"Data\Root"), Use::Used, "a file of that name");
     }
 
     /// The files of a mod, laid out for `game`, with what it says of its parts.

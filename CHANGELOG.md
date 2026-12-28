@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Skyrim: mods that need SKSE say so when it isn't among your mods, before the game starts (#116)
+- Skyrim: a launch tells you when more plugins are on than the game takes (#116). Before, only the Plugins view did
+
+### Fixed
+
+- Skyrim mods packed for Mod Organizer 2's Root Builder: what is in their `Root` folder goes beside the game's exe (#116), also when the mod has other files next to it. Mods you already have are offered to be put right
+
 ## [0.63.0] - 2026-12-28
 
 ### Added

@@ -620,6 +620,36 @@ mod tests {
     }
 
     #[test]
+    fn root_builders_folder_comes_in_beside_the_exe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n"),
+                ("mods/SKSE/Root/skse64_loader.exe", "x"),
+                ("mods/SKSE/Root/skse64_1_6_1170.dll", "x"),
+                ("mods/SKSE/Scripts/a.pex", "x"),
+                ("mods/Fixes/Root/d3dx9_42.dll", "x"),
+                ("mods/Fixes/SKSE/Plugins/EngineFixes.dll", "x"),
+                ("profiles/Main/modlist.txt", "+Fixes\n+SKSE\n"),
+            ],
+        );
+        let own = tmp.path().join("Plugins.txt");
+        let done = import_skyrim(&mo2::read(&dir).unwrap(), &game, &["Main"], &own);
+        assert_eq!((done.mods.len(), done.failed.len(), done.to_fix.len()), (2, 0, 0));
+        for file in [
+            "SKSE/skse64_loader.exe",
+            "SKSE/skse64_1_6_1170.dll",
+            "SKSE/Data/Scripts/a.pex",
+            "Fixes/d3dx9_42.dll",
+            "Fixes/Data/SKSE/Plugins/EngineFixes.dll",
+        ] {
+            assert!(game.mods_dir().join(file).is_file(), "{file}");
+        }
+    }
+
+    #[test]
     fn vortex_has_the_order_in_use_in_the_games_own_list() {
         let tmp = tempfile::tempdir().unwrap();
         let (base, own) = (tmp.path().join("Vortex"), tmp.path().join("Plugins.txt"));

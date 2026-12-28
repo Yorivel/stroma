@@ -44,10 +44,9 @@ const READS_NEW_LIBRARY: u32 = 2;
 pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str) -> Vec<Unfit> {
     let Some(now) = parse(version, '.') else { return Vec::new() };
     // (its plugins are judged beside a wrong SKSE too: the right one won't load them either)
-    let extender = match extender(game, now, files) {
-        Ok(()) => None,
-        Err(None) => return Vec::new(),
-        wrong => wrong.err().flatten(),
+    let (is_there, extender) = match extender(game, now, files) {
+        Ok(()) => (true, None),
+        Err(wrong) => (wrong.is_some(), wrong),
     };
     let in_plugins = |path: &str| {
         let (folder, name) = path.rsplit_once('\\')?;
@@ -55,6 +54,7 @@ pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str
     };
     let mut unfit = Vec::new();
     let mut need_library = Vec::new();
+    let mut need_extender = Vec::new();
     // (Address Library's files among the mods: the version each is for)
     let mut libraries: BTreeMap<Version, &ModCopy> = BTreeMap::new();
     for file in files {
@@ -63,33 +63,47 @@ pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str
             libraries.insert(of, copy);
         } else if name.rsplit('.').next() == Some("dll") {
             let shown = file.path.rsplit('\\').next().unwrap_or(file.path);
-            match Plugin::read(&copy.source).map(|plugin| plugin.fits(now)) {
-                Some(Fit::Not(why)) => {
+            let Some(plugin) = Plugin::read(&copy.source) else { continue };
+            need_extender.push(shown);
+            match plugin.fits(now) {
+                Fit::Not(why) => {
                     unfit.push(Unfit { order: Some(copy.order), file: shown.to_owned(), why, needed: String::new() });
                 }
-                Some(Fit::ByLibrary) => need_library.push(shown),
-                Some(Fit::Yes) | None => {}
+                Fit::ByLibrary => need_library.push(shown),
+                Fit::Yes => {}
             }
         }
     }
     let library = library_file(now);
     if !libraries.contains_key(&now) && !game.join(plugins).join(&library).is_file() {
         // (an older plugin doesn't say that it needs it; that the mod is there does)
-        let needed = match &need_library[..] {
-            [] => String::new(),
-            [one] => format!(", and {one} needs it"),
-            some => format!(", and {} plugins need it: {}", some.len(), list(some)),
-        };
+        let needed = needed_by(&need_library);
         let shown = shown(now);
         if let Some((_, copy)) = libraries.last_key_value() {
             let why = format!("has no file for {shown} ({library})");
             unfit.insert(0, Unfit { order: Some(copy.order), file: "Address Library".into(), why, needed });
         } else if !need_library.is_empty() {
-            let why = "isn't among the mods".to_owned();
-            unfit.insert(0, Unfit { order: None, file: "Address Library".into(), why, needed });
+            unfit.insert(0, missing("Address Library", needed));
         }
     }
+    if !is_there && !need_extender.is_empty() {
+        unfit.insert(0, missing("SKSE", needed_by(&need_extender)));
+    }
     extender.into_iter().chain(unfit).collect()
+}
+
+/// What none of the mods brings, and which of them need it.
+fn missing(what: &str, needed: String) -> Unfit {
+    Unfit { order: None, file: what.to_owned(), why: "isn't among the mods".to_owned(), needed }
+}
+
+/// The plugins that need something, in words that go on from what is wrong with it.
+fn needed_by(plugins: &[&str]) -> String {
+    match plugins {
+        [] => String::new(),
+        [one] => format!(", and {one} needs it"),
+        some => format!(", and {} plugins need it: {}", some.len(), list(some)),
+    }
 }
 
 /// Whether SKSE itself is there for version `now`: `Err` with what is there instead, or with nothing when there is none.
@@ -499,8 +513,12 @@ mod tests {
         let of_se = (4, r"Data\SKSE\Plugins\version-1-5-97-0.bin", &empty);
         let deeper = (5, r"Data\SKSE\Plugins\More\B.dll", &old);
 
-        assert_eq!(judge(&[a, b]), [], "without SKSE none of it is looked at");
-        assert_eq!(judge(&[(0, "skse64_steam_loader.dll", &empty), a, b]), []);
+        let without = |needed: &str| (None, format!("SKSE isn't among the mods, and {needed}"));
+        let steam_loader = (0, "skse64_steam_loader.dll", &empty);
+        assert_eq!(judge(&[steam_loader, a, library]), [without("A.dll needs it")]);
+        let both = without("2 plugins need it: A.dll and B.dll");
+        assert_eq!(judge(&[a, b, library]), [both, (Some(2), "B.dll is made for 1.6.1170".to_owned())]);
+        assert_eq!(judge(&[library, (1, r"Data\SKSE\Plugins\other.dll", &empty)]), [], "nothing there needs it");
         let no_match = (0, "skse64_1_6_1170.dll", &empty);
         let of_no_match = (Some(0), "skse64_1_6_1170.dll is SKSE for 1.6.1170, so none of its plugins load".to_owned());
         let b_told = (Some(2), "B.dll is made for 1.6.1170".to_owned());

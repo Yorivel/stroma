@@ -19,6 +19,8 @@ folders = ["Data", "enbseries", "reshade-shaders"]
 # Most archives start in Data, and all in them belongs there. At the top beside the exe: DLLs that take the place of the
 # game's (ENB's d3d11.dll, SSE Engine Fixes' d3dx9_42.dll), and ENB's and ReShade's settings.
 inside = 'Data'
+# (Root Builder's folder, from mods made for Mod Organizer 2: it stands for the game's own)
+game-folder = 'Root'
 top-files = ["*.dll", "*enblocal.ini", "*enbseries.ini", "*enbgrasscollisions.ini", "*enbraindrops.dds", "*reshade.ini", "*reshadepreset.ini"]
 
 # The files packed in the mods' archives: one loads with the plugin it is named after.

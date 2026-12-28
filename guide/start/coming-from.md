@@ -32,13 +32,14 @@ When you add a game that one of them has mods for, Stroma offers this by itself.
 
 ## What Is Called What
 
-| Mod Organizer 2     | Stroma                                                                  |
-| ------------------- | ----------------------------------------------------------------------- |
-| Left pane           | [The mod list](../mods/mod-list.md). The lower mod wins, as you know it |
-| Right pane, Plugins | The **Plugins** view, for games that have plugins                       |
-| Right pane, Data    | The **Explorer** view: the game's folder as the game sees it            |
-| Overwrite           | **Game Output**, a row in the mod list                                  |
-| Executables         | The **Tools** view                                                      |
+| Mod Organizer 2     | Stroma                                                                         |
+| ------------------- | ------------------------------------------------------------------------------ |
+| Left pane           | [The mod list](../mods/mod-list.md). The lower mod wins, as you know it        |
+| Right pane, Plugins | The **Plugins** view, for games that have plugins                              |
+| Right pane, Data    | The **Explorer** view: the game's folder as the game sees it                   |
+| Overwrite           | **Game Output**, a row in the mod list                                         |
+| Executables         | The **Tools** view                                                             |
+| Root Builder        | Nothing to set up. What is in a mod's `Root` folder goes beside the game's exe |
 
 | Vortex                  | Stroma                                                        |
 | ----------------------- | ------------------------------------------------------------- |

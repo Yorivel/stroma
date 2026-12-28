@@ -172,6 +172,16 @@ mod tests {
     }
 
     #[test]
+    fn a_skyrim_mod_with_root_builders_folder_goes_beside_the_exe() {
+        let judge = Judge { plugin: Some(crate::plugins::for_steam(489_830).unwrap()), game: None };
+        let (_tmp, setup) = library(&["Data\\a.esp", "Data\\Root\\d3dx9_42.dll", "Data\\Root\\enb\\b.fx"], INFO);
+        assert_eq!(setup.misplaced(judge).unwrap(), ["Mod"]);
+        assert!(setup.put_right("Mod", judge).unwrap());
+        assert_eq!(there(&setup), ["Data\\a.esp", "d3dx9_42.dll", "enb\\b.fx"]);
+        assert_eq!(setup.misplaced(judge).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_mod_in_place_or_in_the_users_hands_stays_as_it_is() {
         let sorted = format!("{INFO}[layout]\nroot = 'x'\n");
         let edited = format!("{INFO}[[moved]]\nfrom = 'a.qst'\nto = 'b.qst'\n");
