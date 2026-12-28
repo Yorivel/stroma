@@ -18,7 +18,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
 
-use super::{Line, Manager, OtherMod, OtherProfile, Setup, SetupRef};
+use super::{Line, Manager, OtherMod, OtherProfile, OtherPrograms, Setup, SetupRef};
 use crate::error::{io, Error, Result};
 use crate::library::install::mod_name;
 use crate::library::mod_info::ModInfo;
@@ -168,6 +168,7 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
         game_folder: text(state, &["settings", "gameMode", "discovered", game, "path"]).map(PathBuf::from),
         mods,
         profiles,
+        programs: OtherPrograms::default(),
         main,
     })
 }

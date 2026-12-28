@@ -29,7 +29,7 @@ impl Ini {
     }
 
     /// The values of `section`, in order.
-    fn section<'a>(&'a self, section: &'a str) -> impl DoubleEndedIterator<Item = (&'a str, &'a str)> {
+    pub fn section<'a>(&'a self, section: &'a str) -> impl DoubleEndedIterator<Item = (&'a str, &'a str)> {
         let of = move |(s, _, _): &&(String, String, String)| s.eq_ignore_ascii_case(section);
         self.0.iter().filter(of).map(|(_, key, value)| (key.as_str(), value.as_str()))
     }

@@ -37,6 +37,8 @@ const done = {
   failed: [],
   unsorted: [],
   off: [],
+  tools: [],
+  toolsLeft: [],
   profiles: ['Default'],
   main: 'Default',
   stopped: false,
@@ -47,6 +49,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
   const quick: QuickRequest[] = [];
   const told: [string, string, string, NoticeAction[]][] = [];
   const added: number[] = [];
+  const tools: string[] = [];
   const host = {
     call: async (command: string) => answers[command] ?? null,
     notify: (severity: string, message: string, more = '', action: NoticeAction | NoticeAction[] = []) =>
@@ -55,11 +58,12 @@ function start(games: Game[], answers: Record<string, unknown>) {
     ask: (request: QuickRequest) => void quick.push(request),
     games,
     operations: { run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
+    tools: { added: (_game: string, names: string[]) => void tools.push(...names) },
     addGame: async (appId: number, _name: string, then: (g: Game) => void) => (added.push(appId), then(game)),
     refresh: async () => {},
     openProfile: () => {},
   } as unknown as OtherManagersHost;
-  return { others: new OtherManagers(host), quick, told, added };
+  return { others: new OtherManagers(host), quick, told, added, tools };
 }
 const settle = () => new Promise((r) => setTimeout(r));
 
@@ -124,6 +128,18 @@ describe('Import from Another Mod Manager', () => {
     expect(told.map((t) => t[0])).toEqual(['warning', 'error', 'warning', 'warning']);
     expect(told[1][1]).toContain("'B', and 1 other mod");
     expect(told[3][1]).toContain('twice');
+  });
+
+  it('says which programs are tools now, and which could not come along', async () => {
+    const { others, quick, told, tools } = start([game], { other_setups: [setup(7)], plan_import: plan });
+    core.done = { ...done, tools: ['Edit'], toolsLeft: ['Lost'] };
+    await others.start();
+    quick[0].onpick?.(quick[0].items![0]);
+    await settle();
+    quick[1].onaccept?.(quick[1].items!);
+    await settle();
+    expect(tools).toEqual(['Edit']);
+    expect(told[1][1]).toBe("'Lost' didn't come along to the Tools view.");
   });
 
   it("names the mods that the game's own list had off", async () => {

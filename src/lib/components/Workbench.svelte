@@ -3181,6 +3181,9 @@
     get games() {
       return games;
     },
+    get tools(): Tools {
+      return tools;
+    },
     get operations() {
       return operations;
     },

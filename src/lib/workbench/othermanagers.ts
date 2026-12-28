@@ -9,6 +9,7 @@ import { bytes, plural } from '#lib/format.ts';
 import type { Game, NoticeAction, PickItem } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { bytesTold, type Operations } from './operations.svelte';
+import type { Tools } from './tools.svelte';
 
 /** Which setup it is; the core's own, passed back as it came. */
 type SetupRef = { manager: 'mo2' | 'vortex'; dir: string; game: string };
@@ -45,6 +46,9 @@ export interface ImportDone {
   unsorted: string[];
   /** Mods that were on there, though the game's own list had them off. */
   off: string[];
+  /** The programs there that are among the game's tools now, and those that couldn't be. */
+  tools: string[];
+  toolsLeft: string[];
   main: string | null;
   stopped: boolean;
   deployed: boolean;
@@ -54,6 +58,7 @@ export interface OtherManagersHost extends Workbench {
   /** The games Stroma has. */
   readonly games: Game[];
   readonly operations: Operations;
+  readonly tools: Tools;
   /** Adds the game (asking where its mods live), then goes on with it. */
   addGame(appId: number, name: string, then: (game: Game) => void): Promise<void>;
   /** The games, and the open one's profiles and mods, read again. */
@@ -215,6 +220,13 @@ export class OtherManagers {
         { label: 'Import Again', run: again },
       );
     }
+    if (done.tools.length) host.tools.added(game.id, done.tools);
+    if (done.toolsLeft.length)
+      host.notify(
+        'info',
+        `${done.toolsLeft.map((t) => `'${t}'`).join(', ')} didn't come along to the Tools view.`,
+        `${done.toolsLeft.length === 1 ? 'Its' : 'Their'} program or arguments are in a folder of ${setup.manager} that Stroma doesn't have. Add ${done.toolsLeft.length === 1 ? 'it' : 'them'} there with a folder of your own.`,
+      );
     if (done.unsorted.length)
       host.notify(
         'warning',

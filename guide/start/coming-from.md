@@ -20,6 +20,7 @@ When you add a game that one of them has mods for, Stroma offers this by itself.
 | Your profiles: their order, separators, and what is on              |                                   |
 | The order of plugins, and which are on                              |                                   |
 | Mod Organizer 2's Overwrite folder, as a mod                        |                                   |
+| Mod Organizer 2's executables, as tools                             |                                   |
 | Settings and saves that a profile of Mod Organizer 2 has of its own |                                   |
 
 {% hint style="info" %}

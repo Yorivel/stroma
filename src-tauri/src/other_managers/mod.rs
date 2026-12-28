@@ -10,6 +10,7 @@
 
 pub mod mo2;
 mod order;
+mod programs;
 pub mod vortex;
 
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,7 @@ use std::sync::MutexGuard;
 
 use serde::{Deserialize, Serialize};
 
+use self::programs::{OtherProgram, OtherPrograms};
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, FolderName};
 use crate::library::check::Judge;
@@ -110,6 +112,8 @@ pub struct Setup {
     pub mods: Vec<OtherMod>,
     /// The profiles.
     pub profiles: Vec<OtherProfile>,
+    /// The programs it runs.
+    pub programs: OtherPrograms,
     /// The profile in use.
     pub main: Option<String>,
 }
@@ -161,7 +165,11 @@ pub struct Imported {
     pub unsorted: Vec<String>,
     /// The mods that were on there, but off in the game's own list: off in a profile made.
     pub off: Vec<String>,
-    /// The one of them that was in use there.
+    /// The programs that are among the game's tools now.
+    pub tools: Vec<String>,
+    /// Those that aren't: they name a folder of the other manager's.
+    pub tools_left: Vec<String>,
+    /// The one of the profiles that was in use there.
     pub main: Option<String>,
     /// The user stopped it: the mods copied so far stay, the profiles weren't made.
     pub stopped: bool,
@@ -286,6 +294,15 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
             done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
         }
         done.profiles.push(made);
+    }
+    if let Some(folder) = into.judge.game.or(setup.game_folder.as_deref()).filter(|_| !setup.programs.list.is_empty()) {
+        match programs::bring(&setup.programs, into, folder, &names) {
+            Ok((added, left)) => (done.tools, done.tools_left) = (added, left),
+            Err(e) => {
+                log::warn!("import: the programs: {e}");
+                done.failed.push(("Tools".into(), e.to_string()));
+            }
+        }
     }
     done.off.sort();
     done.off.dedup();
@@ -783,6 +800,59 @@ mod tests {
     }
 
     #[test]
+    fn the_programs_come_along_as_tools() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        let folder = tmp.path().join("Skyrim");
+        let at = |path: &str| tmp.path().join(path).display().to_string().replace('\\', "/");
+        let programs = [
+            ("Skyrim", at("Skyrim/SkyrimSE.exe"), String::new()),
+            ("SKSE", at("Skyrim/skse64_loader.exe"), String::new()),
+            ("Edit", at("Tools/SSEEdit.exe"), format!(r#"-sse -D:\"{}\""#, at("Skyrim/Data"))),
+            ("BodySlide x64", at("MO2/mods/Body/CalienteTools/BodySlide/BodySlide x64.exe"), String::new()),
+            ("Grass", at("Tools/Grass.exe"), format!(r#"-o:\"{}\""#, at("MO2/mods/My Output/Grass"))),
+            ("Lost", at("Tools/Lost.exe"), format!("-o {}", at("MO2/overwrite"))),
+            ("Gone", at("Tools/Gone.exe"), String::new()),
+        ];
+        let list: Vec<String> = (programs.iter().zip(1..))
+            .map(|((title, exe, given), n)| {
+                format!("{n}\\title={title}\n{n}\\binary={exe}\n{n}\\arguments={given}\n{n}\\hide=false\n")
+            })
+            .collect();
+        let ini = format!(
+            "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n[customExecutables]\nsize=7\n{}",
+            list.concat()
+        );
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", ini.as_str()),
+                ("mods/Body/CalienteTools/BodySlide/BodySlide x64.exe", "x"),
+                ("mods/Body/meshes/a.nif", "x"),
+                ("mods/My Output/meshes/b.nif", "x"),
+                ("profiles/Main/modlist.txt", "+Body\n+My Output\n"),
+                ("profiles/Main/settings.ini", "[custom_overwrites]\nBodySlide%20x64=My Output\n"),
+            ],
+        );
+        files(&folder, &[("SkyrimSE.exe", "x"), ("skse64_loader.exe", "x")]);
+        files(&tmp.path().join("Tools"), &[("SSEEdit.exe", "x"), ("Grass.exe", "x"), ("Lost.exe", "x")]);
+        let mut setup = mo2::read(&dir).unwrap();
+        setup.game_folder = Some(folder);
+        let own = tmp.path().join("Plugins.txt");
+        let done = import_skyrim(&setup, &game, &["Main"], &own);
+        assert_eq!((done.failed.len(), done.tools_left), (0, vec!["Lost".to_owned()]));
+        assert_eq!(done.tools, ["Edit", "BodySlide x64", "Grass"]);
+        let tools = crate::library::tools::tools(&game).unwrap();
+        assert_eq!(tools[0].arguments.replace('/', "\\"), r#"-sse -D:"%GAME%\Data""#);
+        assert_eq!(tools[1].exe, r"Mods\Body\Data\CalienteTools\BodySlide\BodySlide x64.exe");
+        assert_eq!(tools[1].output, "My Output");
+        let output = game.mods_dir().join(r"My Output\Data\Grass").display().to_string();
+        assert_eq!(tools[2].arguments.replace('/', "\\"), format!(r#"-o:"{output}""#));
+        // (again: nothing twice)
+        assert_eq!(import_skyrim(&setup, &game, &["Main"], &own).tools, Vec::<String>::new());
+    }
+
+    #[test]
     fn a_cancelled_copy_of_saves_leaves_nothing() {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let tmp = tempfile::tempdir().unwrap();
@@ -861,6 +931,7 @@ mod tests {
             game_folder: None,
             mods: vec![of("A"), of("B")],
             profiles: vec![profile("one"), profile("two")],
+            programs: OtherPrograms::default(),
             main: Some("one".into()),
         };
         std::fs::write(&own, "b.esp\n*a.esp\n").unwrap();
@@ -884,6 +955,8 @@ mod tests {
         let named = std::env::var("STROMA_VORTEX").ok().map(|dir| vortex::read_all(Path::new(&dir)).unwrap());
         for setup in named.unwrap_or_else(find) {
             println!("{} {:?}: {} mods, main {:?}", setup.at.manager.name(), setup.at, setup.mods.len(), setup.main);
+            let archives = setup.mods.iter().filter(|m| m.info.source.is_some()).count();
+            println!("  {archives} archives known; programs: {:#?}", setup.programs.list);
             for profile in setup.profiles {
                 println!(
                     "  {}: {} lines, {:?}",

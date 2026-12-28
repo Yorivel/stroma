@@ -10,11 +10,13 @@
 //! - `profiles\<name>\settings.ini`: `LocalSettings=true` where the profile has its own of the game's settings files,
 //!   beside it, `LocalSaves=true` where it has its own saves, in `saves\`.
 //! - `mods\<name>\`: the files, with a `meta.ini` ([`crate::library::meta_ini`]).
+//! - `[customExecutables]` in `ModOrganizer.ini`: its programs; `[custom_overwrites]` in a profile's `settings.ini`: the mod
+//!   that what one of them writes goes into, by its name as in an address (`Script%20Merger`).
 //! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
 
 use std::path::{Path, PathBuf};
 
-use super::{Line, Manager, OtherMod, OtherProfile, Setup, SetupRef};
+use super::{Line, Manager, OtherMod, OtherProfile, OtherProgram, OtherPrograms, Setup, SetupRef};
 use crate::error::{Error, Result};
 use crate::files;
 use crate::library::meta_ini::{self, Ini};
@@ -66,6 +68,9 @@ pub fn read(dir: &Path) -> Result<Setup> {
     let (overwrite, downloads) =
         (folder("overwrite_directory", "overwrite"), folder("download_directory", "downloads"));
     let folders = files::subfolders(&mods_dir)?;
+    let own_dirs = vec![overwrite.clone(), profiles_dir.clone()];
+    let main = ini.get("General", "selected_profile");
+    let mut outputs = Vec::new();
     let mut mods: Vec<OtherMod> = Vec::new();
     let mut profiles = Vec::new();
     for name in files::subfolders(&profiles_dir)? {
@@ -91,6 +96,9 @@ pub fn read(dir: &Path) -> Result<Setup> {
         let dir = profiles_dir.join(&name);
         let own = std::fs::read(dir.join("settings.ini")).unwrap_or_default();
         let own = Ini::parse(&String::from_utf8_lossy(&own));
+        if main.as_deref().is_none_or(|main| files::same_name(main, &name)) {
+            outputs = own.section("custom_overwrites").map(|(program, id)| (decoded(program), id.to_owned())).collect();
+        }
         let has_own = |key: &str| own.get("General", key).is_some_and(|on| on.eq_ignore_ascii_case("true"));
         let (own_settings, own_saves) = (has_own("LocalSettings"), has_own("LocalSaves"));
         let plugin_list = Some(dir.join("plugins.txt"));
@@ -110,7 +118,8 @@ pub fn read(dir: &Path) -> Result<Setup> {
         game_folder: ini.get("General", "gamePath").map(PathBuf::from),
         mods,
         profiles,
-        main: ini.get("General", "selected_profile"),
+        programs: OtherPrograms { list: programs(&ini, &outputs), mods_dir, own_dirs },
+        main,
     })
 }
 
@@ -124,6 +133,40 @@ pub fn without_its_saves(text: &[u8]) -> Option<Vec<u8>> {
     };
     let lines = || text.split_inclusive(|b| *b == b'\n');
     lines().any(|line| theirs(&line)).then(|| lines().filter(|line| !theirs(line)).flatten().copied().collect())
+}
+
+/// The programs `ini` lists, but those hidden there; `outputs`: the mod that one writes into, by its name.
+fn programs(ini: &Ini, outputs: &[(String, String)]) -> Vec<OtherProgram> {
+    let count = ini.get("customExecutables", "size").and_then(|n| n.parse::<usize>().ok()).unwrap_or_default();
+    let listed = (1..=count).filter_map(|n| {
+        let get = |key: &str| ini.get("customExecutables", &format!(r"{n}\{key}"));
+        let name = get("title")?;
+        (get("hide").as_deref() != Some("true")).then_some(())?;
+        Some(OtherProgram {
+            exe: PathBuf::from(get("binary")?),
+            arguments: get("arguments").unwrap_or_default(),
+            start_in: get("workingDirectory").map(PathBuf::from),
+            output: outputs.iter().find(|(program, _)| *program == name).map(|(_, id)| id.clone()),
+            name,
+        })
+    });
+    listed.collect()
+}
+
+/// A key as Qt writes one: `%20` for a space.
+fn decoded(key: &str) -> String {
+    let (mut out, mut rest) = (Vec::new(), key.as_bytes());
+    while let Some((&first, more)) = rest.split_first() {
+        let code = more.get(..2).filter(|_| first == b'%').and_then(|hex| std::str::from_utf8(hex).ok());
+        if let Some(byte) = code.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            out.push(byte);
+            rest = &more[2..];
+        } else {
+            out.push(first);
+            rest = more;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A profile's lines in Stroma's order (the last wins): whether each is on, and its name.
