@@ -7,10 +7,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 - **0.61.0 is released and installed** (`main`, tag v0.61.0). TESTED before: the published 0.60.0 updated to it on test data with nothing lost; Crimson Desert 75 s, hidden, with 927 files and 20 plugins. Afterwards the installed Stroma
   updated itself, and every game and profile shows what it did before (`tools/live/follow.py`). Nothing is left to put back.
-- **The Witcher 3 (#113) is in `main`, not released:** a real list of 141 mods from Mod Organizer 2 imports on test data (`testing/data/w3data`), and the game reaches its main menu with it, hidden. A copied save
-  loads, also with Stroma's own merges alone. Not tried yet: many other mods. After that: review, release, then the user's list into the real library.
-- **Next:** those, then Hogwarts Legacy (#114), and live tests of
-  Skyrim, Cyberpunk and The Witcher in between.
+- **The Witcher 3 (#113) is built and reviewed, on its way to 0.62.0.** A real list of 141 mods from Mod Organizer 2 imports on test data (`testing/data/w3data`), and a copied save loads with it, hidden. After the release: the user's
+  list into the real library through the installed Stroma's import.
+- **Next:** that, then Hogwarts Legacy (#114), and live tests of Skyrim, Cyberpunk and The Witcher in between.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
@@ -36,6 +35,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - What a launch tells is split: what couldn't be used (each time), and what is only good to know (once, `Told.toml`).
 - Conflicts in the window with the 141 mods: 0.24 s, 0.7 s where all is merged anew; a model's buffers no longer show beside it.
 - The game was updated after Script Merger's result was made: without carrying the scripts over, the list doesn't compile.
+
+- Tables (`.xml`, `.csv`) in bundles are merged line by line into a bundle of Stroma's own. TESTED in the running game with three mods made for it: the values of two mods in one table both count, and of a line both change the lower
+  mod's does. Learned: a bundle counts only with a `metadata.store` beside it; of texts with one number the first folder's is used.
+- TESTED with 191 scripts of mods from Nexus Mods in 2140 pairs: 678 without a contradiction, none broken. Old mods, carried to the installed version and compiled by the game itself: most of 21 without an error. Not Stroma's to mend: W3EE (a
+  name that is a keyword now), one that needs the Script Extender, one into which its author merged others.
+- `/code-review`: 14 findings, all fixed, most with a test. What mattered most: changes outside functions were lost where functions were put together whole; a bundle another program held open counted as empty; a mod's lines were put back into
+  a settings file that the user had taken them out of; the user's own entries in `mods.settings` were dropped.
+- FOUND before the release: the guide said mods play at a start from Steam, but the game had no folder DLL. It has one now (`powrprof.dll`).
+- The picture of the supported games is made by `tools/media/supported_games.py`.
 
 ## 2026-12-27, the review before the release
 

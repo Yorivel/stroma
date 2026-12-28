@@ -97,10 +97,11 @@ reads. What it makes is kept in `Generated\REDmod\` by what it was made from, an
 the user's rules (`order.rs`) and is given to the game for the run as its `mods.settings` (`Making::outside`: a file in the user's
 folders that the game gets otherwise; the user's own stays as it is). Scripts that several mods change are merged against the
 game's own (`merge.rs`, `scripts.rs`) into a folder that comes first, the mods' keys go into the game's own lists of them
-(`menus.rs`), and bundles are compared by their tables (`bundles.rs`). A script made for an earlier version of the game is carried
-to the installed one first (`versions.rs`: line hashes of the versions Stroma saw, in `Generated\Known Scripts\`, and of one it comes
-with). A merged function that doesn't hold together, one that lost a variable for example, is taken whole from one mod (`functions.rs`). `scripts::unfit`
-finds annotations for classes that are nowhere (`Own::unfit`). Lines that mods want in the game's settings (`settings.rs`, `Making::settings`) are put there by the core at a launch
+(`menus.rs`), and bundles are compared by their tables (`bundles.rs`), as are the texture caches and the English texts beside them (`caches.rs`). XML and CSV files that several mods bring in their bundles are merged line by line against the game's own into a bundle of Stroma's, with the `metadata.store` that the game needs beside it (`tables.rs`); a result that is no sound XML isn't used. A script made for an earlier version of the game is carried
+to the installed one first (`versions.rs`: line hashes of the versions Stroma saw, in `Generated\Known Scripts\`, and of the three it
+comes with, `versions/earlier.bin`: 1.32, 4.04 and 5.01, made by the ignored test `write_versions`). What a mod or an update adds to a
+script goes in also where its lines lost, as other scripts call it, and lists of names are merged name by name (`whole.rs`). A merged function that doesn't hold together, one that lost a variable for example, is taken whole from one mod (`functions.rs`). `scripts::unfit`
+finds annotations for classes that are nowhere (`Own::unfit`); after a run, `ModOrder::off` reads which mods the game switched off itself. Lines that mods want in the game's settings (`settings.rs`, `Making::settings`) are put there by the core at a launch
 (`mod_settings.rs`): each once, only where the file has nothing for it, with a copy of the file kept.
 
 A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.

@@ -18,13 +18,22 @@ Then only one of them can have its way there: the mod **lower** in your list. Ev
 [Conflicts](../../mods/conflicts.md)
 {% endcontent-ref %}
 
-## After a Game Update
+## Mods for an Earlier Version
 
-A mod's copy of a script was made for the game as it was then. Stroma knows what the last update changed and adds it to the copy, so most script mods keep working. It tells you at the launch where a mod and the update changed the same lines: look for a new version of that mod.
+A mod's copy of a script was made for the game as it was then. Stroma knows the scripts of the classic game (1.32), of 4.04, of the first Remaster, and of every version you play with it. It finds the one a copy was made from and adds what has changed since. So many old script mods work without an update of their own.
+
+- Where a mod and the game's updates changed the same lines, the mod's are used, and Stroma tells you at the launch. Look for a new version of that mod
+- Some old mods use things the game no longer has. Then the game can't use their scripts, whatever Stroma does
+
+{% hint style="info" %}
+A mod's page often has files for several versions. Take the one for yours, if there is one.
+{% endhint %}
 
 ## The Order of Packed Files
 
 Models, textures and most other things are packed in a mod's folder, and there the game goes by the folders' order. Stroma tells it yours: the lower mod wins, as everywhere. Your own `mods.settings` stays as it is and counts again when you play without Stroma.
+
+The game's tables are an exception: the packed `.xml` and `.csv` files with its items, effects or weather. Stroma merges them as it does scripts, so several mods can change the same one. The **Conflicts** view shows the lines that two mods change differently.
 
 ## You Used Script Merger Before
 

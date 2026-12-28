@@ -20,6 +20,8 @@ Click a mod in the list. The others light up:
 
 For the files themselves, open the **Conflicts** view, or right-click the mod and choose **Show Conflicts**.
 
+For Crimson Desert and The Witcher 3, Stroma joins what several mods change in one file. The Conflicts view then shows only the places where they contradict each other.
+
 ## Change Who Wins
 
 Move the mod you prefer **below** the other one. In the Conflicts view, right-click a file it loses and choose **Move Below**, and Stroma does it for you.
