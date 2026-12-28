@@ -796,6 +796,7 @@ pub(crate) mod tests {
             list: r"%LOCALAPPDATA%\A Game\Plugins.txt",
             form: None,
             newer_header: None,
+            masterlist: None,
         }
     }
 

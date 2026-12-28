@@ -69,6 +69,7 @@
 //! always-listed = 'Game.ccc'
 //! list = '%LOCALAPPDATA%\Game\Plugins.txt'
 //! form = 44                               # a lower one is of the game before it
+//! masterlist = "https://..."               # what LOOT's team knows of them ([`PluginFiles::masterlist`])
 //! newer-header = { version = 1.71, since = "1.6.1130", with = 'Data\Reads it.dll' } # ([`NewerHeader`])
 //! ```
 //!
@@ -184,6 +185,7 @@ struct PluginFilesTable {
     list: String,
     form: Option<u16>,
     newer_header: Option<NewerHeaderTable>,
+    masterlist: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -457,14 +459,14 @@ fn save_form(table: &ProfileFoldersTable) -> std::result::Result<Option<SaveForm
 }
 
 fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
-    let PluginFilesTable { folder, files, always, always_listed, list, form, newer_header } = table;
+    let PluginFilesTable { folder, files, always, always_listed, list, form, newer_header, masterlist } = table;
     let with = newer_header.as_ref().map(|newer| &newer.with);
     [&folder].into_iter().chain(&always_listed).chain(with).try_for_each(inside)?;
     check_profile_path(&list)?;
     let endings = files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
     let newer_header =
         newer_header.map(|NewerHeaderTable { version, since, with }| NewerHeader { version, since, with });
-    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list), form, newer_header })
+    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list), form, newer_header, masterlist })
 }
 
 /// A known tool, its names and paths looked at.

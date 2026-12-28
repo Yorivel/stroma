@@ -1021,6 +1021,19 @@ pub fn exe_product_name(exe: &Path) -> Option<String> {
     }
 }
 
+/// The version of the product an exe or DLL is part of, in its version information; None when it has none.
+pub fn product_version(exe: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        win32::product_version(exe)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
 /// An exe's version in its version information ("1.0.0.3732"), None when it has none.
 pub fn exe_version(exe: &Path) -> Option<String> {
     #[cfg(windows)]
@@ -1490,6 +1503,14 @@ mod win32 {
         // (VS_FIXEDFILEINFO's halves: its signature, its layout, then the file version, each pair's low one first)
         let fixed = query(&data, r"\", Length::Bytes).filter(|f| f.len() >= 8)?;
         Some(format!("{}.{}.{}.{}", fixed[5], fixed[4], fixed[7], fixed[6]))
+    }
+
+    /// See [`super::product_version`].
+    pub fn product_version(exe: &std::path::Path) -> Option<String> {
+        let data = version_info(exe)?;
+        // (as above, the product's after the file's)
+        let fixed = query(&data, r"\", Length::Bytes).filter(|f| f.len() >= 12)?;
+        Some(format!("{}.{}.{}.{}", fixed[9], fixed[8], fixed[11], fixed[10]))
     }
 
     /// See [`super::exe_product_name`].

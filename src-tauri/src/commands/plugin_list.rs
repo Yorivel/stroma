@@ -112,6 +112,52 @@ pub async fn plugin_files(state: State<'_>, game: String, profile: Option<String
     .and_then(answer)
 }
 
+/// What LOOT's list says of the plugins that are on.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdviceView {
+    #[serde(flatten)]
+    advice: crate::loot::Advice,
+    /// When the list last changed here, in seconds since 1970.
+    since: Option<u64>,
+    /// Why it couldn't be asked for again: this is the last one that came.
+    failed: Option<String>,
+}
+
+/// What LOOT's masterlist says of the plugins of a profile (`profile`, else the one in use) that are on; None: the game has
+/// none. `again`: the list is asked for now, though it was today.
+#[tauri::command]
+pub async fn plugin_advice(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    again: bool,
+) -> Answer<Option<AdviceView>> {
+    use tauri::Manager;
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let plugin = managed.plugin();
+    let Some((url, id)) = plugin.and_then(|p| Some((p.plugin_files()?.masterlist.clone()?, p.game().steam_app_id)))
+    else {
+        return Ok(None);
+    };
+    let (file, failed) = answer(app.state::<crate::tools::Tools>().masterlist(&url, id, again).await)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<AdviceView>> {
+        let list = crate::loot::open(&file)?;
+        let (order, _) = managed.load_order()?;
+        let Some(files) = plugin.and_then(stroma_game_api::GamePlugin::plugin_files) else { return Ok(None) };
+        let (index, layers) = crate::session::compile(&managed.setup, &order, &folder, plugin)?;
+        let plugins = core::arrange(files, &folder, &order.plugins, core::found(files, &folder, &index, &layers)?);
+        let advice = list.advice(&crate::loot::Game::new(&folder, &files.folder, &index, &plugins), &plugins);
+        let since = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let since = since.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map(|at| at.as_secs());
+        Ok(Some(AdviceView { advice, since, failed }))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
 /// The mod that is off and has the plugin `name`.
 fn mod_with(managed: &ManagedGame, order: &LoadOrder, name: &str) -> Option<String> {
     let files = managed.plugin()?.plugin_files()?;

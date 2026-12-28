@@ -159,6 +159,68 @@ impl Tools {
     }
 }
 
+// --- LOOT's masterlists (#116): `LOOT\<game>.yaml`, asked for again once a day when the Plugins view needs it. GitHub is told
+// which one is there, so nothing is downloaded while it is the same.
+impl Tools {
+    /// The list from `url` for `game` (its app id), and why it couldn't be asked for again, when it couldn't. `again`: also
+    /// when it was asked for within a day.
+    ///
+    /// # Errors
+    /// There is none yet, and it can't be fetched.
+    pub async fn masterlist(&self, url: &str, game: u32, again: bool) -> Result<(PathBuf, Option<String>)> {
+        const TOOL: &str = "LOOT's list";
+        const FRESH: Duration = Duration::from_hours(24);
+        let _busy = self.busy.lock().await;
+        let file = self.folder.join("LOOT").join(format!("{game}.yaml"));
+        // (which list it is, by its address and the server's name for its version; written whenever it was asked for)
+        let mark = file.with_extension("etag");
+        let known = std::fs::read_to_string(&mark).ok().filter(|_| file.is_file());
+        let tag = known.as_deref().and_then(|k| k.split_once('\n')).filter(|(of, _)| *of == url).map(|(_, tag)| tag);
+        let asked = std::fs::metadata(&mark).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+        if !again && tag.is_some() && asked.is_some_and(|ago| ago < FRESH) {
+            return Ok((file, None));
+        }
+        let fetch = async {
+            let mut request = self.http.get(url);
+            if let Some(tag) = tag.filter(|tag| !tag.is_empty()) {
+                request = request.header(reqwest::header::IF_NONE_MATCH, tag);
+            }
+            let response = request.send().await?.error_for_status()?;
+            if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+                return Ok(None);
+            }
+            let tag = response.headers().get(reqwest::header::ETAG).and_then(|t| t.to_str().ok());
+            let tag = tag.unwrap_or_default().to_owned();
+            Ok::<_, reqwest::Error>(Some((response.text().await?, tag)))
+        };
+        let fetched = match fetch.await {
+            Ok(Some((text, tag))) => match crate::loot::Masterlist::read(&text) {
+                Ok(_) => Ok(Some((text, tag))),
+                Err(why) => Err(format!("what came isn't the list: {why}")),
+            },
+            Ok(None) => Ok(None),
+            Err(e) => Err(e.without_url().to_string()),
+        };
+        match fetched {
+            Ok(new) => {
+                let tag = new.as_ref().map_or(tag.unwrap_or_default(), |(_, tag)| tag);
+                std::fs::create_dir_all(self.folder.join("LOOT")).map_err(io("create", &self.folder))?;
+                if let Some((text, _)) = &new {
+                    crate::files::write_atomic(&file, text.as_bytes())?;
+                    log::info!("{TOOL} for {game} fetched ({} bytes)", text.len());
+                }
+                crate::files::write_atomic(&mark, format!("{url}\n{tag}").as_bytes())?;
+                Ok((file, None))
+            }
+            Err(why) if file.is_file() => {
+                log::warn!("{TOOL} for {game} not fetched, the one there stays: {why}");
+                Ok((file, Some(why)))
+            }
+            Err(why) => Err(Error::tool(TOOL, "downloading", why)),
+        }
+    }
+}
+
 /// The names in the list at `file` (a zip with the list `member`: `path,hash` lines) of `hashes`; those it hasn't are
 /// left out. A list that can't be read names nothing (logged).
 pub fn names(file: &Path, member: &str, hashes: &[u64]) -> std::collections::HashMap<u64, String> {

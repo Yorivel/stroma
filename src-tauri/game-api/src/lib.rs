@@ -347,6 +347,8 @@ pub struct PluginFiles {
     pub form: Option<u16>,
     /// A header only newer versions of the game read.
     pub newer_header: Option<NewerHeader>,
+    /// Where LOOT's list of what is known of them is: which don't go together, need cleaning or a patch.
+    pub masterlist: Option<String>,
 }
 
 /// A header of [`PluginFiles`] that came with an update of the game.

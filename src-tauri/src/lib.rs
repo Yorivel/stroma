@@ -33,6 +33,7 @@ mod libraries;
 mod library;
 mod locations;
 mod logging;
+mod loot;
 mod maximize_button;
 mod mod_settings;
 mod net;
@@ -201,6 +202,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::rule_files,
         commands::ignore_conflicts,
         commands::plugin_files,
+        commands::plugin_advice,
         commands::set_plugins_enabled,
         commands::move_plugin_below,
         commands::take_over_plugins,

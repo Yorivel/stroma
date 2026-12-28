@@ -107,6 +107,8 @@ list = '%LOCALAPPDATA%\Skyrim Special Edition\Plugins.txt'
 # Those of the Skyrim before it have 43. The larger light plugins came with 1.6.1130; Backported Extended ESL Support has
 # older versions read them.
 form = 44
+# LOOT's masterlist (CC0-1.0, its team's): this branch is the way of writing it that Stroma reads.
+masterlist = "https://raw.githubusercontent.com/loot/skyrimse/v0.29/masterlist.yaml"
 newer-header = { version = 1.71, since = "1.6.1130", with = 'Data\SKSE\Plugins\BackportedESLSupport.dll' }
 
 # SKSE's own site, which most mods' pages name, is the mod SKSE64 on Nexus Mods. Mod Organizer 2 has a page there too.
