@@ -25,7 +25,7 @@
 //! uses) is resolved through that folder's path ([`listing::path_of`]); one relative to a folder no hook saw opened
 //! (the process's current folder, opened with it) through the path the file system gives it ([`names::real_path`]).
 //!
-//! Still to come (VFS.md's milestones): renaming a folder the game or a mod has, renames relative to a handle, the
+//! Still to come (VFS.md's milestones): renaming a folder the game or a mod has, the
 //! review (5).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
