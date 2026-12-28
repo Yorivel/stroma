@@ -232,7 +232,7 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, unused, notes, told, arguments, outside, settings } = match plugin {
+    let Making { made, unready, unused, notes, mut told, arguments, outside, settings } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -290,8 +290,11 @@ pub fn prepare(
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
     let listed = plugin
         .and_then(GamePlugin::plugin_files)
-        .map(|files| crate::plugin_files::write(files, folder, &order, (&index, &layers), &path));
-    let (mut first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+        .zip(plugin.map(|p| p.game().exe))
+        .map(|(files, exe)| crate::plugin_files::write(files, folder, &order, (&index, &layers), (exe, &path)));
+    let crate::plugin_files::Written { maps: mut first, notes: plugin_notes, told: of_plugins } =
+        listed.transpose()?.unwrap_or_default();
+    told.extend(of_plugins);
     let mod_order = plugin.and_then(GamePlugin::mod_order);
     for (real, bytes) in outside {
         let bytes = with_users(mod_order.as_ref(), real, folder, bytes);

@@ -63,6 +63,14 @@ describe('the Plugins view', () => {
     expect(row('b.esp')).toMatchObject({ check: 'off', dim: true, aside: undefined });
   });
 
+  it('says which plugins are of another version of the game, the ones it cannot load as errors', () => {
+    const old = plugin('old.esp', { troubles: [{ kind: 'oldForm', text: 'old was made for Skyrim of 2011.' }] });
+    const late = { kind: 'late' as const, masters: ['b.esp'], text: 'It needs b.' };
+    const both = plugin('new.esp', { troubles: [late, { kind: 'newer', text: 'new needs 1.6.1130.' }] });
+    const marks = pluginRows({ ...list, plugins: [old, both] }, 'Skyrim', {}).map((r) => r.mark?.kind);
+    expect(marks).toEqual(['warning', 'error']);
+  });
+
   it('finds by name and by mod, also what is folded', () => {
     expect(pluginRows(list, 'Skyrim', { [OWN]: true }, 'CCA').map((r) => r.label)).toEqual(["Skyrim's Own", 'ccA.esl']);
     expect(pluginRows(list, 'Skyrim', {}, 'mod of b').map((r) => r.label)).toEqual(['b.esp']);

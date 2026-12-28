@@ -20,7 +20,7 @@ export const keyOfPlugin = (name: string) => `p:${name}`;
 export const movable = (list: PluginsList) => list.plugins.filter((p) => !p.fixed);
 
 /** The worst of a plugin's troubles: a game that can't start with it comes before a wrong order. */
-const isError = (trouble: PluginTrouble) => trouble.kind !== 'late';
+const isError = (trouble: PluginTrouble) => trouble.kind !== 'late' && trouble.kind !== 'oldForm';
 
 /** Everything known of a plugin, for its tooltip. */
 function told(p: PluginFile): string {

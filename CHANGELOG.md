@@ -9,6 +9,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Skyrim: mods that need SKSE say so when it isn't among your mods, before the game starts (#116)
 - Skyrim: a launch tells you when more plugins are on than the game takes (#116). Before, only the Plugins view did
+- The **Plugins** view marks plugins made for the old Skyrim and never converted, and plugins too new for your version of Skyrim (#116). Launching tells you about the new ones each time, as the game can't load them, and about the old ones once
 - An import from Mod Organizer 2 brings along the saves a profile has of its own (#116). Skyrim then keeps them in the profile, not in a folder that is only there while Mod Organizer 2 runs
 - An import from Mod Organizer 2 brings your programs into the **Tools** view (#116), with what they are given and the mod their files go into. One that would write into Mod Organizer 2's own folders is named and left out
 - An import from another mod manager ends with a report (#116): what needs a look, what didn't come along and why, and what did, each mod a click away. One message leads to it instead of up to six, and **Show Import Report** in the File menu opens it again later. It also names the mods that were in the other manager's list without their files
@@ -23,8 +24,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Skyrim mods packed for Mod Organizer 2's Root Builder: what is in their `Root` folder goes beside the game's exe (#116), also when the mod has other files next to it. Mods you already have are offered to be put right
 - Mods from Mod Organizer 2 know the archive they came from (#116), so they can be installed again from it. Before, that was lost for archives in its downloads folder
 - An import from Mod Organizer 2 gave up on a profile's settings when the game's own file was read-only
-- The progress of an import no longer jumps back and forth while a large mod is copied
 - Home names all the games Stroma can start with mods, not only two of them (#117)
+- The progress of an import no longer jumps back and forth while a large mod is copied
 
 ## [0.63.0] - 2026-12-28
 

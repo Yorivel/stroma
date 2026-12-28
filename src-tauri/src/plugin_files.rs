@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::PluginFiles;
+use stroma_game_api::{NewerHeader, PluginFiles};
 use stroma_vfs::launch::Mapping;
 
 use crate::error::{io, Error, Result};
@@ -30,7 +30,7 @@ pub const MAX_FULL: usize = 254;
 pub const MAX_LIGHT: usize = 4096;
 
 /// What a plugin's header says.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
     /// It loads with the master files.
     pub master: bool,
@@ -41,6 +41,9 @@ pub struct Header {
     /// Who made it, and what they say about it.
     pub author: String,
     pub description: String,
+    /// The header's version (1.7), and that of the forms (44).
+    pub version: f32,
+    pub form: u16,
 }
 
 impl Header {
@@ -71,6 +74,7 @@ impl Header {
         let mut header = Self {
             master: flags & MASTER != 0 || ending == "esm" || ending == "esl",
             light: flags & LIGHT != 0 || ending == "esl",
+            form: u16::from_le_bytes([head[20], head[21]]),
             ..Self::default()
         };
         let mut rest = data.as_slice();
@@ -82,6 +86,7 @@ impl Header {
             rest = after;
             match &[*a, *b, *c, *d] {
                 b"XXXX" => large = field.first_chunk().map(|n| u32::from_le_bytes(*n) as usize),
+                b"HEDR" => header.version = field.first_chunk().map_or_default(|n| f32::from_le_bytes(*n)),
                 b"MAST" => header.masters.push(text(field)),
                 b"CNAM" => header.author = text(field),
                 b"SNAM" => header.description = text(field),
@@ -149,7 +154,7 @@ pub fn found(
 }
 
 /// A plugin at its place.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plugin {
     pub found: Found,
     /// The game loads it.
@@ -558,8 +563,37 @@ pub fn file_for(index: &Path) -> PathBuf {
     index.with_file_name(name.replace(crate::session::INDEX, "Plugins.txt"))
 }
 
+/// Which plugins the installed game reads as they are.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Reads {
+    /// The newest header; None: any.
+    header: Option<f32>,
+    /// The form version of its own time; None: any.
+    form: Option<u16>,
+}
+
+impl Reads {
+    /// What the game `exe` reads, with the mods compiled into `index` over its folder.
+    pub fn of(files: &PluginFiles, folder: &Path, exe: &str, index: &stroma_vfs::Index) -> Self {
+        let version = || crate::desktop::exe_version(&folder.join(exe));
+        Self::by(files, version, |path| folder.join(path).is_file() || index.files().any(|f| same_name(&f.path, path)))
+    }
+
+    fn by(files: &PluginFiles, version: impl Fn() -> Option<String>, has: impl Fn(&str) -> bool) -> Self {
+        let number = |version: &str| version.split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+        // (a version that can't be read refuses nothing)
+        let refused = |newer: &&NewerHeader| {
+            let is =
+                version().and_then(|v| number(&v)).zip(number(&newer.since)).is_some_and(|(now, since)| now < since);
+            is && !has(&newer.with)
+        };
+        let header = files.newer_header.as_ref().filter(refused).map(|newer| newer.version);
+        Self { header, form: files.form }
+    }
+}
+
 /// Writes the game's list for a start with the index at `index`, of the profile's `order`; what makes the game open it in
-/// place of the user's, and what is wrong with the plugins, for the user.
+/// place of the user's, and what is wrong with the plugins, for the user. `exe`: the game's, in its folder.
 ///
 /// # Errors
 /// The game's folder can't be read, or the list written.
@@ -568,8 +602,8 @@ pub fn write(
     folder: &Path,
     order: &LoadOrder,
     (compiled, layers): (&stroma_vfs::Index, &[stroma_vfs::Layer]),
-    index: &Path,
-) -> Result<(Vec<Mapping>, Vec<String>)> {
+    (exe, index): (&str, &Path),
+) -> Result<Written> {
     let plugins = arrange(files, folder, &order.plugins, found(files, folder, compiled, layers)?);
     let (text, left) = list(&plugins);
     let at = file_for(index);
@@ -579,14 +613,34 @@ pub fn write(
         .iter()
         .map(|name| format!("The game can't load {name}: its name has characters its list can't hold."))
         .collect();
-    notes.extend(troubles(&plugins).into_iter().filter(|(_, t)| t.stops()).map(|(name, t)| t.told(&name)));
+    let (stop, others): (Vec<_>, Vec<_>) =
+        troubles(&plugins, Reads::of(files, folder, exe, compiled)).into_iter().partition(|(_, t)| t.stops());
+    notes.extend(stop.into_iter().map(|(name, t)| t.told(&name)));
     notes.extend(too_many(&plugins));
+    let is_old = others.iter().any(|(_, t)| matches!(t, Trouble::OldForm { .. }));
+    let told = is_old.then(|| OLD_FORMS.to_owned());
     let to = at.to_string_lossy().into_owned();
     let maps = crate::profile_folders::real(files.list)
         .iter()
         .map(|real| Mapping { from: real.to_string_lossy().into_owned(), to: to.clone(), file: true })
         .collect();
-    Ok((maps, notes))
+    Ok(Written { maps, notes, told })
+}
+
+/// What a launch says once of plugins made for the game before this one.
+const OLD_FORMS: &str =
+    "Some plugins were made for the old Skyrim and never converted. Most work, but parts of them may \
+                         not. The Plugins view marks them.";
+
+/// The game's list, written ([`write`]).
+#[derive(Debug, Default)]
+pub struct Written {
+    /// What makes the game open it in place of the user's.
+    pub maps: Vec<Mapping>,
+    /// What is wrong with the plugins.
+    pub notes: Vec<String>,
+    /// What there is to know about them, once.
+    pub told: Option<String>,
 }
 
 /// What is wrong with a plugin that is on.
@@ -600,16 +654,17 @@ pub enum Trouble {
     /// It needs plugins that load after it.
     Late { masters: Vec<String> },
     /// Its file can't be read.
-    Damaged {
-        /// (the interface reads `masters` of each kind)
-        why: String,
-    },
+    Damaged { why: String },
+    /// Its header is of a newer version of the game: this one can't load it.
+    Newer { version: String },
+    /// It was made for the game before this one, and not converted.
+    OldForm { form: u16 },
 }
 
 impl Trouble {
     /// Whether the game can't start with it.
     fn stops(&self) -> bool {
-        matches!(self, Self::Missing { .. } | Self::Off { .. } | Self::Damaged { .. })
+        matches!(self, Self::Missing { .. } | Self::Off { .. } | Self::Damaged { .. } | Self::Newer { .. })
     }
 
     /// In words, for the plugin `name`.
@@ -619,12 +674,20 @@ impl Trouble {
             Self::Off { masters } => format!("{name} needs {}, which is off.", masters.join(", ")),
             Self::Late { masters } => format!("{name} loads before {}, which it needs.", masters.join(", ")),
             Self::Damaged { why } => format!("{name} can't be read: {why}."),
+            Self::Newer { version } => format!(
+                "{name} is made for a newer version of the game (its header is {version}), which this one can't load. Update \
+                 the game, or install Backported Extended ESL Support."
+            ),
+            Self::OldForm { form } => format!(
+                "{name} was made for the old Skyrim and never converted (form {form}). Most of it may work; look for a \
+                 version for Special Edition, or save it anew in the Creation Kit."
+            ),
         }
     }
 }
 
-/// What is wrong with each of `plugins` that is on, the worst first.
-pub fn troubles(plugins: &[Plugin]) -> Vec<(String, Trouble)> {
+/// What is wrong with each of `plugins` that is on, the worst first; `reads`: what the installed game can.
+pub fn troubles(plugins: &[Plugin], reads: Reads) -> Vec<(String, Trouble)> {
     let places: HashMap<String, usize> =
         plugins.iter().enumerate().map(|(at, p)| (name_key(&p.found.name), at)).collect();
     let mut troubles = Vec::new();
@@ -633,6 +696,10 @@ pub fn troubles(plugins: &[Plugin]) -> Vec<(String, Trouble)> {
         if let Some(why) = &plugin.damaged {
             troubles.push((name.clone(), Trouble::Damaged { why: why.clone() }));
             continue;
+        }
+        let Header { version, form, .. } = plugin.header;
+        if reads.header.is_some_and(|newer| version >= newer) {
+            troubles.push((name.clone(), Trouble::Newer { version: format!("{version:.2}") }));
         }
         let (mut missing, mut off, mut late) = (Vec::new(), Vec::new(), Vec::new());
         for master in &plugin.header.masters {
@@ -651,6 +718,9 @@ pub fn troubles(plugins: &[Plugin]) -> Vec<(String, Trouble)> {
         troubles.extend(
             kinds.into_iter().filter(|(masters, _)| !masters.is_empty()).map(|(m, kind)| (name.clone(), kind(m))),
         );
+        if !plugin.fixed && reads.form.is_some_and(|own| form < own) {
+            troubles.push((name.clone(), Trouble::OldForm { form }));
+        }
     }
     troubles
 }
@@ -724,6 +794,8 @@ pub(crate) mod tests {
             always: vec!["Game.esm".into()],
             always_listed: Some("Game.ccc".into()),
             list: r"%LOCALAPPDATA%\A Game\Plugins.txt",
+            form: None,
+            newer_header: None,
         }
     }
 
@@ -944,7 +1016,7 @@ pub(crate) mod tests {
             arrange(&files(), dir.path(), &saved(&[("a.esp", true), ("b.esp", true), ("off.esp", false)]), found);
         let masters = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
         assert_eq!(
-            troubles(&plugins),
+            troubles(&plugins, Reads::default()),
             [
                 ("a.esp".into(), Trouble::Missing { masters: masters(&["gone.esp"]) }),
                 ("a.esp".into(), Trouble::Late { masters: masters(&["b.esp"]) }),
@@ -956,6 +1028,31 @@ pub(crate) mod tests {
         assert_eq!(numbers, ["00", "FE 000", "FE 001", "01", "FE 002", "-"]);
         assert_eq!((full, light), (2, 3));
         plugins[3].damaged = Some("cut short".into());
-        assert_eq!(troubles(&plugins)[0].1.told("a.esp"), "a.esp can't be read: cut short.");
+        assert_eq!(troubles(&plugins, Reads::default())[0].1.told("a.esp"), "a.esp can't be read: cut short.");
+    }
+
+    #[test]
+    fn plugins_of_another_version_of_the_game_are_told() {
+        let (dir, found) = game(&[("new.esp", 0, &[]), ("old.esp", 0, &[]), ("own.esp", 0, &[])]);
+        let mut plugins = arrange(&files(), dir.path(), &[], found);
+        for p in &mut plugins {
+            (p.header.version, p.header.form) = match &*p.found.name {
+                "new.esp" => (1.71, 44),
+                "old.esp" => (0.94, 43),
+                _ => (1.7, 44),
+            };
+        }
+        let newer = NewerHeader { version: 1.71, since: "1.6.1130".into(), with: r"Data\Reads.dll".into() };
+        let its = PluginFiles { form: Some(44), newer_header: Some(newer), ..files() };
+        let told = |version: &str, has: bool| {
+            let reads = Reads::by(&its, || Some(version.to_owned()), |path| has && path == r"Data\Reads.dll");
+            troubles(&plugins, reads).into_iter().map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(told("1.5.97.0", false), ["new.esp", "old.esp"]);
+        assert_eq!(told("1.6.659.0", true), ["old.esp"], "a mod has it read them");
+        assert_eq!(told("1.6.1130.0", false), ["old.esp"]);
+        assert_eq!(told("1.7.104.0", false), ["old.esp"]);
+        assert_eq!(told("?", false), ["old.esp"], "an unknown version refuses nothing");
+        assert!(troubles(&plugins, Reads::default()).is_empty());
     }
 }

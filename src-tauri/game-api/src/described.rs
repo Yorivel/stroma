@@ -68,6 +68,8 @@
 //! always = ["Game.esm"]                   # those it loads itself, first, and its list of more of them
 //! always-listed = 'Game.ccc'
 //! list = '%LOCALAPPDATA%\Game\Plugins.txt'
+//! form = 44                               # a lower one is of the game before it
+//! newer-header = { version = 1.71, since = "1.6.1130", with = 'Data\Reads it.dll' } # ([`NewerHeader`])
 //! ```
 //!
 //! ```toml
@@ -102,9 +104,9 @@ use serde::Deserialize;
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, Clashes, FolderDll,
-    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, Official, Part, Parts, PartsKind,
-    PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS,
-    GAME_ROOT, PROGRAMS_ROOT,
+    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, NewerHeader, Official, Part,
+    Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use,
+    FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -176,6 +178,16 @@ struct PluginFilesTable {
     always: Vec<String>,
     always_listed: Option<String>,
     list: String,
+    form: Option<u16>,
+    newer_header: Option<NewerHeaderTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct NewerHeaderTable {
+    version: f32,
+    since: String,
+    with: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -441,11 +453,14 @@ fn save_form(table: &ProfileFoldersTable) -> std::result::Result<Option<SaveForm
 }
 
 fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
-    let PluginFilesTable { folder, files, always, always_listed, list } = table;
-    [&folder].into_iter().chain(&always_listed).try_for_each(inside)?;
+    let PluginFilesTable { folder, files, always, always_listed, list, form, newer_header } = table;
+    let with = newer_header.as_ref().map(|newer| &newer.with);
+    [&folder].into_iter().chain(&always_listed).chain(with).try_for_each(inside)?;
     check_profile_path(&list)?;
     let endings = files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
-    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list) })
+    let newer_header =
+        newer_header.map(|NewerHeaderTable { version, since, with }| NewerHeader { version, since, with });
+    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list), form, newer_header })
 }
 
 /// A known tool, its names and paths looked at.
@@ -550,6 +565,7 @@ impl Described {
         Ok(Self {
             called: file.game.called,
             game: Game {
+                name: keep(file.game.name),
                 steam_app_id: file.game.steam_app_id,
                 exe: keep(file.game.exe),
                 nexus_domain: keep(file.game.nexus_mods),
@@ -565,7 +581,6 @@ impl Described {
                 .map(keep)
                 .collect(),
             game_folder: file.mods.game_folder,
-                name: keep(file.game.name),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             by_name: file.mods.by_name,
             loose_files: loose.collect::<std::result::Result<_, String>>()?,

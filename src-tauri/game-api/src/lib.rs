@@ -317,7 +317,7 @@ pub struct Needs {
 
 /// Plugin files a game loads by a list of its own ([`GamePlugin::plugin_files`]): Bethesda's `Plugins.txt`, a name in each
 /// line, `*` before one that is on. Their first record is a `TES4`, naming the ones each needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PluginFiles {
     /// The folder they are in, in the game's.
     pub folder: String,
@@ -329,6 +329,22 @@ pub struct PluginFiles {
     pub always_listed: Option<String>,
     /// The game's list on this PC, by a path as [`ProfileFolders`] has them.
     pub list: &'static str,
+    /// The version of the forms in plugins made for this game: a lower one is of the game before it (Skyrim's 43). None: it
+    /// says nothing.
+    pub form: Option<u16>,
+    /// A header only newer versions of the game read.
+    pub newer_header: Option<NewerHeader>,
+}
+
+/// A header of [`PluginFiles`] that came with an update of the game.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewerHeader {
+    /// Its version, as the header has it (1.71).
+    pub version: f32,
+    /// The game's version that reads it first (`1.6.1130`).
+    pub since: String,
+    /// A mod's file (a game path) that has older ones read it too.
+    pub with: String,
 }
 
 /// A game's own list of its mods, by their folders ([`GamePlugin::mod_order`]).

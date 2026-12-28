@@ -50,11 +50,16 @@ pub struct PluginsView {
 }
 
 /// The plugins of `managed` with the mods of `order`, the game installed in `folder`; None when it has none.
-fn plugins_of(managed: &ManagedGame, order: &LoadOrder, folder: &std::path::Path) -> Result<Option<Vec<Plugin>>> {
-    let Some(files) = managed.plugin().and_then(stroma_game_api::GamePlugin::plugin_files) else { return Ok(None) };
+fn plugins_of(
+    managed: &ManagedGame,
+    order: &LoadOrder,
+    folder: &std::path::Path,
+) -> Result<Option<(Vec<Plugin>, core::Reads)>> {
+    let Some((plugin, files)) = managed.plugin().and_then(|p| Some((p, p.plugin_files()?))) else { return Ok(None) };
     let (index, layers) = crate::session::compile(&managed.setup, order, folder, managed.plugin())?;
     let found = core::found(files, folder, &index, &layers)?;
-    Ok(Some(core::arrange(files, folder, &order.plugins, found)))
+    let reads = core::Reads::of(files, folder, plugin.game().exe, &index);
+    Ok(Some((core::arrange(files, folder, &order.plugins, found), reads)))
 }
 
 /// The game's plugins with the mods of a profile (`profile`, else the one in use); None: the game has none.
@@ -67,11 +72,11 @@ pub async fn plugin_files(state: State<'_>, game: String, profile: Option<String
     let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<PluginsView>> {
         let (order, _) = managed.load_order()?;
-        let Some(plugins) = plugins_of(&managed, &order, &folder)? else { return Ok(None) };
+        let Some((plugins, reads)) = plugins_of(&managed, &order, &folder)? else { return Ok(None) };
         let (numbers, full, light) = core::numbers(&plugins);
         let mut troubles: HashMap<String, Vec<TroubleView>> = HashMap::new();
         let mut offered = std::collections::BTreeMap::new();
-        for (name, trouble) in core::troubles(&plugins) {
+        for (name, trouble) in core::troubles(&plugins, reads) {
             if let Trouble::Missing { masters } = &trouble {
                 offered.extend(masters.iter().filter_map(|m| Some((m.clone(), mod_with(&managed, &order, m)?))));
             }
@@ -128,7 +133,7 @@ fn edit_plugins(
 ) -> Answer<GameView> {
     let (_, folder) = answer(open_at(state, game, profile))?;
     edit_order(state, game, profile, what, |managed, order| {
-        let mut plugins =
+        let (mut plugins, _) =
             plugins_of(managed, order, &folder)?.ok_or_else(|| Error::not_found("plugins", managed.name.as_str()))?;
         change(&mut plugins)?;
         order.plugins = core::entries(&order.plugins, &plugins);

@@ -858,12 +858,15 @@ export interface ModConflicts {
 }
 
 /** What is wrong with a plugin that is on (core: plugin_files::Trouble), and in words. */
-export interface PluginTrouble {
-  kind: 'missing' | 'off' | 'late' | 'damaged';
-  /** The plugins it needs that aren't there, are off or load after it (a damaged one's: none). */
-  masters: string[];
-  text: string;
-}
+export type PluginTrouble = { text: string } & (
+  | {
+      kind: 'missing' | 'off' | 'late';
+      /** The plugins it needs that aren't there, are off or load after it. */
+      masters: string[];
+    }
+  /** `newer`: its header is of a newer version of the game; `oldForm`: made for the game before this one. */
+  | { kind: 'damaged' | 'newer' | 'oldForm' }
+);
 
 /** A plugin file of the game (core: commands/plugin_list.rs `PluginView`). */
 export interface PluginFile {
