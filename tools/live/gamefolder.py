@@ -134,7 +134,7 @@ def main() -> int:
     shutil.rmtree(WORK, ignore_errors=True)
     make()
     mods = WORK / 'library' / 'Hogwarts Legacy' / 'Mods'
-    put(mods.parent / 'Game.toml', 'store = "steam"\napp-id = 990080\nprofile = "Default"\n')
+    put(mods.parent / 'Game.toml', 'store = "steam"\napp-id = 990080\nprofile = "Default"\nmods-outside-stroma = false\n')
     version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
     put(WORK / 'data/User/State.toml', f'last-version = "{version}"\n')
     # (a library it knows already: and a version that ran before: a first start looks for the user's own on every drive)
