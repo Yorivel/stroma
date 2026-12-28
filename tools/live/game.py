@@ -12,7 +12,8 @@
         --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
-                                          pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is
+                                          pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
+                                          or `text`: what a window of Windows' own parts says (an error message)
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
 test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
@@ -28,7 +29,7 @@ from pathlib import Path
 import psutil
 
 from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, level, mute, on_hidden_desktop, picture,
-                  press, running, user32, windows)
+                  press, running, texts, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -98,6 +99,8 @@ def act(process: psutil.Process, at: int, what: str) -> None:
             return
         if what == 'picture':
             print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}{"-" + str(number + 1) if number else ""}.png'))
+        elif what == 'text':
+            print(f'{at} s: text\n{texts(window)}')
         else:
             press(window, KEYS.get(what) or ord(what.upper()))
             print(f'{at} s: {what}')

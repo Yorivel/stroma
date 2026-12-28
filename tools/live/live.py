@@ -237,6 +237,22 @@ def picture(window: int, to: Path) -> str:
     return f'{size[0]}x{size[1]}, {light:.0%} not black'
 
 
+def texts(window: int) -> str:
+    """What the fields and buttons in the window say, a line each: a dialog of Windows' own parts (a game's error message)."""
+    found: list[str] = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(part, _):
+        length = user32.SendMessageW(part, 0x0E, 0, 0)
+        text = ctypes.create_unicode_buffer(length + 1)
+        user32.SendMessageW(part, 0x0D, length + 1, text)
+        found.append(text.value)
+        return True
+
+    user32.EnumChildWindows(window, each, 0)
+    return '\n'.join(filter(None, found))
+
+
 def mute(pid: int) -> None:
     """Keeps the program quiet (it plays through the user's speakers, whatever desktop it is on)."""
     from pycaw.pycaw import AudioUtilities
