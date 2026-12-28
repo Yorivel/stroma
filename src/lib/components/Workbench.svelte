@@ -3212,6 +3212,16 @@
     openTab(importReports.tab(game));
     void tick().then(() => focusContent());
   }
+  /** The shown game's report; with none shown, that of the only game or the one picked. */
+  function pickImportReport() {
+    const only = here?.game ?? (games.length === 1 ? games[0] : null);
+    if (only) return void showImportReport(only.id);
+    quick = {
+      placeholder: 'Select the game whose import report to show',
+      items: games.map((g) => ({ id: g.id, label: g.name, icon: 'checklist' })),
+      onpick: (item) => void showImportReport(item.id),
+    };
+  }
   // (one that came back with the start: read when it shows)
   $effect(() => {
     const game = importReports.tabs[activeTab];
@@ -4861,8 +4871,8 @@
       id: 'import-report',
       label: 'Show Import Report',
       icon: 'checklist',
-      enabled: () => !!here,
-      run: () => here && void showImportReport(here.game.id),
+      enabled: () => !!games.length,
+      run: () => pickImportReport(),
     },
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
