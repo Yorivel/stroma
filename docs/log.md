@@ -3,13 +3,13 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-28, afternoon)
+## Where things stand (2026-12-28, 15:15)
 
 - **0.64.0 is released and installed** (`main`, tag v0.64.0): Skyrim's launch checks, LOOT's messages, the import from Mod Organizer 2 with saves, settings, programs and a report. TESTED before with the release's own files, hidden: the update from 0.63.0, Crimson Desert, Cyberpunk 2077, The Witcher (it ran; its picture stays black on a hidden desktop), an import and its tool.
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
-- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). NOT tried: loading a brought save (keys don't reach Skyrim on the hidden desktop), a long-used real setup, a free Nexus Mods account. Next: part 3, whole runs of LOOT, BodySlide, Pandora, TexGen and DynDOLOD through Stroma; then 5 and 6.
+- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora and BodySlide run whole through Stroma, and Skyrim plays with what they made. NOT tried: a long-used real setup, a free Nexus Mods account. Next: TexGen and DynDOLOD, then the other tools and game versions, then parts 5 and 6.
 - **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
   Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -22,6 +22,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, whole runs of Skyrim's tools (#116)
+
+- TESTED through Stroma, hidden, with the real programs, CBBE, XPMSSE and RaceMenu on 1.7.104: **LOOT** 0.29.2 (`--auto-sort`) puts a shuffled order right and the profile takes it over with Undo; **Pandora** 5.0.0-beta and **BodySlide** 6.2.0 (422 outfits) write only into the output mods made for them, also the second time. The game's folder, the mods and the settings beside the saves stayed as they were.
+- TESTED: Skyrim plays with their output, a new game (the cart's people move) and a save of 2018 loaded from the profile's own saves. Keys don't reach it on a hidden desktop; the mod Start On Save (Nexus 50054) loads a save or begins a game by itself, `bAlwaysActive=1` keeps it running.
+- Fixed: `--game-path` stops LOOT the very first time it runs on a PC (it replaces a stored setting, and there is none yet).
+- Added: **New Mod...**, as the guide told people to make an empty mod and Stroma couldn't; **Choose Output Mod...** offers one named after the tool, and a launch no longer says that one is empty.
+- The first time, LOOT shows its tips and BodySlide asks for the game: one click each, the right folder is found already.
 
 ## 2026-12-28, code review before 0.64.0
 
