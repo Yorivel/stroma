@@ -4,8 +4,10 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use stroma_vfs::access::Event;
+use stroma_vfs::launch::Machine;
 use stroma_vfs::{Index, Layer};
 
 fn files(root: &Path, paths: &[(&str, &str)]) {
@@ -16,23 +18,30 @@ fn files(root: &Path, paths: &[(&str, &str)]) {
     }
 }
 
-/// The folder `StromaVFS.dll` is built in. `cargo test` builds no cdylib for an integration test, so the test asks
-/// cargo for it, the way `cargo build` reports its artifacts.
-fn dll_dir() -> PathBuf {
-    built(env!("CARGO_MANIFEST_PATH"), stroma_vfs::launch::DLL).parent().expect("(in a folder)").to_path_buf()
+/// The folder with the DLLs and their loaders, for 64-bit and 32-bit programs, by the names Stroma gives them. `cargo
+/// test` builds no cdylib for an integration test, so the test asks cargo for them, once.
+fn dll_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vfs");
+        std::fs::create_dir_all(&dir).expect("(cargo's own folder)");
+        let loader = env!("CARGO_MANIFEST_PATH").replace("vfs-hook", "vfs-load");
+        let loader = ["--bin", "StromaLoad", "--manifest-path", &loader];
+        let put = |from: PathBuf, name: &str| {
+            std::fs::copy(from, dir.join(name)).expect("(a copy)");
+        };
+        put(built(env!("CARGO_MANIFEST_PATH"), "StromaVFS.dll"), Machine::X64.dll());
+        put(x86(&["--lib"], "StromaVFS.dll"), Machine::X86.dll());
+        put(built_with(&loader, "StromaLoad.exe"), Machine::X64.loader());
+        let x86 = ["--target", "i686-pc-windows-msvc"];
+        put(built_with(&[&loader[..], &x86].concat(), "StromaLoad.exe"), Machine::X86.loader());
+        dir
+    })
 }
 
 /// The DLL `file` of the crate at `manifest`, built for the test.
 fn built(manifest: &str, file: &str) -> PathBuf {
     built_with(&["--lib", "--manifest-path", manifest], file)
-}
-
-/// The folder with the DLL for the program at `exe`: the one built for its kind of processor.
-fn dll_dir_for(exe: &Path) -> PathBuf {
-    if stroma_vfs::launch::Machine::of_exe(exe).is_ok_and(|m| m == stroma_vfs::launch::Machine::X86) {
-        return x86(&["--lib"], stroma_vfs::launch::DLL).parent().expect("(in a folder)").to_owned();
-    }
-    dll_dir()
 }
 
 /// The file `file` cargo builds of this crate with `args`, for x86.
@@ -61,6 +70,82 @@ fn built_with(args: &[&str], file: &str) -> PathBuf {
         .filter_map(|f| f.as_str().map(PathBuf::from))
         .find(|f| f.file_name() == Some(OsStr::new(file)))
         .unwrap_or_else(|| panic!("cargo names {file}"))
+}
+
+/// Says what a .NET Framework program sees of `<folder>\data`: `<bits> <the text of new.txt> <how many files>`, a line in
+/// the file named second; then it runs the programs named after it, which do the same (the probe in a
+/// file of its own, its place in the list added to the name).
+const FRAMEWORK: &str = r#"using System; using System.IO; using System.Diagnostics;
+class P { static void Main(string[] a) {
+    string made = Path.Combine(a[0], "data", "new.txt");
+    File.AppendAllText(a[1], IntPtr.Size * 8 + " " + (File.Exists(made) ? File.ReadAllText(made) : "(none)") + " "
+        + Directory.GetFiles(Path.Combine(a[0], "data")).Length + "\n");
+    for (int i = 2; i < a.Length; i++) {
+        bool probe = Path.GetFileName(a[i]) == "vfs-probe.exe";
+        var child = new ProcessStartInfo(a[i], probe ? "\"" + a[1] + "." + i + "\" \"" + a[0] + "\" data\\new.txt"
+            : "\"" + a[0] + "\" \"" + a[1] + "\"");
+        child.UseShellExecute = false;
+        Process.Start(child).WaitForExit();
+    }
+} }"#;
+
+/// [`FRAMEWORK`] built for `platform` (`x64`, `x86` or `anycpu`) in `folder`, by the compiler Windows brings.
+fn framework(folder: &Path, platform: &str) -> PathBuf {
+    let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("(Windows)"));
+    let source = folder.join("P.cs");
+    std::fs::create_dir_all(folder).expect("(a temp folder)");
+    std::fs::write(&source, FRAMEWORK).expect("(a temp folder)");
+    let exe = folder.join(format!("{platform}.exe"));
+    let built = std::process::Command::new(windows.join(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe"))
+        .arg("-nologo")
+        .arg(format!("-platform:{platform}"))
+        .arg(format!("-out:{}", exe.display()))
+        .arg(&source)
+        .output()
+        .expect("(Windows has it)");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stdout));
+    exe
+}
+
+#[test]
+fn programs_of_net_framework_and_what_they_start_see_the_mods_files() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\new.txt", "new")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let platforms = [("x64", 64), ("x86", 32), ("anycpu", 64)];
+    let programs = platforms.map(|(platform, _)| framework(&root.join("Tool"), platform));
+    // (each kind starts each kind: .NET's, then ordinary ones)
+    let children = [&programs[..], &probes()].concat();
+    for ((platform, bits), exe) in platforms.into_iter().zip(&programs) {
+        let seen = root.join(format!("{platform}.txt"));
+        let (log, output) = (root.join("Access.log"), root.join("Game Output"));
+        let vfs = stroma_vfs::launch::Vfs {
+            dll_dir: dll_dir(),
+            index: &index_path,
+            game: &game,
+            log: &log,
+            output: &output,
+            asi_exe: None,
+        };
+        let args: Vec<&OsStr> =
+            [game.as_os_str(), seen.as_os_str()].into_iter().chain(children.iter().map(|c| c.as_os_str())).collect();
+        let program = stroma_vfs::launch::launch(exe, &args, root, &[], &vfs).expect("(it starts)");
+        assert_eq!(program.wait().expect("(it ends)"), 0, "{platform} runs to its end");
+        let expected: String = [bits, 64, 32, 64].map(|bits| format!("{bits} new 2\n")).concat();
+        assert_eq!(std::fs::read_to_string(&seen).expect("(it wrote)"), expected, "{platform}, then what it started");
+        for place in [5, 6] {
+            let lines = std::fs::read_to_string(root.join(format!("{platform}.txt.{place}"))).expect("(it wrote)");
+            assert!(
+                lines.starts_with("vfs\t\tloaded") && lines.contains("std\tdata\\new.txt\t"),
+                "{platform}: {lines}"
+            );
+        }
+    }
 }
 
 /// The probe's lines for `paths`, by (way, path): started through the VFS with `index` (its access log and
@@ -101,9 +186,9 @@ fn probe_with(
     args.extend(paths.iter().map(OsStr::new));
     if let Some(index) = index {
         let (dll_dir, log, output) =
-            (dll_dir_for(exe), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
+            (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
         let asi_exe = asi_exe.map(OsStr::new);
-        let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
+        let vfs = stroma_vfs::launch::Vfs { dll_dir, index, game, log: &log, output: &output, asi_exe };
         let child = stroma_vfs::launch::launch(exe, &args, game, vars, &vfs).expect("(it starts)");
         assert_eq!(child.wait().expect("(it ends)"), 0);
     } else {
@@ -175,9 +260,8 @@ fn a_32_bit_program_gets_the_32_bit_dll() {
     // (The Witcher's exe is 32-bit: the probe and the DLL built for x86, the launcher 64-bit as Stroma is)
     const X86: [&str; 2] = ["--target", "i686-pc-windows-msvc"];
     let manifest = env!("CARGO_MANIFEST_PATH");
-    let dll = built_with(&[&["--lib", "--manifest-path", manifest][..], &X86].concat(), stroma_vfs::launch::DLL);
     let exe = built_with(&[&["--bin", "vfs-probe", "--manifest-path", manifest][..], &X86].concat(), "vfs-probe.exe");
-    assert_eq!(stroma_vfs::launch::Machine::of_exe(&exe).expect("(it reads)"), stroma_vfs::launch::Machine::X86);
+    assert_eq!(Machine::of_exe(&exe).expect("(it reads)"), Machine::X86);
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();
     let game = root.join("Game");
@@ -190,7 +274,7 @@ fn a_32_bit_program_gets_the_32_bit_dll() {
     let args: Vec<&OsStr> =
         [out.as_os_str(), game.as_os_str(), OsStr::new("data\\replaced.txt"), OsStr::new("Override\\new.txt")].into();
     let (log, output) = (root.join("Access.log"), root.join("Game Output"));
-    let dll_dir = dll.parent().expect("(in a folder)");
+    let dll_dir = dll_dir();
     let vfs =
         stroma_vfs::launch::Vfs { dll_dir, index: &index_path, game: &game, log: &log, output: &output, asi_exe: None };
     let child = stroma_vfs::launch::launch(&exe, &args, &game, &[], &vfs).expect("(it starts)");
@@ -209,7 +293,6 @@ fn a_32_bit_games_folder_dll_serves_the_mods_with_the_exe_as_it_is() {
     const X86: [&str; 2] = ["--target", "i686-pc-windows-msvc"];
     let manifest = env!("CARGO_MANIFEST_PATH");
     let proxy_manifest = manifest.replace("vfs-hook", "vfs-proxy");
-    let vfs = built_with(&[&["--lib", "--manifest-path", manifest][..], &X86].concat(), stroma_vfs::launch::DLL);
     let probe = built_with(&[&["--bin", "vfs-probe", "--manifest-path", manifest][..], &X86].concat(), "vfs-probe.exe");
     let proxy = built_with(&[&["--lib", "--manifest-path", &proxy_manifest][..], &X86].concat(), "StromaFolder.dll");
     let tmp = tempfile::tempdir().expect("(a temp folder)");
@@ -231,7 +314,7 @@ fn a_32_bit_games_folder_dll_serves_the_mods_with_the_exe_as_it_is() {
         notice: None,
         output: root.join("Game Output"),
         log: root.join("Session.log"),
-        vfs,
+        vfs: dll_dir().join(Machine::X86.dll()),
         asi_exe: Some("System\\witcher.exe".into()),
         loader: None,
         folders: None,
@@ -362,7 +445,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         notice: None,
         output: root.join("Game Output"),
         log: root.join("Session.log"),
-        vfs: dll_dir().join(stroma_vfs::launch::DLL),
+        vfs: dll_dir().join(Machine::X64.dll()),
         asi_exe: Some("bin\\probe.exe".into()),
         loader: Some(root.join("missing.dll")),
         folders: None,
@@ -584,14 +667,8 @@ fn a_program_started_from_a_mod_is_at_its_place_in_the_game() {
     let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), game.as_os_str()];
     args.extend(paths.iter().map(OsStr::new));
     let (dll_dir, log, output) = (dll_dir(), root.join("Access.log"), root.join("Game Output"));
-    let vfs = stroma_vfs::launch::Vfs {
-        dll_dir: &dll_dir,
-        index: &index_path,
-        game: &game,
-        log: &log,
-        output: &output,
-        asi_exe: None,
-    };
+    let vfs =
+        stroma_vfs::launch::Vfs { dll_dir, index: &index_path, game: &game, log: &log, output: &output, asi_exe: None };
     let place = game.join("tools\\probe\\vfs-probe.exe");
     let dir = game.join("tools\\probe");
     let vars = [

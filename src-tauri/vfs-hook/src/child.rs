@@ -1,18 +1,20 @@
 //! Child processes (docs/VFS.md milestone 6): a program the game starts (a launcher, a crash reporter, a tool) sees the
 //! same files. `CreateProcessInternalW` (where every Win32 way of starting a program ends: `CreateProcess(A/W)`,
-//! `ShellExecute`, Rust's `Command`) is hooked: the child is created paused, `StromaVFS.dll` put first in its import
-//! table as for the game, then let run (unless the caller asked for it paused). Of what a game starts, only a program
+//! `ShellExecute`, Rust's `Command`) is hooked: the child is created paused, the DLL put into it
+//! (`stroma_vfs::inject`) as for the game, then let run (unless the caller asked for it paused). Of what a game starts, only a program
 //! inside its folder gets the VFS (Steam, a browser, anything else runs as it is). Of what a tool starts (its own program
 //! lies elsewhere, in a mod mostly) also the helpers beside it and console programs wherever they are: `DynDOLOD`'s `LODGen`,
-//! the `dotnet` that Synthesis runs its patchers with. A child given its own environment gets the VFS's variables and the DLL's folder added to it. A child of the other kind (a 32-bit one of a 64-bit game,
-//! or the other way round) runs without the VFS: the DLL in it would have to be its kind.
+//! the `dotnet` that Synthesis runs its patchers with. A child given its own environment gets the VFS's variables and the DLL's folder added to it. A child of the
+//! other kind (a 32-bit one of a 64-bit game, or the other way round) gets the DLL of its kind, which lies beside this
+//! one. A child the DLL can't go into runs without it, and the session log says so.
 
-use std::ffi::{c_void, OsString};
+use std::ffi::{c_void, OsStr, OsString};
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use stroma_vfs::launch::{Vfs, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
+use stroma_vfs::name::key;
 use windows::core::BOOL;
 use windows::core::PWSTR;
 use windows::Win32::Foundation::HANDLE;
@@ -88,8 +90,8 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
         // SAFETY: a created process filled the caller's PROCESS_INFORMATION, which starts with these two handles.
         let [process, thread] = unsafe { information.cast::<[HANDLE; 2]>().read_unaligned() };
         if gets_the_files(process) {
-            // SAFETY: the child is paused and ours to change; a program the DLL can't go into runs without it.
-            let _ = unsafe { stroma_vfs::launch::add_import(process, stroma_vfs::launch::Machine::OWN) };
+            // SAFETY: the child was just created paused (nothing of it has run) and is ours to change.
+            unsafe { give_the_files(process, thread) };
         }
         if flags & CREATE_SUSPENDED == 0 {
             // SAFETY: the child's first thread, paused by us above; the caller didn't ask for it paused.
@@ -99,12 +101,32 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
     created
 }
 
+/// Puts the DLL into the child `process`; one it can't go into runs without it, which the session log says.
+///
+/// # Safety
+/// `process` was just created paused, with `thread` its first thread, by this program.
+unsafe fn give_the_files(process: HANDLE, thread: HANDLE) {
+    let Some(dll_dir) = DLL_DIR.get() else { return };
+    // SAFETY: this function's contract.
+    if let Err(e) = unsafe { stroma_vfs::inject::put_in(process, thread, dll_dir) } {
+        let program = program_of(process).map(|path| PathBuf::from(OsString::from_wide(&path)));
+        let name = program.as_deref().and_then(Path::file_name).unwrap_or(OsStr::new("A program")).to_string_lossy();
+        if let Some(state) = crate::STATE.get() {
+            state.log(&stroma_vfs::access::loader(false, &format!("{name} ran without the mods' files: {e}")));
+        }
+    }
+}
+
 /// Whether the child `process` gets the VFS (false when it isn't running here).
 fn gets_the_files(process: HANDLE) -> bool {
     let Some(state) = crate::STATE.get() else { return false };
     // (through in_game, which also reads short names: a program started by its short path keeps it as its name, #49)
     let in_game = |program: &[u16]| crate::in_game(state, program).is_some_and(|inside| !inside.is_empty());
     let Some(child) = program_of(process) else { return false };
+    // (the loader that puts the DLL into a child of the other kind: this very step starts it)
+    if DLL_DIR.get().is_some_and(|dir| is_in(&key(&(dir.to_string_lossy() + "\\")), &child)) {
+        return false;
+    }
     if in_game(&child) {
         return true;
     }
@@ -120,10 +142,14 @@ fn gets_the_files(process: HANDLE) -> bool {
 
 /// Whether the program `child` lies in the folder of the program `own`, or somewhere below it.
 fn is_beside(own: &[u16], child: &[u16]) -> bool {
-    let key = |path: &[u16]| stroma_vfs::name::key(&String::from_utf16_lossy(path));
-    let own = key(own);
+    let own = key(&String::from_utf16_lossy(own));
     let folder = own.iter().rposition(|&u| u == u16::from(b'\\')).map(|end| &own[..=end]);
-    folder.is_some_and(|folder| key(child).starts_with(folder))
+    folder.is_some_and(|folder| is_in(folder, child))
+}
+
+/// Whether the program `child` lies in `folder` (its [`key`], with a backslash at its end).
+fn is_in(folder: &[u16], child: &[u16]) -> bool {
+    key(&String::from_utf16_lossy(child)).starts_with(folder)
 }
 
 /// The full path of `process`'s program, where it really is (a tool mod's in the mod, whatever place it was given).

@@ -1,4 +1,4 @@
-//! For build scripts: builds the DLLs a crate carries inside itself (`include_bytes!` from its `OUT_DIR`). The app
+//! For build scripts: builds the DLLs (and programs) a crate carries inside itself (`include_bytes!` from its `OUT_DIR`). The app
 //! carries the virtual file system's, a game's plugin its loader.
 
 use std::path::{Path, PathBuf};
@@ -13,6 +13,15 @@ use std::process::{Command, Stdio};
 pub fn dlls(workspace: &Path, packages: &[&str], dlls: &[&str]) {
     let names: Vec<(&str, String)> = dlls.iter().map(|dll| (*dll, (*dll).to_owned())).collect();
     build(workspace, packages, None, None, &names);
+}
+
+/// Builds `package`'s program `exe` as [`dlls`] does, for this machine or for another `target`, and copies it
+/// into `OUT_DIR` as `name`.
+///
+/// # Panics
+/// As [`dlls`].
+pub fn program(workspace: &Path, package: &str, exe: &str, target: Option<&str>, name: &str) {
+    build(workspace, &[package], target, None, &[(exe, name.to_owned())]);
 }
 
 /// Builds `package`'s `dll` as [`dlls`] does, for another `target` (a target triple: `i686-pc-windows-msvc`, the
@@ -38,7 +47,7 @@ pub fn variant(workspace: &Path, package: &str, dll: &str, var: &str, value: &st
 }
 
 /// Builds `packages` in `target\embedded`, for `triple` (None: this machine's) with `var_set` set, and copies each
-/// built DLL into `OUT_DIR` under its name.
+/// built DLL (or program: `.exe`) into `OUT_DIR` under its name.
 fn build(
     workspace: &Path,
     packages: &[&str],
@@ -49,9 +58,14 @@ fn build(
     let var = |name: &str| std::env::var(name).expect("cargo sets it");
     let release = var("PROFILE") == "release";
     let target = workspace.join("target").join("embedded");
+    let what = if dlls.iter().any(|(file, _)| Path::new(file).extension().is_some_and(|e| e == "exe")) {
+        "--bins"
+    } else {
+        "--lib"
+    };
     let mut cargo = Command::new(var("CARGO"));
     cargo
-        .args(["build", "--lib", "--target-dir"])
+        .args(["build", what, "--target-dir"])
         .arg(&target)
         .args(packages.iter().flat_map(|p| ["-p", p]))
         .current_dir(workspace)
@@ -77,6 +91,6 @@ fn build(
         triple.map_or_else(|| target.clone(), |t| target.join(t)).join(if release { "release" } else { "debug" });
     let out = PathBuf::from(var("OUT_DIR"));
     for (dll, name) in dlls {
-        std::fs::copy(from.join(dll), out.join(name)).expect("the DLL was built");
+        std::fs::copy(from.join(dll), out.join(name)).expect("it was built");
     }
 }

@@ -179,6 +179,13 @@ fn run_child(way: &str, out: &str, folder: &str, target: &str, lines: &mut Strin
     ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
 }
 
+/// The virtual file system's DLL for a program of this kind.
+const DLL: windows::core::PCWSTR = if cfg!(target_pointer_width = "64") {
+    windows::core::w!("StromaVFS.dll")
+} else {
+    windows::core::w!("StromaVFS.x86.dll")
+};
+
 fn main() {
     // SAFETY: no query to close: it answers an error.
     let _ = unsafe { PdhCloseQuery(std::ptr::null_mut()) };
@@ -187,7 +194,7 @@ fn main() {
     let mut lines = String::new();
     // (whether the VFS is in this process: what a failing test prints says so)
     // SAFETY: a NUL-terminated name.
-    let vfs = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("StromaVFS.dll")) };
+    let vfs = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(DLL) };
     let _ = writeln!(lines, "vfs\t\t{}", if vfs.is_ok() { "loaded" } else { "not loaded" });
     for path in paths {
         if let Some(line) = printed(folder, path) {

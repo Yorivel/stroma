@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use stroma_vfs::access;
 use stroma_vfs::folder::{Answer, Known, Note, NOTICE_ARG, UPDATED_ARG};
-use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOADER_VAR, LOG_VAR, OUTPUT_VAR};
+use stroma_vfs::launch::{Machine, ASI_EXE_VAR, GAME_VAR, INDEX_VAR, LOADER_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::HINSTANCE;
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
@@ -88,7 +88,7 @@ fn ask(note: &Note) -> Answer {
 /// Starts the VFS as the note says: nothing when it asks for a run without mods (Play Vanilla), the VFS is loaded
 /// already (the game started this program), or there is no note.
 fn start(module: HINSTANCE) {
-    let dll: Vec<u16> = DLL.encode_utf16().chain([0]).collect();
+    let dll: Vec<u16> = Machine::OWN.dll().encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name, alive for the call.
     if unsafe { GetModuleHandleW(PCWSTR(dll.as_ptr())) }.is_ok() {
         return;

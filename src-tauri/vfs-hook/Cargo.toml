@@ -8,7 +8,7 @@ license = "MPL-2.0"
 publish = false
 
 [lib]
-# (the DLL's file name, as the game's import table names it: stroma_vfs::launch::DLL)
+# (the DLL's file name; the 32-bit build is given a name of its own: stroma_vfs::launch::Machine::dll)
 name = "StromaVFS"
 crate-type = ["cdylib"]
 

@@ -131,15 +131,17 @@ Its own crate in the Cargo workspace, so the launcher and hook DLL to come (and 
 (docs/VFS.md). Milestone 1, built 2026-12-14: `name.rs` (paths as NTFS compares and sorts them), `index.rs` (the
 index compiled from a profile's mods as layers: each path's winner and losers, the merged listing of every folder a
 mod adds to) and `stored.rs` (the index as one flat buffer of sorted tables and UTF-16 strings, searched in place by
-the hook; versioned, every bound checked on reading). Milestone 2: `launch.rs` (a game started paused with
-`StromaVFS.dll` first in its import table, in memory only). Milestone 4: `access.rs` (the access log's format, written
+the hook; versioned, every bound checked on reading). Milestone 2: `launch.rs` (a game started paused)
+and `inject.rs` (`StromaVFS.dll` put into it, in memory only: first in its import table, or as a queued call for programs
+of .NET Framework). Milestone 4: `access.rs` (the access log's format, written
 by the DLL and the plugin's loader, read by the app after a run). `made.rs`: the game's files something was made from,
 so a game update is noticed.
 
 `src-tauri/vfs-hook/` (crate `stroma-vfs-hook`) is `StromaVFS.dll`: loaded before the game's own DLLs, it hooks
 ntdll's open and attribute calls with MinHook and serves the index's winning files; `listing.rs` answers folder
 listings of folders a mod adds to from the index (milestone 3); `asi.rs` loads the ASI mods from the game's entry
-point; `vfs-probe` is the test program its CI test starts through the VFS. `src-tauri/vfs-proxy/` (crate
+point; `vfs-probe` is the test program its CI test starts through the VFS. `src-tauri/vfs-load/` (crate `stroma-vfs-load`) is
+`StromaLoad.exe`, which puts the DLL into a program of its own kind for one of the other. `src-tauri/vfs-proxy/` (crate
 `stroma-vfs-proxy`) is the folder DLL, `StromaFolder.dll`: a system DLL's exports passed on to System32's (built once
 per name in `stroma_game_api::FOLDER_DLLS`, from `exports\`: pdh for Crimson Desert, hid for Cyberpunk 2077), and
 `StromaVFS.dll` started as the note beside it says (docs/VFS.md, "The folder DLL"). The app's `build.rs` builds the

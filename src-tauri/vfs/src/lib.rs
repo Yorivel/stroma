@@ -20,6 +20,8 @@ pub mod access;
 pub mod folder;
 pub mod index;
 #[cfg(windows)]
+pub mod inject;
+#[cfg(windows)]
 pub mod launch;
 #[cfg(windows)]
 pub mod made;

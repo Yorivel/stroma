@@ -4388,6 +4388,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-vfs-load"
+version = "0.1.0"
+dependencies = [
+ "stroma-vfs",
+ "tauri-winres",
+ "windows",
+]
+
+[[package]]
 name = "stroma-vfs-proxy"
 version = "0.1.0"
 dependencies = [

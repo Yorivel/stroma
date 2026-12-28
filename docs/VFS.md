@@ -453,14 +453,25 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    (refused), the review.
 6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
    starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import
-   table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
+   table as the game did (`inject::put_in`), then runs (unless its parent asked for it paused). A child given an
    environment of its own gets the VFS's variables and the DLL's folder added to it; the DLL puts its folder first in
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
    it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected, and for a tool (its own program lies outside it) those in its
    folder and console programs anywhere (2026-12-28: DynDOLOD's LODGen saw the bare game and failed; Synthesis runs
-   its patchers with `dotnet`; browsers have windows, so they stay out). A child of the other kind (32-bit in a 64-bit game, or the other way round) runs without the VFS.
+   its patchers with `dotnet`; browsers have windows, so they stay out). A child of the other kind (32-bit in a 64-bit game, or the
+   other way round) gets the DLL of its kind (2026-12-28; before, it ran without the VFS). One the DLL can't go into runs
+   without it, and the session log says so (`loader-failed`).
 
-   **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.dll` in a `VFS\<hash>\` folder of its own. The launcher reads the exe's header (`launch::Machine`) and puts that folder in `PATH`; the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) has a 32-bit build as well, which goes in for a 32-bit exe (`folder_dll::machine_of`).
+   **Programs of .NET Framework** (2026-12-28; Papyrus' compiler, Script Merger, FNIS): Windows doesn't read their import
+   table, and .NET refuses a changed one (`BadImageFormatException`, tried on x64, x86 and "any CPU" programs). They get a queued
+   call instead (`QueueUserAPC` of `LoadLibraryW` with the DLL's full path on the paused first thread), which runs once Windows
+   has set the process up and before .NET starts. The call has to come from a program of the same kind, so for one of the
+   other kind, and for everything a 32-bit program starts that is 64-bit, `StromaLoad.exe` does it (crate `stroma-vfs-load`, built for both,
+   beside the DLL): given the ids of the process and its thread, it ends when the DLL is in. An "any CPU" program says 32-bit in
+   its header and runs as 64-bit: what counts is what the process runs as. .NET's later versions start through an
+   ordinary program and use the import table.
+
+   **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.x86.dll` beside the 64-bit one in `VFS\<hash>\` (a name of its own, so `PATH` never finds the wrong kind). The import names the one of the exe's kind (`launch::Machine`); the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) has a 32-bit build as well, which goes in for a 32-bit exe (`folder_dll::machine_of`).
    Names (`names.rs`, 2026-12-19): a handle opened elsewhere (a mod's file, a folder a mod has, one in `Game
 Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW` (what `std::filesystem::canonical`
    and `relative` ask) answers the game's path with a drive letter or none; a volume GUID or device name stays the
