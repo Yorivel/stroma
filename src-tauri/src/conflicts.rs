@@ -499,12 +499,12 @@ fn kept_files(
         lost.entry(holder.path.as_str()).or_insert((0, holder.files)).0 += 1;
     }
     // (an Unreal archive is three files of one name, and is told by its list, the `.utoc`)
-    let parts_of = |path: &str| match path.to_lowercase() {
-        path if path.ends_with(".utoc") => {
-            let stem = &path[..path.len() - ".utoc".len()];
-            [".pak", ".ucas", ".utoc"].map(|end| format!("{stem}{end}")).to_vec()
+    let parts_of = |path: &str| {
+        let path = path.to_lowercase();
+        match path.strip_suffix(".utoc") {
+            Some(stem) => [".pak", ".ucas", ".utoc"].map(|end| format!("{stem}{end}")).to_vec(),
+            None => vec![path],
         }
-        path => vec![path],
     };
     let empty: HashSet<String> =
         lost.iter().filter(|(_, (lost, of))| lost >= of && *of > 0).flat_map(|(path, _)| parts_of(path)).collect();
