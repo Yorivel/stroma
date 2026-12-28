@@ -133,7 +133,7 @@
   import { ModLists } from '#lib/workbench/modlists.ts';
   import { PutRight } from '#lib/workbench/putright.ts';
   import { askForGood, joined, leaveTexts } from '#lib/workbench/texts.ts';
-  import { leaveRunning } from '#lib/workbench/leaving.ts';
+  import { leaveRunning, stillRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
   import CardConflicts from '#lib/components/CardConflicts.svelte';
@@ -205,7 +205,8 @@
   import { LEVELS, OutputState, type Level, STROMA } from '#lib/output.svelte.ts';
   import { Operations } from '#lib/workbench/operations.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
-  import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
+  import { questions } from '#lib/questions.svelte.ts';
+  import { comeForward, confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
   import { listChanged } from '#lib/plugins.ts';
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
@@ -897,14 +898,20 @@
   $effect(() =>
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
+        // (a question is open: it stays, and is what there is to answer first)
+        if (questions.now) {
+          e.preventDefault();
+          return comeForward();
+        }
         // (one question for all of them: a Cancel leaves everything as it is)
-        const texts = [
+        const unsaved = joined([
           await modWindow.unsavedTexts(),
           await modCard.area.unsavedTexts(),
           fileTabs.unsavedTexts(),
           modLists.unsavedTexts(Object.keys(views)),
-        ];
-        if (!(await leaveTexts(joined(texts)))) return e.preventDefault();
+        ]);
+        if (unsaved.names.length || stillRunning(operations.all).length) await comeForward();
+        if (!(await leaveTexts(unsaved))) return e.preventDefault();
         if (!(await leaveRunning(operations.all))) return e.preventDefault();
         if (!(await editsEnded())) return e.preventDefault();
         await saveUi();
@@ -3429,7 +3436,7 @@
     return separated && entries.length ? ['separator', ...entries] : entries;
   }
 
-  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
+  /** As VS Code's Profiles editor asks (userDataProfilesEditorModel.ts removeProfile). */
   async function deleteProfile(profile: string) {
     const found = current?.profiles.find((p) => p.name === profile);
     const others = (current?.profiles ?? []).filter((p) => p !== found);

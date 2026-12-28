@@ -20,7 +20,7 @@ pub fn update_state(updater: UpdaterState, state: State) -> UpdateView {
     UpdateView { state: updater.state(), enabled: on }
 }
 
-/// "Check for Updates...": finding none says so in Windows' dialog, as VS Code's.
+/// "Check for Updates...": finding none says so, as VS Code's.
 #[tauri::command]
 pub async fn check_for_updates(
     app: tauri::AppHandle,
@@ -29,14 +29,9 @@ pub async fn check_for_updates(
 ) -> Answer<()> {
     let found = answer(updater.check(&app).await)?;
     if !found {
-        let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+        let user = Asker::of(&window);
         tauri::async_runtime::spawn_blocking(move || {
-            crate::desktop::tell(
-                hwnd,
-                crate::desktop::DialogKind::Info,
-                "There are currently no updates available.",
-                "",
-            );
+            user.tell(DialogKind::Info, "There are currently no updates available.", "");
         });
     }
     Ok(())

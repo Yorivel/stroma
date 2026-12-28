@@ -18,7 +18,7 @@ export interface OwnHost {
   /** The shown game runs: nothing changes meanwhile. */
   readonly running: boolean;
   ask(request: QuickRequest): void;
-  /** Windows' dialog; whether the user went on. */
+  /** Asks; whether the user went on. */
   confirm(message: string, detail: string, button: string): Promise<boolean>;
   /** The open profile: taken when something is asked for, and kept until it is done. */
   readonly target: Target | null;

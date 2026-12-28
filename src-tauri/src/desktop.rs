@@ -12,9 +12,8 @@
 //! [`open_main_window`] opens the window as it was left and remembers it (`user_data::ui_state`, as VS Code's
 //! `windowsStateHandler.ts`).
 //!
-//! [`ask`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
-//! `window.dialogStyle` is "native" by default); [`ask`], [`tell`] and [`pick_folder`] are the same dialogs for the
-//! first run, before there is a window; [`webview2_version`] says whether the window can open at all.
+//! [`show`] asks in Windows' own dialog, where there is no window to ask in (`question.rs`); [`pick_folder`] and the
+//! others are Windows' pickers; [`webview2_version`] says whether the window can open at all.
 //!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`], [`copy_file`] with progress,
 //! [`known_folder`]).
@@ -30,6 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tauri::{AppHandle, Runtime, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::files::Document;
+use crate::question::{Question, Reply};
 use crate::user_data::ui_state::{fit_window, WindowState, WorkArea};
 
 /// Switches off WebView2's browser shortcuts and its right-click menu.
@@ -273,7 +273,7 @@ pub fn exe_runs(exe: &Path) -> bool {
 }
 
 /// The dialog's icon (VS Code's dialog `type`).
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DialogKind {
     /// Information: VS Code's for a question about something the user chose (delete a profile).
@@ -282,58 +282,10 @@ pub enum DialogKind {
     Warning,
 }
 
-/// A dialog's parts, as VS Code's native ones ([`ask`]).
-#[derive(Debug, Clone, Copy)]
-pub struct Question<'a> {
-    /// Its icon.
-    pub kind: DialogKind,
-    /// The question.
-    pub message: &'a str,
-    /// What is under it.
-    pub detail: &'a str,
-    /// Its buttons, with their `&` mnemonics.
-    pub buttons: &'a [&'a str],
-    /// The one Enter picks.
-    pub default: usize,
-    /// Cancel after them; without it, OK.
-    pub cancel: bool,
-    /// The box under them to tick ("Do not ask me again").
-    pub checkbox: Option<&'a str>,
-}
-
-/// The answer to [`ask_for_good`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ForGood {
-    /// It stays.
-    No,
-    /// Delete it for good.
-    Yes,
-    /// Delete it, and from now on without asking.
-    Always,
-}
-
-/// VS Code's question when the Recycle Bin refuses something, with the error (fileActions.ts): whether to delete it for
-/// good. `may_stop`: with "Do not ask me again", as VS Code's other questions have it; it counts only with a yes, as there.
-pub fn ask_for_good(hwnd: isize, error: &str, may_stop: bool) -> ForGood {
-    let detail = format!("{error}\n\nThis action is irreversible!");
-    let question = Question {
-        kind: DialogKind::Warning,
-        message: "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?",
-        detail: &detail,
-        buttons: &["&Delete Permanently"],
-        default: 0,
-        cancel: true,
-        checkbox: may_stop.then_some("Do not ask me again"),
-    };
-    match show(hwnd, &question) {
-        (None, _) => ForGood::No,
-        (Some(_), false) => ForGood::Yes,
-        (Some(_), true) => ForGood::Always,
-    }
-}
-
-/// Shows `question`: the button chosen (None: Cancel, OK, Escape or the close box), and whether its box was ticked.
-fn show(hwnd: isize, question: &Question) -> (Option<usize>, bool) {
+/// Shows `question` in Windows' task dialog owned by `hwnd` (0: no window, centred on the screen), as VS Code's native
+/// dialogs: the app's name as its title, the message as the main instruction, the buttons and Cancel. Blocks until it
+/// closes: off the main thread. ([`crate::question::Asker`] asks; this is where there is no window to ask in.)
+pub fn show(hwnd: isize, question: &Question) -> Reply {
     #[cfg(windows)]
     {
         win32::task_dialog(hwnd, question)
@@ -343,34 +295,6 @@ fn show(hwnd: isize, question: &Question) -> (Option<usize>, bool) {
         let _ = (hwnd, question);
         (None, false)
     }
-}
-
-/// Asks `message` (with `detail` under it) in Windows' task dialog owned by `hwnd` (0: no window yet, at the first run:
-/// centred on the screen), as VS Code's native dialogs: the app's name as its title, the message as the main
-/// instruction, `buttons` (with their `&` mnemonics; `default` is the one Enter picks) and Cancel. Which button was
-/// chosen, or None for Cancel, Escape or the close box. Blocks until it closes: call it off the main thread.
-pub fn ask(
-    hwnd: isize,
-    kind: DialogKind,
-    message: &str,
-    detail: &str,
-    buttons: &[&str],
-    default: usize,
-) -> Option<usize> {
-    show(hwnd, &Question { kind, message, detail, buttons, default, cancel: true, checkbox: None }).0
-}
-
-/// Tells `message` (with `detail`) in the task dialog with only OK, owned by `hwnd` (0: before there is a window).
-pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
-    show(hwnd, &Question { kind, message, detail, buttons: &[], default: 0, cancel: false, checkbox: None });
-}
-
-/// [`tell`] with a Copy before OK, as VS Code's About; whether Copy was chosen.
-pub fn tell_to_copy(hwnd: isize, message: &str, detail: &str) -> bool {
-    let kind = DialogKind::Info;
-    show(hwnd, &Question { kind, message, detail, buttons: &["&Copy"], default: 0, cancel: false, checkbox: None })
-        .0
-        .is_some()
 }
 
 /// Windows' name and build, as its own About names them ("Windows 11 24H2 (26100.2033)"); None when it can't be read.
@@ -1086,7 +1010,7 @@ mod win32 {
     /// handle crosses to the thread this runs on.) The task dialog is in Common Controls 6 only, which the app's
     /// manifest asks for (Tauri's); it is looked up at run time, so a process without it (the tests) still starts, and
     /// asks with a message box instead (OK as the first button).
-    pub fn task_dialog(hwnd: isize, question: &super::Question) -> (Option<usize>, bool) {
+    pub fn task_dialog(hwnd: isize, question: &super::Question) -> super::Reply {
         use windows::core::{s, w, HRESULT, PCWSTR};
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -1095,7 +1019,7 @@ mod win32 {
             TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TD_INFORMATION_ICON, TD_WARNING_ICON,
         };
         use windows::Win32::UI::WindowsAndMessaging::{
-            MessageBoxW, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
+            MessageBoxW, IDCANCEL, IDOK, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
         };
         type TaskDialogIndirect =
             unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut windows::core::BOOL) -> HRESULT;
@@ -1139,7 +1063,7 @@ mod win32 {
                     pszContent: PCWSTR(content.as_ptr()),
                     cButtons: u32::try_from(buttons.len()).unwrap_or(0),
                     pButtons: buttons.as_ptr(),
-                    nDefaultButton: if buttons.is_empty() { 0 } else { id(default) },
+                    nDefaultButton: default.map_or(if cancel { IDCANCEL.0 } else { IDOK.0 }, id),
                     pszVerificationText: checkbox.as_ref().map_or(PCWSTR::null(), |label| PCWSTR(label.as_ptr())),
                     ..Default::default()
                 };
@@ -1155,7 +1079,11 @@ mod win32 {
                 super::DialogKind::Info => MB_ICONINFORMATION,
                 super::DialogKind::Warning => MB_ICONWARNING,
             };
-            let style = if cancel && !buttons.is_empty() { MB_OKCANCEL } else { MB_OK };
+            let style = match (cancel && !buttons.is_empty(), default) {
+                (true, None) => MB_OKCANCEL | MB_DEFBUTTON2,
+                (true, Some(_)) => MB_OKCANCEL,
+                (false, _) => MB_OK,
+            };
             let ok = MessageBoxW(Some(hwnd), PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), style | icon) == IDOK;
             ((ok && cancel && !buttons.is_empty()).then_some(0), false)
         }

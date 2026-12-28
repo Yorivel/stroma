@@ -993,13 +993,13 @@ pub async fn delete_for_good(
 /// again" (`confirm-permanent-delete`). Where `saves` may be among it that doesn't count and isn't offered: nothing
 /// brings a save back.
 async fn sure_for_good(window: &tauri::WebviewWindow, state: &AppState, error: String, saves: bool) -> Answer<bool> {
-    use crate::desktop::ForGood;
+    use crate::question::ForGood;
     if !saves && !state.settings().confirm_permanent_delete {
         log::info!("deleted for good, unasked: {error}");
         return Ok(true);
     }
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let asked = tauri::async_runtime::spawn_blocking(move || crate::desktop::ask_for_good(hwnd, &error, !saves));
+    let user = Asker::of(window);
+    let asked = tauri::async_runtime::spawn_blocking(move || user.ask_for_good(&error, !saves));
     let answered = asked.await.map_err(|e| e.to_string())?;
     if answered == ForGood::Always {
         answer(super::data::stop_asking_for_good(window.app_handle(), state))?;

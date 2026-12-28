@@ -198,7 +198,7 @@ pub(super) async fn accepts_anti_cheat(
     game: &str,
     risk: &crate::anticheat::Risk,
 ) -> Answer<bool> {
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(window);
     let message = format!("Playing {game} with mods may get its account banned");
     let detail = format!(
         "{} Stroma loads its own DLL into the game and shows it the mods' files, which {} can't tell from a cheat. \
@@ -206,7 +206,8 @@ pub(super) async fn accepts_anti_cheat(
         risk.why, risk.what
     );
     let asked = tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &["&Accept the Risk"], 0)
+        // (a ban can't be undone: Enter alone doesn't take the risk)
+        user.ask(DialogKind::Warning, &message, &detail, &["&Accept the Risk"], None)
     })
     .await
     .map_err(|e| e.to_string())?;

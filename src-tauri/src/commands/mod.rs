@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
+use crate::desktop::DialogKind;
 use crate::error::{Error, Result};
 use crate::files::{Document, FolderName};
 use crate::folder_dll::Plays;
@@ -28,6 +29,7 @@ use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
 use crate::library::mod_info::{ModInfo, Part, Parts, PartsChoice as _, PartsKind};
 use crate::nexus::lookup::Found;
 use crate::nexus::{AccountView, Nexus};
+use crate::question::Asker;
 use crate::running::Launching;
 use crate::user_data::keybindings::{self, Keybinding};
 use crate::user_data::placement::{self, Notice};

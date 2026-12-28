@@ -29,30 +29,38 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     let markers = args.iter().map(std::path::Path::new).filter(|p| {
         p.file_name().is_some_and(|n| crate::files::same_name(&n.to_string_lossy(), crate::libraries::MARKER))
     });
-    for marker in markers {
-        let Some(dir) = marker.parent() else { continue };
-        let state = app.state::<AppState>();
-        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
-        let added = state.user_data().and_then(|data| add_library_asking(data, hwnd, dir));
-        let _ = match answer(added) {
-            Ok(Some(library)) => app.emit("library-added", library.dir.display().to_string()),
-            Ok(None) => Ok(()),
-            Err(message) => app.emit("open-failed", message),
-        };
+    let dirs: Vec<std::path::PathBuf> = markers.filter_map(|marker| Some(marker.parent()?.to_owned())).collect();
+    if dirs.is_empty() {
+        return;
     }
+    // (off this thread, the window's at the start: a copy is asked about in it)
+    let app = app.clone();
+    std::thread::spawn(move || dirs.iter().for_each(|dir| add_given(&app, dir)));
+}
+
+/// Adds the library at `dir`, which Stroma was opened with, and tells the interface.
+fn add_given(app: &tauri::AppHandle, dir: &std::path::Path) {
+    use tauri::{Emitter, Manager};
+    let state = app.state::<AppState>();
+    let user = app.get_webview_window("main").map_or(Asker::WINDOWS, |window| Asker::of(&window));
+    let added = state.user_data().and_then(|data| add_library_asking(data, &user, dir));
+    let _ = match answer(added) {
+        Ok(Some(library)) => app.emit("library-added", library.dir.display().to_string()),
+        Ok(None) => Ok(()),
+        Err(message) => app.emit("open-failed", message),
+    };
 }
 
 /// Adds the library at `dir`; a copy of a known library (the same id) is asked about first: kept as a separate
 /// library (a new id), or not added. None when not added.
 fn add_library_asking(
     data: &UserData,
-    hwnd: isize,
+    user: &Asker,
     dir: &std::path::Path,
 ) -> Result<Option<crate::libraries::Library>> {
     if let Some(original) = crate::libraries::copy_of(data, dir) {
-        let separate = crate::desktop::ask(
-            hwnd,
-            crate::desktop::DialogKind::Info,
+        let separate = user.ask(
+            DialogKind::Info,
             &format!("'{}' is a copy of the library {}.", dir.display(), original.dir.display()),
             &format!(
                 "Stroma can keep the copy as a library of its own, its games as separate games. To use it instead of \
@@ -60,7 +68,7 @@ fn add_library_asking(
                 original.dir.display()
             ),
             &["Keep It as a &Separate Library"],
-            0,
+            Some(0),
         );
         if separate != Some(0) {
             return Ok(None);
@@ -89,7 +97,7 @@ pub async fn find_libraries(state: State<'_>) -> Answer<Vec<String>> {
 #[tauri::command]
 pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answer<Option<String>> {
     let data = answer(state.user_data())?.clone();
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let (user, hwnd) = (Asker::of(&window), window.hwnd().map_or(0, |h| h.0 as isize));
     tauri::async_runtime::spawn_blocking(move || {
         let Some(dir) = crate::desktop::pick_folder(hwnd, "Add Library", std::path::Path::new("")) else {
             return Ok(None);
@@ -101,7 +109,7 @@ pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answ
                 crate::libraries::MARKER
             ));
         };
-        answer(add_library_asking(&data, hwnd, &target).map(|l| l.map(|l| l.dir.display().to_string())))
+        answer(add_library_asking(&data, &user, &target).map(|l| l.map(|l| l.dir.display().to_string())))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -216,7 +224,7 @@ pub(super) fn stop_asking_for_good(app: &tauri::AppHandle, state: &AppState) -> 
     Ok(())
 }
 
-/// Help > About, in Windows' own dialog as VS Code's: Stroma's version and its release's `date`, the `WebView2` that
+/// Help > About, as VS Code's: Stroma's version and its release's `date`, the `WebView2` that
 /// draws it and Windows. The text when its Copy was chosen, for a report.
 #[tauri::command]
 pub async fn about(app: tauri::AppHandle, window: tauri::WebviewWindow, date: Option<String>) -> Option<String> {
@@ -228,25 +236,24 @@ pub async fn about(app: tauri::AppHandle, window: tauri::WebviewWindow, date: Op
     ];
     let text: Vec<String> = lines.into_iter().filter_map(|(name, value)| Some(format!("{name}: {}", value?))).collect();
     let text = text.join("\n");
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let shown = move || crate::desktop::tell_to_copy(hwnd, "Stroma", &text).then_some(text);
+    let user = Asker::of(&window);
+    let shown = move || user.tell_to_copy("Stroma", &text).then_some(text);
     tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
 }
 
-/// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::ask`]); which of
-/// `buttons` was chosen, none for Cancel. The interface's `choose` and `confirm` (`$lib/tauri`) call it.
+/// The questions of the core that wait for an answer (question.rs), which the interface is told of with `question`.
 #[tauri::command]
-pub async fn ask(
-    window: tauri::WebviewWindow,
-    kind: crate::desktop::DialogKind,
-    message: String,
-    detail: String,
-    buttons: Vec<String>,
-) -> Option<usize> {
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let shown = move || {
-        let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
-        crate::desktop::ask(hwnd, kind, &message, &detail, &buttons, 0)
-    };
-    tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
+pub fn open_questions(questions: tauri::State<crate::question::Questions>) -> Vec<crate::question::Shown> {
+    questions.fetch()
+}
+
+/// The user's answer to one of them: the button (none: Cancel, or OK), and whether its box was ticked.
+#[tauri::command]
+pub fn answer_question(
+    questions: tauri::State<crate::question::Questions>,
+    id: u64,
+    chosen: Option<usize>,
+    checked: bool,
+) {
+    questions.answer(id, (chosen, checked));
 }

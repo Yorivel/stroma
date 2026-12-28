@@ -18,6 +18,7 @@ use crate::error::{io, Result};
 use crate::files::{missing_ok, name_key};
 use crate::games::{ManagedGame, Outside};
 use crate::library::GameSetup;
+use crate::question::Asker;
 use crate::user_data::UserData;
 
 /// Steam's start: `--launch <what Steam would start> <its arguments>`.
@@ -102,7 +103,7 @@ fn start_as_it_is(command: &[String]) {
         Ok(mut process) => {
             let _ = process.wait();
         }
-        Err(e) => desktop::tell(0, DialogKind::Warning, "The game couldn't be started.", &format!("{exe}: {e}")),
+        Err(e) => Asker::WINDOWS.tell(DialogKind::Warning, "The game couldn't be started.", &format!("{exe}: {e}")),
     }
 }
 
@@ -113,13 +114,12 @@ pub fn run(data: Option<&UserData>, command: &[String]) {
         if hand_over(data, &game) {
             return;
         }
-        let answer = desktop::ask(
-            0,
+        let answer = Asker::WINDOWS.ask(
             DialogKind::Warning,
             &format!("Stroma didn't start, so {} would have no mods.", game.name),
             "Start Stroma yourself to see why, or play without mods this time.",
-            &["Play &Without Mods", "&Cancel"],
-            1,
+            &["Play &Without Mods"],
+            None,
         );
         if answer != Some(0) {
             return;

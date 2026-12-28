@@ -9,17 +9,21 @@ or mod lists, private paths or unreleased matters of others in it.
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
 - **Next: #116.** Skyrim 1.6.1170, a longer session, then "find the culprit" and "this output is outdated".
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
-- **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27) and the repo pass (#120). Next: #109 and #129. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
+- **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120) and the question cards (#109). Next: #129. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
 - **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170, a long session, a long-used real setup, a free Nexus Mods account. Then parts 5 and 6.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
-- **Kept for later, not to be worked on yet (the user):** questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
+- **Kept for later, not to be worked on yet (the user):** a rehearsal of a game update with an older version of Crimson Desert (#110).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, questions as cards (#109)
+
+- Everything Stroma asks in its window is a card of its own (`lib/questions.svelte.ts`, `question.rs`), one at a time; `Dialog.svelte` has the look, so the install dialog, the installer's steps, Sort Files and conflict rules changed with it. Windows' dialog stays where there is no window, and when the page doesn't take a question within 5 s. Enter is Cancel where a yes can't be taken back. On the way: the question at a start from Steam had two Cancel buttons, a library opened at the start asked on the window's thread, and the dialogs had Windows' scrollbar. TESTED live, hidden: `questions.py` (new: margins measured, keys, two at once, over the install dialog, closing minimized, three other themes, a narrow window, Windows' dialog instead) and `gamefolder.py`. NOT tried: a screen reader, the anti-cheat warning, the taskbar button lighting up on the real screen.
 
 ## 2026-12-28, releases built by GitHub, and the repo pass (#27, #119, #120)
 

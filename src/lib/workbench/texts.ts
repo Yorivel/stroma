@@ -31,6 +31,7 @@ export async function saveText(
     'What changed in it meanwhile is lost then.',
     '&Overwrite',
     'warning',
+    null,
   );
   return sure ? save(null) : null;
 }

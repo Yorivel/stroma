@@ -53,6 +53,20 @@ export function holdFocus(): (own?: Element | null) => void {
   };
 }
 
+/** How many windows and dialogs are open over Stroma's window. */
+let over = 0;
+
+/** Marks that one of them is open (`:root[data-modal]`: the title bar's buttons dim); the answer, that it has closed.
+ *  A question may lie over a dialog: the mark goes with the last. */
+export function holdWindow(): () => void {
+  over += 1;
+  document.documentElement.dataset.modal = '';
+  return () => {
+    over -= 1;
+    if (!over) delete document.documentElement.dataset.modal;
+  };
+}
+
 /** `{@attach takesFocus()}`: this is what the keyboard uses in what a tab, a window or a view shows (its list, or the page
  *  to scroll). It takes the focus as it shows: in a window or a view when that has it itself, in a tab when nothing has. */
 export const takesFocus = attachment((node: HTMLElement) => {

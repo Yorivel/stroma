@@ -51,7 +51,7 @@ pub async fn put_back_found(
     let managed = answer(ManagedGame::open(&data, &game))?;
     let steam_app = answer(game_check::installed(&state, &managed, true))?;
     answer(state.hold(&data, &managed))?;
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(&window);
     let app = tauri::Manager::app_handle(&window).clone();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<Option<PutBackDone>> {
         let state: State = tauri::Manager::state(&app);
@@ -68,7 +68,7 @@ pub async fn put_back_found(
         let asked: Vec<String> = paths.iter().filter(|p| is_own(p) || replaces(p)).cloned().collect();
         let mut skipped = 0;
         if !asked.is_empty() {
-            match may_replace(hwnd, name, &asked, asked.iter().filter(|p| is_own(p)).count()) {
+            match may_replace(&user, name, &asked, asked.iter().filter(|p| is_own(p)).count()) {
                 Some(true) => {}
                 Some(false) => {
                     skipped = asked.len();
@@ -100,7 +100,7 @@ pub async fn put_back_found(
 
 /// Asks about the files `asked`, of which `own` are the game's own: replace them (true), or leave those (false); None:
 /// Cancel.
-fn may_replace(hwnd: isize, name: &str, asked: &[String], own: usize) -> Option<bool> {
+fn may_replace(user: &Asker, name: &str, asked: &[String], own: usize) -> Option<bool> {
     let count = if asked.len() == 1 { "1 file".to_owned() } else { format!("{} files", asked.len()) };
     let message = format!("Replace {count} in {name}'s folder?");
     let old = if own > 0 {
@@ -111,7 +111,7 @@ fn may_replace(hwnd: isize, name: &str, asked: &[String], own: usize) -> Option<
     };
     let detail = format!("{}{old}\n\nWhat is there now goes to the Recycle Bin.", launch::first_named(asked));
     let buttons = ["&Replace", "&Skip These Files"];
-    crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &buttons, 1).map(|b| b == 0)
+    user.ask(DialogKind::Warning, &message, &detail, &buttons, Some(1)).map(|b| b == 0)
 }
 
 /// Notes the files put back as what the user plays with, so the next launch doesn't ask about them.

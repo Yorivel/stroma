@@ -21,7 +21,7 @@
   import Guard from './Guard.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { trapTab } from '#lib/dom.ts';
-  import { holdFocus } from '#lib/focus.ts';
+  import { holdFocus, holdWindow } from '#lib/focus.ts';
   import { hover } from '#lib/hover.ts';
   import { pressOf } from '#lib/keybindings.ts';
   import { trackPointer } from '#lib/pointer.ts';
@@ -260,11 +260,11 @@
   // content mounts: the content's own focus comes first.
   const giveBack = holdFocus();
   $effect(() => {
-    document.documentElement.dataset.modal = '';
+    const letGo = holdWindow();
     const own = part;
     if (!own.contains(document.activeElement)) own.focus();
     return () => {
-      delete document.documentElement.dataset.modal;
+      letGo();
       giveBack(own);
     };
   });

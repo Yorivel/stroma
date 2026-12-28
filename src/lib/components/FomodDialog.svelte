@@ -11,6 +11,7 @@
    * that is hidden again are kept here, for when it shows again.
    */
   import { choiceKeys } from '#lib/keys.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { confirm } from '#lib/tauri.ts';
   import { tick } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
@@ -171,7 +172,7 @@
   </div>
   {#if step}
     <div class="step">
-      <div class="choices" bind:this={choices}>
+      <div class="choices" bind:this={choices} {@attach scrollbar()}>
         <h3>{step.name}</h3>
         {#each step.groups as group (group.name)}
           <h2>{group.name} <span class="kind">({HINTS[group.kind]})</span></h2>
@@ -237,6 +238,7 @@
 <style>
   /* The step: its options (scrolling when they are many) and the picture beside them. */
   .step {
+    position: relative; /* (holds the scrollbar) */
     display: grid;
     grid-template-columns: minmax(0, 1fr) 240px;
     gap: 16px;

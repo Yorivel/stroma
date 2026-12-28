@@ -3,20 +3,24 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { log } from './log';
+import { questions } from './questions.svelte';
 
 /**
- * Asks before something that can't simply be undone, in Windows' own dialog, as VS Code's native dialogs: `message`
- * as the question, `detail` under it, `primary` (its `&` marks the mnemonic: '&Delete') and Cancel. Whether `primary`
- * was chosen. The only blocking dialog (docs/RULES.md, "Errors and feedback").
+ * Asks before something that can't simply be undone, in a card over the window (questions.svelte.ts): `message` as the
+ * question, `detail` under it, `primary` (its `&` marks the letter Alt picks it with: '&Delete') and Cancel. Whether
+ * `primary` was chosen. The only thing that keeps the user from going on (docs/RULES.md, "Errors and feedback").
+ * `enter`: what Enter picks, 0 for `primary`; null for Cancel, where a yes can't be taken back at all.
  */
 export async function confirm(
   message: string,
   detail: string,
   primary: string,
   kind: 'info' | 'warning' = 'info',
+  enter: 0 | null = 0,
 ): Promise<boolean> {
-  return (await choose(message, detail, [primary], kind)) === 0;
+  return (await choose(message, detail, [primary], kind, enter)) === 0;
 }
 
 /** {@link confirm} with several `buttons` before Cancel (the first is the default): which was chosen, or null. */
@@ -25,12 +29,19 @@ export async function choose(
   detail: string,
   buttons: string[],
   kind: 'info' | 'warning' = 'info',
+  enter: number | null = 0,
 ): Promise<number | null> {
+  return (await questions.ask({ kind, message, detail, buttons, default: enter, cancel: true, checkbox: null })).chosen;
+}
+
+/** Brings the window to the front, out of the taskbar if it is minimized: it was asked to close, and has a question. */
+export async function comeForward(): Promise<void> {
+  const own = getCurrentWindow();
   try {
-    return await invoke<number | null>('ask', { kind, message, detail, buttons });
+    await own.unminimize();
+    await own.setFocus();
   } catch (e) {
-    log.error(`dialog: ${e}`);
-    return null;
+    log.warn(`the window couldn't come forward: ${e}`);
   }
 }
 

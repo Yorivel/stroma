@@ -46,6 +46,7 @@ mod plugin_saves;
 mod plugins;
 mod profile_folders;
 mod progress;
+mod question;
 mod recycle_bin;
 mod rule_files;
 mod running;
@@ -137,6 +138,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
+        .manage(question::Questions::default())
         .manage(commands::PendingInstalls::default())
         .manage(virtual_folder::Folders::default())
         .invoke_handler(handlers())
@@ -369,7 +371,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::log_level,
         commands::set_log_level,
         commands::open_logs_folder,
-        commands::ask,
+        commands::open_questions,
+        commands::answer_question,
         commands::about,
         commands::settings_problems,
         commands::nexus_account,

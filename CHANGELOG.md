@@ -12,6 +12,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Stroma's questions are cards in its own window now, in the look of its sign-in, and no longer Windows' dialogs (#109). The install dialog and the others look the same. The keys are as before: Enter, Escape, Tab, and **Alt** with a button's letter
+- Where a yes can't be taken back, Enter picks **Cancel** (#109): deleting something for good, overwriting a file that changed meanwhile, and the warning that mods may get an account banned
 - The Nexus Mods tab doesn't read a game's whole mod list every day any more (#108). It asks Nexus Mods for the page you look at, so new mods show at once, and opening the tab for a game as large as Skyrim takes a second instead of minutes
 - With that, a few things in the tab are different: a search looks at a mod's name and author, not its description. **Last Downloaded** is an order of the Download History only. Adult mods that your account hides aren't counted any more
 - Where Stroma asks for your Personal API Key it says that the key is only for the test versions, and where it is kept (#134). Once Nexus Mods has registered Stroma, you sign in on their site instead

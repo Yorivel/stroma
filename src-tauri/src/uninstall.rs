@@ -9,11 +9,12 @@
 
 use std::path::Path;
 
-use crate::desktop::{self, DialogKind};
+use crate::desktop::DialogKind;
 use crate::error::{io, Result};
 use crate::games::{ManagedGame, Outside};
 use crate::libraries::{self, Library};
 use crate::library::GameSetup;
+use crate::question::{Asker, ForGood};
 use crate::user_data::{UserData, OVERRIDE_VAR};
 
 /// The argument the uninstaller starts Stroma with.
@@ -49,8 +50,7 @@ pub fn run(data: Option<&UserData>) -> bool {
     };
     let in_steam = crate::steam_options::ours(data);
     let through = through_stroma(data, &in_steam);
-    let chosen = desktop::ask(
-        0,
+    let chosen = Asker::WINDOWS.ask(
         DialogKind::Info,
         "Remove your Stroma data too?",
         &format!(
@@ -59,7 +59,7 @@ pub fn run(data: Option<&UserData>) -> bool {
              never touched.{own}{through}"
         ),
         &["&Keep Them", "Remove &Settings and Sign-In", "Remove Settings, Sign-In and &Libraries..."],
-        0,
+        Some(0),
     );
     let extra = match chosen {
         Some(1) => Extra::Settings,
@@ -67,8 +67,8 @@ pub fn run(data: Option<&UserData>) -> bool {
         Some(_) => Extra::Nothing,
         None => return false,
     };
-    match ask_about_steam(0, data, &in_steam, true) {
-        Some(true) => take_out_of_steam(0, data, &in_steam),
+    match ask_about_steam(&Asker::WINDOWS, data, &in_steam, true) {
+        Some(true) => take_out_of_steam(&Asker::WINDOWS, data, &in_steam),
         Some(false) => {}
         None => return false,
     }
@@ -85,8 +85,8 @@ pub fn run(data: Option<&UserData>) -> bool {
 }
 
 /// Asks whether to take what Stroma put into the Launch Options of `games` out of Steam ([`take_out_of_steam`]), as they leave
-/// Stroma or it goes (`all_goes`); None when the user cancelled. `hwnd`: the window it asks over.
-pub fn ask_about_steam(hwnd: isize, data: &UserData, games: &[ManagedGame], all_goes: bool) -> Option<bool> {
+/// Stroma or it goes (`all_goes`); None when the user cancelled. `user`: who is asked, in the window or in Windows' dialog.
+pub fn ask_about_steam(user: &Asker, data: &UserData, games: &[ManagedGame], all_goes: bool) -> Option<bool> {
     if games.is_empty() {
         return Some(false);
     }
@@ -103,23 +103,21 @@ pub fn ask_about_steam(hwnd: isize, data: &UserData, games: &[ManagedGame], all_
             Some(format!("{}\n{shown}\n\n", game.name))
         })
         .collect();
-    let chosen = desktop::ask(
-        hwnd,
+    let chosen = user.ask(
         DialogKind::Info,
         "Take Stroma out of Steam too?",
         &format!("Stroma has set Launch Options in Steam.{left_in}\n\n{changes}Steam restarts for this."),
         &["&Take It Out", "&Leave It"],
-        0,
+        Some(0),
     );
     chosen.map(|button| button == 0)
 }
 
 /// Takes what Stroma put into the Launch Options of `games` out of Steam; says so when it can't.
-pub fn take_out_of_steam(hwnd: isize, data: &UserData, games: &[ManagedGame]) {
+pub fn take_out_of_steam(user: &Asker, data: &UserData, games: &[ManagedGame]) {
     if let Err(e) = crate::steam_options::change(data, games, crate::steam_options::Change::TakeOut) {
         let names = games.iter().map(|g| g.name.to_string()).collect::<Vec<_>>().join(" and ");
-        desktop::tell(
-            hwnd,
+        user.tell(
             DialogKind::Warning,
             "Stroma is still in Steam's Launch Options.",
             &format!("{e}.\n\nTake it out by hand: in Steam, right-click {names}, Properties, General."),
@@ -157,8 +155,7 @@ fn remove_folder_dlls(data: &UserData) {
     for library in libraries::available(data) {
         for setup in games(&library) {
             if let Err(e) = crate::folder_dll::remove(&setup) {
-                desktop::tell(
-                    0,
+                Asker::WINDOWS.tell(
                     DialogKind::Warning,
                     "Couldn't take Stroma's DLL out of a game's folder",
                     &e.to_string(),
@@ -186,15 +183,14 @@ fn ask_library(library: &Library) {
     let buttons: Vec<&str> =
         if downloads_size == 0 { vec!["&Delete Library"] } else { vec!["&Delete Library and Downloads", &keep_label] };
     let message = format!("Delete the library {}?", library.dir.display());
-    let Some(chosen) = desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) else { return };
+    let Some(chosen) = Asker::WINDOWS.ask(DialogKind::Warning, &message, &detail, &buttons, Some(0)) else { return };
     let keep = chosen == 1;
     let Err(e) = delete(library, keep, &crate::files::recycle) else { return };
-    if desktop::ask_for_good(0, &e.to_string(), false) == desktop::ForGood::No {
+    if Asker::WINDOWS.ask_for_good(&e.to_string(), false) == ForGood::No {
         return;
     }
     if let Err(e) = delete(library, keep, &crate::games::delete_for_good) {
-        desktop::tell(
-            0,
+        Asker::WINDOWS.tell(
             DialogKind::Warning,
             &format!("Couldn't delete all of {}", library.dir.display()),
             &e.to_string(),
@@ -246,7 +242,7 @@ fn remove_settings(data: &UserData) {
         }
     }
     if !failed.is_empty() {
-        desktop::tell(0, DialogKind::Warning, "Some of Stroma's data couldn't be removed", &failed.join("\n"));
+        Asker::WINDOWS.tell(DialogKind::Warning, "Some of Stroma's data couldn't be removed", &failed.join("\n"));
     }
 }
 

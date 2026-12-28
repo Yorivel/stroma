@@ -126,9 +126,10 @@ acted on.
   problem shows there (`validate`); the core's refusal is the backstop, not the way to say it.
 - **The log only:** what happens without the user asking (start-up scans, folders read, a file read again), and the
   detail behind every notification. The Output view (#24) is where a user finds it.
-- **A blocking dialog only to confirm** what can't simply be undone (deleting a profile): Windows' own dialog, as VS
-  Code's native ones (`confirm` in `#lib/tauri.ts`): the question as the message, a detail when it helps, the button
-  named for what it does (`&Delete`) and Cancel. Never to report an error; nothing else blocks.
+- **A blocking dialog only to confirm** what can't simply be undone (deleting a profile): a card over the window
+  (`confirm` in `#lib/tauri.ts`, in the core `question.rs`): the question as the message, a detail when it helps, the button
+  named for what it does (`&Delete`) and Cancel. Enter picks the button, but Cancel where a yes can't be taken back at
+  all. Never to report an error; nothing else blocks.
 - **The status bar** shows lasting states (the vanilla check's shield, signed in to Nexus Mods), never events.
 - **How errors read:** the core's errors (`error.rs`) are phrases in lower case that say what failed and with what:
   "couldn't write Stroma\User\Settings.toml: access is denied"; the user data's files named from `%APPDATA%`, a

@@ -12,15 +12,12 @@ import sys
 import time
 from pathlib import Path
 
-import win32gui
-
-from live import ROOT, RUNS, Live, on_hidden_desktop, picture, running, user32, windows
+from live import ROOT, RUNS, Live, on_hidden_desktop, running
 
 WORK = RUNS / 'gamefolder'
 GAME = WORK / 'steam' / 'steamapps' / 'common' / 'Hogwarts Legacy'
 PAKS, PLUGINS = GAME / 'Phoenix/Content/Paks', GAME / 'Phoenix/Mods'
 ID = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'
-FIRST = 100  # (the id of a question's first button: desktop.rs)
 HEADING = "In the Game's Folder"
 wrong = []
 
@@ -105,24 +102,18 @@ class Window:
     def picture(self, name: str) -> None:
         self.page.capture().save(WORK / f'{name}.png')
 
-    def dialog(self) -> int:
-        """Windows' own question, once it shows."""
-        stroma = self.stroma.process.pid
-        for _ in range(30):
-            for window in windows(stroma, untitled=True):
-                if (name := win32gui.GetClassName(window)) == '#32770':
-                    return window
-            time.sleep(0.1)
-        return 0
-
     def answer(self, yes: bool, name: str) -> bool:
-        """Answers the question with its first button, or Cancel; whether there was one. Keeps a picture of it."""
-        window = self.dialog()
-        if not window:
+        """Answers the question that shows with its first button, or Cancel; whether there was one. Keeps a picture of it."""
+        for _ in range(30):
+            if self.page.js("!!document.querySelector('[role=alertdialog]')"):
+                break
+            time.sleep(0.1)
+        else:
             return False
-        picture(window, WORK / f'{name}.png')
-        user32.PostMessageW(window, 0x400 + 102, FIRST if yes else 2, 0)  # (TDM_CLICK_BUTTON)
-        time.sleep(1.2)
+        time.sleep(0.4)  # (its fade)
+        self.picture(name)
+        buttons = self.page.js("document.querySelectorAll('[role=alertdialog] .dialog-buttons button').length")
+        self.page.click(*self.page.centre('[role=alertdialog] .dialog-buttons button', 0 if yes else buttons - 1), settle=1.2)
         return True
 
 
@@ -219,7 +210,9 @@ def main() -> int:
         off = [e['name'] for e in window.view()['entries'] if not e['enabled']]
         check('the one the game had off is off', off == ['Cat Hat'], off)
         window.picture('6-end')
-        said = page.js('document.body.innerText').count('Move Back')
+        end = time.time() + 4
+        while not (said := page.js('document.body.innerText').count('Move Back')) and time.time() < end:
+            time.sleep(0.1)
         check('one way back is offered: the last', said == 1, said)
         page.keys('ctrl+s', settle=0.8)
     finally:

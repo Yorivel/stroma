@@ -611,7 +611,7 @@ pub async fn install_mods(
     progress: tauri::ipc::Channel<InstallStep>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let (user, hwnd) = (Asker::of(&window), window.hwnd().map_or(0, |h| h.0 as isize));
     let archives: Vec<std::path::PathBuf> = match files {
         Some(files) => files.into_iter().map(Into::into).collect(),
         None => tauri::async_runtime::spawn_blocking(move || {
@@ -627,9 +627,12 @@ pub async fn install_mods(
     };
     let (data, managed) =
         (answer(app.state::<AppState>().user_data())?.clone(), answer(app.state::<AppState>().game(&game))?);
-    let archives = tauri::async_runtime::spawn_blocking(move || ask_other_games(hwnd, &data, &managed, archives))
-        .await
-        .map_err(|e| e.to_string())?;
+    let archives = tauri::async_runtime::spawn_blocking({
+        let user = user.clone();
+        move || ask_other_games(&user, &data, &managed, archives)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let task = Cancellable::start(task);
     // (without it only the archives that need it fail)
     let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path), Some(&task)).await;
@@ -665,7 +668,7 @@ pub async fn install_mods(
                     let tool = takes_as_tool(g, &mut staged, old.as_ref())?;
                     let saves = staged.saves(g.plugin().and_then(|p| p.profile_folders().save))?;
                     if old.is_none() && !tool && !saves.is_empty() {
-                        put_saves(hwnd, g, &staged, &saves, &mut changes)?;
+                        put_saves(&user, g, &staged, &saves, &mut changes)?;
                     } else if staged.question().is_some() {
                         pending.push(waiting.add(&g.setup, staged, old, false)?);
                     } else if staged.look().trouble.is_some() && !tool {
@@ -674,12 +677,12 @@ pub async fn install_mods(
                         old.take_if(|name| staged.info.parts().is_none() || g.setup.mod_info(name).parts().is_some())
                     {
                         // (an update: it takes the mod's place, its parts as each profile chose them)
-                        put(hwnd, g, staged, &name, None, &mut changes)?;
+                        put(&user, g, staged, &name, None, &mut changes)?;
                     } else if staged.info.parts().is_some() {
                         // (new, or the first version of an installed one that has any: nobody chose yet)
                         pending.push(waiting.add(&g.setup, staged, old, false)?);
                     } else {
-                        put_new(hwnd, g, staged, None, &mut changes)?;
+                        put_new(&user, g, staged, None, &mut changes)?;
                     }
                     Ok(())
                 })();
@@ -700,7 +703,7 @@ pub async fn install_mods(
 /// Those of `archives` to install: when the notes beside some say that they are for another game than `game`, the user is
 /// asked, once for all of them. None are left when it is cancelled.
 fn ask_other_games(
-    hwnd: isize,
+    user: &Asker,
     data: &crate::user_data::UserData,
     game: &ManagedGame,
     archives: Vec<std::path::PathBuf>,
@@ -728,7 +731,7 @@ fn ask_other_games(
     };
     let skip = if others.len() == 1 { "&Skip It" } else { "&Skip Them" };
     let buttons: &[&str] = if only { &["&Install Anyway"] } else { &[skip, "&Install Anyway"] };
-    match crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, buttons, 0) {
+    match user.ask(DialogKind::Warning, &message, &detail, buttons, Some(0)) {
         None => Vec::new(),
         Some(0) if !only => {
             let skipped = |at: &usize| others.iter().any(|(other, _)| other == at);
@@ -875,7 +878,7 @@ pub async fn finish_install(
     as_tool: Option<bool>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(&window);
     // (the mod page's picture, when Nexus named one: a failed download leaves the mod without it, logged)
     let picture = match app.state::<PendingInstalls>().picture_url(id) {
         Some(url) => match fetch_picture(&url).await {
@@ -922,9 +925,9 @@ pub async fn finish_install(
                             return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
                         }
                         let _held = crate::games::hold_index();
-                        put(hwnd, g, staged, &name, choice, &mut changes)
+                        put(&user, g, staged, &name, choice, &mut changes)
                     }
-                    _ => put_new(hwnd, g, staged, choice, &mut changes),
+                    _ => put_new(&user, g, staged, choice, &mut changes),
                 }
             })());
             settle_in(&app.state::<AppState>(), g, &changes, place.as_ref())
@@ -1141,7 +1144,7 @@ fn takes_as_tool(game: &ManagedGame, staged: &mut Staged, replaces: Option<&Fold
 
 /// Before `staged` replaces the installed mod `name`: whether it is to have what the user changed in that one's files,
 /// asked when they did (none: cancelled).
-fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
+fn keeps_changes(user: &Asker, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
     const SHOWN: usize = 10;
     if !game.setup.has_mod(name) || staged.is_the_mod_itself() {
         return Some(true);
@@ -1174,21 +1177,20 @@ fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &Folder
         "{made} Without them the mod is as its author made it; the files it has \
          now go to the Recycle Bin.{doubt}{lost}"
     );
-    let chosen = crate::desktop::ask(
-        hwnd,
-        crate::desktop::DialogKind::Warning,
+    let chosen = user.ask(
+        DialogKind::Warning,
         &format!("You changed files of '{name}'. Do you want to keep your changes?"),
         &detail,
         &["&Keep My Changes", "&Use the Mod's Files"],
-        0,
+        Some(0),
     )?;
     Some(chosen == 0)
 }
 
 /// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed mod came from the same download
-/// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with.
+/// under another name (as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with.
 fn put_new(
-    hwnd: isize,
+    user: &Asker,
     game: &ManagedGame,
     staged: Staged,
     choice: Option<Choice>,
@@ -1199,16 +1201,15 @@ fn put_new(
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
     if let Some(old) = taken {
         let other = game.setup.free_mod_name(&name)?;
-        let chosen = crate::desktop::ask(
-            hwnd,
-            crate::desktop::DialogKind::Warning,
+        let chosen = user.ask(
+            DialogKind::Warning,
             &format!("The mod '{old}' is already installed. Do you want to replace it?"),
             &format!(
                 "Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin. \
                  Keep Both installs this one as '{other}'."
             ),
             &["&Replace", "&Keep Both"],
-            0,
+            Some(0),
         );
         match chosen {
             Some(0) => name = old,
@@ -1218,7 +1219,7 @@ fn put_new(
     }
     let _held = crate::games::hold_index();
     let before = changes.installed.len();
-    put(hwnd, game, staged, &name, choice, changes)?;
+    put(user, game, staged, &name, choice, changes)?;
     let placed = changes.installed.len() > before;
     let _alone = alone(&game.id.to_string());
     // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
@@ -1234,7 +1235,7 @@ fn put_new(
 /// Puts the saved games `found` in an archive into the own saves of the profile shown (#91): never into those the game reads
 /// without Stroma. One that shares them is asked for its own first; Cancel changes nothing.
 fn put_saves(
-    hwnd: isize,
+    user: &Asker,
     game: &ManagedGame,
     staged: &Staged,
     found: &[crate::library::downloaded_saves::Found],
@@ -1258,16 +1259,15 @@ fn put_saves(
         if kept(&profile, Kind::Saves) {
             starts.insert(0, (Start::Kept, "&Use the Kept Saves"));
         }
-        let chosen = crate::desktop::ask(
-            hwnd,
-            crate::desktop::DialogKind::Info,
+        let chosen = user.ask(
+            DialogKind::Info,
             &format!("Do you want to turn on Own Saves for '{}' and add {it} there?", game.profile()),
             &format!(
                 "This download holds {holds}. Stroma adds {it} to a profile's own saves only, so the saves the game uses \
                  without Stroma stay as they are. The profile plays with its own from then on."
             ),
             &starts.iter().map(|(_, label)| *label).collect::<Vec<_>>(),
-            0,
+            Some(0),
         );
         let Some((start, _)) = chosen.and_then(|i| starts.get(i)) else { return Ok(()) };
         let _alone = alone(&game.id.to_string());
@@ -1290,7 +1290,7 @@ fn put_saves(
 /// Puts a staged mod into `game` as `name`, in place of the one there, and names it in `changes`; Cancel, when asked about
 /// what the user changed in that one, leaves it.
 fn put(
-    hwnd: isize,
+    user: &Asker,
     game: &ManagedGame,
     staged: Staged,
     name: &FolderName,
@@ -1298,7 +1298,7 @@ fn put(
     changes: &mut Changes,
 ) -> Result<()> {
     let archive = staged.archive().to_owned();
-    let Some(keep) = keeps_changes(hwnd, game, &staged, name) else { return Ok(()) };
+    let Some(keep) = keeps_changes(user, game, &staged, name) else { return Ok(()) };
     let _alone = alone(&game.id.to_string());
     let new = !game.setup.has_mod(name);
     let renamed = game.setup.renamed_upstream(&staged, name);

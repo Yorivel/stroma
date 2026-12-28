@@ -96,7 +96,7 @@ export class AppUpdate {
     if (!this.#simulated) this.state = state;
   }
 
-  /** "Check for Updates...": finding none, the core says so in Windows' dialog. */
+  /** "Check for Updates...": finding none, the core says so. */
   check() {
     invoke('check_for_updates').catch((e) => this.#host.notify('error', String(e)));
   }

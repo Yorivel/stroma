@@ -492,7 +492,7 @@ pub async fn clean_up_game_files(
 ) -> Answer<Option<CleanedUp>> {
     let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     answer(state.hold(&data, &managed))?;
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(&window);
     let app = tauri::Manager::app_handle(&window).clone();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<Option<CleanedUp>> {
         let state: State = tauri::Manager::state(&app);
@@ -506,7 +506,7 @@ pub async fn clean_up_game_files(
         if paths.is_empty() && report.missing.is_empty() {
             return Ok(Some(CleanedUp::default()));
         }
-        if how == CleanUp::Delete && !paths.is_empty() && !may_delete(hwnd, name, &paths) {
+        if how == CleanUp::Delete && !paths.is_empty() && !may_delete(&user, name, &paths) {
             return Ok(None);
         }
         let _turn = alone(&managed.id.to_string());
@@ -538,11 +538,11 @@ fn to_take(report: &crate::games::vanilla::Report, picked: &[String], how: Clean
 }
 
 /// Asks before files are deleted for good, naming the first of them (VS Code's question, fileActions.ts).
-fn may_delete(hwnd: isize, name: &str, paths: &[String]) -> bool {
+fn may_delete(user: &Asker, name: &str, paths: &[String]) -> bool {
     let count = if paths.len() == 1 { "this file".to_owned() } else { format!("these {} files", paths.len()) };
     let detail = format!("{}\n\nNo copy is kept. This action is irreversible!", first_named(paths));
     let message = format!("Are you sure you want to permanently delete {count} from {name}'s folder?");
-    crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &["&Delete"], 0).is_some()
+    user.ask(DialogKind::Warning, &message, &detail, &["&Delete"], None).is_some()
 }
 
 /// The first of `paths`, a line each, and how many more there are (dialogs.ts `getFileNamesMessage`).

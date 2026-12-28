@@ -30,7 +30,7 @@ pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::stor
         .map_err(|e| e.to_string())
 }
 
-/// "Forget Library...": asks first (Windows' dialog), then this PC no longer lists the library; its files stay.
+/// "Forget Library...": asks first, then this PC no longer lists the library; its files stay.
 /// Refused while one of its games is held by this Stroma (open in it). Whether it was forgotten.
 #[tauri::command]
 pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, library: String) -> Answer<bool> {
@@ -43,7 +43,7 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
     if lock(&state.locks).keys().any(|game| game.starts_with(&format!("{library}/"))) {
         return Err(Error::refused("library", dir.display().to_string(), "one of its games is open").to_string());
     }
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(&window);
     let message = format!("Forget the library {}?", dir.display());
     // (their DLL would go on loading this library's mods at each start outside Stroma, with nothing left to stop it)
     let games = |found: crate::libraries::Library| -> Vec<ManagedGame> {
@@ -61,7 +61,7 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
         let _ = write!(detail, " Started outside Stroma, these play without mods from then on: {}.", names.join(", "));
     }
     let asked = tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Info, &message, &detail, &["&Forget"], 0)
+        user.ask(DialogKind::Info, &message, &detail, &["&Forget"], Some(0))
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -82,7 +82,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let user = Asker::of(&window);
     drop(answer(state.take_away(&managed))?); // (refused before anything is asked)
     let downloads = managed.setup.downloads_dir();
     let has_downloads = crate::files::size_of(&downloads) > 0;
@@ -113,10 +113,11 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let buttons: &[&str] =
         if has_downloads { &["&Remove Mods and Downloads", "Remove Mods, &Keep Downloads"] } else { &["&Remove"] };
     let asked = tauri::async_runtime::spawn_blocking({
+        let user = user.clone();
         let buttons: Vec<String> = buttons.iter().map(|b| (*b).to_owned()).collect();
         move || {
             let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
-            crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &buttons, 0)
+            user.ask(DialogKind::Warning, &message, &detail, &buttons, Some(0))
         }
     })
     .await
@@ -124,12 +125,12 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let Some(choice) = asked else { return Ok(false) };
     // (nothing could take it out later: only the games in Stroma are looked at)
     let asked = tauri::async_runtime::spawn_blocking({
-        let (data, managed) = (data.clone(), managed.clone());
+        let (user, data, managed) = (user.clone(), data.clone(), managed.clone());
         move || {
             let steam = crate::steam_options::Steam::locate();
             let is_ours = steam.is_some_and(|s| s.state(&data, &managed) == Some(crate::steam_options::State::Ours));
             let ours = if is_ours { std::slice::from_ref(&managed) } else { &[] };
-            crate::uninstall::ask_about_steam(hwnd, &data, ours, false)
+            crate::uninstall::ask_about_steam(&user, &data, ours, false)
         }
     });
     let Some(from_steam) = asked.await.map_err(|e| e.to_string())? else { return Ok(false) };
@@ -141,7 +142,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let removed = tauri::async_runtime::spawn_blocking(move || {
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
         let removed = match removed {
-            Err(e @ Error::BinRefused { .. }) if asks_game(hwnd, &e) => {
+            Err(e @ Error::BinRefused { .. }) if asks_game(&user, &e) => {
                 managed.remove(&data, choice == 1, &crate::games::delete_for_good)
             }
             removed => removed,
@@ -149,7 +150,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         // (last: the game may have stayed)
         if from_steam && removed.is_ok() {
             crate::progress::report(&app, "steam-options", "Restarting Steam", None);
-            crate::uninstall::take_out_of_steam(hwnd, &data, std::slice::from_ref(&managed));
+            crate::uninstall::take_out_of_steam(&user, &data, std::slice::from_ref(&managed));
             crate::progress::done(&app, "steam-options");
         }
         removed
@@ -161,8 +162,8 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
 }
 
 /// Whether a whole game the Recycle Bin refused (`e`) is deleted for good: asked every time, as own saves go with it.
-fn asks_game(hwnd: isize, e: &Error) -> bool {
-    crate::desktop::ask_for_good(hwnd, &e.to_string(), false) != crate::desktop::ForGood::No
+fn asks_game(user: &Asker, e: &Error) -> bool {
+    user.ask_for_good(&e.to_string(), false) != crate::question::ForGood::No
 }
 
 /// Opens a library's folder (or the folder of its game `game`) in Explorer.

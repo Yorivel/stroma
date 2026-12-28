@@ -2,6 +2,7 @@
   /* Stroma's window: the workbench. */
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Guard from '#lib/components/Guard.svelte';
+  import Questions from '#lib/components/Questions.svelte';
   import Workbench from '#lib/components/Workbench.svelte';
   import { unlisten } from '#lib/tauri.ts';
 
@@ -16,3 +17,4 @@
 </script>
 
 <Guard what="Stroma's window"><Workbench /></Guard>
+<Questions />

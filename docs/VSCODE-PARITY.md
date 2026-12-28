@@ -820,11 +820,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Dialogs (#23)
 
-- VS Code's `window.dialogStyle` is "native" by default (`desktop.contribution.ts:290`): Electron's message box, on
-  Windows the task dialog (captured from the sandbox, 2026-12-12: class `#32770`, the product name as the title, the
-  message as the blue main instruction, the detail under it, the type's icon, push buttons with mnemonics, the first
-  the default). Stroma calls the same task dialog (`desktop::confirm`, `#lib/tauri.ts` `confirm`): "Stroma" as the title,
-  the same parts; captured side by side (`tools/parity/out/vscode_native_dialog.png`, `stroma_native_dialog.png`).
+- **Different on purpose since #109** (asked for by the user, 2026-12-27): VS Code's `window.dialogStyle` is "native" by
+  default (`desktop.contribution.ts:290`), so its questions are Windows' task dialogs, and Stroma's were too until 0.65.
+  They are cards in the style of Stroma's sign-in now, so that all it asks looks like one program. One shell for all of
+  them and for the dialogs with content (`Dialog.svelte`: the questions, the install dialog, the installer's steps, Sort
+  Files, conflict rules): `editor.background`, 1 px `widget.border`, 12 px corners, the sign-in card's shadow and 300 ms
+  fade (none with reduced motion), 28 px margins, icon 32 px, the message 18 px semibold, the detail 13 px in
+  `descriptionForeground`; under a line the checkbox left and the buttons right (31 px high, 8 px apart, Cancel last).
+  Behind it the window is dimmed by half, not blurred: the list a question is about stays readable.
+- What a user of Windows' dialogs knows stays: Enter, Escape, Tab, the arrows, Alt with a button's letter (underlined once Alt
+  is pressed), the focus back where it was, the taskbar button lighting up when Stroma is behind another program. The
+  question goes at once when it is answered, without fading out: what was asked for follows it.
+- The blue button is always the one Enter picks. That is the action (`Move to Recycle Bin`, `Replace`), but Cancel where a
+  yes can't be taken back: deleting for good, overwriting a file that changed meanwhile, the risk of a ban.
+- One question at a time (`questions.svelte.ts`); the core's come through `question.rs`. If the page doesn't take one within
+  5 s, Windows' dialog asks it. Before there is a window (no WebView2, the uninstaller, a start from Steam) it is always
+  Windows' dialog. Checked by `tools/live/questions.py`, which measures the cards.
 - Used only to confirm what can't simply be undone. Delete Profile asks as VS Code's Profiles editor does
   (`userDataProfilesEditorModel.ts` removeProfile: type info, "Are you sure you want to delete the profile '{0}'?",
   Delete, Cancel); Stroma adds the detail "The mods themselves stay." (a profile there is only a load order). Was a
@@ -1072,7 +1083,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `charts.lines`) draw the drive's usage bar, the one part the Profiles editor has no counterpart for (the approved
   mockup's).
 - Buttons under the table in VS Code's `profile-button-container` (10 px above, 10 px apart): Remove from Stroma...
-  asks in Windows' task dialog, as VS Code's native confirmations (warning icon, the question, the detail, the
+  asks first (see Dialogs; warning icon, the question, the detail, the
   choices and Cancel), checked live on the hidden desktop.
 - Back Up... asks what goes in with the mods (the multi-select pick: Profiles on, Downloads off; the mods always go in,
   as VS Code's pick has no locked rows), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
@@ -1337,7 +1348,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   "Open Nexus Mods download links with Stroma" (unticked, naming the program, when another has them) and "Install
   with Stroma" on archives' right-click menu; `Stroma.exe --shell` writes both, the uninstaller's `--shell off` takes
   them back (the links to the program that had them). Updates stay Stroma's own exe swap (see Updates).
-- About is Windows' own message box with the versions and Copy, as VS Code's (`nativeDialogHandler.ts` about).
+- About is a card (see Dialogs) with the versions and Copy, the parts of VS Code's (`nativeDialogHandler.ts` about).
 - Uninstalling: Inno's uninstaller as VS Code's (its question "Are you sure you want to completely remove Stroma and
   all of its components?", the program, the shortcuts, the file type and the Apps list entry removed). VS Code keeps
   its user data and asks nothing more; Stroma keeps everything by default too and then asks once (`Stroma.exe
@@ -1458,7 +1469,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   list there is its line instead. For files that aren't archives, and with no game open, the label at the pointer says
   why nothing would happen. Tauri tells of the drag as it comes, moves, drops and leaves; `drag.enter` takes it to the
   same targets as a drag inside the window.
-- A name already installed asks in the task dialog, as VS Code's explorer before replacing a file (warning type,
+- A name already installed asks (see Dialogs), as VS Code's explorer before replacing a file (warning type,
   "... already ... Do you want to replace it?"): Replace / Keep Both / Cancel.
 - Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),
   Keep Both ("Cool Mod (2)"), a non-archive refused. 7z: the 14 7z mods in the user's downloads (LZMA2, BCJ, BCJ2)
@@ -1477,13 +1488,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   move in). Tested 2026-12-12 on a hidden desktop with the 137 archives in the user's downloads: none left a wrapper
   folder or manifest.
 - Mods with parts (`dmm_pack.json` modules; variants: top folders holding the same game paths) wait for the install
-  dialog (`InstallDialog.svelte`), VS Code's custom dialog (`base/browser/ui/dialog/dialog.css` with Modern UI's rules,
-  read from VS Code 1.146's workbench CSS): the block over the window at 50% black, the box in the dialog's frosted
-  glass (editorWidget.background), 8 px corners, shadow-xl, 4 px padding, min 440 px; close at 8 px from the top right;
-  the message row 16 px 8 px 0, the icon's place holding the mod's picture (128 x 72), the message 13 px semibold
-  (fontSize.heading3) 2 px above and 12 px below, the detail in descriptionForeground on 20 px lines; buttons at the
-  bottom right, 16 px above, 4 px apart, 67 px kept free on the left; Escape cancels, Tab stays inside, Left / Right
-  move between buttons, the first one focused. Its content is Stroma's own (the approved preview): parts as rows,
+  dialog (`InstallDialog.svelte`), on the shell of all dialogs (see Dialogs), the icon's place holding the mod's picture
+  (128 x 72). Its content is Stroma's own (the approved preview): parts as rows,
   checkboxes or radios (VS Code's checkbox, round), a count line. Several archives: plain ones install at once, the
   rest ask one after another. In the mod list a mod with parts is a collapsible tree item (closed at first, a single
   click folds, Left / Right as for folders) with its parts as rows under it; its ⚙ is a tree item action, shown on
@@ -1520,7 +1526,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   endorsed lists again: they are read once a run (each costs a request of the account's allowance), the view's
   Refresh leaves them, and Track / Untrack / Endorse change the copy kept. Track All Installed Mods (the view's "...",
   the Mods menu, the palette's "Nexus Mods: Track All Installed Mods") tracks every installed mod's page not tracked
-  yet, asked first in the native dialog VS Code uses on Windows ("Track N installed mods on Nexus Mods?", the cost
+  yet, asked first (see Dialogs: "Track N installed mods on Nexus Mods?", the cost
   in requests, Track / Cancel); none left says so in a notification.
 - Rows as the Extensions list's, every box equal to VS Code's: 72 px, 4 px in, 16 px before the 36 px picture (the
   Nexus page's thumbnail; a package icon without one), the name semi-bold in a 20 px header 4.5 px down with the

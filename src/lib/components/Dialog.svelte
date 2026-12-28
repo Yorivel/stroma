@@ -1,24 +1,29 @@
 <script lang="ts">
   /*
-   * VS Code's custom dialog (base/browser/ui/dialog/dialog.ts, dialog.css with Modern UI's rules, measured from VS Code
-   * 1.146's workbench CSS), the one shell every Stroma dialog uses (the install dialog, the API key's): a 50% black
-   * block over the whole window, the box centred on it in the dialog's frosted glass (editorWidget.background), 8 px
-   * corners, shadow-xl, 4 px padding; the close button at the top right (8 px in); the message row (16 px 8 px 0) with
-   * the icon and the message (13 px semibold, 2 px above and 12 px below) over its detail (descriptionForeground,
-   * 20 px lines); the buttons at the bottom right (16 px above, 4 px apart). Escape cancels, Tab stays inside, the
-   * first button has the focus (or the dialog's first input, which dialog.ts focuses when it has one), Left / Right
-   * move between the buttons. On a choice (a radio button, a checkbox) Enter is the primary button, as in Windows'
-   * dialogs: Space picks. While it is open the window's shortcuts are held back and its title bar buttons dim.
+   * The one shell every Stroma dialog uses: its questions (Questions.svelte), the install dialog, the API key's. A card
+   * in the style of the sign-in (OnboardingCard.svelte; how it differs from VS Code's dialogs, and why:
+   * docs/VSCODE-PARITY.md, "Dialogs") over the dimmed window: the icon and the message with its detail, which scrolls
+   * when it is long; below a line the checkbox and the buttons, always in view; the close button at the top right.
+   *
+   * Keys as VS Code's (base/browser/ui/dialog/dialog.ts) and Windows' dialogs: Escape cancels, Tab stays inside, the
+   * primary button has the focus (or the dialog's first input when it has one) and Enter picks it, Left and Right move
+   * between the buttons, Up and Down scroll a long message, Alt with a button's letter picks that button. On a choice
+   * (a radio button, a checkbox) Enter is the primary button: Space picks. While it is open the window's shortcuts are
+   * held back and its title bar buttons dim.
    */
-  import { holdFocus } from '#lib/focus.ts';
+  import { holdFocus, holdWindow } from '#lib/focus.ts';
+  import { atLetter } from '#lib/questions.svelte.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { onMount, type Snippet } from 'svelte';
   import Guard from './Guard.svelte';
 
   let {
     title,
     width = 620,
+    question = false,
     buttons,
     cancel = 'Cancel',
+    cancelPrimary = false,
     oncancel,
     icon,
     children,
@@ -26,30 +31,48 @@
     checked = $bindable(false),
   }: {
     title: string;
-    /** The box's width (VS Code's is 620 px for a detailed dialog). */
+    /** The card's width; wider when its buttons need it. */
     width?: number;
-    /** The buttons, the first one primary (unless it is `secondary`, or another is `primary`). */
+    /** Whether it only asks or tells something: screen readers then read its text as it opens. */
+    question?: boolean;
+    /** The buttons, the first one primary (unless it is `secondary`, or another is `primary`); `&` before the letter Alt
+     *  picks one with. */
     buttons: { label: string; run: () => void; disabled?: boolean; secondary?: boolean; primary?: boolean }[];
     /** The last button, which cancels (null: none, as a dialog that only tells something has OK alone). */
     cancel?: string | null;
+    /** Whether that is the primary one: for what can't be undone. */
+    cancelPrimary?: boolean;
     /** Cancel, Escape or the close button. */
     oncancel: () => void;
     /** The icon left of the message. */
     icon: Snippet;
     /** What goes under the message. */
     children?: Snippet;
-    /** A checkbox under it, with this label (dialog.ts's `checkboxLabel`: "Don't ask again"). */
+    /** A checkbox beside the buttons, with this label (dialog.ts's `checkboxLabel`: "Don't ask again"). */
     checkbox?: string;
     /** Whether it is ticked. */
     checked?: boolean;
   } = $props();
 
-  const titleId = `dialog-${Math.random().toString(36).slice(2)}`;
+  const id = `dialog-${Math.random().toString(36).slice(2)}`;
   let box: HTMLElement;
+  let message: HTMLElement;
   let buttonRow: HTMLElement;
+  /** Whether the buttons' letters are underlined: once Alt is pressed, as in Windows' dialogs. */
+  let letters = $state(false);
+
+  const primary = $derived(
+    cancelPrimary
+      ? -1
+      : Math.max(
+          buttons.findIndex((b) => b.primary),
+          buttons[0]?.secondary ? -1 : 0,
+        ),
+  );
+
   onMount(() => {
     const giveBack = holdFocus();
-    document.documentElement.dataset.modal = '';
+    const letGo = holdWindow();
     (
       box.querySelector<HTMLElement>('input') ??
       buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)') ??
@@ -59,101 +82,134 @@
       box
     )?.focus();
     return () => {
-      delete document.documentElement.dataset.modal;
+      letGo();
       giveBack(box);
     };
   });
 
   /** What Tab goes through (a tree: as a whole). */
   const STOPS = ':is(button, input, a[href], [tabindex="0"]):not(:disabled, [tabindex="-1"])';
+  /** The keys that scroll a message too long for the window: by how much of what shows of it. */
+  const SCROLLS: Record<string, number> = { ArrowUp: -0.1, ArrowDown: 0.1, PageUp: -0.9, PageDown: 0.9 };
 
   function onkeydown(e: KeyboardEvent) {
+    const inButtons = buttonRow.contains(document.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
-      oncancel();
+      if (!e.repeat) oncancel();
+    } else if (e.key === 'Alt') {
+      e.preventDefault();
+      letters = true;
+    } else if (e.altKey && !e.ctrlKey && e.key.length === 1) {
+      const at = buttons.findIndex((b) => atLetter(b.label).letter.toLowerCase() === e.key.toLowerCase());
+      if (at >= 0 && !buttons[at].disabled && !e.repeat) buttons[at].run();
+      e.preventDefault();
+    } else if (e.key === 'a' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.defaultPrevented) {
+      // (its own text, to copy; not that of the window behind it)
+      if (!(e.target as HTMLElement).matches('input, textarea')) {
+        getSelection()?.selectAllChildren(message);
+        e.preventDefault();
+      }
     } else if (e.key === 'Tab') {
       // (Tab stays in the dialog, as dialog.ts's focus trap)
       const stops = [...box.querySelectorAll<HTMLElement>(STOPS)];
       const at = stops.indexOf(document.activeElement as HTMLElement);
-      const next = stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length];
+      const next =
+        stops[
+          at < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length
+        ];
       if (next) {
         e.preventDefault();
         next.focus();
       }
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && buttonRow.contains(document.activeElement)) {
-      const list = [...buttonRow.querySelectorAll<HTMLElement>('button')];
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && inButtons) {
+      const list = [...buttonRow.querySelectorAll<HTMLElement>('button:not(:disabled)')];
       const at = list.indexOf(document.activeElement as HTMLElement);
       list[(at + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length]?.focus();
       e.preventDefault();
+    } else if (e.key in SCROLLS && inButtons) {
+      message.scrollBy({ top: SCROLLS[e.key] * message.clientHeight });
+      e.preventDefault();
+    } else if (e.key === 'Enter' && e.repeat) {
+      // (the Enter that opened it, still held: not its answer)
+      e.preventDefault();
     } else if (e.key === 'Enter' && document.activeElement?.matches('[role="radio"], [role="checkbox"]')) {
       e.preventDefault();
-      if (!e.repeat) buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)')?.click();
+      buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)')?.click();
     }
     // (the window's shortcuts are held back meanwhile, as under a modal)
     e.stopPropagation();
   }
+
+  /** Alt let go would put the keyboard into the window's system menu. */
+  const onkeyup = (e: KeyboardEvent) => e.key === 'Alt' && e.preventDefault();
+  /** A press beside the card leaves the keyboard in it. */
+  const onmousedown = (e: MouseEvent) => e.target === e.currentTarget && e.preventDefault();
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (the block: keys are the dialog's while it is open) -->
-<div class="monaco-dialog-modal-block" {onkeydown}>
+<div class="monaco-dialog-modal-block" {onkeydown} {onkeyup} {onmousedown}>
   <div
-    class="monaco-dialog-box glass"
+    class="monaco-dialog-box"
     style:width="{width}px"
-    role="dialog"
+    role={question ? 'alertdialog' : 'dialog'}
     aria-modal="true"
-    aria-labelledby={titleId}
+    aria-labelledby="{id}-title"
+    aria-describedby={question ? `${id}-text` : undefined}
     tabindex="-1"
     bind:this={box}
   >
-    <div class="dialog-buttons-row">
-      <div class="dialog-buttons" bind:this={buttonRow}>
-        {#each buttons as button, i (i)}
-          <button
-            class="monaco-button {(button.primary ?? (i === 0 && !button.secondary && !buttons.some((b) => b.primary)))
-              ? 'primary'
-              : 'secondary'}"
-            disabled={button.disabled}
-            onclick={button.run}
-          >
-            {button.label}
-          </button>
-        {/each}
-        {#if cancel}<button class="monaco-button secondary" onclick={oncancel}>{cancel}</button>{/if}
+    <div class="dialog-message-row">
+      <div class="dialog-icon">{@render icon()}</div>
+      <div class="dialog-message-container" bind:this={message} {@attach scrollbar()}>
+        <div class="dialog-message" id="{id}-title">{title}</div>
+        <div id="{id}-text"><Guard what="This dialog" output={false}>{@render children?.()}</Guard></div>
       </div>
     </div>
-    <div class="dialog-message-row">
-      {@render icon()}
-      <div class="dialog-message-container">
-        <div class="dialog-message" id={titleId}>{title}</div>
-        <Guard what="This dialog" output={false}>{@render children?.()}</Guard>
-        {#if checkbox}
-          <!-- (dialog.ts: the checkbox, then its label, which ticks it too) -->
-          <div class="dialog-checkbox-row">
-            <button
-              class={['monaco-checkbox', { checked }]}
-              role="checkbox"
-              aria-checked={checked}
-              aria-label={checkbox}
-              onclick={() => (checked = !checked)}
-            >
-              {#if checked}<span class="codicon codicon-check"></span>{/if}
-            </button>
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the box is the control) -->
-            <div class="dialog-checkbox-message" onclick={() => (checked = !checked)}>{checkbox}</div>
-          </div>
+    <div class="dialog-buttons-row">
+      {#if checkbox}
+        <!-- (dialog.ts: the checkbox, then its label, which ticks it too) -->
+        <div class="dialog-checkbox-row">
+          <button
+            class={['monaco-checkbox', { checked }]}
+            role="checkbox"
+            aria-checked={checked}
+            aria-label={checkbox}
+            onclick={() => (checked = !checked)}
+          >
+            {#if checked}<span class="codicon codicon-check"></span>{/if}
+          </button>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the box is the control) -->
+          <div class="dialog-checkbox-message" onclick={() => (checked = !checked)}>{checkbox}</div>
+        </div>
+      {/if}
+      <div class="dialog-buttons" bind:this={buttonRow}>
+        {#each buttons as button, i (i)}
+          {const label = $derived(atLetter(button.label))}
+          <button
+            class={['monaco-button', i === primary ? 'primary' : 'secondary']}
+            disabled={button.disabled}
+            aria-keyshortcuts={label.letter ? `Alt+${label.letter.toUpperCase()}` : undefined}
+            onclick={button.run}
+          >
+            {label.before}{#if letters && label.letter}<u>{label.letter}</u>{:else}{label.letter}{/if}{label.after}
+          </button>
+        {/each}
+        {#if cancel}
+          <button class={['monaco-button', cancelPrimary ? 'primary' : 'secondary']} onclick={oncancel}>
+            {cancel}
+          </button>
         {/if}
       </div>
     </div>
-    <div class="dialog-toolbar-row">
-      <button class="icon-button" aria-label="Close Dialog" onclick={oncancel}>
-        <span class="codicon codicon-close"></span>
-      </button>
-    </div>
+    <button class="icon-button dialog-close" aria-label="Close Dialog" onclick={oncancel}>
+      <span class="codicon codicon-close"></span>
+    </button>
   </div>
 </div>
 
 <style>
-  /* dialog.css: the block over the whole window, dimmed. */
+  /* The block over the whole window: dimmed, not blurred, as a question is often about the list behind it. */
   .monaco-dialog-modal-block {
     position: fixed;
     inset: 0;
@@ -162,94 +218,142 @@
     justify-content: center;
     align-items: center;
     background: rgba(0, 0, 0, 0.5);
+    animation: dialog-dim 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  /* The box: its parts in reverse (buttons last on screen, first for focus), min 440 px, at most 90% of the window. */
+  /* The card: colours, corners, shadow, margins and fade are the sign-in's (OnboardingCard.svelte). */
   .monaco-dialog-box {
+    --side: 28px;
     position: relative;
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     box-sizing: border-box;
-    min-width: 440px;
-    max-width: 90vw;
-    max-height: 90vh;
-    min-height: 75px;
-    padding: 4px;
+    min-width: min-content; /* (the buttons' row: the message takes the width it gets) */
+    max-height: calc(100vh - 32px);
     overflow: hidden;
-    color: var(--fg);
-    border-radius: var(--radius-l);
-    box-shadow: var(--shadow-xl);
+    color: var(--editor-fg);
+    background: var(--editor-bg);
+    border: 1px solid var(--widget-border);
+    border-radius: 12px;
+    box-shadow:
+      0 16px 48px #0006,
+      0 0 0 1px #ffffff0d inset;
+    animation: dialog-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .monaco-dialog-box:focus {
     outline: none;
   }
-  .dialog-toolbar-row {
+  @keyframes dialog-dim {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes dialog-in {
+    from {
+      transform: scale(0.96) translateY(8px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .monaco-dialog-modal-block,
+    .monaco-dialog-box {
+      animation: none;
+    }
+  }
+  .dialog-close {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    top: 16px;
+    right: 16px;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
   }
   .dialog-message-row {
+    position: relative; /* (holds the scrollbar) */
     display: flex;
-    flex-grow: 1;
-    align-items: flex-start;
     min-height: 0;
-    padding: 16px 8px 0;
-    overflow: hidden;
+    contain: inline-size;
   }
-  /* A codicon for the icon (dialog.css: 48 px). */
-  .dialog-message-row > :global(.codicon) {
-    flex: 0 0 48px;
-    height: 48px;
-    font-size: 48px;
+  .dialog-icon {
+    flex: none;
+    display: flex; /* (a picture keeps its width) */
+    align-items: flex-start;
+    padding: var(--side) 18px 0 var(--side);
+  }
+  .dialog-icon > :global(.codicon) {
+    display: block;
+    width: 32px;
+    height: 32px;
+    font-size: 32px;
+    line-height: 32px;
   }
   .dialog-message-container {
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
-    min-height: 0;
-    padding: 0 20px 0 8px;
+    flex: 1;
+    min-width: 0;
+    padding: var(--side) var(--side) 24px 0;
     overflow: hidden auto;
-    word-wrap: break-word;
+    overflow-wrap: anywhere;
     user-select: text;
   }
   .dialog-message {
-    display: flex;
-    align-items: center;
-    min-height: 22px;
-    margin: 2px 0 12px;
-    font-size: 13px;
+    margin: 0 32px 0 0; /* (beside the close button) */
+    padding-top: 4px; /* (its first line in the middle of the icon) */
+    font-size: 18px;
     font-weight: 600;
+    line-height: 1.3;
   }
   .dialog-message-container :global(.dialog-message-detail) {
+    margin-top: 10px;
     color: var(--fg-description);
-    line-height: 20px;
+    line-height: 1.5;
   }
-  /* dialog.css: 15 px above, the label clickable and not selected. */
+  .dialog-buttons-row {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 16px var(--side) 20px;
+    border-top: 1px solid var(--widget-border);
+  }
   .dialog-checkbox-row {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 15px 0 0;
+    gap: 8px;
+    white-space: nowrap;
   }
   .dialog-checkbox-message {
     cursor: pointer;
     user-select: none;
   }
-  .dialog-buttons-row {
-    display: flex;
-    align-items: center;
-    padding: 16px 0 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
   .dialog-buttons {
     display: flex;
-    justify-content: flex-end;
-    width: 100%;
-    margin-left: 67px;
-    overflow: hidden;
+    gap: 8px;
+    margin-left: auto;
   }
+  /* (onboarding-a-btn's size) */
   .dialog-buttons .monaco-button {
-    margin: 4px;
-    outline-offset: 1px;
+    height: 31px;
+    padding: 0 17px;
+    font-size: 13px;
+    border-radius: 6px;
+  }
+  /* (always, not only after a key: it shows what Enter picks) */
+  .dialog-buttons .monaco-button:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* A window too narrow for the buttons in a row: they wrap, and the margins shrink. */
+  @media (max-width: 680px) {
+    .monaco-dialog-box {
+      --side: 20px;
+      min-width: 0;
+      max-width: calc(100vw - 32px);
+    }
+    .dialog-buttons-row,
+    .dialog-buttons {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .dialog-checkbox-row {
+      margin-right: auto;
+    }
   }
 </style>
