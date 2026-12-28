@@ -2,7 +2,7 @@
   /*
    * The files the game-file check found, in its card (GameCheck.svelte), by folder: each with a tick for Clean Up, and
    * on the right what is up with it. A folder's tick is for all in it, the first row's for everything, as the checkbox
-   * over VS Code's quick pick (`canPickMany`). Files Steam misses have no tick: there is nothing to move.
+   * over the rows, as on PickCard.svelte. Files Steam misses have no tick: there is nothing to move.
    *
    * One Tab stop: the arrow keys, Home and End move, Space ticks, Left and Right close and open a folder.
    */

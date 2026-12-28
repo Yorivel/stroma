@@ -4,6 +4,7 @@
  * library, forgetting a library; the menus of a library and of the page's games (the Explorer view's too). Moved out
  * of Workbench.svelte in #66.
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { OUTSIDE } from '#lib/home.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { entryOf, type TargetCommand } from '#lib/commands.ts';
@@ -133,9 +134,9 @@ export class Storage {
     await Promise.all([this.load(), this.#host.refresh()]);
   }
 
-  /** "Back Up..." (one game or several) and "Back Up All Games...": what goes in with the mods (a multi-select
-   *  pick), then the core's save dialog for one game, or a folder asked once for several (one zip each, #43). */
-  backUp = (list: StorageGame[]) => {
+  /** "Back Up..." (one game or several) and "Back Up All Games...": what goes in with the mods (asked on
+   *  a card), then the core's save dialog for one game, or a folder asked once for several (one zip each, #43). */
+  backUp = async (list: StorageGame[]) => {
     const host = this.#host;
     if (!list.length) return;
     const [game] = list;
@@ -143,22 +144,18 @@ export class Storage {
     const counted = list.map((g) => this.sizes[g.id]?.downloads);
     const downloads = counted.includes(undefined) ? undefined : counted.reduce<number>((a, n) => a + (n ?? 0), 0);
     const profiles = list.reduce((n, g) => n + g.profiles, 0);
-    host.ask({
+    const picked = await picks.many({
       title: one ? `Back Up ${game.name}` : `Back Up ${list.length} Games`,
-      placeholder: one ? 'What goes in with its mods?' : 'What goes in with their mods?',
-      canPickMany: true,
-      items: [
-        { id: 'profiles', label: 'Profiles', description: plural(profiles, 'profile'), picked: true },
-        { id: 'downloads', label: 'Downloads', description: downloads === undefined ? undefined : bytes(downloads) },
+      detail: `${one ? 'Its' : 'Their'} mods always go in. What else?`,
+      rows: [
+        { id: 'profiles', label: 'Profiles', aside: plural(profiles, 'profile'), picked: true },
+        { id: 'downloads', label: 'Downloads', aside: downloads === undefined ? undefined : bytes(downloads) },
       ],
-      onaccept: (picked) => {
-        const include = {
-          profiles: picked.some((p) => p.id === 'profiles'),
-          downloads: picked.some((p) => p.id === 'downloads'),
-        };
-        void this.#backUp(list, include);
-      },
+      accept: 'Back Up...',
+      none: true,
     });
+    if (!picked) return;
+    await this.#backUp(list, { profiles: picked.includes('profiles'), downloads: picked.includes('downloads') });
   };
 
   async #backUp(list: StorageGame[], include: { profiles: boolean; downloads: boolean }) {
@@ -346,7 +343,7 @@ export class Storage {
     {
       label: 'Back Up All Games...',
       disabled: !library.connected || !library.games.length,
-      run: () => this.backUp(library.games),
+      run: () => void this.backUp(library.games),
     },
     { label: 'Import Backup Here...', disabled: !library.connected, run: () => void this.importBackup(library) },
     'separator',

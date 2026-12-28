@@ -11,22 +11,23 @@ import { Links, type LinksHost } from './links.svelte';
 import type { Collections } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
-import type { Game, GameView, NexusLinks, PickItem } from '#lib/types.ts';
+import { picks } from '#lib/picks.svelte.ts';
+import type { Game, GameView, NexusLinks } from '#lib/types.ts';
 
 const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, library: 'lib' }) as Game;
 
 /** Alba (open) and Brin both on Nexus's "alba"; Cyra on "cyra". `pick` answers the game question. */
 function host(log: string[] = [], options: { open?: boolean; pick?: string | null; links?: NexusLinks } = {}) {
+  vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
+    log.push(`asked: ${rows.map((r) => r.id).join(',')}`);
+    return options.pick === null ? null : [options.pick ?? 'Alba'];
+  });
   const h: LinksHost = {
     call: async <T>() => (options.links ?? null) as T,
+    ask: () => {},
     notify: (severity, message, _suggestion, action) =>
       void log.push(`${severity}: ${message}${action ? ` [${[action].flat().map((a) => a.label)}]` : ''}`),
     current: options.open === false ? null : ({ game: { id: 'Alba' } } as unknown as GameView),
-    ask: (request) => {
-      log.push(`asked: ${request.items?.map((i) => i.id).join(',')}`);
-      if (options.pick === null) request.oncancel?.();
-      else request.onpick?.({ id: options.pick ?? 'Alba' } as PickItem);
-    },
     games: [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
     downloads: {
       awaited: (_game: string, modId: number) =>

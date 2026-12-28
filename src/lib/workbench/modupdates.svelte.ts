@@ -130,7 +130,7 @@ export class ModUpdateCheck {
           title: 'Mods with an Update',
           placeholder: 'Select the game whose updates to show',
           items: found.map((f) => ({ id: f.game.id, label: f.game.name, description: plural(f.names.length, 'mod') })),
-          onaccept: ([picked]) => picked && host.show(picked.id),
+          onpick: ({ id }) => host.show(id),
         }),
     });
   }

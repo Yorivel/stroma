@@ -111,7 +111,13 @@ describe('ModWindowArea', () => {
     const area = new ModWindowArea(h);
     await area.show(mod('Alpha'));
     let kept = false;
-    area.view = { saveAll: async () => true, saveNotes: async () => kept, dropNotes: () => {}, openNext: () => {} };
+    area.view = {
+      saveAll: async () => true,
+      saveNotes: async () => kept,
+      dropNotes: () => {},
+      openNext: () => {},
+      renameTitle: () => {},
+    };
     asked.choice = null;
     await area.show(mod('Beta'));
     expect(area.open.name).toBe('Alpha');

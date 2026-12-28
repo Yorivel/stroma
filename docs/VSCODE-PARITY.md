@@ -501,6 +501,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## The Mod view (#101, #85)
 
+- Rename... (F2) is typed in the view's title while the mod list doesn't show, else in the mod's row (#129).
 - A mod beside the open tab, so that showing one doesn't take the user away from what they do: VS Code opens to the side
   (`explorer.openToSide`, Ctrl+Enter, "Open to the Side": read in its code, 2026-12-26) and shows the details of what is
   selected in a view of their own (Outline, Timeline). Stroma's own: that it is a view of the secondary side bar, not a second
@@ -676,8 +677,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - What a new mod needs (#90, Stroma's own; VS Code installs an extension's dependencies without asking, but those are few
   and exact, and Nexus pages list alternatives and mods for a single option too): `workbench/needed.ts` asks once before
   a mod comes in, wherever it is installed from (not for updates, a collection's own run, or a mod whose page has one in
-  the profile), in the multi-select quick pick of Update All Mods. It stays open without the focus, as a link may
-  come from the browser. Escape installs nothing. No question when only optional ones are missing. A page with several main
+  the profile), on a card with ticks (Dialogs, "Lists on a card"), which leaves the keyboard where the user types, as a link
+  may come from the browser. Escape installs nothing. No question when only optional ones are missing. A page with several main
   files asks which. The core (`commands/requirements.rs`) follows the missing ones' own pages.
 - Compare with 'Gamma' on a loose text file (here and in the Explorer view, whose file is compared with those it wins
   over; more than three mods: a submenu): Monaco's diff editor with VS Code's defaults, in an editor tab
@@ -840,6 +841,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (`userDataProfilesEditorModel.ts` removeProfile: type info, "Are you sure you want to delete the profile '{0}'?",
   Delete, Cancel); Stroma adds the detail "The mods themselves stay." (a profile there is only a load order). Was a
   quick pick before.
+- Lists on a card (#129, `picks.svelte.ts`, `PickCard.svelte`; Stroma's own, in place of VS Code's multi-select quick
+  pick): what is done to several mods, or one of a few ways to do it. The list is on the same card under a line and scrolls
+  by itself: Select All (mixed while only some are ticked), then a row each with its box, picture or icon, name and what
+  matters about it. The button says what it does and to how many ("Delete 3 Mods") and is off with nothing ticked, unless
+  none is an answer too. A click beside the card doesn't close it, so ticks aren't lost. Keys: the arrows, Home / End,
+  PageUp / PageDown, letters to a name, Space, Ctrl+A, Shift+click for all between, Enter for the button. One of several is
+  radio buttons: the arrows choose, a double click is the button too.
+- A card that comes unasked (a link from the browser) leaves the keyboard in the field the user types in until they leave it.
+  Checked by `tools/live/cards.py`.
 
 ## Hovers
 
@@ -857,13 +867,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Quick input
 
-- Multi-select (`canPickMany`), checked live 2026-12-14 against `showQuickPick({ canPickMany })` from the sandbox
-  extension (Parity: Show Test Pick Many), every box equal relative to the widget: the toggle-all checkbox (15 px) before
-  the field, the field 5 px after it, "N Selected" in the badge 4 px from the filter's right end (10 px text, 4 x 6
-  padding, fully rounded: Modern UI), OK 6 px after the field (24 px), rows with a 15 px checkbox 4 px down and the
-  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts. The arrows take the
-  focus into the list, where Space toggles the active row (`quickInput.ts` `QuickPick.focus`; read in the installed
-  VS Code 2026-12-25). Ours alone: a letter typed there goes to the field again.
+- The box is for finding something and going there: commands, searches, Go to Page, Open Profile, themes, the log level,
+  recent tabs, the guide. What changes the user's mods is asked on a card (Dialogs, "Lists on a card"), so VS Code's
+  multi-select pick isn't used (#129). Picks that change something and stay in the box, since typing to find the one is the
+  point: Install Another Version..., Choose Its Page..., Move To > Mod or Separator..., Choose Output Mod..., Add Tool...,
+  Select and Run..., Add a Game, the profile to import rules from, the library of an import or a move.
 - Checked in the background (`tools/parity/checks/palette_bg.py`, 2026-11-15): the width is the content's
   (`min(62%, 600px)` plus the 1px border: 602px in all); a 2px progress strip between the header and the list; the list
   at most `floor(0.4 * window height / 44) * 44 + 6` px tall (quickInputController.ts:1020, quickInputList.ts:1388),
@@ -1085,8 +1093,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Buttons under the table in VS Code's `profile-button-container` (10 px above, 10 px apart): Remove from Stroma...
   asks first (see Dialogs; warning icon, the question, the detail, the
   choices and Cancel), checked live on the hidden desktop.
-- Back Up... asks what goes in with the mods (the multi-select pick: Profiles on, Downloads off; the mods always go in,
-  as VS Code's pick has no locked rows), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
+- Back Up... asks what goes in with the mods (on a card: Profiles on, Downloads off; the mods always go in,
+  which it says), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
   its progress. Import Backup... (the split button's arrow, a library's menu) opens Windows' file picker, then a
   library pick (the drive's free space), then the progress. Several games picked (or Back Up All Games..., a library's
   menu and the palette) ask the same question once, then Windows' folder picker (`pick_folder`, as VS Code's Open
@@ -1274,6 +1282,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     Enter to confirm or Escape to cancel."; Enter or leaving it with a good name adds the separator, which takes the
     focus and the selection; Escape, or leaving it empty or taken, removes the row. The row asked on stays selected
     meanwhile, as the Explorer's folder does.
+  - New Mod... is the same row with a mod's name (#129); the empty box says that the mod will be empty. Under a folded
+    separator the group opens first; from the Mods menu or the palette the list is shown first.
   - Delete asks as the Explorer asks on Windows (fileActions.ts): "Are you sure you want to delete 'X'?" / "the
     following N mods?" with the list, "You can restore from the Recycle Bin.", &Move to Recycle Bin. Separators go
     without asking (only a heading).
@@ -1311,8 +1321,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 
 - VS Code brings a profile in from File > Preferences > Profiles (Import Profile...: a source picked, then what of it, with
   its parts ticked). Stroma's is in File beside Import Backup..., as a pick of the setups found (Mod Organizer 2, Vortex)
-  and Choose Folder..., then a multi-select pick of the profiles, all ticked; the copy is a progress notification.
-- Differs: it copies files, so the second pick's title says how many mods and how much, and the end names what needs
+  and Choose Folder..., then a card with the profiles, all ticked; the copy is a progress notification.
+- Differs: it copies files, so the card says how many mods and how much, and the end names what needs
   fixing or couldn't be copied. A game just added is asked about when one of them has mods for it.
 - Left out, as Stroma has nothing they could go into: Vortex's single files that another mod should win, and
   Mod Organizer 2's saves per profile.
@@ -1419,7 +1429,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
   check) or the files found with Clean Up and Not Now, where the sign-in step turns into the account. The files have
-  ticks by folder with one for all on top (VS Code's quick pick, `canPickMany`), and under them a choice of three: move
+  ticks by folder with one for all on top (as the cards' lists have it), and under them a choice of three: move
   to Found Files, to Game Output (a copy stays in Found Files), or delete. Only deleting asks again, in VS Code's words for a permanent delete.
 - The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
   thing): the same card, over the window while a game starts or runs.
@@ -1619,7 +1629,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   mod, author, version, size, Optional marked) and Description (its Markdown written as BBCode, drawn by the mod
   description's renderer). The mods are a list as an extension pack's (openExtensionPack): a click or Enter opens the
   mod's page in the Secondary Side Bar, as a Nexus Mods tab's card does (on Nexus Mods while another game is open). Tested 2026-12-19 on the real setup.
-- Install (the header's prominent label button, as the extension page's) asks in the quick pick: "New Profile:
+- Install (the header's prominent label button, as the extension page's) asks on a card: "New Profile:
   <name>" (Recommended) or "Current Profile: <profile>". Each row's State: Installed (dimmed), or the Downloads list's
   prominent Install / Download button (its file by id among the downloads' archives and installed mods).
 - After the place: each optional mod in turn, as a FOMOD installer's steps ("<collection>: Optional Mod 1 of 12":
@@ -1638,10 +1648,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   revision makes Update to Revision M the prominent button (Install beside it, secondary), the status line says
   "Revision N in this profile: a added, c changed, r removed", and the Mods rows carry New / Changed (its old version
   on hover) badges, the removed ones struck through after them (lib/collections.ts `collectionChanges`, by mod page).
-- Clean Up Unused Mods is VS Code's multi-select quick pick (`canPickMany`): the title says how many mods no profile
-  has on, a tick deletes (as every tick there marks what OK takes); mods a collection's update left behind come first,
-  ticked, with the `history` codicon and "Outdated: <collection> revision N no longer uses it". OK asks
-  as Delete does (the Explorer's Move to Recycle Bin question, `sureToDelete`, one implementation for both). Names in a
+- Clean Up Unused Mods is a card with ticks: it says how many mods no profile
+  has on and that the ticked ones go to the Recycle Bin, and its button how many; mods a collection's update left behind come first,
+  ticked, with the `history` codicon and "Outdated: <collection> revision N no longer uses it". No second
+  question after it, but for unsaved files. Names in a
   question are ten, then "...70 additional mods not shown" (dialogs.ts getFileNamesMessage: `nameLines`).
 - What replaces something asks only when something is there, by name (fileImportExport.ts getFileOverwriteConfirm):
   copied saves, Game Output's files moved into a mod. What was there goes to the Recycle Bin, once the new is in place

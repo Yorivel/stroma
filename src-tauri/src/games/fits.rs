@@ -265,6 +265,7 @@ mod tests {
             group_id: None,
             changelog_text: Vec::new(),
             description: Some(format!("Compatible with Skyrim Special Edition {about} from Steam")),
+            size: None,
         };
         let files = [
             file(1, "OLD_VERSION", "1.6.1170"),

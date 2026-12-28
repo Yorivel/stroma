@@ -3,6 +3,7 @@
  * with its view as its conflicts are; which one the ▷ runs (the Tools view's and the editor title's), and running,
  * adding and changing them. The first area out of Workbench.svelte (#66).
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { tick } from 'svelte';
@@ -262,12 +263,13 @@ export class Tools {
       if (programs[0]) await this.modProgram(programs[0], true, mod);
       return;
     }
-    this.#host.ask({
-      title: 'Add to Tools',
-      placeholder: `Which of ${mod}'s programs is the tool?`,
-      items: programs.map((path) => ({ id: path, label: baseName(path), description: path })),
-      onpick: (item) => void this.modProgram(item.id, true, mod),
+    const program = await picks.one({
+      title: `Which program of ${mod} is the tool?`,
+      detail: 'It joins the Tools view.',
+      rows: programs.map((path) => ({ id: path, label: baseName(path), description: path })),
+      accept: 'Add to Tools',
     });
+    if (program) await this.modProgram(program, true, mod);
   }
 
   /** Unmark as Tool: the mod's programs leave the tools. */

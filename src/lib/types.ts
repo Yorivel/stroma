@@ -1182,8 +1182,6 @@ export interface PickItem {
   ariaLabel?: string;
   /** A button at the row's right end, shown on the active or hovered row (VS Code's item buttons). */
   button?: { icon: string; tooltip: string };
-  /** In a multi-select pick: checked when it opens (VS Code's `picked`). */
-  picked?: boolean;
 }
 
 /** What the quick input is asked for: a pick from a list (`items`) or a typed value (without them). */
@@ -1237,11 +1235,6 @@ export interface QuickRequest {
   oncancel?: () => void;
   /** A value was entered (trimmed). */
   onsubmit?: (value: string) => void;
-  /** Checkboxes on the rows, OK to accept them (VS Code's `canPickMany`): `onaccept` gets the checked items. */
-  canPickMany?: boolean;
-  onaccept?: (items: PickItem[]) => void;
-  /** What its button says in place of OK (VS Code's `customLabel`). */
-  accept?: string;
 }
 
 /** One entry of a menu: an action, or a separator line. */
@@ -1487,6 +1480,10 @@ export interface ModFile {
   groupId: number | null;
   /** The author's changelog for it, a line each. */
   changelogText: string[];
+  /** What its author wrote about it. */
+  description?: string | null;
+  /** How large it is, in KB. */
+  size?: number | null;
 }
 
 /** An installed download's update, by Nexus's files (never by version strings). */

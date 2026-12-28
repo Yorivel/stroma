@@ -13,10 +13,6 @@
    * the centre, and keeps its place (as fractions of the window) until a double-click there puts it back. Snapped to the
    * top and the centre at once it is docked: the title bar's command center hides while it is open there
    * (commandCenterControl.ts).
-   * Multi-select (`canPickMany`, measured live against an extension's showQuickPick): a checkbox on each row (a click
-   * on the row toggles it), one before the field toggling all, "N Selected" in a badge at the field's right end and
-   * OK after it; Enter accepts. There the arrows take the focus into the list, where Space toggles the active row
-   * (quickInput.ts QuickPick.focus); typing goes on in the field.
    * Tab stays in the box (quickInputController.ts, its own Tab handling).
    */
   import { hover } from '#lib/hover.ts';
@@ -71,9 +67,6 @@
   /** The active row as last moved to; `active` keeps it within the matches. */
   let wanted = $state(0);
 
-  /** A multi-select pick's checked items (their ids). */
-  let checked = $state<string[]>([]);
-
   /** Gives the focus back to what had it before the box opened (one request after another: before the first). */
   let giveBack: ReturnType<typeof holdFocus> | null = null;
   function leave() {
@@ -97,9 +90,7 @@
     const typed = giveBack !== null && request.prefix !== undefined && untrack(() => value) === request.value;
     giveBack ??= holdFocus();
     value = request.value ?? '';
-    checked = request.items?.filter((it) => it.picked).map((it) => it.id) ?? [];
-    // (a multi-select pick opens with no row active, as VS Code's: the arrows start at the first)
-    wanted = request.canPickMany ? -1 : Math.max(0, request.items?.findIndex((it) => it.id === request?.active) ?? 0);
+    wanted = Math.max(0, request.items?.findIndex((it) => it.id === request?.active) ?? 0);
     const hidden = request.hideInput;
     tick().then(() => {
       if (hidden) list?.focus();
@@ -143,7 +134,7 @@
     return out;
   });
   const noMatches = $derived(typeof request?.noMatches === 'function' ? request.noMatches() : request?.noMatches);
-  const active = $derived(wanted < 0 ? -1 : Math.min(wanted, Math.max(0, matches.length - 1)));
+  const active = $derived(Math.min(wanted, Math.max(0, matches.length - 1)));
   const problem = $derived(request && !listed && request.validate ? request.validate(value) : null);
   /** Under a typed value's field: the problem, else the prompt with how to confirm, else just how to confirm
    *  (quickInput.ts InputBox.prompt, QuickInput.noPromptMessage). */
@@ -186,17 +177,11 @@
   function moveTo(i: number) {
     wanted = i;
     reveal(list, `#${rowId(i)}`);
-    if (request?.canPickMany) list?.focus({ preventScroll: true });
   }
 
   function choose(i: number) {
     const m = matches[i];
     if (!request || !m || m.item.disabled) return;
-    if (request.canPickMany) {
-      wanted = i;
-      toggle(m.item.id);
-      return;
-    }
     const { onpick, keepOpen } = request;
     wanted = i;
     if (!keepOpen) close(false);
@@ -209,25 +194,6 @@
     if (!request || !m) return;
     wanted = i;
     request.onbutton?.(m.item);
-  }
-
-  function toggle(id: string) {
-    checked = checked.includes(id) ? checked.filter((c) => c !== id) : [...checked, id];
-  }
-
-  /** The box before the field: all the shown rows checked, or none if they all are. */
-  const allChecked = $derived(matches.length > 0 && matches.every((m) => checked.includes(m.item.id)));
-  function toggleAll() {
-    const shown = matches.filter((m) => !m.item.disabled).map((m) => m.item.id);
-    checked = allChecked ? checked.filter((id) => !shown.includes(id)) : [...new Set([...checked, ...shown])];
-  }
-
-  /** OK (or Enter) in a multi-select pick: the checked items, in the list's order. */
-  function accept() {
-    if (!request) return;
-    const { onaccept, items } = request;
-    close(false);
-    onaccept?.((items ?? []).filter((it) => checked.includes(it.id)));
   }
 
   function submit() {
@@ -281,11 +247,9 @@
     else if (e.ctrlKey && e.key === 'End' && n) moveTo(n - 1);
     else if (e.ctrlKey && e.key === 'Home' && n) moveTo(0);
     else if (e.key === 'Enter') {
-      if (request?.canPickMany) accept();
-      else if (listed) choose(active);
+      if (listed) choose(active);
       else submit();
-    } else if (e.key === ' ' && request?.canPickMany && list?.contains(e.target as Node)) choose(active);
-    else {
+    } else {
       // (typed with the focus in the list: the field gets it)
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) input?.focus();
       return;
@@ -375,19 +339,7 @@
         </div>
       </div>
     {/if}
-    <div class={['quick-input-header', { 'no-input': request.hideInput, 'show-checkboxes': request.canPickMany }]}>
-      {#if request.canPickMany}
-        <button
-          class="monaco-checkbox quick-input-check-all"
-          role="checkbox"
-          aria-checked={allChecked}
-          aria-label="Toggle all checkboxes"
-          {@attach hover({ text: 'Toggle all checkboxes' })}
-          onclick={toggleAll}
-        >
-          {#if allChecked}<span class="codicon codicon-check"></span>{/if}
-        </button>
-      {/if}
+    <div class={['quick-input-header', { 'no-input': request.hideInput }]}>
       {#if !request.hideInput}<div class={['quick-input-box monaco-inputbox', { invalid: problem }]}>
           <input
             bind:this={input}
@@ -403,12 +355,6 @@
             aria-controls="quick-input-list"
             aria-activedescendant={listed && active >= 0 ? rowId(active) : undefined}
           />
-          {#if request.canPickMany}<div class="quick-input-count">
-              <span class="monaco-count-badge">{checked.length} Selected</span>
-            </div>{/if}
-        </div>{/if}
-      {#if request.canPickMany}<div class="quick-input-action">
-          <button class="monaco-button primary" onclick={accept}>{request.accept ?? 'OK'}</button>
         </div>{/if}
       {#if !listed}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>
@@ -428,8 +374,7 @@
         role="listbox"
         aria-label={request.hideInput ? title : undefined}
         tabindex={request.hideInput ? 0 : -1}
-        aria-multiselectable={request.canPickMany}
-        aria-activedescendant={(request.hideInput || request.canPickMany) && active >= 0 ? rowId(active) : undefined}
+        aria-activedescendant={request.hideInput && active >= 0 ? rowId(active) : undefined}
         onkeydown={keydown}
         style:max-height="{listHeight + 7}px"
         bind:this={list}
@@ -451,14 +396,10 @@
             role="option"
             tabindex="-1"
             aria-selected={i === active}
-            aria-checked={request.canPickMany ? checked.includes(item.id) : undefined}
             aria-disabled={item.disabled}
             aria-label={item.ariaLabel && `${item.ariaLabel}${item.separator && groups ? `, ${item.separator}` : ''}`}
             onclick={() => choose(i)}
           >
-            {#if request.canPickMany}<span class="monaco-checkbox" aria-hidden="true">
-                {#if checked.includes(item.id)}<span class="codicon codicon-check"></span>{/if}
-              </span>{/if}
             <span class="label">
               {#if item.icon}<span class="codicon codicon-{item.icon}"
                 ></span>{' '}{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight">
@@ -562,50 +503,6 @@
   }
   .quick-input-header.no-input {
     padding: 0;
-  }
-  /* A multi-select pick's header (quickInput.css .quick-input-check-all, .quick-input-count, .quick-input-action;
-     the badge's look measured live: Modern UI rounds it fully, 10 px text, 4 x 6 px). */
-  .show-checkboxes {
-    display: flex;
-  }
-  .show-checkboxes .quick-input-box {
-    flex-grow: 1;
-    position: relative;
-    margin-left: 5px;
-  }
-  .monaco-checkbox {
-    --checkbox-size: 15px;
-    --checkbox-tick: 13px;
-  }
-  .quick-input-check-all {
-    align-self: center;
-    margin: 0;
-  }
-  .quick-input-count {
-    position: absolute;
-    right: 3px; /* (4 px in VS Code's filter, around the box's 1 px border: measured equal) */
-    top: 0;
-    bottom: 0;
-    display: flex;
-    align-items: center;
-    pointer-events: none;
-  }
-  .monaco-count-badge {
-    padding: 4px 6px;
-    border-radius: 9999px;
-    font-size: 10px;
-    line-height: normal;
-    background: var(--badge-bg);
-    color: var(--badge-fg);
-  }
-  .quick-input-action {
-    margin-left: 6px;
-    display: flex;
-    align-items: flex-start;
-  }
-  .row > .monaco-checkbox {
-    align-self: flex-start;
-    margin-top: 4px;
   }
   /* The input (app.css .monaco-inputbox). */
   .quick-input-box {

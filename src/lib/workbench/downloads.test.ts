@@ -24,6 +24,7 @@ vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import { CHOOSE_PLACES } from './texts';
+import { picks, type PickRequest } from '#lib/picks.svelte.ts';
 import type { Installing } from './installing.svelte';
 import type { NeededMods } from './needed';
 import type { OperationOptions } from './operations.svelte';
@@ -404,13 +405,28 @@ describe('Downloads', () => {
     expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip","b.zip"]}']);
   });
 
+  it("asks which of a page's files should come, and what each is", async () => {
+    let asked: PickRequest | undefined;
+    const reply = [['21'], null];
+    vi.spyOn(picks, 'ask').mockImplementation(async (r) => ((asked = r), reply.shift()!));
+    const d = new Downloads(host([], [], true));
+    const files = [
+      { fileId: 20, name: 'Main', version: '1.0', size: 2048, description: '[b]For[/b] the old\nversion' },
+      { fileId: 21, name: 'Main AE' },
+    ] as ModFile[];
+    expect(await d.whichFile('Mod', files, true)).toBe(21);
+    expect(asked).toMatchObject({ title: 'Mod', one: true, arrives: true });
+    expect(asked!.rows.map((r) => r.description)).toEqual(['1.0 · 2.0 MB · For the old version', '']);
+    expect(await d.whichFile('Mod', files)).toBeNull();
+  });
+
   it('updates several as one task, from a list to untick from, and says what came of it', async () => {
     const told: string[] = [];
     const steps: string[] = [];
-    let request: QuickRequest | undefined;
+    let request: PickRequest | undefined;
+    vi.spyOn(picks, 'ask').mockImplementation(async (r) => ((request = r), r.rows.map((row) => row.id)));
     const h = host([], [], true);
     h.notify = (severity, message) => void told.push(`${severity}: ${message}`);
-    h.ask = (asked) => (request = asked);
     h.current!.entries = [
       { name: 'Alpha', isSeparator: false, version: '1.2', changes: 2 },
       { name: 'Beta', isSeparator: false, version: '1.0' },
@@ -441,11 +457,10 @@ describe('Downloads', () => {
       updates: { Alpha: update('Alpha', 2), Beta: update('Beta', 1), Gamma: update('Gamma', 3, 'ignore') },
     });
     d.offerUpdates();
-    expect(request?.items?.map((i) => [i.label, i.description, i.picked])).toEqual([
-      ['Alpha', '1.2 to 2.0, you changed its files', true],
-      ['Beta', '1.0 to 2.0', true],
+    expect(request?.rows.map((r) => [r.label, r.versions, r.warning, r.picked])).toEqual([
+      ['Alpha', ['1.2', '2.0'], expect.stringContaining('You changed'), true],
+      ['Beta', ['1.0', '2.0'], undefined, true],
     ]);
-    request?.onaccept?.(request.items!);
     await vi.waitFor(() => expect(told).toHaveLength(2));
     expect(steps).toEqual(['Alpha (1 of 2)', 'Beta (2 of 2)']);
     expect(told).toEqual(["info: Updated 'Alpha'.", "error: Couldn't update 1 mod. Beta: The archive is damaged"]);

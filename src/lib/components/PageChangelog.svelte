@@ -4,9 +4,10 @@
    * changelogs, one entry per version, newest first; versions newer than the installed file open under "New since
    * <version>", the rest fold under "Earlier Versions" (not installed: the newest opens). The text can be copied.
    */
+  import ChangelogLines from './ChangelogLines.svelte';
   import LoadState from './LoadState.svelte';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
-  import { decodeEntities } from '#lib/bbcode.ts';
+  import { linesOf, newerThan, withChangelog } from '#lib/changelog.ts';
   import { shortDate } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import type { Download, DownloadUpdate, ModFile } from '#lib/types.ts';
@@ -37,30 +38,13 @@
   });
   const installedVersion = $derived(download.installed[0]?.version ?? null);
   const changelog = $derived.by(() => {
-    const seen = new Set<string>();
-    const entries = (files ?? [])
-      .filter((f) => f.changelogText.some((l) => l.trim()))
-      .filter((f) => !seen.has(f.version ?? '') && seen.add(f.version ?? ''));
-    const since = (files ?? []).find((f) => f.fileId === update?.installedFile)?.date;
-    const newer = since === undefined ? [] : entries.filter((f) => f.date > since);
+    const entries = withChangelog(files ?? []);
+    const newer = newerThan(files ?? [], update?.installedFile);
     return { entries, newer, earlier: entries.filter((f) => !newer.includes(f)) };
   });
   const opened = (f: ModFile) =>
     !!flipped[f.version ?? ''] !==
     (changelog.newer.includes(f) || (!changelog.newer.length && f === changelog.entries[0]));
-  /** A changelog line as a list item, a heading (short, no closing punctuation) or a paragraph. */
-  function lines(f: ModFile) {
-    return f.changelogText
-      .map((l) => decodeEntities(l).trim())
-      .filter((l) => l && !/^[=\-_*]{4,}$/.test(l))
-      .map((l) =>
-        /^[-*•]\s/.test(l)
-          ? { kind: 'li', text: l.replace(/^[-*•]\s+/, '') }
-          : l.length < 32 && !/[.:!]$/.test(l)
-            ? { kind: 'h3', text: l }
-            : { kind: 'p', text: l },
-      );
-  }
 </script>
 
 {#if download.modId === null}
@@ -94,13 +78,7 @@
             <span class="entry-date">{shortDate(f.date)}</span>
           </button>
           {#if opened(f)}
-            <div class="entry-body">
-              {#each lines(f) as line, i (i)}
-                {#if line.kind === 'li'}<li>{line.text}</li>
-                {:else if line.kind === 'h3'}<h3>{line.text}</h3>
-                {:else}<p>{line.text}</p>{/if}
-              {/each}
-            </div>
+            <div class="entry-body"><ChangelogLines lines={linesOf(f)} /></div>
           {/if}
         </div>
       {/each}
@@ -156,18 +134,5 @@
   }
   .entry-body {
     padding: 4px 8px 8px 24px;
-    user-select: text;
-    overflow-wrap: anywhere;
-  }
-  .entry-body p,
-  .entry-body h3 {
-    margin: 4px 0;
-  }
-  .entry-body h3 {
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .entry-body li {
-    margin: 2px 0 2px 16px;
   }
 </style>

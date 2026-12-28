@@ -21,7 +21,8 @@ import { about, NeededMods, type NeededHost } from './needed';
 import type { Place } from './downloads.svelte';
 import { Operations } from './operations.svelte';
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
-import type { GameView, Needed, PickItem, QuickRequest } from '#lib/types.ts';
+import { picks, type PickRequest } from '#lib/picks.svelte.ts';
+import type { GameView, Needed } from '#lib/types.ts';
 
 const need = (modId: number, name: string, more: Partial<Needed> = {}): Needed => ({
   modId,
@@ -37,9 +38,15 @@ const into = { game: { id: 'Alba' }, target: { game: 'Alba', profile: 'Default' 
 const wanting = { what: "'SkyUI'", modIds: [1] };
 
 /** Alba's Default profile open, mod page 5 in it; each question is answered by `answer` (null: Escape). */
-function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null, { premium = true, fails = '' } = {}) {
+function setup(
+  needed: Needed[],
+  answer: (q: PickRequest) => string[] | null,
+  { premium = true, fails = '', file = 20 as number | null } = {},
+) {
   Object.assign(core, { needed, fails: false, asked: [], fitting: {} });
-  const [log, questions] = [[] as string[], [] as QuickRequest[]];
+  const [log, questions] = [[] as string[], [] as PickRequest[]];
+  const which: [string, number[]][] = [];
+  vi.spyOn(picks, 'ask').mockImplementation(async (q) => (questions.push(q), answer(q)));
   const entries: object[] = [{ name: 'Five', nexusId: 5 }];
   const files = [
     { fileId: 20, name: 'Two', category: 'MAIN', version: '1' },
@@ -52,6 +59,7 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
         3: [{ fileId: 30, name: 'Three', category: 'MAIN' }],
         4: [{ fileId: 40, category: 'OLD_VERSION' }],
       }) as T,
+    ask: () => {},
     notify: (severity, message, _source, action) => {
       log.push(`${severity}: ${message}`);
       retry = () => [action].flat()[0]?.run();
@@ -60,13 +68,7 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
       game: { id: 'Alba', profile: 'Default' },
       entries,
     } as unknown as GameView,
-    ask: (q) => {
-      questions.push(q);
-      const picked = answer(q);
-      if (!picked) q.oncancel?.();
-      else if (q.canPickMany) q.onaccept?.(picked);
-      else q.onpick?.(picked[0]);
-    },
+    whichFile: async (title, all) => (which.push([title, all.map((f) => f.fileId)]), file),
     operations: new Operations({ notifications: new NotificationsModel(), notify: () => {}, showOutput: () => {} }),
     premium,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
@@ -78,9 +80,9 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
       return { installed: [], failed: [] };
     },
   };
-  return { mods: new NeededMods(h), log, questions, entries };
+  return { mods: new NeededMods(h), log, questions, which, entries };
 }
-const ticked = (q: QuickRequest) => q.items!.filter((i) => i.picked);
+const ticked = (q: PickRequest) => q.rows.filter((r) => r.picked).map((r) => r.id);
 
 describe('What a new mod needs', () => {
   it('is asked once, ticked but for what is optional, and goes in first in the order it loads', async () => {
@@ -90,16 +92,16 @@ describe('What a new mod needs', () => {
       need(2, 'Two'),
       need(6, 'Six', { installed: 'Six (off)' }),
     ];
-    const { mods, log, questions } = setup(all, (q) => (q.canPickMany ? ticked(q) : [q.items![1]]));
+    const { mods, log, questions, which } = setup(all, ticked, { file: 21 });
     expect(await mods.before(into, wanting)).toBe(true);
     expect(questions[0].title).toBe("'SkyUI' needs 3 other mods");
-    expect(questions[0].items!.map((i) => [i.label, i.picked, i.separator])).toEqual([
-      ['Three', true, 'required'],
+    expect(questions[0].rows.map((r) => [r.label, r.picked, r.group])).toEqual([
+      ['Three', true, 'Required'],
       ['Two', true, undefined],
       ['Six', true, undefined],
-      ['Four', false, 'optional'],
+      ['Four', false, 'Optional'],
     ]);
-    expect(questions[1]).toMatchObject({ title: 'Two', placeholder: 'Which file should be installed?' });
+    expect(which).toEqual([['Two', [20, 21]]]);
     expect(log).toEqual([
       'set_mod_enabled {"names":["Six (off)"],"enabled":true}',
       'get 3 30 before page 1',
@@ -112,7 +114,7 @@ describe('What a new mod needs', () => {
     expect(await none.mods.before(into, wanting)).toBe(true);
     const escape = setup([need(2, 'Two')], () => null);
     expect(await escape.mods.before(into, wanting)).toBe(false);
-    const which = setup([need(2, 'Two')], (q) => (q.canPickMany ? ticked(q) : null));
+    const which = setup([need(2, 'Two')], ticked, { file: null });
     expect(await which.mods.before(into, wanting)).toBe(false);
     expect([...none.log, ...escape.log, ...which.log]).toEqual([]);
   });
@@ -158,23 +160,6 @@ describe('What a new mod needs', () => {
     core.fitting = { 2: { fileId: 22 } };
     await free.mods.before(into, wanting);
     expect(free.log).toEqual(['get 2 22 before page 1']);
-  });
-
-  it('asks one question at a time', async () => {
-    setup([need(3, 'Three')], () => []);
-    const waiting: QuickRequest[] = [];
-    const asks = new NeededMods({
-      current: null,
-      premium: true,
-      operations: { runs: () => true },
-      ask: (q: QuickRequest) => waiting.push(q),
-    } as unknown as NeededHost);
-    const both = [asks.before(into, wanting), asks.before(into, { what: "'Six'", modIds: [6] })];
-    await vi.waitFor(() => expect(waiting.length).toBe(1));
-    waiting[0].oncancel?.();
-    await vi.waitFor(() => expect(waiting.length).toBe(2));
-    waiting[1].onaccept?.([]);
-    expect(await Promise.all(both)).toEqual([false, true]);
   });
 
   it('says why each is there', () => {

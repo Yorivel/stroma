@@ -4,12 +4,12 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-28, 22:45)
+## Where things stand (2026-12-29, 01:00)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
 - **Games and tests (#135):** on `main`, unreleased: the outdated sign and Skyrim 1.5.97 (both #116). Next: #126's first round (many starts, long sessions, stress), with #116's long session and "find the culprit", which are the same work; then #110, #123 and #124.
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
-- **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120) and the question cards (#109). Next: #129. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
+- **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120), the question cards (#109) and #129 (names, menus, lists on cards, names typed in place). Next: #130 and #131, which begin with pictures for the user's OK, then #125 and #132. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
 - **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: finding the culprit, groups in the Plugins view, which plugins change the same record.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
@@ -20,6 +20,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-29, names, menus and cards (#129)
+
+- **One name for each thing**, a mod's menu in groups (16 entries, was 24), the same submenus wherever a mod has a menu. The palette finds the old names (`Command.also`).
+- **Lists to tick or choose from are cards** (`lib/picks.svelte.ts`, `PickCard.svelte`, on `Dialog.svelte`); the box at the top only finds things and goes there. Its multi-select is gone. What stays in the box, and why: `docs/VSCODE-PARITY.md`, Quick input.
+- **New Mod... and Rename... in the Mod view are typed in place** (`ModList.newRow`, `ModWindow.renameTitle`).
+- Faults found on the way: Show Updates... with several games did nothing after the pick; the Mod view lost the keyboard for a moment when its mod was renamed; Ctrl+A in a card did nothing useful with Caps Lock on.
+- TESTED live, hidden (`tools/live/menus.py`, `cards.py`, `questions.py`): mouse and keyboard, 0 ticked to 313 rows, a very long name, a narrow window, light and high contrast themes, a link that arrives while something is typed. The updates in it are made up by the test.
+- NOT tried: a real update of several mods from the card, a screen reader, a collection's optional mods and another manager's profiles on their cards in the running app (unit tests only), a game that starts while a card is open.
 
 ## 2026-12-28, Skyrim 1.5.97 and the outdated sign (#116)
 

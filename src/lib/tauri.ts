@@ -3,7 +3,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
 import { log } from './log';
 import { questions } from './questions.svelte';
 
@@ -32,6 +32,15 @@ export async function choose(
   enter: number | null = 0,
 ): Promise<number | null> {
   return (await questions.ask({ kind, message, detail, buttons, default: enter, cancel: true, checkbox: null })).chosen;
+}
+
+/** Lights up the window's taskbar button while another program has the focus, as Windows does it for a dialog: never in
+ *  front by itself, a game may be played there. */
+export function seekAttention(): void {
+  if (document.hasFocus()) return;
+  getCurrentWindow()
+    .requestUserAttention(UserAttentionType.Informational)
+    .catch((e) => log.warn(`the taskbar button couldn't be lit: ${e}`));
 }
 
 /** Brings the window to the front, out of the taskbar if it is minimized: it was asked to close, and has a question. */

@@ -43,6 +43,9 @@ pub struct ModFile {
     /// What its author wrote about it.
     #[serde(default)]
     pub description: Option<String>,
+    /// How large it is, in KB.
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 impl ModFile {
@@ -100,7 +103,7 @@ fn stem(name: &str) -> String {
 
 /// The files of each page in `ids` on the game Nexus numbers `game_id` (pages it doesn't know answer none).
 pub async fn fetch(client: &Client, game_id: u64, ids: &[u64]) -> Result<HashMap<u64, Vec<ModFile>>> {
-    const FIELDS: &str = "fileId name version category date groupId changelogText description";
+    const FIELDS: &str = "fileId name version category date groupId changelogText description size";
     let mut found = HashMap::new();
     for batch in ids.chunks(BATCH) {
         let mut query = String::new();
@@ -133,6 +136,7 @@ mod tests {
             group_id: Some(group_id),
             changelog_text: Vec::new(),
             description: None,
+            size: None,
         }
     }
 

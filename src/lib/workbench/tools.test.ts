@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 
 import { MOD_PROGRAM, Tools, type ToolsHost } from './tools.svelte';
+import { picks } from '#lib/picks.svelte.ts';
 import type { Entry, GameView, NoticeAction, QuickRequest, RunningGame, Tool } from '#lib/types.ts';
 
 const tool = (name: string, seesMods = true): Tool => ({
@@ -206,10 +207,10 @@ describe('Tools', () => {
       }
       return true as T;
     };
-    h.ask = (request) => {
-      asked.push(request.items!.map((i) => i.id));
-      request.onpick?.(request.items![1]);
-    };
+    vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
+      asked.push(rows.map((r) => r.id));
+      return [rows[1].id];
+    });
     const tools = new Tools(h);
     core.call = h.call;
     await tools.addModTool('Check');

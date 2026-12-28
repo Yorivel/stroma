@@ -4,8 +4,8 @@
  * it says that something waits, and gets its answers back here.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { tick } from 'svelte';
 import { log } from './log';
+import { Queue } from './queue.svelte';
 
 /** A question's parts. */
 export interface Question {
@@ -32,30 +32,9 @@ export interface Reply {
 /** A question of the core (question.rs `Shown`). */
 type FromCore = Question & { id: number };
 
-export class Questions {
-  /** The one that shows. */
-  now = $state.raw<Question | null>(null);
-  #waiting: { question: Question; reply: (reply: Reply) => void }[] = [];
+export class Questions extends Queue<Question, Reply> {
   /** The core's that are here already. */
   #taken = new Set<number>();
-
-  /** Asks it once those before it are answered. */
-  ask(question: Question): Promise<Reply> {
-    return new Promise((reply) => {
-      this.#waiting.push({ question, reply });
-      if (this.#waiting.length === 1) this.now = question;
-    });
-  }
-
-  /** The user's answer to `question`; nothing when it has one already. */
-  async answer(question: Question, reply: Reply): Promise<void> {
-    if (this.now !== question) return;
-    this.now = null;
-    this.#waiting.shift()?.reply(reply);
-    // (the card goes first, and gives the keyboard back: the next one takes it from there)
-    await tick();
-    this.now ??= this.#waiting[0]?.question ?? null;
-  }
 
   /** Asks what waits in the core. */
   async takeFromCore(): Promise<void> {

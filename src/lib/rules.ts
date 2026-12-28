@@ -2,7 +2,8 @@
  * A profile's conflict rules (#89; core: library/rules.rs): "Alpha wins over Gamma", for all files both have, a folder of the
  * game's, a single file, or only inside archives. What the rule window (RuleDialog.svelte) offers and says of them.
  */
-import type { ModConflicts, PickItem, Rule, RuleFile } from './types';
+import type { PickRow } from './picks.svelte';
+import type { ModConflicts, Rule, RuleFile } from './types';
 
 /** What a rule is about. */
 export type RuleScope = 'mod' | 'folder' | 'file' | 'archives';
@@ -36,7 +37,7 @@ export function rulesChanged(before: Rule[] = [], after: Rule[] = [], redo = fal
 
 /** The rows to pick rules of another profile from: those this one has are left out; those that would take the place of one
  *  it has say so, and with a mod it doesn't have, or in such a place, they start unticked. */
-export function rulePicks(theirs: Rule[], own: Rule[], mods: string[]): (PickItem & { rule: Rule })[] {
+export function rulePicks(theirs: Rule[], own: Rule[], mods: string[]): (PickRow & { rule: Rule })[] {
   return theirs.flatMap((rule, at) => {
     const known = own.find((r) => aboutTheSame(r, rule));
     if (known && same(known.winner, rule.winner)) return [];

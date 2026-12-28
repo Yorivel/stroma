@@ -5,11 +5,12 @@
  * shared ones, or deleted), and a confirm when copying would replace some there, naming them. Also the Saves view's rows and menus
  * (the profile's saves and settings files, its own or the shared ones).
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { bytes, fullTime, nameLines, shortTime } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
-import type { MenuEntry, NeededPlugin, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
+import type { MenuEntry, NeededPlugin, OwnKind, Profile, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
 export interface OwnHost {
@@ -17,7 +18,6 @@ export interface OwnHost {
   readonly profiles: Profile[];
   /** The shown game runs: nothing changes meanwhile. */
   readonly running: boolean;
-  ask(request: QuickRequest): void;
   /** Asks; whether the user went on. */
   confirm(message: string, detail: string, button: string): Promise<boolean>;
   /** The open profile: taken when something is asked for, and kept until it is done. */
@@ -97,44 +97,48 @@ function copyTo(host: OwnHost, profile: Profile, label: string, run: (to: string
 }
 
 /** Own Saves / Own Settings turned on: how they start (the kept ones offered when there are some). */
-function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
+async function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   const { target } = host;
   const { title, word } = WORDS[kind];
-  host.ask({
-    placeholder: `How should ${name}'s own ${word} start?`,
-    items: [
+  const start = await picks.one({
+    title: `Own ${title} for ${name}`,
+    detail: `How should they start? The other profiles' ${word} stay as they are.`,
+    rows: [
       kind === 'saves'
-        ? { id: 'empty', label: 'Start Empty', description: 'no saves: a new game' }
-        : { id: 'empty', label: "Start with the Game's Defaults", description: 'the game writes them anew' },
-      { id: 'copy', label: `Copy the Current ${title}`, description: `the shared ${word}, as they are now` },
-      ...(kept ? [{ id: 'kept', label: `Use the Kept ${title}`, description: `the ${word} it had before` }] : []),
+        ? { id: 'empty', label: 'Start Empty', description: 'No saves: a new game.' }
+        : { id: 'empty', label: "Start with the Game's Defaults", description: 'The game writes them anew.' },
+      { id: 'copy', label: `Copy the Current ${title}`, description: `The shared ${word}, as they are now.` },
+      ...(kept ? [{ id: 'kept', label: `Use the Kept ${title}`, description: `The ${word} it had before.` }] : []),
     ],
-    onpick: (item) => void host.edit('set_own_folders', { name, kind, on: true, start: item.id }, target),
+    accept: 'Turn On',
   });
+  if (start) await host.edit('set_own_folders', { name, kind, on: true, start }, target);
 }
 
 /** Own Saves / Own Settings turned off: kept aside, moved into the shared ones, or deleted. */
-function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
+async function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   const { target } = host;
   const { title, word } = WORDS[kind];
-  host.ask({
-    placeholder: `${name} shares the game's ${word} again: what happens to its own?`,
-    items: [
+  const what = await picks.one({
+    title: `Turn Off Own ${title} for ${name}`,
+    detail: `It shares the game's ${word} again. What happens to its own?`,
+    rows: [
       {
         id: 'keep',
         label: 'Keep Them Aside',
         description:
-          `to use when Own ${title} is turned on again` + (kept ? '; the ones kept before go to the Recycle Bin' : ''),
+          `To use when Own ${title} is turned on again.` + (kept ? ' The ones kept before go to the Recycle Bin.' : ''),
       },
       {
         id: 'merge',
         label: `Move Them into the Shared ${title}`,
-        description: 'asks first when some there have the same names',
+        description: 'Asks first when some there have the same names.',
       },
-      { id: 'delete', label: 'Delete Them', description: 'to the Recycle Bin' },
+      { id: 'delete', label: 'Delete Them', description: 'To the Recycle Bin.' },
     ],
-    onpick: (item) => void off(host, target, name, kind, item.id),
+    accept: 'Turn Off',
   });
+  if (what) await off(host, target, name, kind, what);
 }
 
 /** Asks before a copy replaces what is there by the same name, naming it; goes on unasked when there is nothing. */

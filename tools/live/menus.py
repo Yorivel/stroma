@@ -135,6 +135,8 @@ def main() -> int:
         # Turn Off, and its way back
         w.open('Mine Two')
         w.pick('Turn Off')
+        off = w.until("document.querySelector('[data-name=\"Mine Two\"] [role=checkbox]')?.ariaChecked === 'false'")
+        check('Turn Off unticks it', bool(off))
         check('Turn Off becomes Turn On', 'Turn On' in w.open('Mine Two'), w.menus())
         page.keys('Escape')
 

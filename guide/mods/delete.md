@@ -22,7 +22,7 @@ Tick **Do not ask me again** there to skip that second question from then on. Th
 
 ## Clean Up Unused Mods
 
-**Clean Up Unused Mods...**, in the Mods menu, lists the mods that no profile uses. A tick means **delete**. What an update left behind is ticked already; the rest is up to you.
+**Clean Up Unused Mods...**, in the Mods menu, lists the mods that no profile uses. The ones you tick go to the Recycle Bin. What an update left behind is ticked already; the rest is up to you.
 
 This is about your mods. For leftover files in the game's own folder, see [A Clean Game Folder](../play/clean-folder.md).
 

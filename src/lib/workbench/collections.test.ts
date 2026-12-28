@@ -8,6 +8,7 @@ import type { Downloads } from './downloads.svelte';
 import type { Target } from './context';
 import { Operations } from './operations.svelte';
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
+import { picks } from '#lib/picks.svelte.ts';
 import type {
   CollectionCard,
   AccountView,
@@ -18,8 +19,6 @@ import type {
   Game,
   GameView,
   InstalledCollection,
-  PickItem,
-  QuickRequest,
 } from '#lib/types.ts';
 
 const member = (modId: number, fileId: number, optional = false) =>
@@ -28,7 +27,7 @@ const details = (revision: number, members: CollectionMember[]) =>
   ({ slug: 'abc', name: 'Night City', revision, members }) as CollectionDetails;
 
 /** Alba's Default profile open; mod 1 installed (file 10), mod 2 downloaded (file 20), mod 3 with another file in.
- *  The quick input answers each question with the next of `answers` (an id, or null to cancel). Installing puts a
+ *  The card answers each question with the next of `answers` (an id, or null to cancel). Installing puts a
  *  file's mod in, as the core does; `account` is the Nexus Mods account's (null: signed out), `plan` the collection's,
  *  `failing` file ids can't be got. */
 function host({
@@ -68,14 +67,9 @@ function host({
       records.splice(i < 0 ? records.length : i, 1, { ...record, latest: null });
       return true as T;
     },
+    ask: () => {},
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current: open('Alba', 'Default'),
-    ask: (request: QuickRequest) => {
-      const id = answers.shift();
-      if (id == null) request.oncancel?.();
-      else if (request.canPickMany) request.onaccept?.(request.items!.filter((i) => id.split(',').includes(i.id)));
-      else request.onpick?.({ id, label: id } as PickItem);
-    },
     games: [{ id: 'Alba', nexusDomain: 'alba', profile: 'Default' } as Game],
     account: account && ({ account } as AccountView),
     downloads,
@@ -108,6 +102,7 @@ function host({
     cleanUpUnusedMods: async (outdated, target) =>
       void log.push(`${at(target)} clean ${Object.keys(outdated).join(',')}`),
   };
+  vi.spyOn(picks, 'ask').mockImplementation(async () => answers.shift()?.split(',') ?? null);
   const collections = new Collections(h);
   return { h, calls, log, records, collections };
 }

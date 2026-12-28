@@ -153,6 +153,7 @@
     emptyActions,
     onrename,
     onnotes,
+    onnewmod,
     onnewseparator,
     ondelete,
     onreveal,
@@ -219,6 +220,7 @@
     /** A mod's note typed in its cell. */
     onnotes: (entry: Entry, notes: string) => void;
     /** A separator named in its new row (New Separator...), to go in above `above` (null: at the end). */
+    onnewmod: (name: string, above: Entry | null) => void;
     onnewseparator: (name: string, above: Entry | null) => void;
     /** Delete on the active row, or on the selection it is in. */
     ondelete: (entries: Entry[]) => void;
@@ -473,20 +475,22 @@
   }
 
   // --- Rows
-  /** New Separator...: where its row goes while its name is typed (the mods below it already shown under it). */
-  let adding = $state.raw<{ above: Entry | null } | null>(null);
+  /** New Mod... and New Separator...: where the new row (`row`) goes while its name is typed (under a separator the mods
+   *  below it already show). */
+  let adding = $state.raw<{ row: Entry; above: Entry | null } | null>(null);
   /** An entry's place in the list as it is now (none, or gone: the end). */
   function placeOf(entry: Entry | null): number {
     const at = entry ? entries.findIndex((e) => keyOf(e) === keyOf(entry)) : -1;
     return at < 0 ? entries.length : at;
   }
   const addingAt = $derived(placeOf(adding?.above ?? null));
-  const placeholder: Entry = { ...NO_ENTRY, isSeparator: true };
+  const NEW_SEPARATOR: Entry = { ...NO_ENTRY, isSeparator: true };
+  const NEW_MOD: Entry = { ...NO_ENTRY };
   /** Game Output's row. */
   const OUTPUT: Entry = { ...NO_ENTRY, name: 'Game Output' };
   const OUTPUT_KEY = 'o:';
   const shownEntries = $derived(
-    adding ? [...entries.slice(0, addingAt), placeholder, ...entries.slice(addingAt)] : entries,
+    adding ? [...entries.slice(0, addingAt), adding.row, ...entries.slice(addingAt)] : entries,
   );
   const searching = $derived(onlyMatches && search.kind === 'ok');
   /** Only some of the mods show: every group is open. */
@@ -663,21 +667,24 @@
     renaming = key;
   }
 
-  /** The new separator's key until its row comes back from the core: then it takes the focus and the selection. */
+  /** The new row's key until it comes back from the core: then it takes the focus and the selection. */
   let made: string | null = null;
   $effect(() => {
     const row = rows.find((r) => r.key === made); // (rows read first: the effect follows them)
     if (row) untrack(() => ((made = null), list.focus(row.key, 'alone')));
   });
 
-  /** New Separator...: a new separator row above `above` (null: at the end), its name typed in place
-   *  as VS Code's New Folder does (explorerView.ts setEditable, checked live). */
-  export async function newSeparator(above: Entry | null) {
-    filters = []; // (its group is empty: a filter would leave it out)
+  /** New Mod... and New Separator...: a new row above `above` (null: at the end), its name typed in place as VS Code's
+   *  New Folder does (explorerView.ts setEditable, checked live). */
+  export async function newRow(kind: 'mod' | 'separator', above: Entry | null) {
+    filters = []; // (a filter would leave it out)
     onlyMatches = false;
-    adding = { above };
+    const row = kind === 'mod' ? NEW_MOD : NEW_SEPARATOR;
+    const group = entries.slice(0, placeOf(above)).findLast((e) => e.isSeparator)?.name;
+    if (kind === 'mod' && group && collapsed[group]) oncollapsed({ ...collapsed, [group]: false });
+    adding = { row, above };
     newName = '';
-    renaming = keyOf(placeholder);
+    renaming = keyOf(row);
     await tick();
     revealRow(rows.findIndex((r) => r.key === renaming));
   }
@@ -691,11 +698,13 @@
     renaming = null;
     adding = null;
     tree?.focus();
-    if (entry === placeholder) {
-      // (the new separator takes the focus and the selection, as a new folder does)
-      if (!valid || !place) return;
-      made = 's:' + name;
-      onnewseparator(name, place.above && (entries[placeOf(place.above)] ?? null));
+    if (place) {
+      // (the new row takes the focus and the selection, as a new folder does)
+      if (!valid) return;
+      made = keyOf({ ...place.row, name });
+      const above = place.above && (entries[placeOf(place.above)] ?? null);
+      if (place.row === NEW_MOD) onnewmod(name, above);
+      else onnewseparator(name, above);
       return;
     }
     if (!keep || !entry || renameProblem || name === entry.name) return;
@@ -1088,7 +1097,12 @@
   <div class="rename-place">
     <RenameBox
       bind:value={newName}
-      label={entry === placeholder ? 'Type the separator name.' : 'Type the new name.'}
+      label={entry === NEW_MOD
+        ? 'Type the name of the new, empty mod.'
+        : entry === NEW_SEPARATOR
+          ? 'Type the separator name.'
+          : 'Type the new name.'}
+      placeholder={entry === NEW_MOD ? 'Name of the new, empty mod' : undefined}
       problem={renameProblem}
       onend={endRename}
     />
@@ -1191,7 +1205,7 @@
         aria-label={entry.name}
         {@attach hover({ text: entry.there ? thereOn(entry.there) : '' })}
         onclick={(e) => {
-          if (entry.there) return;
+          if (entry.there || entry === NEW_MOD) return;
           e.stopPropagation();
           toggleEntry(entry);
         }}

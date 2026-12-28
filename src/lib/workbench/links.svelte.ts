@@ -3,6 +3,7 @@
  * Stroma was given (a Mod Manager Download link, a collection's link, an archive), and which program opens the links.
  * Moved out of Workbench.svelte in #66.
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { baseName } from '#lib/tree.ts';
@@ -91,14 +92,14 @@ export class Links {
     const game =
       found.length === 1
         ? found[0]
-        : await new Promise<Game | undefined>((done) =>
-            host.ask({
-              placeholder: 'Which game should the download go to?',
-              items: found.map((g) => ({ id: g.id, label: g.name, icon: 'layers', description: g.library })),
-              onpick: (item) => done(found.find((g) => g.id === item.id)),
-              oncancel: () => done(undefined),
-            }),
-          );
+        : await picks
+            .one({
+              title: 'Which game should the download go to?',
+              rows: found.map((g) => ({ id: g.id, label: g.name, icon: 'layers', description: g.library })),
+              accept: 'Download',
+              arrives: true,
+            })
+            .then((id) => found.find((g) => g.id === id));
     if (!game) return;
     const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
     if (collection) return void host.collections.openLink(game, collection);

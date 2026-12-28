@@ -1,15 +1,16 @@
 <script lang="ts">
   /*
-   * The question Stroma asks now (questions.svelte.ts), as a card in the shared dialog. VS Code asks in Windows' own
+   * What Stroma asks the user now: a list to pick from (picks.svelte.ts, PickCard.svelte), and over it a question
+   * (questions.svelte.ts), as a card in the shared dialog. VS Code asks in Windows' own
    * dialogs; Stroma's are cards in the style of its sign-in (docs/VSCODE-PARITY.md, "Dialogs"). Beside the workbench,
    * not in it: the core's questions are answered also when the workbench couldn't be drawn.
    */
   import { listen } from '@tauri-apps/api/event';
-  import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
-  import { log } from '#lib/log.ts';
   import { questions } from '#lib/questions.svelte.ts';
-  import { unlisten } from '#lib/tauri.ts';
+  import { picks } from '#lib/picks.svelte.ts';
+  import { seekAttention, unlisten } from '#lib/tauri.ts';
   import Dialog from './Dialog.svelte';
+  import PickCard from './PickCard.svelte';
 
   // (listening first: what waited before is asked for after)
   $effect(() => {
@@ -18,18 +19,16 @@
   });
 
   let checked = $state(false);
-  // Behind another program its taskbar button lights up, as Windows does it for a dialog: never in front by itself, a
-  // game may be played there.
   $effect(() => {
     if (!questions.now) return;
     checked = false;
-    if (!document.hasFocus())
-      getCurrentWindow()
-        .requestUserAttention(UserAttentionType.Informational)
-        .catch((e) => log.warn(`the taskbar button couldn't be lit: ${e}`));
+    seekAttention();
   });
 </script>
 
+{#if picks.now}
+  {#key picks.now}<PickCard request={picks.now} />{/key}
+{/if}
 {#if questions.now}
   {const asked = $derived(questions.now)}
   {const answer = (chosen: number | null) => void questions.answer(asked, { chosen, checked })}

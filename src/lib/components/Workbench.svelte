@@ -206,6 +206,7 @@
   import { LEVELS, OutputState, type Level, STROMA } from '#lib/output.svelte.ts';
   import { Operations } from '#lib/workbench/operations.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
+  import { picks } from '#lib/picks.svelte.ts';
   import { questions } from '#lib/questions.svelte.ts';
   import { comeForward, confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
@@ -988,34 +989,34 @@
       [
         entryOf(modActions.commands.reveal, mod),
         {
-          ...entryOf(modActions.commands.rename, mod),
-          run: () =>
-            beside && !listShown ? askName(mod) : void showInModList(mod.name).then(() => modList?.rename(mod)),
+          ...entryOf(modActions.commands.rename, mod, beside ? 'F2' : undefined),
+          run: () => (beside ? renameBeside(mod) : void showInModList(mod.name).then(() => modList?.rename(mod))),
         },
         ...gameMods.backEntries([mod]),
       ],
     );
   }
-  /** Asks for a mod's new name where its row isn't there to type it in. */
-  const askName = (mod: Entry) =>
-    (quick = {
-      placeholder: 'Name of the mod',
-      prompt: `Type the new name of '${mod.name}'.`,
-      value: mod.name,
-      validate: (typed) => nameProblem('mod', typed, modNames(mod))?.join('') ?? null,
-      onsubmit: (typed) => typed.trim() !== mod.name && modActions.rename(mod, typed.trim()),
-    });
+  /** Rename... in the Mod view: in the mod's row, or in the view's title while the list doesn't show. */
+  function renameBeside(mod: Entry) {
+    if (listShown) void showInModList(mod.name).then(() => modList?.rename(mod));
+    else modCard.area.view?.renameTitle();
+  }
   /** The names the other mods have. */
   const modNames = (but: Entry) =>
     current?.entries.flatMap((e) => (e.isSeparator || e.name === but.name ? [] : [e.name])) ?? [];
 
   // --- Showing a mod (#101): the open tab stays, as VS Code opens to the side what is asked for from a view. "Go to Mod
   // List" is the one that leaves; in the mod list itself the mod is selected there.
-  /** "Show in Mod List", "Go to Mod List": the mod selected in the mod list. */
-  async function showInModList(name: string) {
-    if (!(await closeMod())) return;
+  /** Brings the open profile's mod list to the front; whether it shows (a mod's window can stay, for its changes). */
+  async function showModList(): Promise<boolean> {
+    if (!(await closeMod())) return false;
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
+    return true;
+  }
+  /** "Show in Mod List", "Go to Mod List": the mod selected in the mod list. */
+  async function showInModList(name: string) {
+    if (!(await showModList())) return;
     await modList?.reveal(name);
     void modCard.follow(modOf(name));
   }
@@ -1217,9 +1218,10 @@
   /** Undo and Redo in the Mod view are the mod list's, but for a text box. */
   function modViewKey(e: KeyboardEvent) {
     const press = pressOf(e);
-    if (e.defaultPrevented || !press || !['ctrl+z', 'ctrl+y', 'ctrl+shift+z'].includes(press)) return;
+    if (e.defaultPrevented || !press || !['ctrl+z', 'ctrl+y', 'ctrl+shift+z', 'f2'].includes(press)) return;
     if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
     e.preventDefault();
+    if (press === 'f2') return void (modCard.mod && renameBeside(modCard.mod));
     const redo = press !== 'ctrl+z';
     if (modActions.canUndo(redo)) void modActions.undo(redo);
   }
@@ -1397,18 +1399,14 @@
     const mods = current.entries.filter((e) => !e.isSeparator && !e.missing).map((e) => e.name);
     const items = rulePicks(theirs, current.rules ?? [], mods);
     if (!items.length) return notify('info', `'${target.profile}' has all rules of '${from}' already.`);
-    quick = {
+    const picked = await picks.many({
       title: `Import Conflict Rules from '${from}'`,
-      placeholder: 'Tick the rules to import',
-      canPickMany: true,
-      matchOnDescription: true,
-      items,
-      onaccept: async (picked) => {
-        const rules = items.filter((i) => picked.some((p) => p.id === i.id)).map((i) => i.rule);
-        if (rules.length && (await edit('add_rules', { rules }, target)))
-          offerUndo(`${plural(rules.length, 'conflict rule')} imported from '${from}'.`, target);
-      },
-    };
+      rows: items,
+      accept: (n) => (n ? `Import ${plural(n, 'Rule')}` : 'Import'),
+    });
+    const rules = items.filter((i) => picked?.includes(i.id)).map((i) => i.rule);
+    if (rules.length && (await edit('add_rules', { rules }, target)))
+      offerUndo(`${plural(rules.length, 'conflict rule')} imported from '${from}'.`, target);
   }
   /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
    *  files it opens), and the rules there are with the mod. */
@@ -1937,6 +1935,7 @@
     },
     edit: (command, args, target) => edit(command, args, target),
     getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
+    whichFile: (title, files) => downloads.whichFile(title, files, true),
   });
 
   /** What a mod that doesn't fit the game's version is put right with (a launch's question): lib/workbench/misfits.ts */
@@ -2292,6 +2291,7 @@
       const entries = args.entries as { name: string; separator: boolean }[];
       justMoved = { of: tab, names: entries.filter((e) => !e.separator).map((e) => e.name) };
     }
+    if (command === 'rename_mod') modCard.renaming = { old: String(args.old), now: String(args.new).trim() };
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
@@ -3362,7 +3362,6 @@
     get target() {
       return targetOf(current);
     },
-    ask: (request) => (quick = request),
     confirm,
     edit,
     replaced: async (target, kind, from, to, paths) =>
@@ -3431,12 +3430,13 @@
     const others = (current?.profiles ?? []).filter((p) => p !== found);
     // (the main one: which takes over is the user's to say)
     if (found?.main && others.length > 1) {
-      quick = {
-        title: `Delete '${profile}', the main profile`,
-        placeholder: 'Pick the profile that becomes the main one',
-        items: others.map((p) => ({ id: p.name, label: p.name, icon: 'layers', description: ownText(p) || undefined })),
-        onpick: (item) => void confirmDeleteProfile(found, item.id),
-      };
+      const main = await picks.one({
+        title: `Delete '${profile}', the Main Profile`,
+        detail: 'Launch on Home and a start outside Stroma play the main profile. Which one should it be then?',
+        rows: others.map((p) => ({ id: p.name, label: p.name, icon: 'layers', aside: ownText(p) || undefined })),
+        accept: 'Continue',
+      });
+      if (main) await confirmDeleteProfile(found, main);
     } else if (found) await confirmDeleteProfile(found, found.main ? others[0]?.name : undefined);
   }
   async function confirmDeleteProfile(found: Profile, main?: string) {
@@ -5124,7 +5124,7 @@
       label: 'Mods: New Mod...',
       menuLabel: 'New Mod...',
       enabled: () => !!here && !isRunning,
-      run: () => modActions.newMod(null),
+      run: () => void showModList().then((shown) => shown && modActions.newMod(null)),
     },
     {
       id: 'update-all-mods',
@@ -6677,6 +6677,7 @@
             menu={(at, selected) => modActions.menu(at, selected)}
             onrename={(entry, name) => modActions.rename(entry, name)}
             onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
+            onnewmod={modActions.makeMod}
             onnewseparator={(label, above) => void edit('add_separator', { label, above: above && entryRef(above) })}
             ondelete={(list) => void modActions.delete(list)}
             onreveal={(entry) => modActions.reveal(entry)}
@@ -7352,6 +7353,8 @@
         nexus={cardNexus.download && nexusDomain ? cardNexusPage : undefined}
         ontext={area.openText}
         card={{ place: cardPlace, conflicts: cardConflicts }}
+        taken={modNames(mod)}
+        onrename={(to) => modActions.rename(mod, to)}
       />
     </div>
     {#snippet cardPlace()}

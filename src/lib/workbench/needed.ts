@@ -3,6 +3,7 @@
  * off in one list, ticked but for what its author calls optional. OK turns on those that are off and installs the
  * others first, so they come before it in the load order; without ticks only the mod itself is installed.
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { plural } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
@@ -20,6 +21,8 @@ export interface NeededHost extends Workbench {
   readonly premium: boolean;
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<unknown>;
   getFile(modId: number, fileId: number | undefined, options: GetOptions): Promise<Installed | null>;
+  /** Asks which of a page's files should come; null: cancelled. */
+  whichFile(title: string, files: ModFile[]): Promise<number | null>;
 }
 
 /** A mod to install: the file of its page, or why there is none. */
@@ -63,27 +66,10 @@ export function placeBefore(view: GameView | null, target: Target, modIds: numbe
 
 export class NeededMods {
   #host: NeededHost;
-  /** One question at a time: two installs can ask at once, and a quick pick takes the place of the one before. */
-  #turns = new Turns();
 
   constructor(host: NeededHost) {
     this.#host = host;
   }
-
-  #pick = (request: Omit<QuickRequest, 'onpick' | 'onaccept' | 'oncancel'>): Promise<PickItem[] | null> =>
-    this.#turns.take(
-      () =>
-        new Promise((resolve) =>
-          this.#host.ask({
-            ...request,
-            // (a link from the browser: Stroma's window hasn't the focus yet)
-            ignoreFocusOut: true,
-            onpick: (item) => resolve([item]),
-            onaccept: resolve,
-            oncancel: () => resolve(null),
-          }),
-        ),
-    );
 
   /** Sees to what `wanting` needs in the profile `into`; whether to go on installing it (false: it was cancelled). */
   async before(into: Place, wanting: Wanting): Promise<boolean> {
@@ -105,25 +91,25 @@ export class NeededMods {
     const sorted = [...needed.filter((n) => !n.optional), ...needed.filter((n) => n.optional)];
     const must = needed.filter((n) => !n.optional).length;
     if (!must) return true;
-    const picked = await this.#pick({
+    const picked = await picks.many({
       title: `${wanting.what} ${modIds.length === 1 ? 'needs' : 'need'} ${plural(must, 'other mod')}`,
-      placeholder: host.premium
-        ? 'Select the mods to install with it'
-        : 'Select the mods to get with it (each opens its page on Nexus Mods)',
-      accept: 'Install',
-      canPickMany: true,
-      matchOnDescription: true,
-      items: sorted.map((n, i) => ({
+      detail: host.premium
+        ? `What you tick is installed with ${modIds.length === 1 ? 'it' : 'them'}.`
+        : 'Each one you tick opens its page on Nexus Mods, where you download it.',
+      accept: (n) => (n ? `Install with ${plural(n, 'Mod')}` : 'Install without Them'),
+      none: true,
+      arrives: true,
+      rows: sorted.map((n, i) => ({
         id: `${n.modId}`,
         label: n.name,
         icon: n.installed === null ? 'cloud-download' : 'circle-large-outline',
         description: about(n, modIds.length),
         picked: !n.optional,
-        separator: i === 0 ? 'required' : i === must ? 'optional' : undefined,
+        group: i === 0 ? 'Required' : i === must ? 'Optional' : undefined,
       })),
     });
     if (!picked) return false;
-    const chosen = needed.filter((n) => picked.some((p) => p.id === `${n.modId}`)); // (in the core's order)
+    const chosen = needed.filter((n) => picked.includes(`${n.modId}`)); // (in the core's order)
     const off = chosen.flatMap((n) => n.installed ?? []);
     if (off.length) await host.edit('set_mod_enabled', { names: off, enabled: true }, target);
     const files = await this.#files(
@@ -160,19 +146,9 @@ export class NeededMods {
       const main = (read[mod.modId] ?? []).filter((f) => f.category === 'MAIN');
       let fileId = main[0]?.fileId;
       if (main.length > 1) {
-        const picked = await this.#pick({
-          title: mod.name,
-          placeholder: 'Which file should be installed?',
-          matchOnDescription: true,
-          items: main.map((f) => ({
-            id: `${f.fileId}`,
-            label: f.name,
-            icon: 'archive',
-            description: f.version ?? '',
-          })),
-        });
-        if (!picked) return null;
-        fileId = Number(picked[0].id);
+        const picked = await this.#host.whichFile(mod.name, main);
+        if (picked === null) return null;
+        fileId = picked;
       }
       files.push({ mod, fileId });
     }

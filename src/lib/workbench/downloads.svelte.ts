@@ -12,6 +12,9 @@ import { byName, bytes, currentFiles, nameLines, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
+import { picks, type News } from '#lib/picks.svelte.ts';
+import { parseBBCode, textOf } from '#lib/bbcode.ts';
+import { linesOf, newerThan } from '#lib/changelog.ts';
 import { confirm } from '#lib/tauri.ts';
 import { grouped } from '#lib/commands.ts';
 import { CHOOSE_PLACES, fromBin, TO_BIN } from './texts';
@@ -683,11 +686,32 @@ export class Downloads {
     const offered = main.length ? main : currentFiles(files);
     if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
     if (offered.length === 1) return void (await this.getFile(modId, offered[0].fileId, { into, place, name }));
-    host.ask({
-      placeholder: `Which file should be ${host.premium ? 'installed' : 'downloaded'}?`,
-      items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
-      onpick: (item) => void this.getFile(modId, Number(item.id), { into, place, name }),
+    const title = this.#of(into.game.id).pages?.[modId]?.name ?? name ?? 'Several Files';
+    const file = await this.whichFile(title, offered);
+    if (file !== null) await this.getFile(modId, file, { into, place, name });
+  }
+
+  /** Which of a page's files should come, asked on a card; null: cancelled. `arrives`: it may come while the user types. */
+  async whichFile(title: string, offered: ModFile[], arrives = false): Promise<number | null> {
+    const picked = await picks.one({
+      title,
+      detail: `Its page has ${offered.length} files. Which one should be ${this.#host.premium ? 'installed' : 'downloaded'}?`,
+      rows: offered.map((f) => ({
+        id: `${f.fileId}`,
+        label: f.name,
+        icon: 'archive',
+        description: [
+          f.version,
+          f.size && bytes(f.size * 1024),
+          f.description && textOf(parseBBCode(f.description)).replace(/\s+/g, ' ').trim(),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      })),
+      accept: this.#host.premium ? 'Install' : 'Open Its Page',
+      arrives,
     });
+    return picked === null ? null : Number(picked);
   }
 
   /** The downloads being updated, by key: a second click while one is on its way does nothing. */
@@ -718,29 +742,48 @@ export class Downloads {
       ));
     if (goOn) for (const update of updates) await update();
   }
-  /** Update All Mods (Premium): a list of the mods with an update, to untick from; those the user changed say so (each
-   *  is asked about before it is replaced, as always). */
-  offerUpdates() {
+  /** Update All Mods (Premium): the mods with an update on a card, to untick from, with what is new in each; those the user
+   *  changed say so (each is asked about before it is replaced, as always). */
+  async offerUpdates() {
     const { current } = this.#host;
     const versions = new Map(current?.entries.map((e) => [e.name, e]));
     const items = this.updatable
       .map((d) => {
         const { modName, file } = this.updates[d.key];
         const mod = versions.get(modName);
-        const to = [mod?.version, file?.version ?? 'the newest file'].filter(Boolean).join(' to ');
-        const changed = mod?.changes ? ', you changed its files' : '';
-        return { id: d.key, label: modName, description: `${to}${changed}`, picked: true, download: d };
+        const versionsOf: [string | null, string] = [mod?.version ?? null, file?.version ?? 'the newest file'];
+        return {
+          id: d.key,
+          label: modName,
+          picture: (d.modId === null ? null : this.pages[d.modId]?.thumbnailUrl) ?? null,
+          versions: versionsOf,
+          warning: mod?.changes ? 'You changed its files: Stroma asks what to keep' : undefined,
+          picked: true,
+          more: d.modId === null ? undefined : { label: "What's New", read: () => this.#newIn(d) },
+        };
       })
       .sort((a, b) => byName(a.label, b.label));
     if (!items.length) return this.#host.notify('info', 'Every mod is up to date.');
-    this.#host.ask({
-      title: `Update All Mods in ${current?.game.name}`,
-      placeholder: 'Select the mods to update',
-      canPickMany: true,
-      items,
-      onaccept: (picked) =>
-        void this.updateAll(items.filter((i) => picked.some((p) => p.id === i.id)).map((i) => i.download)),
+    const offered = this.updatable;
+    const game = current?.game.id;
+    const picked = await picks.many({
+      title: 'Update Mods',
+      detail: `${plural(items.length, 'mod')} in ${current?.game.name} ${items.length === 1 ? 'has' : 'have'} an update.`,
+      rows: items,
+      accept: (n) => (n ? `Update ${plural(n, 'Mod')}` : 'Update'),
     });
+    if (picked && this.#host.current?.game.id === game)
+      await this.updateAll(picked.flatMap((key) => offered.find((d) => d.key === key) ?? []));
+  }
+
+  /** What is new in `d`'s update since the file that is installed. */
+  async #newIn(d: Download): Promise<News[]> {
+    const id = d.modId!;
+    const installed = this.rowUpdates[d.key]?.installedFile;
+    await this.readFiles(id);
+    const read = this.filesOf(id);
+    if (read.state === 'failed') throw read.why;
+    return newerThan(valueOf(read) ?? [], installed).map((f) => ({ version: f.version ?? f.name, lines: linesOf(f) }));
   }
 
   /** Check for Mod Updates: the installed mods' files are asked of Nexus Mods again, and what came of it is said. */

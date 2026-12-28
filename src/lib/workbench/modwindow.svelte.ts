@@ -118,6 +118,7 @@ export class ModWindowArea {
     /** Gives up notes that couldn't be saved. */
     dropNotes: () => void;
     openNext: (by: -1 | 1) => void;
+    renameTitle: () => void;
   }>();
   /** The name being typed, and what is typed. */
   naming = $state.raw<Naming | null>(null);

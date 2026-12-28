@@ -2,6 +2,7 @@
  * The Collections area (#64): the game's Nexus Mods collections, one opened in an editor tab, which revision each
  * profile was installed from, and Install and Update. Moved out of Workbench.svelte in #66.
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, type Loaded } from '#lib/loaded.ts';
 import { collectionChanges } from '#lib/collections.ts';
@@ -290,13 +291,18 @@ export class Collections {
     let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `${details.name} (${n})`;
     const recommended = plan?.newProfile ?? true;
-    const where = await this.#pick({
+    const where = await picks.one({
       title: `Install ${details.name}`,
-      placeholder: 'Where should its mods go?',
-      items: [
-        { id: 'new', label: `New Profile: ${name}`, icon: 'add', description: recommended ? 'Recommended' : undefined },
-        { id: 'current', label: `Current Profile: ${current.game.profile}`, icon: 'layers' },
+      detail: 'Where should its mods go?',
+      rows: [
+        {
+          id: 'new',
+          label: `A new profile, '${name}'`,
+          description: `${recommended ? 'Recommended. ' : ''}Your other profiles stay as they are.`,
+        },
+        { id: 'current', label: `The open profile, '${current.game.profile}'`, description: 'Beside the mods it has.' },
       ],
+      accept: details.members.some((m) => m.optional) ? 'Continue' : 'Install',
     });
     if (!where) return;
     const asked = await this.#askOptional(
@@ -304,7 +310,7 @@ export class Collections {
       details.members.filter((m) => m.optional),
     );
     if (!asked) return;
-    if (where.id === 'new') {
+    if (where === 'new') {
       const made = await this.#host.createProfile(name);
       if (made === null) return;
       into.target = { game, profile: made };
@@ -356,31 +362,23 @@ export class Collections {
     return this.oldRevisions[key];
   }
 
-  /** The quick pick as a question: the item picked, or null when it was cancelled. */
-  #pick(request: Omit<QuickRequest, 'onpick' | 'oncancel'>): Promise<PickItem | null> {
-    return new Promise((resolve) => this.#host.ask({ ...request, onpick: resolve, oncancel: () => resolve(null) }));
-  }
-
   /** A collection's optional mods asked in one list, none ticked: those taken, or null when it was cancelled. */
-  #askOptional(collection: string, optional: CollectionMember[]): Promise<CollectionMember[] | null> {
-    if (!optional.length) return Promise.resolve([]);
-    return new Promise((resolve) =>
-      this.#host.ask({
-        title: `${collection}: ${plural(optional.length, 'Optional Mod')}`,
-        placeholder: 'Tick the optional mods to install as well',
-        accept: 'Install',
-        canPickMany: true,
-        matchOnDescription: true,
-        items: optional.map((m) => ({
-          id: `${m.fileId}`,
-          label: m.name,
-          icon: 'package',
-          description: `${m.author} · ${bytes(m.size)}`,
-        })),
-        onaccept: (picked) => resolve(optional.filter((m) => picked.some((p) => p.id === `${m.fileId}`))),
-        oncancel: () => resolve(null),
-      }),
-    );
+  async #askOptional(collection: string, optional: CollectionMember[]): Promise<CollectionMember[] | null> {
+    if (!optional.length) return [];
+    const picked = await picks.many({
+      title: `Optional Mods of ${collection}`,
+      detail: 'Tick those you want as well. Its other mods are installed in any case.',
+      rows: optional.map((m) => ({
+        id: `${m.fileId}`,
+        label: m.name,
+        icon: 'package',
+        description: m.author,
+        aside: bytes(m.size),
+      })),
+      accept: (n) => (n ? `Install with ${plural(n, 'Optional Mod')}` : 'Install without Them'),
+      none: true,
+    });
+    return picked && optional.filter((m) => picked.includes(`${m.fileId}`));
   }
 
   /** Install's and Update's work: keeps that the profile waits for `wanted`, then gets them. */

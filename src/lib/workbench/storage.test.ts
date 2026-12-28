@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
 import { gameCommands } from './gamecommands';
 import { Storage, type StorageHost } from './storage.svelte';
 import { bytes } from '#lib/format.ts';
+import { picks, type PickRequest } from '#lib/picks.svelte.ts';
 import type { Game, GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
 
 const game = (id: string, profiles = 1) => ({ id, name: id.split('/')[1], profiles }) as StorageGame;
@@ -78,15 +79,16 @@ describe('Storage', () => {
   });
 
   it("sums the backup's downloads only once every game is counted", () => {
-    const asked: QuickRequest[] = [];
-    const storage = new Storage(host(asked));
+    const asked: PickRequest[] = [];
+    vi.spyOn(picks, 'ask').mockImplementation(async (r) => (asked.push(r), null));
+    const storage = new Storage(host());
     const [a, b] = [game('l/A', 2), game('l/B', 1)];
     storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': undefined };
-    storage.backUp([a, b]);
-    expect(asked[0].items?.map((i) => i.description)).toEqual(['3 profiles', undefined]);
+    void storage.backUp([a, b]);
+    expect(asked[0].rows.map((r) => r.aside)).toEqual(['3 profiles', undefined]);
     storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': { downloads: 4 } as GameSizes };
-    storage.backUp([a, b]);
-    expect(asked[1].items?.[1].description).toBe(bytes(7));
+    void storage.backUp([a, b]);
+    expect(asked[1].rows[1].aside).toBe(bytes(7));
   });
 
   it("keeps a running game's launch off, and one-game actions off for several", () => {

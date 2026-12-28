@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { deleteSaves, ownEntries, ownText, saveMenu, saveRows, type OwnHost } from './own';
-import type { MenuEntry, Profile, QuickRequest, SavesView } from '#lib/types.ts';
+import { picks } from '#lib/picks.svelte.ts';
+import type { MenuEntry, Profile, SavesView } from '#lib/types.ts';
 
 const profile = (name: string, saves: boolean, kept = false): Profile => ({
   name,
@@ -14,14 +15,12 @@ const profile = (name: string, saves: boolean, kept = false): Profile => ({
 });
 
 function host(profiles: Profile[], sure = true, there: string[] = []) {
-  const asked: QuickRequest[] = [];
   const edits: [string, Record<string, unknown>][] = [];
   const questions: string[] = [];
   const h: OwnHost = {
     profiles,
     target: { game: 'l/G', profile: 'P' },
     running: false,
-    ask: (r) => void asked.push(r),
     confirm: async (message, detail) => {
       questions.push(`${message} ${detail}`);
       return sure;
@@ -31,20 +30,25 @@ function host(profiles: Profile[], sure = true, there: string[] = []) {
     reveal: () => {},
     act: async (target, files, action, to) => void edits.push([action, { ...target, files, to }]),
   };
-  return { h, asked, edits, questions };
+  return { h, edits, questions };
 }
+/** Picks the card's row `at`, and lets what follows run. */
+const pick = async (at: number) => {
+  await picks.answer(picks.now!, [picks.now!.rows[at].id]);
+  await new Promise((done) => setTimeout(done));
+};
 const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label)!;
 
 describe('a profile’s own saves and settings', () => {
-  it('ticks what it has, asks how own ones start, offers the kept ones', () => {
+  it('ticks what it has, asks how own ones start, offers the kept ones', async () => {
     const p = profile('P', false, true);
-    const { h, asked, edits } = host([p, profile('Q', true)]);
+    const { h, edits } = host([p, profile('Q', true)]);
     const entries = ownEntries(h, p);
     expect([item(entries, 'Own Saves').checked, item(entries, 'Own Settings').checked]).toEqual([false, false]);
     item(entries, 'Own Saves').run();
-    expect(asked[0].items?.map((i) => i.id)).toEqual(['empty', 'copy', 'kept']);
-    asked[0].onpick?.(asked[0].items![1]);
+    expect(picks.now!.rows.map((r) => r.id)).toEqual(['empty', 'copy', 'kept']);
+    await pick(1);
     expect(edits).toEqual([['set_own_folders', { name: 'P', kind: 'saves', on: true, start: 'copy' }]]);
     expect(ownEntries(h, { ...p, own: [] })).toEqual([]);
     expect(item(ownEntries(host([p]).h, p), 'Copy Saves To').disabled).toBe(true);
@@ -52,10 +56,10 @@ describe('a profile’s own saves and settings', () => {
 
   it('asks where own ones go when turned off, and copies saves', async () => {
     const p = profile('P', true);
-    const { h, asked, edits } = host([p, profile('Q', false)]);
+    const { h, edits } = host([p, profile('Q', false)]);
     const entries = ownEntries(h, p);
     item(entries, 'Own Saves').run();
-    asked[0].onpick?.(asked[0].items![1]);
+    await pick(1);
     await vi.waitFor(() =>
       expect(edits[0]).toEqual(['set_own_folders', { name: 'P', kind: 'saves', on: false, off: 'merge' }]),
     );
@@ -86,12 +90,10 @@ describe('a profile’s own saves and settings', () => {
   it('deletes own ones only once confirmed', async () => {
     const p = profile('P', true);
     for (const sure of [false, true]) {
-      const { h, asked, edits } = host([p], sure);
+      const { h, edits } = host([p], sure);
       item(ownEntries(h, p), 'Own Saves').run();
-      expect(asked[0].items?.map((i) => i.id)).toEqual(['keep', 'merge', 'delete']);
-      asked[0].onpick?.(asked[0].items![2]);
-      await Promise.resolve();
-      await Promise.resolve();
+      expect(picks.now!.rows.map((r) => r.id)).toEqual(['keep', 'merge', 'delete']);
+      await pick(2);
       expect(edits).toEqual(sure ? [['set_own_folders', { name: 'P', kind: 'saves', on: false, off: 'delete' }]] : []);
     }
   });

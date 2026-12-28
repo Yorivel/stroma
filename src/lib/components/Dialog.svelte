@@ -27,6 +27,9 @@
     oncancel,
     icon,
     children,
+    body,
+    foot,
+    quiet = false,
     checkbox,
     checked = $bindable(false),
   }: {
@@ -45,9 +48,15 @@
     /** Cancel, Escape or the close button. */
     oncancel: () => void;
     /** The icon left of the message. */
-    icon: Snippet;
+    icon?: Snippet;
     /** What goes under the message. */
     children?: Snippet;
+    /** A list below the message, under a line; it scrolls by itself, the message stays. */
+    body?: Snippet;
+    /** What stands left of the buttons. */
+    foot?: Snippet;
+    /** It comes unasked: what the user types into keeps the keyboard until they leave it. */
+    quiet?: boolean;
     /** A checkbox beside the buttons, with this label (dialog.ts's `checkboxLabel`: "Don't ask again"). */
     checkbox?: string;
     /** Whether it is ticked. */
@@ -70,10 +79,9 @@
         ),
   );
 
-  onMount(() => {
-    const giveBack = holdFocus();
-    const letGo = holdWindow();
+  function takeFocus() {
     (
+      box.querySelector<HTMLElement>('[data-takes-focus]') ??
       box.querySelector<HTMLElement>('input') ??
       buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)') ??
       // (nothing to confirm yet: the first choice; a button that is off can't have the focus, nor hear Escape)
@@ -81,12 +89,33 @@
       buttonRow.querySelector<HTMLElement>('button:not(:disabled)') ??
       box
     )?.focus();
+  }
+
+  onMount(() => {
+    const giveBack = holdFocus();
+    const letGo = holdWindow();
+    const typing = document.activeElement;
+    const waits = quiet && typing instanceof HTMLElement && typing.matches(TYPED_IN);
+    // (left, or gone: the card is next, wherever the keyboard was going, but for a question over it)
+    const left = new AbortController();
+    const next = (to: EventTarget | null) => {
+      if (!document.hasFocus() || to === typing) return;
+      left.abort();
+      if (!(to instanceof Element && to.closest('[aria-modal="true"]'))) takeFocus();
+    };
+    if (waits) {
+      document.addEventListener('focusin', (e) => next(e.target), left);
+      typing.addEventListener('blur', (e) => e.relatedTarget || queueMicrotask(() => next(null)), left);
+    } else takeFocus();
     return () => {
+      left.abort();
       letGo();
       giveBack(box);
     };
   });
 
+  /** What text is typed into. */
+  const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]';
   /** What Tab goes through (a tree: as a whole). */
   const STOPS = ':is(button, input, a[href], [tabindex="0"]):not(:disabled, [tabindex="-1"])';
   /** The keys that scroll a message too long for the window: by how much of what shows of it. */
@@ -104,7 +133,7 @@
       const at = buttons.findIndex((b) => atLetter(b.label).letter.toLowerCase() === e.key.toLowerCase());
       if (at >= 0 && !buttons[at].disabled && !e.repeat) buttons[at].run();
       e.preventDefault();
-    } else if (e.key === 'a' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.defaultPrevented) {
+    } else if (e.key.toLowerCase() === 'a' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.defaultPrevented) {
       // (its own text, to copy; not that of the window behind it)
       if (!(e.target as HTMLElement).matches('input, textarea')) {
         getSelection()?.selectAllChildren(message);
@@ -159,14 +188,18 @@
     tabindex="-1"
     bind:this={box}
   >
-    <div class="dialog-message-row">
-      <div class="dialog-icon">{@render icon()}</div>
-      <div class="dialog-message-container" bind:this={message} {@attach scrollbar()}>
+    <div class={['dialog-message-row', { above: body }]}>
+      {#if icon}<div class="dialog-icon">{@render icon()}</div>{/if}
+      <div class={['dialog-message-container', { 'no-icon': !icon }]} bind:this={message} {@attach scrollbar()}>
         <div class="dialog-message" id="{id}-title">{title}</div>
         <div id="{id}-text"><Guard what="This dialog" output={false}>{@render children?.()}</Guard></div>
       </div>
     </div>
+    {#if body}
+      <div class="dialog-body"><Guard what="This dialog" output={false}>{@render body()}</Guard></div>
+    {/if}
     <div class="dialog-buttons-row">
+      {@render foot?.()}
       {#if checkbox}
         <!-- (dialog.ts: the checkbox, then its label, which ticks it too) -->
         <div class="dialog-checkbox-row">
@@ -272,6 +305,27 @@
     min-height: 0;
     contain: inline-size;
   }
+  .dialog-message-row.above {
+    flex: none;
+    max-height: 40%;
+  }
+  .dialog-message-row.above > .dialog-message-container {
+    padding-bottom: 16px;
+  }
+  .dialog-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* (its line stands between the card's margins) */
+  .dialog-body::before {
+    content: '';
+    flex: none;
+    height: 1px;
+    margin: 0 var(--side);
+    background: var(--widget-border);
+  }
   .dialog-icon {
     flex: none;
     display: flex; /* (a picture keeps its width) */
@@ -292,6 +346,9 @@
     overflow: hidden auto;
     overflow-wrap: anywhere;
     user-select: text;
+  }
+  .dialog-message-container.no-icon {
+    padding-left: var(--side);
   }
   .dialog-message {
     margin: 0 32px 0 0; /* (beside the close button) */

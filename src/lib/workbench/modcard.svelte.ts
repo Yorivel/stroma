@@ -67,9 +67,12 @@ export class ModCard {
   /** That mod as the list has it; undefined: none, or it is gone. */
   mod = $derived.by((): Entry | undefined => {
     const { name } = this;
+    const named = (is: string) => this.#host.current?.entries.find((e) => !e.isSeparator && e.name === is);
     if (name === undefined) return undefined;
-    return this.#host.current?.entries.find((e) => !e.isSeparator && e.name === name);
+    return named(name) ?? (this.renaming?.old === name ? named(this.renaming.now) : undefined);
   });
+  /** A mod's new name while it is being given: the list has it a moment before `rename`, and the view stays meanwhile. */
+  renaming = $state.raw<{ old: string; now: string } | null>(null);
   /** What the history keeps of it ('': no mod). */
   get place(): string {
     const { name } = this;

@@ -6,6 +6,7 @@ vi.mock('#lib/tauri.ts', () => ({
 }));
 
 import { grouped } from '#lib/commands.ts';
+import { picks } from '#lib/picks.svelte.ts';
 import { movedTogether } from '#lib/tree.ts';
 import { CHOOSE_PLACES } from './texts';
 import { ModListActions, type ModListHost } from './modlist.svelte';
@@ -187,22 +188,24 @@ describe('ModListActions', () => {
 
   it('puts a new mod above the row it was asked on, and first under a separator', async () => {
     const { h, list } = host();
-    let request: QuickRequest | undefined;
+    const rows: unknown[] = [];
     const made: unknown[] = [];
-    h.ask = (r) => (request = r);
     h.edit = async (command, args) => (made.push([command, args]), null);
+    Object.assign(h, { modList: { newRow: async (...row: unknown[]) => void rows.push(row) } });
     const actions = new ModListActions(h);
     const at = list.findIndex((e) => e.isSeparator);
-    const ref = (e: Entry | undefined) => (e ? { name: e.name, separator: e.isSeparator } : null);
-    for (const row of [null, list.find((e) => !e.isSeparator)!, list[at]]) {
-      actions.newMod(row);
-      expect(request!.validate!(list.find((e) => !e.isSeparator)!.name)).toMatch(/already exists/);
-      await request!.onsubmit!(' Mine ');
-    }
+    const mod = list.find((e) => !e.isSeparator)!;
+    for (const row of [null, mod, list[at]]) actions.newMod(row);
+    expect(rows).toEqual([
+      ['mod', null],
+      ['mod', mod],
+      ['mod', list[at + 1]],
+    ]);
+    actions.makeMod('Mine', null);
+    actions.makeMod('Mine', list[at]);
     expect(made).toEqual([
       ['new_mod', { name: 'Mine', above: null }],
-      ['new_mod', { name: 'Mine', above: ref(list.find((e) => !e.isSeparator)) }],
-      ['new_mod', { name: 'Mine', above: ref(list[at + 1]) }],
+      ['new_mod', { name: 'Mine', above: { name: list[at].name, separator: true } }],
     ]);
   });
 
@@ -309,7 +312,7 @@ describe('ModListActions', () => {
 
   it('keeps the mods while their game runs, and says so; a separator still goes', async () => {
     const log: string[] = [];
-    const { h, list } = host(log, (request) => request.onaccept?.(request.items as PickItem[]));
+    const { h, list } = host(log);
     const actions = new ModListActions({ ...h, running: true });
     sure.asked = [];
     const [alpha, group] = list;
@@ -327,17 +330,18 @@ describe('ModListActions', () => {
   it('cleans up the ticked unused mods, outdated ones first and ticked; after an update only when one is unused', async () => {
     const log: string[] = [];
     let items: string[] = [];
-    const { h } = host(log, (request) => {
-      items = request.items?.map((i) => `${i.id}: ${i.description}`) ?? [];
-      request.onaccept?.(request.items!.filter((i) => i.picked) as PickItem[]);
+    vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
+      items = rows.map((r) => `${r.id}: ${r.description}`);
+      return rows.filter((r) => r.picked).map((r) => r.id);
     });
+    const { h } = host(log);
     const actions = new ModListActions(h);
     await actions.cleanUpUnused({ Gone: 'Outdated' });
     expect(items).toEqual([]);
     sure.asked = [];
     await actions.cleanUpUnused({ Old: 'Outdated: Night City revision 3 no longer uses it' });
-    expect(items).toEqual(['Old: Outdated: Night City revision 3 no longer uses it', 'Spare: Not on in any profile']);
-    expect(sure.asked).toEqual(["Are you sure you want to delete 'Old'?"]);
+    expect(items).toEqual(['Old: Outdated: Night City revision 3 no longer uses it', 'Spare: undefined']);
+    expect(sure.asked).toEqual([]); // (the card said what goes, and where to)
     expect(log).toEqual(['delete_mods {"names":["Old"]}']);
   });
 

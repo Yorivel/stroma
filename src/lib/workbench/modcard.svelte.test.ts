@@ -62,6 +62,8 @@ describe('ModCard', () => {
     expect([c.name, c.mod]).toEqual(['Alpha', undefined]);
     c.rename('lib/Other', 'Alpha', 'Omega');
     expect(c.mod).toBeUndefined();
+    c.renaming = { old: 'Alpha', now: 'Omega' }; // (the list has the new name first)
+    expect([c.name, c.mod?.name]).toEqual(['Alpha', 'Omega']);
     c.rename('lib/Alba', 'Alpha', 'Omega');
     expect(c.mod?.name).toBe('Omega');
   });
@@ -79,7 +81,13 @@ describe('ModCard', () => {
   it('stays at a mod whose notes could not be saved until the user gives them up', async () => {
     const { c, show } = card();
     await show(alpha);
-    c.area.view = { saveAll: async () => true, saveNotes: async () => false, dropNotes: () => {}, openNext: () => {} };
+    c.area.view = {
+      saveAll: async () => true,
+      saveNotes: async () => false,
+      dropNotes: () => {},
+      openNext: () => {},
+      renameTitle: () => {},
+    };
     asked.choice = null;
     await c.follow(beta);
     expect(c.mod?.name).toBe('Alpha');

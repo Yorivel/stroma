@@ -22,7 +22,7 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import RenameBox from './RenameBox.svelte';
   import { contextmenu, isBlank } from '#lib/contextmenu.svelte.ts';
-  import type { NameProblem } from '#lib/format.ts';
+  import { nameProblem, type NameProblem } from '#lib/format.ts';
   import type { Made, Naming } from '#lib/workbench/modwindow.svelte.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import {
@@ -73,6 +73,8 @@
     onreveal,
     nexus,
     card,
+    taken = [],
+    onrename,
     ontext,
   }: {
     /** The mod; null: Game Output. */
@@ -93,6 +95,9 @@
     nexus?: Snippet;
     /** It is the Mod view: what stands under the header's buttons, and what the Conflicts tab shows when there are any. */
     card?: { place: Snippet; conflicts: Snippet };
+    /** Its new name, typed in the title (`renameTitle`), and the names it can't have. */
+    onrename?: (name: string) => void;
+    taken?: string[];
     /** Opens a text file. */
     ontext: (path: string) => void;
     /** The text file open in the editor, by its path in the mod. */
@@ -261,10 +266,38 @@
     onreveal(row);
     return true;
   };
+
+  // --- The mod's name typed in the title
+  let titled = $state<string | null>(null);
+  let gear = $state<HTMLElement>();
+  const titleWrong = $derived(titled === null ? null : nameProblem('mod', titled, taken));
+  export function renameTitle() {
+    titled = mod?.name ?? null;
+  }
+  function endTitle(keep: boolean, old: string) {
+    const name = titled?.trim();
+    const good = keep && !!name && !titleWrong && name !== old;
+    titled = null;
+    // (the keyboard stays in the view, unless it went elsewhere: it is drawn anew for another name)
+    void tick().then(() => document.activeElement === document.body && gear?.focus());
+    if (good) onrename?.(name);
+  }
+
   const rowKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[]) => {
     return fileKey(e, row, selected, show) || revealKey(e, row);
   };
 </script>
+
+{#snippet titleBox(name: string)}
+  <div class="title-place">
+    <RenameBox
+      bind:value={titled!}
+      label="Type the new name."
+      problem={titleWrong}
+      onend={(keep) => endTitle(keep, name)}
+    />
+  </div>
+{/snippet}
 
 {#snippet nameBox()}
   <RenameBox
@@ -288,7 +321,11 @@
       />
     {/if}
     <div class="about">
-      <h1>{mod?.name ?? 'Game Output'}</h1>
+      {#if titled !== null && mod}
+        {@render titleBox(mod.name)}
+      {:else}
+        <h1>{mod?.name ?? 'Game Output'}</h1>
+      {/if}
       <div class="subtitle">
         {#if mod}
           {#if mod.author ?? page?.author}<span class="subtitle-entry">{mod.author ?? page?.author}</span>{/if}
@@ -321,6 +358,7 @@
         {#if manage}
           <button
             class="icon-button"
+            bind:this={gear}
             aria-label="Manage"
             {@attach hover({ text: 'Manage' })}
             onclick={(e) => {
@@ -428,7 +466,11 @@
         onaction={(row) => onhide(row.file)}
       />
     {:else}
-      <p class="message">{mod ? 'This mod has no files.' : 'Game Output is empty.'}</p>
+      <p class="message">
+        {mod
+          ? 'This mod is empty. Drop files here, or let a tool write into it: Choose Output Mod... in the Tools view.'
+          : 'Game Output is empty.'}
+      </p>
     {/if}
   </div>
 </div>
@@ -496,6 +538,18 @@
     line-height: 26px;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* (typed where the title stands, in its size) */
+  .title-place {
+    display: flex;
+  }
+  .title-place > :global(.rename > input) {
+    height: 26px;
+    padding: 0 4px;
+    font-size: 16px;
+  }
+  .title-place > :global(.rename > .rename-message) {
+    top: 26px;
   }
   .card .content {
     flex-basis: auto;

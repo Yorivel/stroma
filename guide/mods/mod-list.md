@@ -29,7 +29,7 @@ Drag a mod to where you want it. A line shows where it lands. Pick several first
 
 ## A Mod of Your Own
 
-Right-click the list and choose **New Mod...**, or a mod and **New Mod Above...**. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
+Right-click the list and choose **New Mod...**, or a mod and **New Mod Above...**. Type its name in the new row. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
 
 ## Separators
 

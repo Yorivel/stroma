@@ -6,8 +6,9 @@
 import { copyText } from '#lib/dom.ts';
 import { nameLines, nameProblem, plural, shortDate } from '#lib/format.ts';
 import { entryOf, grouped } from '#lib/commands.ts';
+import { picks } from '#lib/picks.svelte.ts';
 import { confirm } from '#lib/tauri.ts';
-import { CHOOSE_PLACES, fromBin, TO_BIN } from './texts';
+import { CHOOSE_PLACES, fromBin, pastBin, TO_BIN } from './texts';
 import {
   openAsks,
   unmet,
@@ -425,7 +426,7 @@ export class ModListActions {
     return true;
   }
 
-  /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick. A tick deletes: those an
+  /** Clean Up Unused Mods: the mods no profile has on, to tick on a card. A tick deletes: those an
    *  update left behind (`outdated`: name, why) come first, ticked and said so, the others aren't ticked. The ticked go
    *  to the Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
    *  is unused. */
@@ -439,30 +440,27 @@ export class ModListActions {
     if (!names.length) return host.notify('info', 'Every mod is on in a profile: none to clean up.');
     if (this.#waitsForGame(target)) return;
     const sorted = [...names.filter(old), ...names.filter((n) => !old(n))];
-    const ticked = await new Promise<PickItem[] | null>((resolve) =>
-      host.ask({
-        title: `Clean Up Unused Mods: ${plural(names.length, 'mod')} not used in any profile`,
-        placeholder: 'Tick the mods to delete',
-        items: sorted.map((n) => ({
-          id: n,
-          label: n,
-          icon: old(n) ? 'history' : 'package',
-          description: old(n) ?? 'Not on in any profile',
-          picked: !!old(n),
-        })),
-        canPickMany: true,
-        matchOnDescription: true,
-        onaccept: resolve,
-        oncancel: () => resolve(null),
-      }),
-    );
-    const gone = ticked?.map((t) => t.id) ?? [];
-    if (!gone.length || !(await this.#sureToDelete(gone, 'No profile has these mods on.'))) return;
+    const these = names.length === 1 ? "This mod isn't" : `These ${names.length} mods aren't`;
+    const gone = await picks.many({
+      title: 'Clean Up Unused Mods',
+      detail: `${these} on in any profile. The ones you tick go to the Recycle Bin.${pastBin()}`,
+      rows: sorted.map((n) => ({
+        id: n,
+        label: n,
+        icon: old(n) ? 'history' : 'package',
+        description: old(n),
+        picked: !!old(n),
+      })),
+      accept: (n) => (n ? `Delete ${plural(n, 'Mod')}` : 'Delete'),
+    });
+    // (the card named them: only what it can't know is asked, and the game may have started meanwhile)
+    if (!gone || this.#waitsForGame(target)) return;
+    if (host.unsavedIn(gone).length && !(await this.#sureToDelete(gone, 'No profile has these mods on.'))) return;
     await host.edit('delete_mods', { names: gone }, target);
   }
 
   /** Rename Mods to Their Nexus Pages: the mods Stroma named after their files (Main File, Triss...) with their
-   *  pages' names, as a multi-select quick pick, all ticked; the ticked ones are renamed. Names the user gave never
+   *  pages' names, on a card, all ticked; the ticked ones are renamed. Names the user gave never
    *  show. `once`: the offer after the pages were first read, silent when there is nothing to rename. Answers whether
    *  the question was settled (false: the names couldn't be read). */
   async renameToPages(once = false): Promise<boolean> {
@@ -475,25 +473,20 @@ export class ModListActions {
       if (!once) host.notify('info', "Every mod Stroma named after its file already has its Nexus page's name.");
       return true;
     }
-    const picked = await new Promise<PickItem[] | null>((resolve) =>
-      host.ask({
-        title: `Rename Mods to Their Nexus Pages: ${plural(renames.length, 'mod')} named after their files`,
-        placeholder: 'Tick the mods to rename. Names you gave are never offered.',
-        items: renames.map(([old, now]) => ({
-          id: old,
-          label: now,
-          icon: 'package',
-          description: `now ${old}`,
-          picked: true,
-        })),
-        canPickMany: true,
-        matchOnDescription: true,
-        onaccept: resolve,
-        oncancel: () => resolve(null),
-      }),
-    );
+    const picked = await picks.many({
+      title: 'Rename Mods to Their Nexus Pages',
+      detail: `${plural(renames.length, 'mod')} still ${renames.length === 1 ? 'has its' : 'have their'} file's name. Names you gave are never offered.`,
+      rows: renames.map(([old, now]) => ({
+        id: old,
+        label: now,
+        icon: 'package',
+        description: `now ${old}`,
+        picked: true,
+      })),
+      accept: (n) => (n ? `Rename ${plural(n, 'Mod')}` : 'Rename'),
+    });
     for (const [old, now] of renames)
-      if (picked?.some((p) => p.id === old)) await host.edit('rename_mod', { old, new: now }, target);
+      if (picked?.includes(old)) await host.edit('rename_mod', { old, new: now }, target);
     return true;
   }
 
@@ -603,33 +596,22 @@ export class ModListActions {
     ];
   }
 
-  /** New Mod...: an empty one, for files of the user's own or what a tool writes, above the row it was asked on, or first under
-   *  a separator (the end of the list from anywhere else). */
+  /** New Mod...: an empty one, for files of the user's own or what a tool writes, named in place: above the row it was asked
+   *  on, or first under a separator (the end of the list from anywhere else). */
   newMod(at: Entry | null) {
-    const host = this.#host;
-    const entries = host.current?.entries ?? [];
-    const below = at?.isSeparator && entries[entries.findIndex((e) => e.isSeparator && e.name === at.name) + 1];
-    const above = at?.isSeparator ? below || null : at;
-    const target = targetOf(host.current);
-    if (!target) return;
-    const names = entries.filter((e) => !e.isSeparator).map((e) => e.name);
-    host.ask({
-      title: 'New Mod',
-      placeholder: 'Name of the mod',
-      prompt: 'It starts empty and is on. Its window takes files, and a tool can write into it (Choose Output Mod...).',
-      validate: (value) => nameProblem('mod', value, names)?.join('') ?? null,
-      onsubmit: async (value) => {
-        const name = value.trim();
-        const made = await host.edit('new_mod', { name, above: above && entryRef(above) }, target);
-        if (made) void host.modList?.showNew([name]);
-      },
-    });
+    const { current, modList } = this.#host;
+    if (!current) return;
+    const below = at?.isSeparator && current.entries[indexOf(current.entries, at) + 1];
+    void modList?.newRow('mod', at?.isSeparator ? below || null : at);
   }
+  /** Makes it, once it has its name. */
+  makeMod = (name: string, above: Entry | null) =>
+    void this.#host.edit('new_mod', { name, above: above && entryRef(above) });
 
   /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in
    *  place (#42). */
   #newSeparator(above: Entry | null) {
-    if (this.#host.current) void this.#host.modList?.newSeparator(above);
+    if (this.#host.current) void this.#host.modList?.newRow('separator', above);
   }
 
   /** The moves by key so far: each starts from the list the one before it left. */

@@ -16,8 +16,10 @@ let asksForGood = true;
 export const askForGood = (on: boolean) => (asksForGood = on);
 /** Its question's last sentence, for `count` things; `saves` are asked about once more whatever the setting is. */
 export const fromBin = (count: number, saves = false) =>
-  `You can restore ${count === 1 ? 'it' : 'them'} from the Recycle Bin.` +
-  (asksForGood || saves ? '' : " What it doesn't take (it is turned off, or too small) is deleted for good.");
+  `You can restore ${count === 1 ? 'it' : 'them'} from the Recycle Bin.` + (saves ? '' : pastBin());
+/** What happens to what the bin doesn't take, where nothing asks about it again. */
+export const pastBin = () =>
+  asksForGood ? '' : " What it doesn't take (it is turned off, or too small) is deleted for good.";
 
 /** Saves with `save(stamp)` (the core's answer: the new stamp; null: the file changed on the disk since `stamp`, and
  *  wasn't saved); changed meanwhile, only if the user says to overwrite it. The new stamp; null: not saved. A failure

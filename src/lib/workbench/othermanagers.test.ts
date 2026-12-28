@@ -8,6 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 import { OtherManagers, type OtherManagersHost } from './othermanagers';
 import type { Imported } from '#lib/importreport.ts';
+import { picks } from '#lib/picks.svelte.ts';
 import type { Game, NoticeAction, QuickRequest } from '#lib/types.ts';
 
 const game = { id: 'L1/Night City', name: 'Night City', appId: 7 } as Game;
@@ -73,6 +74,11 @@ function start(games: Game[], answers: Record<string, unknown>) {
   } as unknown as OtherManagersHost;
   return { others: new OtherManagers(host), quick, told, added, reports };
 }
+const takeAll = () =>
+  void picks.answer(
+    picks.now!,
+    picks.now!.rows.map((r) => r.id),
+  );
 const settle = () => new Promise((r) => setTimeout(r));
 
 describe('Import from Another Mod Manager', () => {
@@ -88,9 +94,9 @@ describe('Import from Another Mod Manager', () => {
     quick[0].onpick?.(quick[0].items![1]);
     await settle();
     expect(added).toEqual([7]);
-    expect(quick[1].title).toContain('Copies 3 mods');
-    expect(quick[1].items?.every((i) => i.picked)).toBe(true);
-    quick[1].onaccept?.([quick[1].items![0]]);
+    expect(picks.now!.detail).toContain('Copies 3 mods');
+    expect(picks.now!.rows.every((r) => r.picked)).toBe(true);
+    void picks.answer(picks.now!, [picks.now!.rows[0].id]);
     await settle();
     expect(core.asked.at(-1)).toMatchObject({ game: game.id, at: setup(7).at, profiles: ['Default'] });
     expect(told).toHaveLength(1);
@@ -102,7 +108,7 @@ describe('Import from Another Mod Manager', () => {
     await small.others.start();
     small.quick[0].onpick?.(small.quick[0].items![0]);
     await settle();
-    expect(small.quick).toHaveLength(1);
+    expect([small.quick.length, picks.now]).toEqual([1, null]);
     expect(small.told[0][0]).toBe('error');
 
     const other = start([game], { other_setups: [], pick_other_setup: setup(8) });
@@ -119,8 +125,8 @@ describe('Import from Another Mod Manager', () => {
     await others.start();
     quick[0].onpick?.(quick[0].items![0]);
     await settle();
-    expect(quick[1].title).toContain('Every mod is in already');
-    quick[1].onaccept?.(quick[1].items!);
+    expect(picks.now!.detail).toContain('Every mod is in already');
+    takeAll();
     await settle();
     expect(told[0][1]).toBe('1 profile of Mod Organizer 2 came into Night City. The mods were in already.');
   });
@@ -132,7 +138,7 @@ describe('Import from Another Mod Manager', () => {
       await others.start();
       quick[0].onpick?.(quick[0].items![0]);
       await settle();
-      quick[1].onaccept?.(quick[1].items!);
+      takeAll();
       await settle();
       expect(reports).toEqual([core.done]);
       expect(told).toHaveLength(1);

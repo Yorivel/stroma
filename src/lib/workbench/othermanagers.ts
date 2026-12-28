@@ -1,9 +1,10 @@
 /*
  * Import from Another Mod Manager... (core: other_managers.rs): Mod Organizer 2's instances and Vortex's games found on
- * this PC, or an instance's folder picked; then its profiles, as a multi-select pick that says what is copied and how
+ * this PC, or an instance's folder picked; then its profiles, as a card to tick them on that says what is copied and how
  * much; then the copy, as any long work, and a report of it (importreport.ts). A game Stroma doesn't have yet is added first. The other manager's own files
  * are only read. (VS Code's nearest: importing a profile, File > Preferences > Profiles.)
  */
+import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
 import { inShort, profilesOf, type Imported } from '#lib/importreport.ts';
@@ -126,26 +127,19 @@ export class OtherManagers {
         'Move the game to a library on another drive in Storage, or free some room.',
       );
     const copied = plan.mods ? `Copies ${plural(plan.mods, 'mod')} (${bytes(plan.bytes)})` : 'Every mod is in already';
-    host.ask({
-      title: `${copied}${plan.mods && plan.already ? `, ${plan.already} are in already` : ''}. ${setup.manager} stays as it is.`,
-      placeholder: `Tick the profiles to bring into ${game.name}`,
-      items: plan.profiles.map((p) => ({
+    const picked = await picks.many({
+      title: `Import Profiles into ${game.name}`,
+      detail: `${copied}${plan.mods && plan.already ? `, ${plan.already} are in already` : ''}. ${setup.manager} stays as it is.`,
+      rows: plan.profiles.map((p) => ({
         id: p.name,
         label: p.name,
         icon: 'layers',
-        description: [p.main && 'In use', `${plural(p.enabled, 'mod')} on`].filter(Boolean).join(' · '),
+        aside: [p.main && 'In use', `${plural(p.enabled, 'mod')} on`].filter(Boolean).join(' · '),
         picked: true,
       })),
-      canPickMany: true,
-      onaccept: (picked) => {
-        if (picked.length)
-          void this.#run(
-            setup,
-            game,
-            picked.map((p) => p.id),
-          );
-      },
+      accept: (n) => (n ? `Import ${plural(n, 'Profile')}` : 'Import'),
     });
+    if (picked) await this.#run(setup, game, picked);
   }
 
   async #run(setup: OtherSetup, game: Game, profiles: string[]) {

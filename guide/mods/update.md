@@ -13,7 +13,7 @@ Stroma looks for new versions on Nexus Mods when you open a game, and flags the 
 | **Free**     | Opens the new file's page. Press **Mod Manager Download** there |
 | **Premium**  | Downloads and installs it                                       |
 
-With Premium, **Update All Mods...** in the Mods menu does them together. Untick the ones you'd rather leave.
+With Premium, **Update All Mods...** in the Mods menu does them together. Untick the ones you'd rather leave. **What's New** beside a mod shows what its author wrote about the new version.
 
 The new version takes the old one's place in your list, in every profile.
 

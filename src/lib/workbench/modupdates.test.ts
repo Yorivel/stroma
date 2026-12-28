@@ -66,7 +66,7 @@ describe('ModUpdateCheck', () => {
     expect(core.asked).toEqual(['a', 'b']);
     expect(log).toEqual(['3 mods have an update: 2 in A, 1 in B.']);
     state.action?.run();
-    picks()?.onaccept?.([{ id: 'b', label: 'B' }]);
+    picks()?.onpick?.({ id: 'b', label: 'B' });
     expect(log.pop()).toBe('shows b');
     await wait(26 * HOUR);
     expect(core.asked).toEqual(['a', 'b', 'a', 'b']);

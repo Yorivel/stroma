@@ -15,6 +15,9 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu
 - One name for one thing (#129): mods are **turned on** and **off** everywhere. **Fix Files...** and **Choose Files...** are **Choose Where Its Files Go...**, **Mark as Tool...** is **Use as a Tool**, **Choose Nexus Page...** is **Choose Its Page...**, **Open to the Side** is **Open Beside the List**, **Play Vanilla** is **Play Without Mods**, **Mods Outside Stroma** is **Load Mods When Started Outside Stroma**, **Forget Library...** is **Remove Library from List...**. The Command Palette still finds them by the old names
 - Stroma's questions are cards in its own window now, in the look of its sign-in, and no longer Windows' dialogs (#109). The install dialog and the others look the same. The keys are as before: Enter, Escape, Tab, and **Alt** with a button's letter
+- Lists to tick or choose from are cards too, no longer in the box at the top (#129): the mods to update, to clean up or to rename, what a mod needs, a collection's optional mods, which file of a page, what goes into a backup, and a few more. The button says what it does and to how many, like **Delete 3 Mods**. **Clean Up Unused Mods...** therefore doesn't ask a second time
+- **New Mod...** makes a new row in the list, and you type the name there (#129). **Rename...** in the Mod view is typed in its title, also with **F2**
+- **Update All...** shows each mod's picture and both versions, and **What's New** opens what its author wrote about the new one (#129)
 - Where a yes can't be taken back, Enter picks **Cancel** (#109): deleting something for good, overwriting a file that changed meanwhile, and the warning that mods may get an account banned
 - The Nexus Mods tab doesn't read a game's whole mod list every day any more (#108). It asks Nexus Mods for the page you look at, so new mods show at once, and opening the tab for a game as large as Skyrim takes a second instead of minutes
 - With that, a few things in the tab are different: a search looks at a mod's name and author, not its description. **Last Downloaded** is an order of the Download History only. Adult mods that your account hides aren't counted any more
@@ -24,9 +27,8 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - After a start Stroma asked Nexus Mods up to five times for the same lists of yours (tracked, endorsed, content settings), as every part that needs them asked for itself (#134). Each is asked for once now
-
-### Fixed
-
+- **Show Updates...** with updates in several games did nothing once you had picked the game (#129)
+- What you tick, like the mods to delete, isn't lost any more when you click beside the list (#129)
 - Skyrim 1.5.97 and older: Stroma took the game for version 1.0.0, so it said that SKSE, Address Library and other mods don't fit, and had no file to offer (#116)
 - Skyrim 1.5.97 didn't start through Stroma: Steam showed "Application load error 3:0000065432" (#116). Other games that check their own program with Steam as they start can gain from this too
 
