@@ -9,14 +9,12 @@
 //! (#56); one that doesn't runs as it is.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
 use stroma_game_api::{KnownTool, ToolPlace};
 
 use super::check::Judge;
-use super::mod_info::ModInfo;
 use super::GameSetup;
 use crate::error::{Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
@@ -160,7 +158,7 @@ pub fn makes(known: &[KnownTool], exe: &Path) -> Option<Makes> {
 /// Whether it is new.
 pub fn take_made(setup: &GameSetup, tool: &str, made: &Path, name: &FolderName, judge: Judge) -> Result<bool> {
     let new = !setup.has_mod(name);
-    let staged = setup.stage_folder(made, ModInfo::default(), judge, &AtomicBool::new(false), &mut |_| {})?;
+    let staged = setup.stage_own_folder(made, judge)?;
     if let Some(trouble) = &staged.look().trouble {
         return Err(Error::refused("Tool", tool, format!("the mod it made is no use to the game. {}", trouble.why)));
     }

@@ -865,10 +865,25 @@ impl GameSetup {
         stop: &AtomicBool,
         copied: &mut dyn FnMut(u64),
     ) -> Result<Staged> {
-        let mut staged = self.staging_for(dir, known)?;
+        let staged = self.staging_for(dir, known)?;
         if !files::copy_dir_with(dir, &staged.all(), stop, copied)? {
             return Err(Error::Stopped);
         }
+        Self::sorted_as_is(staged, judge, Unpacker { stop: Some(stop), ..Unpacker::default() })
+    }
+
+    /// [`Self::stage_folder`] for a folder that is removed once the mod is in: where the drive can, its files get a second
+    /// name instead of a copy (gigabytes, for a large list's distant land). Until then the folder stays whole.
+    pub fn stage_own_folder(&self, dir: &Path, judge: Judge) -> Result<Staged> {
+        let staged = self.staging_for(dir, ModInfo::default())?;
+        for (path, _) in files::files_in(dir)? {
+            files::stand_in(&path, &staged.all().join(path.strip_prefix(dir).unwrap_or(&path)))?;
+        }
+        Self::sorted_as_is(staged, judge, Unpacker::default())
+    }
+
+    /// Lays out what [`Self::stage_folder`] brought.
+    fn sorted_as_is(mut staged: Staged, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
         for own in super::meta_ini::OF_MANAGERS {
             let own = staged.all().join(own);
             files::missing_ok(std::fs::remove_file(&own)).map_err(io("remove", &own))?;
@@ -876,7 +891,7 @@ impl GameSetup {
         staged.lay_out(&Layout::default(), judge)?;
         if staged.look.trouble.is_some() {
             // (archives side by side stay as they are: an import asks nothing, so nobody could pick one)
-            staged.lay_out_itself(judge, Unpacker { stop: Some(stop), ..Unpacker::default() }, false)?;
+            staged.lay_out_itself(judge, unpacker, false)?;
         }
         Ok(staged)
     }
