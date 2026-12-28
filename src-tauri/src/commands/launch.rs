@@ -168,6 +168,14 @@ fn start_of(plugin: &dyn stroma_game_api::GamePlugin) -> Start<'_> {
     }
 }
 
+/// The loader the mods bring, which starts the game in its exe's place.
+fn loader_of(name: &str, plugin: &dyn stroma_game_api::GamePlugin, index: &stroma_vfs::Index) -> Option<ModsLoader> {
+    let Start::Exe { through, .. } = start_of(plugin) else { return None };
+    let loader = crate::folder_dll::mods_loader(through, index)?;
+    log::info!("{name}: started through {} ({})", loader.path, loader.source.display());
+    Some(loader)
+}
+
 /// The mods, prepared for a launch.
 #[derive(Debug, Default)]
 struct Ready {
@@ -175,6 +183,8 @@ struct Ready {
     notes: Vec<String>,
     /// What else there is to know about them.
     told: Vec<String>,
+    /// What of that is told only once.
+    once: Vec<String>,
     /// Their loader, which starts the game in its exe's place.
     loader: Option<ModsLoader>,
     /// What the game is started with for them.
@@ -266,7 +276,8 @@ pub async fn launch_game(
                 Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
                 ready => ready?,
             };
-            let (notes, told) = add_settings(&setup, plugin, &profile_dir, &ready);
+            let once = crate::session::new_to_tell(&setup, &ready.told);
+            let (notes, told) = add_settings(&setup, plugin, &profile_dir, &ready, &once);
             // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
             // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
             if let Some(dll) = dll {
@@ -274,14 +285,8 @@ pub async fn launch_game(
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
-            let loader = match start_of(plugin) {
-                Start::Exe { through, .. } => crate::folder_dll::mods_loader(through, &ready.index),
-                Start::Store => None,
-            };
-            if let Some(loader) = &loader {
-                log::info!("{name}: started through {} ({})", loader.path, loader.source.display());
-            }
-            Ok(Ok(Ready { notes, told, loader, arguments: ready.arguments, folder: checked }))
+            let loader = loader_of(&name, plugin, &ready.index);
+            Ok(Ok(Ready { notes, told, once, loader, arguments: ready.arguments, folder: checked }))
         }
     })
     .await
@@ -291,11 +296,11 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let Ready { notes, told, loader, arguments: for_mods, folder: checked } = match answer(prepared.map_err(put_back))?
-    {
-        Ok(ready) => ready,
-        Err(instead) => return Ok(instead),
-    };
+    let Ready { notes, told, once, loader, arguments: for_mods, folder: checked } =
+        match answer(prepared.map_err(put_back))? {
+            Ok(ready) => ready,
+            Err(instead) => return Ok(instead),
+        };
     let started = match start_of(plugin) {
         Start::Store => launching.start(&app, Some(&profile)),
         Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), &profile, None, || {
@@ -304,6 +309,7 @@ pub async fn launch_game(
         }),
     };
     answer(started.map_err(put_back))?;
+    session::keep_told(&managed.setup, once);
     Ok(Launch::Started { notes, told, folder: checked })
 }
 
@@ -363,14 +369,15 @@ pub(super) fn prepare_mods(
 }
 
 /// Puts the mods' keys and settings into the game's; with that, what of the mods couldn't be used, and what else is new to know
-/// about them.
+/// about them (`once`).
 fn add_settings(
     setup: &crate::library::GameSetup,
     plugin: &dyn stroma_game_api::GamePlugin,
     profile: &std::path::Path,
     ready: &crate::session::Prepared,
+    once: &[String],
 ) -> (Vec<String>, Vec<String>) {
-    let (mut notes, mut told) = (ready.notes.clone(), crate::session::new_to_tell(setup, &ready.told));
+    let (mut notes, mut told) = (ready.notes.clone(), once.to_vec());
     match crate::mod_settings::add(setup, plugin, profile, &ready.settings) {
         Ok(added) => told.extend(added),
         // (a player may keep the file from being written; the game starts all the same)

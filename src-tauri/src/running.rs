@@ -28,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::files::FolderName;
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
+use crate::library::load_order::Entry;
 use crate::plugin_files::{Given, Rewritten};
 use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
@@ -611,7 +612,10 @@ fn ended(
     });
     play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
-    let loader = if over.is_some() { loader_said(&managed) } else { Vec::new() };
+    let mut loader = if over.is_some() { loader_said(&managed) } else { Vec::new() };
+    if let Some(over) = over.as_ref().filter(|_| tool.is_none()) {
+        loader.extend(switched_off(&managed, over));
+    }
     let (ended, error) = match crate::session::end(&managed.setup) {
         Ok(ended) => (ended, None),
         Err(e) => {
@@ -757,6 +761,69 @@ fn loader_said(game: &ManagedGame) -> Vec<String> {
     failed
 }
 
+/// What the game says of mods it didn't use in the run `over`: it switched them off in its own list
+/// ([`stroma_game_api::ModOrder`]), the copy of it the run was given.
+fn switched_off(game: &ManagedGame, over: &Over) -> Option<String> {
+    let list = game.plugin()?.mod_order()?;
+    let dir = game.setup.generated_dir();
+    let name = list.list.rsplit('\\').next()?;
+    // (one for a start from Stroma, one for others)
+    let given = [folder_dll::LAUNCH_INDEX, crate::session::INDEX]
+        .map(|index| dir.join(index.replace(crate::session::INDEX, name)));
+    let written = |path: &PathBuf| std::fs::metadata(path).and_then(|facts| facts.modified()).ok();
+    let given = given.into_iter().filter(|path| written(path).is_some_and(|at| at >= over.since));
+    let mut folders = (list.off)(&std::fs::read(given.max_by_key(written)?).ok()?);
+    // (those the user has in the game's folder and switched off themself)
+    let users = crate::profile_folders::real(list.list).into_iter().find_map(|real| std::fs::read(real).ok());
+    let users = users.map_or_default(|users| (list.off)(&users));
+    let is_the_users = |folder: &String| users.iter().any(|own| own.eq_ignore_ascii_case(folder));
+    let profile = crate::files::FolderName::new(over.profile.as_deref()?).ok()?;
+    let order = game.setup.saved_load_order(&profile).ok()?;
+    let on: Vec<&str> = order
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Mod { name, enabled: true, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let owner = |folder: &String| {
+        on.iter().find(|name| game.setup.mods_dir().join(name).join(folder).is_dir()).map(|name| (*name).to_owned())
+    };
+    folders.retain(|folder| owner(folder).is_some() || !is_the_users(folder));
+    let mut mods: Vec<String> = Vec::new();
+    for folder in &folders {
+        // (one in a mod's part: by its own name)
+        let name = owner(folder).or_else(|| Some(folder.rsplit_once('\\')?.1.to_owned()));
+        mods.extend(name.filter(|name| !mods.contains(name)));
+    }
+    let said = said_switched_off(&mods)?;
+    log::warn!("{}: the game switched mods off: {}", game.name, mods.join(", "));
+    Some(said)
+}
+
+fn said_switched_off(mods: &[String]) -> Option<String> {
+    const SHOWN: usize = 5;
+    let quoted: Vec<String> = mods.iter().take(SHOWN).map(|name| format!("'{name}'")).collect();
+    let more = mods.len().saturating_sub(SHOWN);
+    let names = match (&quoted[..], more) {
+        ([], _) => return None,
+        ([one], _) => {
+            return Some(format!(
+            "it switched {one} off, as the mod's scripts don't work with this version of the game or with the other \
+                 mods. Look for an update of it"
+        ))
+        }
+        ([first @ .., last], 0) => format!("{} and {last}", first.join(", ")),
+        (shown, more) => format!("{} and {more} more", shown.join(", ")),
+    };
+    Some(format!(
+        "it switched {} mods off, as scripts don't work with this version of the game or with each other: {names}. Often one \
+         mod made for an earlier version takes the others along. Look for updates, the oldest mod first",
+        mods.len()
+    ))
+}
+
 /// After a run, or a launch that failed on its way, the game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player
 /// wants that (`folder_dll::follow`), as they want it by now: it may have been switched since `game` was opened.
 pub fn play_default(data: &UserData, game: &ManagedGame) {
@@ -848,6 +915,20 @@ mod tests {
             told.recv_timeout(Duration::from_secs(5)).expect("told");
             while told.recv_timeout(Duration::from_millis(300)).is_ok() {}
         }
+    }
+
+    #[test]
+    fn mods_the_game_switched_off_are_named() {
+        let said =
+            |names: &[&str]| super::said_switched_off(&names.iter().map(|&name| name.to_owned()).collect::<Vec<_>>());
+        assert_eq!(said(&[]), None);
+        assert!(said(&["A"]).unwrap().starts_with("it switched 'A' off, as "));
+        assert!(
+            said(&["A", "B", "C"]).unwrap().contains("switched 3 mods off, ")
+                && said(&["A", "B", "C"]).unwrap().contains(": 'A', 'B' and 'C'. ")
+        );
+        let many = said(&["A", "B", "C", "D", "E", "F", "G"]).unwrap();
+        assert!(many.contains(": 'A', 'B', 'C', 'D', 'E' and 2 more. "), "{many}");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::files::{missing_ok, write_atomic, Document};
 use crate::library::GameSetup;
 use crate::profile_folders::{has, pairs, real, Kind};
 
-/// `Generated\Added settings.toml`'s name.
+/// The record's name: in `Generated` for the shared files, among a profile's own settings for those, so that it goes where they go.
 const FILE: &str = "Added settings.toml";
 /// What the copy of a file as it was is called.
 const BEFORE: &str = "before-mods.bak";
@@ -49,8 +49,7 @@ fn section(line: &str) -> Option<&str> {
     Some(line.trim_start_matches('\u{feff}').trim().strip_prefix('[')?.split_once(']')?.0.trim())
 }
 
-/// The lines of `wanted` that `text` has nothing of and that weren't added `before`. (A file that has none of those any more is a
-/// new one: the user deleted it, and the game made it again. In its menu a key is cleared, not taken out.)
+/// The lines of `wanted` that `text` has nothing of and that weren't added `before`.
 fn missing<'a>(text: &str, wanted: &[&'a Setting], before: &BTreeSet<String>) -> Vec<&'a Setting> {
     let mut there: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut now = String::new();
@@ -64,10 +63,7 @@ fn missing<'a>(text: &str, wanted: &[&'a Setting], before: &BTreeSet<String>) ->
         let lines = there.get(&setting.section.to_lowercase());
         lines.is_some_and(|lines| lines.iter().any(|line| says(line, &setting.known_by)))
     };
-    let (there, gone): (Vec<&Setting>, Vec<&Setting>) = wanted.iter().partition(|setting| is_there(setting));
-    let is_known = |setting: &&Setting| before.contains(&name_of(setting));
-    let is_new = !there.iter().any(is_known);
-    gone.into_iter().filter(|setting| is_new || !is_known(setting)).collect()
+    wanted.iter().filter(|setting| !is_there(setting) && !before.contains(&name_of(setting))).copied().collect()
 }
 
 /// `text` with the lines of `new`, each at the end of its section.
@@ -118,18 +114,25 @@ pub fn add(setup: &GameSetup, plugin: &dyn GamePlugin, profile: &Path, wanted: &
     for setting in wanted {
         each.entry(setting.file).or_default().push(setting);
     }
-    let record = setup.generated_dir().join(FILE);
-    let mut added = Added::read_or_default(&record);
+    let records = [setup.generated_dir().join(FILE), profile.join(Kind::Settings.dir()).join(FILE)];
+    let mut added = records.each_ref().map(|record| Added::read_or_default(record));
     let (mut mods, mut changed) = (BTreeSet::new(), Vec::new());
     for (file, wanted) in each {
         for shared in real(file) {
-            let path = own.iter().find(|pair| pair.real == shared).map_or(shared, |pair| pair.own.clone());
-            let Some(bytes) = missing_ok(std::fs::read(&path)).map_err(io("read", &path))? else { continue };
+            let its = own.iter().find(|pair| pair.real == shared).map(|pair| pair.own.clone());
+            let files = &mut added[usize::from(its.is_some())].files;
+            let path = its.unwrap_or(shared);
+            // (a profile's by its name alone: the profile may be renamed or copied)
+            let known = if path.starts_with(profile) { file.to_owned() } else { path.to_string_lossy().into_owned() };
+            let Some(bytes) = missing_ok(std::fs::read(&path)).map_err(io("read", &path))? else {
+                files.remove(&known); // (deleted: the one the game makes anew gets them all again)
+                continue;
+            };
             let Some((text, wide)) = read(&bytes) else {
                 log::warn!("{}: no text Stroma can read, so the mods' lines weren't added", path.display());
                 continue;
             };
-            let before = added.files.entry(path.to_string_lossy().into_owned()).or_default();
+            let before = files.entry(known).or_default();
             let new = missing(&text, &wanted, before);
             // (also those that are there already: taken out later, they stay out)
             before.extend(wanted.iter().map(|setting| name_of(setting)));
@@ -147,8 +150,10 @@ pub fn add(setup: &GameSetup, plugin: &dyn GamePlugin, profile: &Path, wanted: &
             changed.push(name);
         }
     }
-    if added != Added::read_or_default(&record) {
-        added.write(&record)?;
+    for (added, record) in added.iter().zip(&records) {
+        if *added != Added::read_or_default(record) {
+            added.write(record)?;
+        }
     }
     let told = (!changed.is_empty()).then(|| {
         let mods: Vec<&str> = mods.into_iter().collect();
@@ -202,7 +207,49 @@ mod tests {
         assert_eq!(missing(&made, &wanted, &BTreeSet::new()), Vec::<&Setting>::new());
         let before = all.iter().map(name_of).collect();
         assert_eq!(missing(text, &wanted, &before), Vec::<&Setting>::new(), "taken out by the user, it stays out");
-        assert_eq!(missing("[Horse]\r\n", &wanted, &before), wanted, "the game made the file anew");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_profiles_own_settings_have_a_record_of_their_own() {
+        struct Keeps(&'static str);
+        impl GamePlugin for Keeps {
+            fn game(&self) -> &stroma_game_api::Game {
+                &stroma_crimson_desert::GAME
+            }
+            fn profile_folders(&self) -> stroma_game_api::ProfileFolders {
+                let settings = Box::leak(Box::new([self.0]));
+                stroma_game_api::ProfileFolders { saves: &[], settings, save: None }
+            }
+        }
+        let local = crate::desktop::known_folder("%LOCALAPPDATA%").expect("(Windows has one)");
+        let tmp = tempfile::tempdir().unwrap();
+        let Ok(under_local) = tmp.path().strip_prefix(&local) else { return }; // (a temp folder elsewhere)
+        let file: &'static str =
+            Box::leak(format!(r"%LOCALAPPDATA%\{}\Documents\input.settings", under_local.display()).into_boxed_str());
+        let (game, setup) = (Keeps(file), GameSetup::at(tmp.path().join("Library")));
+        let wanted = [Setting { file, ..setting("Boat", "IK_A=(Action=Row)", "Action=Row") }];
+        let (shared, one, two) =
+            (tmp.path().join(r"Documents\input.settings"), tmp.path().join("One"), tmp.path().join("Two"));
+        let own = one.join(Kind::Settings.dir()).join("input.settings");
+        for path in [&shared, &own] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "[Boat]\n").unwrap();
+        }
+        let has_it = |path: &Path| std::fs::read_to_string(path).unwrap().contains("Row");
+        let play = |profile: &Path| add(&setup, &game, profile, &wanted).unwrap().len();
+        assert_eq!((play(&one), has_it(&own), has_it(&shared)), (1, true, false));
+        assert_eq!((play(&two), has_it(&shared)), (1, true), "the shared one is another file");
+        // (taken out by the user, it stays out, also when the profile has another name)
+        std::fs::write(&own, "[Boat]\n").unwrap();
+        let renamed = tmp.path().join("Renamed");
+        std::fs::rename(&one, &renamed).unwrap();
+        assert_eq!(play(&renamed), 0);
+        // (deleted, and made anew by the game: it gets the lines again)
+        std::fs::remove_file(&shared).unwrap();
+        assert_eq!(play(&two), 0);
+        std::fs::write(&shared, "[Boat]\n").unwrap();
+        assert_eq!((play(&two), has_it(&shared)), (1, true));
     }
 
     #[test]
