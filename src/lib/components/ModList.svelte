@@ -820,7 +820,8 @@
     const { entry, part } = row;
     if (part) return part.folder;
     if (row.arriving) return `${entry.name}, ${row.arriving.detail}`;
-    if (entry === OUTPUT || entry.isSeparator) return entry.name;
+    if (entry === OUTPUT) return entry.name;
+    if (entry.isSeparator) return `${entry.name} ${groupCount(row.group)}`;
     const f = flagsOf(entry);
     const says = [
       entry.there && signText(entry.there),

@@ -17,6 +17,7 @@
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import {
     INDENT,
+    centredTop,
     revealTop,
     ROW_HEIGHT,
     shownRange as shownRangeOf,
@@ -125,12 +126,19 @@
   /** Focuses the tree, at row `key` (it must show), which is selected; or as it was, else at the first row. */
   export function focus(key?: string) {
     tree?.focus({ preventScroll: true });
-    if (key) list.focus(key, 'alone');
+    if (key) show(key);
     else if (list.focused === null && rows[0]) list.focus(rows[0].key);
   }
 
   /** Selects row `key` and scrolls it into view, the focus staying where it is. */
-  export const show = (key: string) => list.focus(key, 'alone');
+  export function show(key: string) {
+    const index = rows.findIndex((r) => r.key === key);
+    if (scroller && index >= 0) {
+      scroller.scrollTop = centredTop(index, scroller.scrollTop, scroller.clientHeight);
+      scrollTop = scroller.scrollTop;
+    }
+    list.focus(key, 'alone');
+  }
 
   // --- Dragging a row to another place, or into another row (lib/drag.svelte.ts)
   const self = {}; // (its rows go nowhere else)

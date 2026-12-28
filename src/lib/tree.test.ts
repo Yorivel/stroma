@@ -18,6 +18,7 @@ import {
   nudgeTarget,
   ownConflictRows,
   placeAt,
+  centredTop,
   revealTop,
   shownRange,
   thereEntries,
@@ -238,6 +239,10 @@ describe('virtual rows', () => {
     expect(revealTop(2, 110, 220)).toBe(44);
     // (24 px rows, the first under a sticky one)
     expect(revealTop(5, 110, 220, 24, 24)).toBe(96);
+    // (shown from elsewhere: in the middle, unless it is in view)
+    expect(centredTop(5, 0, 220)).toBe(0);
+    expect(centredTop(20, 0, 220)).toBe(341);
+    expect(centredTop(1, 220, 220)).toBe(0);
   });
 });
 

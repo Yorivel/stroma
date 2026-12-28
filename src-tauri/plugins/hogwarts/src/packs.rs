@@ -186,7 +186,10 @@ pub fn contests(game: &Path, files: &[ModFile]) -> Vec<Contest> {
         archives.extend(by.iter().rev().filter(|one| one.1 != version).map(|one| holder(one.0)));
         // (nothing lost between mods where only the winner's own have another version)
         let differs = archives.iter().any(|one| one.order != packs[won].order);
-        differs.then(|| Contest { hash: hash(&asset), name: Some(asset), archives })
+        differs.then(|| {
+            // (written as the paths of files are)
+            Contest { hash: hash(&asset), name: Some(asset.replace('/', "\\")), archives }
+        })
     };
     shared(&packs).into_iter().filter_map(contest).collect()
 }
@@ -380,7 +383,7 @@ mod tests {
         ]);
         let found = contests(Path::new("nowhere"), &mods.files());
         let [one] = &found[..] else { panic!("{found:?}") };
-        assert_eq!(one.name.as_deref(), Some(ROBE));
+        assert_eq!(one.name, Some(ROBE.replace('/', "\\")));
         assert_eq!(one.archives.iter().map(|a| (a.order, a.files)).collect::<Vec<_>>(), [(1, 1), (0, 2)]);
         let made = mods.made();
         let names: Vec<&str> = made.iter().map(|(path, _)| path.rsplit('\\').next().unwrap()).collect();
