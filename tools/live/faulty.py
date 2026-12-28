@@ -1,5 +1,6 @@
 """The search for the faulty mod (#116) with the real Skyrim, on test data and a hidden desktop: a made-up mod whose plugin needs
-one that isn't there ends the game at its start, and another mod's plugin builds on it.
+one that isn't there, and another one whose plugin builds on that. Skyrim leaves the first one out and crashes at the second,
+so that is the one to be found: without it the game runs.
 
     python tools/live/faulty.py [Stroma.exe]      # without: the release build in src-tauri/target
 
@@ -53,7 +54,7 @@ def make() -> None:
         (folder / file).write_bytes(plugin('Skyrim.esm', master))
         entries += f'[[entry]]\nmod = "{name}"\nenabled = true\n\n'
     text = LIST.read_text(encoding='utf-8')
-    at = text.index('[[entry]]')
+    at = text.index('\n[[entry]]') + 1  # (the header names it too)
     LIST.write_text(text[:at] + entries + text[at:], encoding='utf-8')
 
 
@@ -88,11 +89,12 @@ class Search:
 
     def open(self) -> None:
         """Run > Find the Faulty Mod... in the menu bar."""
-        entry = "[...document.querySelectorAll('[role=menuitem]')].find(e => e.innerText.trim().startsWith({}))"
-        press = "(e => e && (['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(kind => " \
-                "e.dispatchEvent(new (kind.startsWith('p') ? PointerEvent : MouseEvent)(kind, {{bubbles: true}}))), true))({})"
-        for name in ('Run', 'Find the Faulty Mod'):
-            check(f'the menu has {name}', bool(self.until(press.format(entry.format(json.dumps(name))), 8)))
+        for where, name in (('nav.menubar button', 'Run'), ('[role^=menuitem]', 'Find the Faulty Mod')):
+            at = self.until(f"(at => at < 0 ? null : [at])([...document.querySelectorAll({json.dumps(where)})]"
+                            f".findIndex(e => e.innerText.trim().startsWith({json.dumps(name)})))", 8)
+            check(f'the menu has {name}', bool(at))
+            if at:
+                self.page.click(*self.page.centre(where, at[0]), settle=0.6)
 
     def play(self) -> bool:
         """Starts the game from the card; whether it ended by itself."""
@@ -140,7 +142,7 @@ def main() -> int:
             search.shot()
             search.click("It's Still There" if ended else "It's Gone")
             search.until("document.querySelector('.fault-search h2')?.innerText !== 'Was the Problem There?'", 10)
-        check('it finds the mod', search.title(5) == f"It's '{BROKEN}'", search.text()[:300])
+        check('it finds the mod', search.title(5) == f"It's '{BUILDS_ON}'", search.text()[:300])
         search.shot()
         check('the list is as it was while it searched', LIST.read_bytes() == listed)
         search.click('Turn Off')
@@ -148,7 +150,7 @@ def main() -> int:
         search.shot()
         view = stroma.ask('game_view', game=stroma.ask('games')[0]['id'], profile='Default')
         off = [entry['name'] for entry in view['entries'] if entry['name'] in (BROKEN, BUILDS_ON) and not entry['enabled']]
-        check('Turn Off turns it off in the list', off == [BROKEN], off)
+        check('Turn Off turns it off in the list', off == [BUILDS_ON], off)
         check('nothing of the search is left',
               not (PROFILE / 'Fault Search.toml').exists() and not (SETUP / 'Generated/Fault Search').exists())
     finally:
