@@ -4,13 +4,13 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-28, 21:15)
+## Where things stand (2026-12-28, 22:45)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
-- **Next: #116.** Skyrim 1.6.1170, a longer session, then "find the culprit" and "this output is outdated".
+- **Games and tests (#135):** on `main`, unreleased: the outdated sign and Skyrim 1.5.97 (both #116). Next: #126's first round (many starts, long sessions, stress), with #116's long session and "find the culprit", which are the same work; then #110, #123 and #124.
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120) and the question cards (#109). Next: #129. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
-- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170, a long session, a long-used real setup, a free Nexus Mods account. Then parts 5 and 6.
+- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: finding the culprit, groups in the Plugins view, which plugins change the same record.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
@@ -20,6 +20,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, Skyrim 1.5.97 and the outdated sign (#116)
+
+- **Skyrim 1.5.97 didn't work with Stroma at all**, found with a whole copy of it. Its exe has its version only as text, so Stroma took it for 1.0.0 and called fitting mods misfits. And Steam's DRM wrapper refused the exe ("Application load error 3:0000065432"), as the import-table launch left its header changed. `StromaVFS.dll` puts the header back as it starts now (`inject::put_back`); the wrapper's check is untouched and passes. Both have tests that failed before.
+- TESTED live, hidden: 1.5.97 with SKSE for 1.7.104 in the list: the question names it, its button installs SKSE 2.0.20, the game reaches its menu with SKSE, Crash Logger and SkyUI. Again with 1.7.104 (a save loaded) and with BodySlide.
+- RaceMenu 0.5.0.0-beta stops 1.5.97 with "failed to open address library file", also without Stroma. Nothing in the file says so beforehand.
+- **What a tool made is marked once its mods changed** (`library/made_with.rs`). TESTED live with BodySlide (noted, marked, dismissed, run again) and TexGen (noted). NOT tried live: DynDOLOD, Pandora, Nemesis.
+- NOT tried: 1.6.1170. Steam refuses its program to an account that owns the game; its other files can be had.
+- `tools/live`: a run ends at once when another program has the debugging port, and closes the program it started also when that was started by its path in a second working copy.
 
 ## 2026-12-28, questions as cards (#109)
 
