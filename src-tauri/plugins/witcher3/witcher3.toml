@@ -19,6 +19,8 @@ folder-dll = 'bin\x64_dx12\hid.dll'
 # ReShade) and content. A mod with a file in none of them needs fixing.
 [mods]
 folders = ["Mods", "dlc", "bin", "content"]
+# The script library that many mods bring or ask for.
+foundations = ['Mods\modSharedImports\*']
 
 # Files that lie loose in a mod's archive, and the folder they belong in: programs' plugins, beside the exe.
 [mods.loose-files]

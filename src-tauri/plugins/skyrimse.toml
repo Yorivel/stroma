@@ -16,6 +16,8 @@ through = ['skse64_loader.exe']
 [mods]
 # (ENB and ReShade lie beside the exe, with their folders there)
 folders = ["Data", "enbseries", "reshade-shaders"]
+# Address Library's files, which SKSE's plugins need whether their pages say so or not.
+foundations = ['Data\SKSE\Plugins\version*.bin']
 # Most archives start in Data, and all in them belongs there. At the top beside the exe: DLLs that take the place of the
 # game's (ENB's d3d11.dll, SSE Engine Fixes' d3dx9_42.dll), and ENB's and ReShade's settings.
 inside = 'Data'

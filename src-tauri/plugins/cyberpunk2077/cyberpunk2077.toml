@@ -24,6 +24,8 @@ from-store = ["--launcher-skip"]
 # fixing.
 [mods]
 folders = ["archive", "bin", "engine", "mods", "r6", "red4ext", "tools"]
+# redscript, and RED4ext's plugins, most of which are libraries (ArchiveXL, TweakXL, Codeware).
+foundations = ['engine\tools\*', 'red4ext\plugins\*']
 
 # Files that lie loose in a mod's archive, and the folder they belong in.
 [mods.loose-files]

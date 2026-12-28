@@ -24,6 +24,8 @@
 //! game-folder = 'Root'                    # a folder beside those that stands for the game's own (Root Builder's, for Mod
 //!                                         # Organizer 2): what is in it goes to the top
 //! top-files = ["*.dll", "*enblocal.ini"]  # files that belong beside the exe, at the game folder's top
+//! foundations = ['red4ext\plugins\*']     # files of mods that others build on, `*` any part, besides the DLLs beside the
+//!                                         # exe ([`GamePlugin::is_foundation`]): "Find the Faulty Mod" leaves them in longest
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go, and with each the files of its name
 //!                                         # (`a.ini` beside `a.esp`; not a readme); also by more of the name, "*_KID.ini"
@@ -282,6 +284,8 @@ struct ModsTable {
     folders: Vec<String>,
     #[serde(default)]
     by_name: Vec<String>,
+    #[serde(default)]
+    foundations: Vec<String>,
     inside: Option<String>,
     game_folder: Option<String>,
     #[serde(default)]
@@ -324,6 +328,8 @@ pub struct Described {
     content: Vec<&'static str>,
     /// The folders in which the game finds loose files by their names alone.
     by_name: Vec<String>,
+    /// The files of mods that others build on, in lower case.
+    foundations: Vec<String>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
     /// The folder most archives start in.
@@ -556,7 +562,7 @@ impl Described {
     pub fn read(text: &str) -> std::result::Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
-        let paths = paths.chain(&file.mods.by_name);
+        let paths = paths.chain(&file.mods.by_name).chain(&file.mods.foundations);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| std::iter::once(&p.folder).chain(&p.order));
         let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
@@ -633,6 +639,7 @@ impl Described {
             game_folder: file.mods.game_folder,
             folders: file.mods.folders.into_iter().map(keep).collect(),
             by_name: file.mods.by_name,
+            foundations: file.mods.foundations.iter().map(|path| path.to_lowercase()).collect(),
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
             other_folders,
             inside: file.mods.inside,
@@ -1037,6 +1044,12 @@ impl GamePlugin for Described {
             self.own.make.map_or_else(|| Ok(Making::default()), |make| make(game, files, into, progress))?;
         making.made.extend(self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)));
         Ok(making)
+    }
+
+    fn is_foundation(&self, path: &str) -> bool {
+        let lower = path.to_lowercase();
+        crate::is_dll_beside(path, self.game.exe)
+            || self.foundations.iter().any(|pattern| crate::is_like(&lower, pattern))
     }
 
     fn by_name(&self, path: &str) -> bool {

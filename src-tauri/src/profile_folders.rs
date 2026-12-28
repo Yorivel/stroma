@@ -231,7 +231,18 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
     if start == Start::Kept && kept.is_dir() {
         return std::fs::rename(&kept, &dir).map_err(io("rename", &kept));
     }
-    start_with(profile, kind, |new| if start == Start::Copy { copy_shared(plugin, profile, kind, new) } else { Ok(()) })
+    start_with(profile, kind, |new| if start == Start::Copy { copy_played(plugin, profile, kind, new) } else { Ok(()) })
+}
+
+/// Makes the folder `to` a stand-in for the profile at `profile`: copies of the saves and settings it plays, its own or the
+/// shared ones, for a run that may do anything to them. What an earlier one left there goes first.
+pub fn stand_in(plugin: &dyn GamePlugin, profile: &Path, to: &Path) -> Result<()> {
+    files::missing_ok(std::fs::remove_dir_all(to)).map_err(io("remove", to))?;
+    std::fs::create_dir_all(to).map_err(io("create", to))?;
+    for kind in Kind::ALL.into_iter().filter(|&kind| offered(plugin, kind)) {
+        start_with(to, kind, |new| copy_played(plugin, profile, kind, new))?;
+    }
+    Ok(())
 }
 
 /// Gives the profile at `profile` its own `kind`, with what `fill` puts into the folder it is given (each folder and file
@@ -264,14 +275,17 @@ pub fn take_back(profile: &Path, kind: Kind, start: Start) -> Result<()> {
     std::fs::remove_dir_all(&new).map_err(io("remove", &new))
 }
 
-/// Copies the shared `kind` into the folder `new`, as the profile's own are laid out.
-fn copy_shared(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, new: &Path) -> Result<()> {
+/// Copies the `kind` that the profile at `profile` plays, its own or the shared ones, into the folder `new`, as a profile's
+/// own are laid out.
+fn copy_played(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, new: &Path) -> Result<()> {
+    let has_own = has(profile, kind);
     for Pair { real, own, file } in pairs(plugin, kind, profile) {
         let to = new.join(own.file_name().unwrap_or_default());
-        if file && real.is_file() {
-            std::fs::copy(&real, &to).map_err(io("copy", &real))?;
-        } else if !file && real.is_dir() {
-            files::copy_dir(&real, &to)?;
+        let from = if has_own { own } else { real };
+        if file && from.is_file() {
+            std::fs::copy(&from, &to).map_err(io("copy", &from))?;
+        } else if !file && from.is_dir() {
+            files::copy_dir(&from, &to)?;
         }
     }
     Ok(())

@@ -63,6 +63,9 @@ pub struct RunningGame {
     tool: Option<String>,
     /// Whether the mods came into it: not known yet, or it runs and there is no sign of them.
     arrived: Option<bool>,
+    /// It is a start of the search for the faulty mod (`library::fault_search`): it has copies of the saves and settings, and
+    /// what it changes doesn't come into the profile.
+    search: bool,
     /// When it was started, or found running: what is older isn't this run's.
     #[serde(skip)]
     since: SystemTime,
@@ -137,6 +140,8 @@ struct GameEnded {
     order: Option<ToolOrder>,
     /// What it changed in the game's plugin list (Skyrim's Plugins.txt).
     plugins: Option<RunPlugins>,
+    /// It was a start of the search for the faulty mod.
+    search: bool,
 }
 
 /// What is known of a run that is over.
@@ -144,13 +149,20 @@ struct Over {
     profile: Option<String>,
     since: SystemTime,
     arrived: Option<bool>,
+    search: bool,
     /// The exit code of a process Stroma started itself, and how long it ran.
     ended: Option<(u32, Duration)>,
 }
 
 impl RunningGame {
     fn over(&self, ended: Option<(u32, Duration)>) -> Over {
-        Over { profile: self.profile.clone(), since: self.since, arrived: self.arrived.filter(|_| self.modded), ended }
+        Over {
+            profile: self.profile.clone(),
+            since: self.since,
+            arrived: self.arrived.filter(|_| self.modded),
+            search: self.search,
+            ended,
+        }
     }
 }
 
@@ -213,6 +225,8 @@ pub struct Launching {
     app_id: u32,
     /// The index its mods are in, for a game with a plugin list beside it.
     index: Option<PathBuf>,
+    /// It is a start of the search for the faulty mod.
+    search: bool,
     started: bool,
 }
 
@@ -238,6 +252,7 @@ impl Launching {
             mounting: None,
             tool: None,
             arrived: None,
+            search: false,
             since: SystemTime::now(),
             app_id,
             own: false,
@@ -247,7 +262,13 @@ impl Launching {
             .plugin()
             .and_then(stroma_game_api::GamePlugin::plugin_files)
             .map(|_| managed.setup.generated_dir().join(folder_dll::LAUNCH_INDEX));
-        Ok(Self { game, log: session_log(managed), exe, app_id, index, started: false })
+        Ok(Self { game, log: session_log(managed), exe, app_id, index, search: false, started: false })
+    }
+
+    /// Marks it as a start of the search for the faulty mod, or not (`is_search`).
+    pub fn of_search(mut self, is_search: bool) -> Self {
+        self.search = is_search;
+        self
     }
 
     /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile`, and follows its
@@ -267,7 +288,8 @@ impl Launching {
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
             g.tool = tool.as_ref().map(|t| t.name.clone());
         }
-        let given = self.index.as_deref().and_then(|index| Given::note(index, profile));
+        let index = self.index.as_deref().filter(|_| !self.search);
+        let given = index.and_then(|index| Given::note(index, profile));
         let process = run()?;
         self.started = true;
         let what = tool.as_ref().map_or_else(|| self.game.clone(), |t| format!("{}: tool {}", self.game, t.name));
@@ -334,6 +356,7 @@ impl Launching {
             g.own = own;
             g.profile = profile.map(str::to_owned);
             g.modded = profile.is_some();
+            g.search = self.search;
             g.since = SystemTime::now();
         }
         if profile.is_some() {
@@ -550,6 +573,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
                 mounting: None,
                 tool: None,
                 arrived: gone.then_some(false),
+                search: false,
                 since: if before { SystemTime::UNIX_EPOCH } else { SystemTime::now() - LATE },
                 app_id,
                 own: false,
@@ -671,7 +695,9 @@ fn ended(
         }
     }
     let crash = over.as_ref().filter(|over| tool.is_none() && over.since > SystemTime::UNIX_EPOCH);
-    let crash = crash.and_then(|over| crate::crash::of_run(&managed, over.profile.as_deref()?, over.since));
+    let crash =
+        crash.and_then(|over| crate::crash::of_run(&managed, over.profile.as_deref()?, over.search, over.since));
+    let search = over.as_ref().is_some_and(|over| over.search);
     let ended = GameEnded {
         crash,
         game: game.to_owned(),
@@ -688,6 +714,7 @@ fn ended(
         made_without,
         order,
         plugins,
+        search,
     };
     if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");
@@ -1004,6 +1031,7 @@ mod tests {
             mounting: None,
             tool: tool.map(Into::into),
             arrived: None,
+            search: false,
             since: std::time::SystemTime::UNIX_EPOCH,
             app_id: 0,
             own: false,
@@ -1032,6 +1060,7 @@ mod tests {
             mounting: None,
             tool: tool.map(Into::into),
             arrived: None,
+            search: false,
             since: std::time::SystemTime::UNIX_EPOCH,
             app_id: 1,
             own: true,

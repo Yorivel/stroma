@@ -282,6 +282,8 @@ mod downloads;
 #[allow(clippy::wildcard_imports)]
 mod explorer;
 #[allow(clippy::wildcard_imports)]
+mod fault_search;
+#[allow(clippy::wildcard_imports)]
 mod found;
 #[allow(clippy::wildcard_imports)]
 mod game_check;
@@ -314,6 +316,7 @@ pub use collections::*;
 pub use data::*;
 pub use downloads::*;
 pub use explorer::*;
+pub use fault_search::*;
 pub use found::*;
 pub use game_check::*;
 pub use game_list::*;

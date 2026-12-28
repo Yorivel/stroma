@@ -33,6 +33,7 @@ pub mod check;
 pub mod collections;
 pub mod downloaded_saves;
 pub mod downloads;
+pub mod fault_search;
 pub mod fomod;
 pub mod found;
 pub mod from_game;
@@ -271,6 +272,7 @@ impl GameSetup {
                 order.rename_mod(&old, &new);
                 Ok(())
             });
+            let renamed = renamed.and(fault_search::FaultSearch::rename_mod(&self.profile_dir(profile), &old, &new));
             if let Err(e) = renamed {
                 log::warn!("profile {profile}: {e}");
             }

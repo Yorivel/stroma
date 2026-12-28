@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::files::same_name;
 use crate::games::ManagedGame;
+use crate::library::fault_search;
 use crate::library::load_order::Entry;
 use crate::profile_folders::{self, Kind};
 
@@ -34,14 +35,15 @@ pub struct Crash {
     pub near: Vec<Named>,
 }
 
-/// The crash that a run of `profile` since `since` left a log of.
-pub fn of_run(managed: &ManagedGame, profile: &str, since: SystemTime) -> Option<Crash> {
+/// The crash that a run of `profile` since `since` left a log of. A run of the search for the faulty mod (`is_search`) left it
+/// in the copies it played.
+pub fn of_run(managed: &ManagedGame, profile: &str, is_search: bool, since: SystemTime) -> Option<Crash> {
     let plugin = managed.plugin()?;
     let logs = plugin.crash_logs()?;
     let profile = managed.setup.existing_profile(profile).ok()?;
     let folder = profile_folders::real(logs.folder).into_iter().next()?;
     // (beside the profile's own settings, when it has some)
-    let dir = managed.setup.profile_dir(&profile);
+    let dir = if is_search { fault_search::stand_in_of(&managed.setup) } else { managed.setup.profile_dir(&profile) };
     let own = profile_folders::has(&dir, Kind::Settings)
         .then(|| profile_folders::pairs(plugin, Kind::Settings, &dir).into_iter().find(|pair| pair.real == folder))
         .flatten();

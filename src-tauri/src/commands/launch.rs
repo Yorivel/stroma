@@ -3,6 +3,7 @@
 use super::*;
 use crate::folder_dll::ModsLoader;
 use crate::games::fits::{self, Misfits};
+use crate::library::fault_search;
 
 /// What a launch answers.
 #[derive(Debug, Serialize)]
@@ -112,6 +113,7 @@ fn check_folder(
 
 /// What the user has said to a launch's questions: go on all the same.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // (each is an answer of its own)
 pub struct Said {
     /// Though the game was updated.
     updated: bool,
@@ -119,6 +121,9 @@ pub struct Said {
     anyway: bool,
     /// Though not all of its mods work with its version.
     unfit: bool,
+    /// It is the next start of the search for the faulty mod (`library::fault_search`).
+    #[serde(default)]
+    search: bool,
 }
 
 /// The question about the game's update since its mods were last played, with what of them doesn't work with the new
@@ -139,6 +144,22 @@ fn check_update(
     log::info!("{}: updated since its mods were last played: {} -> {}", managed.name, update.from, update.to);
     let unfit = fits::find(managed, order, &steam_app.folder, plugin)?;
     Ok(Some(Launch::Updated { update, unfit }))
+}
+
+/// The load order and the profile's folder that the game starts with: the profile's own, or what the search for the faulty
+/// mod plays next.
+fn what_plays(
+    setup: &crate::library::GameSetup,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    profile: std::path::PathBuf,
+    order: LoadOrder,
+    said: Said,
+) -> Result<(LoadOrder, std::path::PathBuf)> {
+    if said.search {
+        fault_search::for_launch(setup, plugin, &profile, order)
+    } else {
+        Ok((order, profile))
+    }
 }
 
 /// Whether the game may start with the mods of `order` that don't work with its version (`fits.rs`). Err: what the launch
@@ -222,7 +243,7 @@ pub async fn launch_game(
             .plugin()
             .ok_or_else(|| Error::refused("Game", &name, "Stroma has no plugin for it yet, so it can't run it")),
     )?;
-    let launching = answer(Launching::new(&managed, steam_app.app_id))?;
+    let launching = answer(Launching::new(&managed, steam_app.app_id))?.of_search(said.search);
     // (#59: a game added before its anti-cheat was known, or before Stroma warned, is warned about once)
     if managed.anti_cheat_accepted().is_none() {
         if let Some(risk) = crate::anticheat::risk(steam_app.app_id, &steam_app.folder) {
@@ -260,6 +281,7 @@ pub async fn launch_game(
             }
             managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
             let (order, _) = managed.load_order()?;
+            let (order, profile_dir) = what_plays(&setup, plugin, profile_dir, order, said)?;
             if let Err(instead) = check_mods(&managed, &order, &folder, plugin, said)? {
                 return Ok(Err(instead));
             }
@@ -310,6 +332,9 @@ pub async fn launch_game(
     };
     answer(started.map_err(put_back))?;
     session::keep_told(&managed.setup, once);
+    if said.search {
+        answer(fault_search::played(&managed.setup.profile_dir(managed.profile())))?;
+    }
     Ok(Launch::Started { notes, told, folder: checked })
 }
 

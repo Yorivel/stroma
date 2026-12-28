@@ -51,7 +51,7 @@ pub struct Listed<'a> {
 
 impl Listed<'_> {
     /// Whether an author who writes `title` means it: its folder's name, or a title it has of its own.
-    fn is_called(&self, title: &str) -> bool {
+    pub fn is_called(&self, title: &str) -> bool {
         let title = name_key(title.trim());
         name_key(self.name) == title || self.info.relations.titles.iter().any(|own| name_key(own.trim()) == title)
     }

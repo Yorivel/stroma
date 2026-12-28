@@ -174,6 +174,12 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// Whether other mods build on the mod that brings the file at `path`, whether they say so or not: a library, or a program
+    /// that loads what they bring. The default: a DLL beside the game's exe, where loaders lie.
+    fn is_foundation(&self, path: &str) -> bool {
+        is_dll_beside(path, self.game().exe)
+    }
+
     /// Whether the plugin has a place for files named `name`, wherever they lie: a mod with one the game doesn't look for
     /// where it is may have been installed before the plugin learned that. The default: none.
     fn knows(&self, _name: &str) -> bool {
@@ -625,6 +631,12 @@ impl KnownTool {
         let path = path.to_lowercase();
         self.reads.iter().any(|pattern| is_like(&path, pattern))
     }
+}
+
+/// Whether the file at `path` is a DLL in the folder of the program at `exe`.
+fn is_dll_beside(path: &str, exe: &str) -> bool {
+    let folder = |path: &str| path.rsplit_once('\\').map_or_default(|(folder, _)| folder.to_lowercase());
+    path.to_lowercase().ends_with(".dll") && folder(path) == folder(exe)
 }
 
 /// Whether `text` is as `pattern` says, where `*` is any part of it.
