@@ -255,6 +255,18 @@ pub struct Target<'a> {
     pub turn: &'a dyn Fn() -> MutexGuard<'static, ()>,
 }
 
+/// Refuses `setup` when the drive of `game` has no room for its `total` bytes.
+fn has_room(setup: &Setup, game: &GameSetup, total: u64) -> Result<()> {
+    match crate::desktop::disk_space(&game.dir) {
+        Some(space) if space.free < total => {
+            let (needs, free) = (total.div_ceil(1 << 30), space.free >> 30);
+            let reason = format!("it takes {needs} GB, and the drive has {free} GB free");
+            Err(Error::refused("Setup", &setup.name, reason))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Copies the mods of `setup` into the game and makes the profiles named in `profiles`. The setup's own files stay as
 /// they are. A mod that can't be copied is named, and the others go on; `told`: the bytes copied and to copy.
 pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dyn FnMut(u64, u64)) -> Result<Imported> {
@@ -264,13 +276,7 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name));
     let saves: u64 = wanted().filter_map(|p| saves_of(p, into)).map(|(dir, _)| files::size_of(&dir)).sum();
     let total = copy.iter().map(|(_, size)| size).sum::<u64>() + saves;
-    if let Some(space) = crate::desktop::disk_space(&game.dir) {
-        if space.free < total {
-            let (needs, free) = (total.div_ceil(1 << 30), space.free >> 30);
-            let reason = format!("it takes {needs} GB, and the drive has {free} GB free");
-            return Err(Error::refused("Setup", &setup.name, reason));
-        }
-    }
+    has_room(setup, game, total)?;
     let (manager, name) = (setup.at.manager.name().to_owned(), setup.name.clone());
     let mut done = Imported { manager, setup: name, already: names.len(), ..Imported::default() };
     done.gone = wanted().flat_map(|p| p.gone.iter().cloned()).collect();
@@ -303,8 +309,9 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
         before += size;
         told(before.min(total), total);
     }
+    // (all of them before a profile is made: a cancelled import makes none, so the next one makes none twice)
+    let mut copied = Vec::new();
     for profile in wanted() {
-        // (before the profile is made: a cancelled import makes none that lacks its saves)
         let saves = copy_saves(profile, into, &mut |bytes| {
             before += bytes;
             told(before.min(total), total);
@@ -313,6 +320,9 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
             done.stopped = true;
             return Ok(done);
         }
+        copied.push((profile, saves));
+    }
+    for (profile, saves) in copied {
         let mut order = order_of(profile, &names);
         match plugins_of(setup, profile, into) {
             Some(plugins) => order.plugins = plugins,
@@ -873,6 +883,8 @@ mod tests {
             ("Grass", at("Tools/Grass.exe"), format!(r#"-o:\"{}\""#, at("MO2/mods/My Output/Grass"))),
             ("Lost", at("Tools/Lost.exe"), format!("-o {}", at("MO2/overwrite"))),
             ("Gone", at("Tools/Gone.exe"), String::new()),
+            ("Its Own", at("MO2/overwrite/Own.exe"), String::new()),
+            ("Starts There", at("Tools/Starts.exe"), String::new()),
         ];
         let list: Vec<String> = (programs.iter().zip(1..))
             .map(|((title, exe, given), n)| {
@@ -880,8 +892,9 @@ mod tests {
             })
             .collect();
         let ini = format!(
-            "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n[customExecutables]\nsize=7\n{}",
-            list.concat()
+            "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n[customExecutables]\nsize=9\n{}9\\workingDirectory={}\n",
+            list.concat(),
+            at("MO2/overwrite")
         );
         files(
             &dir,
@@ -890,25 +903,39 @@ mod tests {
                 ("mods/Body/CalienteTools/BodySlide/BodySlide x64.exe", "x"),
                 ("mods/Body/meshes/a.nif", "x"),
                 ("mods/My Output/meta.ini", ""),
+                ("overwrite/Own.exe", "x"),
                 ("profiles/Main/modlist.txt", "+Body\n+My Output\n"),
                 ("profiles/Main/settings.ini", "[custom_overwrites]\nBodySlide%20x64=My Output\n"),
             ],
         );
         files(&folder, &[("SkyrimSE.exe", "x"), ("skse64_loader.exe", "x")]);
-        files(&tmp.path().join("Tools"), &[("SSEEdit.exe", "x"), ("Grass.exe", "x"), ("Lost.exe", "x")]);
+        files(
+            &tmp.path().join("Tools"),
+            &[("SSEEdit.exe", "x"), ("Grass.exe", "x"), ("Lost.exe", "x"), ("Starts.exe", "x")],
+        );
         let mut setup = mo2::read(&dir).unwrap();
         setup.game_folder = Some(folder);
         let own = tmp.path().join("Plugins.txt");
         let done = import_skyrim(&setup, &game, &["Main"], &own);
-        assert_eq!((done.failed.len(), done.to_fix.len(), done.tools_left), (0, 0, vec!["Lost".to_owned()]));
+        assert_eq!(
+            (done.failed.len(), done.to_fix.len(), done.tools_left),
+            // (to fix: the overwrite folder, with only a program in it)
+            (0, 1, ["Lost", "Its Own", "Starts There"].map(String::from).to_vec())
+        );
         assert_eq!(done.tools, ["Edit", "BodySlide x64", "Grass"]);
         let tools = crate::library::tools::tools(&game).unwrap();
         assert_eq!(tools[0].arguments.replace('/', "\\"), r#"-sse -D:"%GAME%\Data""#);
         assert_eq!(tools[1].exe, r"Mods\Body\Data\CalienteTools\BodySlide\BodySlide x64.exe");
         assert_eq!(tools[1].output, "My Output");
         assert!(game.mods_dir().join(r"My Output\Data").is_dir(), "to write into");
-        let output = game.mods_dir().join(r"My Output\Data\Grass").display().to_string();
-        assert_eq!(tools[2].arguments.replace('/', "\\"), format!(r#"-o:"{output}""#));
+        assert_eq!(tools[2].arguments.replace('/', "\\"), r#"-o:"%MODS%\My Output\Data\Grass""#);
+        // (the mod gets another name: its tools follow)
+        crate::library::tools::rename_mod(&game, "My Output", "Grass Cache").unwrap();
+        let tools = crate::library::tools::tools(&game).unwrap();
+        let output = game.mods_dir().join(r"Grass Cache\Data\Grass").display().to_string();
+        let given = crate::library::tools::arguments(&game, &tools[2], Path::new("X"));
+        assert_eq!(given.concat().replace('/', "\\"), format!("-o:{output}"));
+        crate::library::tools::rename_mod(&game, "Grass Cache", "My Output").unwrap();
         // (again: nothing twice)
         assert_eq!(import_skyrim(&setup, &game, &["Main"], &own).tools, Vec::<String>::new());
     }

@@ -219,7 +219,7 @@ mod tests {
             }
             fn profile_folders(&self) -> stroma_game_api::ProfileFolders {
                 let settings = Box::leak(Box::new([self.0]));
-                stroma_game_api::ProfileFolders { saves: &[], settings, save: None }
+                stroma_game_api::ProfileFolders { saves: &[], settings, optional: &[], save: None }
             }
         }
         let local = crate::desktop::known_folder("%LOCALAPPDATA%").expect("(Windows has one)");

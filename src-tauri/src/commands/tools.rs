@@ -173,7 +173,7 @@ pub async fn run_program(
     let start_in =
         if tool.start_in.trim().is_empty() { exe.parent().map(Into::into) } else { Some(resolve(&tool.start_in)) };
     let start_in = start_in.unwrap_or_else(|| steam_app.folder.clone());
-    let arguments = crate::library::tools::arguments(&tool, &steam_app.folder);
+    let arguments = crate::library::tools::arguments(&managed.setup, &tool, &steam_app.folder);
     let name = managed.name.to_string();
     if !tool.sees_mods {
         answer(

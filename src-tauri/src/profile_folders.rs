@@ -152,13 +152,18 @@ pub fn in_use(setup: &crate::library::GameSetup) -> bool {
 }
 
 /// What the game opens in place of the real ones while the profile at `profile` plays: each kind it has its own of.
-/// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one.
+/// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one. An optional
+/// file ([`ProfileFolders::optional`]) that the profile has none of stays the shared one.
 pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
     let mut maps = Vec::new();
     let mut whole = Vec::new();
+    let optional: Vec<PathBuf> = plugin.profile_folders().optional.iter().flat_map(|path| real(path)).collect();
     for kind in Kind::ALL.into_iter().filter(|&kind| has(profile, kind)) {
         for Pair { real, own, file } in pairs(plugin, kind, profile) {
+            if optional.contains(&real) && !own.is_file() {
+                continue;
+            }
             if !file {
                 std::fs::create_dir_all(&own).map_err(io("create", &own))?;
             }
@@ -477,6 +482,7 @@ mod tests {
         Keeps(ProfileFolders {
             saves: Box::leak(Box::new([saves])),
             settings: Box::leak(Box::new([settings])),
+            optional: &[],
             save: None,
         })
     }
@@ -516,6 +522,13 @@ mod tests {
                 Mapping { from: text(&real.join(r"Settings\a.ini")), to: text(&p.join(r"Settings\a.ini")), file: true },
             ]
         );
+        // (one the game runs without: the shared one, until the profile has its own)
+        let game = Keeps(ProfileFolders { optional: game.0.settings, ..game.0 });
+        assert_eq!(mappings(&game, &p).unwrap().len(), 1);
+        std::fs::write(p.join(r"Settings\a.ini"), "P's").unwrap();
+        assert_eq!(mappings(&game, &p).unwrap().len(), 2);
+        std::fs::remove_file(p.join(r"Settings\a.ini")).unwrap();
+        let game = Keeps(ProfileFolders { optional: &[], ..game.0 });
         let index = tmp.path().join("Index.bin");
         write(Some(&game), &p, Vec::new(), &index).unwrap();
         assert!(std::fs::read_to_string(file_for(&index)).unwrap().contains(r"a.ini*>"));
@@ -572,6 +585,7 @@ mod tests {
         let game = Keeps(ProfileFolders {
             saves: Box::leak(Box::new([saves])),
             settings: Box::leak(Box::new([options])),
+            optional: &[],
             save: None,
         });
         let (shared, p) = (tmp.path().join("save"), tmp.path().join("P"));

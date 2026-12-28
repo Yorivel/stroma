@@ -29,6 +29,10 @@ export async function fittingFiles(game: string, modIds: number[]): Promise<Reco
   }
 }
 
+/** Whether one of them was put right (being at it, or a page without a file for the version, isn't). */
+export const isPutRight = (files: Misfit[] = []) =>
+  files.some((f) => !!f.outcome && !['working', 'none'].includes(f.outcome));
+
 /** Puts `misfit` right in the profile `target`; how that ended (undefined: it didn't, and why was told). */
 export async function putMisfitRight(host: MisfitsHost, target: Target, misfit: Misfit): Promise<Misfit['outcome']> {
   const { fix } = misfit;

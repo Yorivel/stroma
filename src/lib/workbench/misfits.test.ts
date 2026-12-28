@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke: async () => ({}) }));
 vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, warn: () => {} } }));
 
-import { putMisfitRight, type MisfitsHost } from './misfits';
+import { isPutRight, putMisfitRight, type MisfitsHost } from './misfits';
 import type { Place } from './downloads.svelte';
 import type { Misfit } from '#lib/types.ts';
 
@@ -48,4 +48,10 @@ it('says how it ended: a page opened, no file for this version yet, or not done'
   expect(await putMisfitRight(setup({ installs: false }).host, target, get())).toBeUndefined();
   expect(await putMisfitRight(setup({ open: false }).host, target, get())).toBeUndefined();
   expect(await putMisfitRight(none.host, target, missing(null))).toBeUndefined();
+});
+
+it('counts as put right only what was: a page without a file leaves the question as it is', () => {
+  const as = (...outcomes: Misfit['outcome'][]) => isPutRight(outcomes.map((outcome) => ({ ...get(), outcome })));
+  expect([as(), as(undefined), as('none'), as('working')]).toEqual([false, false, false, false]);
+  expect([as('none', 'on'), as('installed'), as('opened')]).toEqual([true, true, true]);
 });

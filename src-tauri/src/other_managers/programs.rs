@@ -12,7 +12,7 @@ use stroma_game_api::{GamePlugin, Start};
 use super::Target;
 use crate::error::Result;
 use crate::files::{self, name_key, same_name, FolderName};
-use crate::library::tools::{self, GAME_PREFIX};
+use crate::library::tools::{self, with_path, GAME_PREFIX, MODS_PREFIX};
 use crate::library::GameSetup;
 
 /// A program of a setup.
@@ -52,9 +52,9 @@ struct Moved<'a> {
 }
 
 impl Moved<'_> {
-    /// The folder of the mod `name`, as a mod of the setup has it: where its files start.
-    fn mod_dir(&self, name: &FolderName) -> PathBuf {
-        let dir = self.game.mods_dir().join(name);
+    /// The folder of the mod `name` in `mods`, as a mod of the setup has it: where its files start.
+    fn mod_dir(&self, mods: &Path, name: &FolderName) -> PathBuf {
+        let dir = mods.join(name);
         self.start.map_or_else(|| dir.clone(), |start| dir.join(start))
     }
 
@@ -73,20 +73,36 @@ impl Moved<'_> {
         found(path).or_else(|| found(path.split_once('\\')?.1))
     }
 
-    /// `text` with the folders in it that are elsewhere now.
+    /// `text` with the folders of the setup's mods as they are in `mods`.
+    fn in_mods(&self, text: &str, mods: &Path) -> String {
+        self.names.iter().fold(text.to_owned(), |text, (id, name)| {
+            with_path(&text, &self.mods_dir.join(id).to_string_lossy(), &self.mod_dir(mods, name).to_string_lossy())
+        })
+    }
+
+    /// What a program is given, `text`, with the folders in it that are elsewhere now (so written that they are still found
+    /// when a mod is renamed or the library moves).
     fn arguments(&self, text: &str) -> String {
-        let mut text = with_path(text, self.folder, GAME_PREFIX);
-        for (id, name) in self.names {
-            text = with_path(&text, &self.mods_dir.join(id), &self.mod_dir(name).to_string_lossy());
-        }
-        text
+        self.in_mods(&with_path(text, &self.folder.to_string_lossy(), GAME_PREFIX), Path::new(MODS_PREFIX))
+    }
+
+    /// The folder `dir` where it is now; None: it is one of the other manager's that didn't come along (`theirs`).
+    fn start_in(&self, dir: &Path, theirs: &[&PathBuf]) -> Option<PathBuf> {
+        let now = PathBuf::from(self.in_mods(&dir.to_string_lossy(), &self.game.mods_dir()));
+        (!theirs.iter().any(|own| is_in(&now, own))).then_some(now)
     }
 
     /// The folders of the mods that `text` names, where they are now.
     fn named(&self, text: &str) -> Vec<PathBuf> {
-        let is_named = |id: &str| with_path(text, &self.mods_dir.join(id), "") != text;
-        self.names.iter().filter(|(id, _)| is_named(id)).map(|(_, name)| self.mod_dir(name)).collect()
+        let is_named = |id: &str| with_path(text, &self.mods_dir.join(id).to_string_lossy(), "") != text;
+        let mods = self.game.mods_dir();
+        self.names.iter().filter(|(id, _)| is_named(id)).map(|(_, name)| self.mod_dir(&mods, name)).collect()
     }
+}
+
+/// Whether `path` is the folder `dir`, or in it, whatever its slashes and case.
+fn is_in(path: &Path, dir: &Path) -> bool {
+    below(&path.join("in it"), dir).is_some()
 }
 
 /// `path` without the folder `dir` it is in, whatever its slashes and case.
@@ -96,34 +112,6 @@ fn below(path: &Path, dir: &Path) -> Option<String> {
     let dir = dir.trim_end_matches('\\');
     let inside = path.get(..dir.len()).is_some_and(|start| same_name(start, dir));
     path.get(dir.len()..).filter(|_| inside)?.strip_prefix('\\').map(str::to_owned)
-}
-
-/// `text` with each mention of the folder `dir` as `new`, whatever its slashes and case; not of one whose name goes on.
-fn with_path(text: &str, dir: &Path, new: &str) -> String {
-    let dir = dir.to_string_lossy();
-    let dir = dir.trim_end_matches(['\\', '/']);
-    let same = |a: u8, b: u8| a.eq_ignore_ascii_case(&b) || (matches!(a, b'\\' | b'/') && matches!(b, b'\\' | b'/'));
-    let (mut out, mut rest) = (String::new(), text);
-    while let Some(first) = rest.chars().next() {
-        let bytes = rest.as_bytes();
-        let named = !dir.is_empty()
-            && bytes.len() >= dir.len()
-            && bytes.iter().zip(dir.as_bytes()).all(|(a, b)| same(*a, *b))
-            && match bytes.get(dir.len()) {
-                None | Some(b'\\' | b'/' | b'"') => true,
-                // (in quotes, a space is part of the name: "Body 2")
-                Some(b' ') => out.matches('"').count() % 2 == 0,
-                Some(_) => false,
-            };
-        if named {
-            out.push_str(new);
-            rest = &rest[dir.len()..];
-        } else {
-            out.push(first);
-            rest = &rest[first.len_utf8()..];
-        }
-    }
-    out
 }
 
 /// Whether `exe` starts the game in `folder`, or is a helper of the manager's own.
@@ -152,6 +140,8 @@ pub fn bring(
     let known = plugin.map_or(&[][..], |p| p.known_tools());
     let start = plugin.and_then(GamePlugin::mods_start_in);
     let moved = Moved { game: into.game, folder, mods_dir: &programs.mods_dir, names, start };
+    // (what is in one of these is still the other manager's)
+    let theirs: Vec<&PathBuf> = std::iter::once(&programs.mods_dir).chain(&programs.own_dirs).collect();
     let _turn = (into.turn)();
     let mut list = tools::tools(into.game)?;
     for program in &programs.list {
@@ -162,9 +152,13 @@ pub fn bring(
         let in_mods = below(&program.exe, &programs.mods_dir).is_some();
         let exe = if in_mods { moved.program(&program.exe) } else { Some(program.exe.clone()) };
         let arguments = moved.arguments(&program.arguments);
-        let theirs = |dir: &PathBuf| with_path(&arguments, dir, "") != arguments;
-        let Some(exe) = exe.filter(|_| !std::iter::once(&programs.mods_dir).chain(&programs.own_dirs).any(theirs))
-        else {
+        let mentioned = |dir: &&PathBuf| with_path(&arguments, &dir.to_string_lossy(), "") != arguments;
+        // (a folder that is gone counts for nothing there either)
+        let start_in = program.start_in.as_ref().filter(|dir| dir.is_dir());
+        let start_in = start_in.map(|dir| moved.start_in(dir, &theirs));
+        let is_theirs = |exe: &PathBuf| theirs.iter().any(|dir| is_in(exe, dir));
+        let stays = theirs.iter().any(mentioned) || start_in == Some(None);
+        let Some(exe) = exe.filter(|exe| !stays && !is_theirs(exe)) else {
             log::warn!("import: the program {} names a folder that didn't come along", program.name);
             left.push(program.name.clone());
             continue;
@@ -177,12 +171,8 @@ pub fn bring(
             continue;
         }
         let elsewhere = |dir: &&PathBuf| program.exe.parent().is_none_or(|own| !crate::libraries::same_dir(own, dir));
-        if let Some(dir) = program.start_in.as_ref().filter(elsewhere) {
-            let dir = match below(dir, &programs.mods_dir) {
-                Some(_) => PathBuf::from(moved.arguments(&dir.to_string_lossy())),
-                None => dir.clone(),
-            };
-            if dir.is_dir() {
+        if program.start_in.as_ref().is_some_and(|dir| elsewhere(&dir)) {
+            if let Some(dir) = start_in.flatten().filter(|dir| dir.is_dir()) {
                 tool.start_in = tools::written(into.game, folder, &windows(&dir));
             }
         }
@@ -216,7 +206,7 @@ mod tests {
 
     #[test]
     fn folders_in_arguments_are_found_however_they_are_written() {
-        let to = |text: &str| with_path(text, Path::new(r"C:\Mods\Body"), "X");
+        let to = |text: &str| with_path(text, r"C:\Mods\Body", "X");
         assert_eq!(to(r#"-o:"c:/mods/body\out" -d C:\Mods\Body"#), r#"-o:"X\out" -d X"#);
         assert_eq!(to(r#""C:\Mods\Body 2\a""#), r#""C:\Mods\Body 2\a""#);
         assert_eq!(to(r"C:\Mods\Bodyslide é"), r"C:\Mods\Bodyslide é");

@@ -505,6 +505,9 @@ pub struct ProfileFolders {
     pub saves: &'static [&'static str],
     /// Where its settings are: what it keeps of the player's choices (graphics, controls) apart from the saves.
     pub settings: &'static [&'static str],
+    /// Those of the settings files the game runs without, and only reads: a profile with its own settings that has none of
+    /// one plays with the shared one.
+    pub optional: &'static [&'static str],
     /// What one save looks like, to know a downloaded one by; None: archives with saves aren't recognised.
     pub save: Option<SaveForm>,
 }

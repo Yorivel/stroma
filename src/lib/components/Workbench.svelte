@@ -100,7 +100,7 @@
   import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
-  import { putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
+  import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
@@ -6044,7 +6044,7 @@
       if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && goOn({ unfit: !!gameCheck.unfit && !gameCheck.unfit.files.some((f) => f.outcome) })}
+    onlaunch={() => gameCheck && goOn({ unfit: !!gameCheck.unfit && !isPutRight(gameCheck.unfit.files) })}
     onfix={fixMisfit}
     getLabel={downloads.getLabel}
     doing={downloads.doing}

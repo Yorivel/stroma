@@ -174,7 +174,9 @@ impl Tools {
         let file = self.folder.join("LOOT").join(format!("{game}.yaml"));
         // (which list it is, by its address and the server's name for its version; written whenever it was asked for)
         let mark = file.with_extension("etag");
-        let known = std::fs::read_to_string(&mark).ok().filter(|_| file.is_file());
+        // (one that can't be read is fetched whole, whatever the server says of its version)
+        let is_whole = crate::loot::open(&file).is_ok();
+        let known = std::fs::read_to_string(&mark).ok().filter(|_| is_whole);
         let tag = known.as_deref().and_then(|k| k.split_once('\n')).filter(|(of, _)| *of == url).map(|(_, tag)| tag);
         let asked = std::fs::metadata(&mark).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
         if !again && tag.is_some() && asked.is_some_and(|ago| ago < FRESH) {
@@ -212,7 +214,7 @@ impl Tools {
                 crate::files::write_atomic(&mark, format!("{url}\n{tag}").as_bytes())?;
                 Ok((file, None))
             }
-            Err(why) if file.is_file() => {
+            Err(why) if is_whole => {
                 log::warn!("{TOOL} for {game} not fetched, the one there stays: {why}");
                 Ok((file, Some(why)))
             }

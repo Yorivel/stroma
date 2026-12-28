@@ -102,6 +102,7 @@ impl GamePlugin for CrimsonDesert {
                 r"%LOCALAPPDATA%\Pearl Abyss\CD\save\user_input.save",
                 r"%LOCALAPPDATA%\Pearl Abyss\CD\save\initialize_input.save",
             ],
+            optional: &[],
             save: Some(SaveForm::Folder { with: "save.save", unnamed: "slot100" }),
         }
     }

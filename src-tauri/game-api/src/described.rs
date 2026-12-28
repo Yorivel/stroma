@@ -48,6 +48,7 @@
 //! [profile-folders]                       # where its saves and settings are, for profiles with their own
 //! saves = ['%SAVEDGAMES%\Game']           # ([`ProfileFolders`], [`PROFILE_ROOTS`])
 //! settings = ['%LOCALAPPDATA%\Game\settings.json']
+//! optional = []                           # settings files a profile without its own shares ([`ProfileFolders::optional`])
 //! save-files = ['*.sav']                  # what one save is, to know downloaded ones by ([`SaveForm`]): a file (others
 //!                                         # of its name, listed after it, go along), or a folder with that file in it
 //! save-folder = { with = 'sav.dat', name = 'Save-1' }   # (its name, when an archive has the files without it)
@@ -223,6 +224,8 @@ struct ProfileFoldersTable {
     saves: Vec<String>,
     #[serde(default)]
     settings: Vec<String>,
+    #[serde(default)]
+    optional: Vec<String>,
     #[serde(default)]
     save_files: Vec<String>,
     save_folder: Option<SaveFolderTable>,
@@ -435,7 +438,11 @@ fn profile_folders(table: ProfileFoldersTable) -> std::result::Result<ProfileFol
         paths.iter().try_for_each(|p| check_profile_path(p))?;
         Ok::<_, String>(&*Vec::leak(paths.into_iter().map(keep).collect()))
     };
-    Ok(ProfileFolders { saves: paths(table.saves)?, settings: paths(table.settings)?, save })
+    if let Some(other) = table.optional.iter().find(|path| !table.settings.contains(path)) {
+        return Err(format!("optional {other}: not one of the settings"));
+    }
+    let optional = paths(table.optional)?;
+    Ok(ProfileFolders { saves: paths(table.saves)?, settings: paths(table.settings)?, optional, save })
 }
 
 /// What a save is, when the description says.

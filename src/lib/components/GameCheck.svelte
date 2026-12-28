@@ -16,6 +16,7 @@
    */
   import { tick } from 'svelte';
   import { bytes, plural } from '#lib/format.ts';
+  import { isPutRight } from '#lib/workbench/misfits.ts';
   import type { CleanUpKind, GameCheckState, Misfit, Misfits } from '#lib/types.ts';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import { choiceKeys } from '#lib/keys.ts';
@@ -129,7 +130,7 @@
   const cleaned = $derived(check.cleaned);
   const fixing = $derived(!!check.unfit?.files.some((f) => f.outcome === 'working'));
   /** Something was put right: the launch looks again, so what is left is asked about. */
-  const fixed = $derived(!!check.unfit?.files.some((f) => f.outcome && !['working', 'none'].includes(f.outcome)));
+  const fixed = $derived(isPutRight(check.unfit?.files));
 
   const OUTCOMES = {
     on: 'Switched on',

@@ -22,6 +22,8 @@ use crate::files::{self, same_name, Document};
 pub const FILE: &str = "Tools.toml";
 /// How a tool's program in the game's install folder starts.
 pub const GAME_PREFIX: &str = "%GAME%";
+/// The game's folder of mods, in a tool's arguments (its program and start folder are written relative to the library).
+pub const MODS_PREFIX: &str = "%MODS%";
 
 /// One tool, as the window has it (camelCase; the file spells its keys as [`FileTool`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,16 +213,42 @@ pub fn installed(setup: &GameSetup, known: &[KnownTool], game: &Path) -> Result<
     Ok(there.filter(|tool| !list.iter().any(|t| same_name(&t.exe, &tool.exe))).collect())
 }
 
-/// What a tool is given: its `arguments` split, with the game's folder where they name it.
-pub fn arguments(tool: &Tool, game: &Path) -> Vec<String> {
-    let folder = game.to_string_lossy();
-    split_arguments(&tool.arguments)
-        .into_iter()
-        .map(|a| a.replace(GAME_PREFIX, folder.trim_end_matches('\\')))
-        .collect()
+/// What a tool is given: its `arguments` split, with the game's folder and that of its mods where they name them.
+pub fn arguments(setup: &GameSetup, tool: &Tool, game: &Path) -> Vec<String> {
+    let (folder, mods) = (game.to_string_lossy(), setup.mods_dir());
+    let (folder, mods) = (folder.trim_end_matches('\\'), mods.to_string_lossy());
+    let given = split_arguments(&tool.arguments).into_iter();
+    given.map(|a| a.replace(GAME_PREFIX, folder).replace(MODS_PREFIX, &mods)).collect()
 }
 
-/// A mod renamed `old` -> `new`: the tools that name it (a program or start folder in it, or it as their output) name
+/// `text` with each mention of the folder `dir` as `new`, whatever its slashes and case; not of one whose name goes on.
+pub fn with_path(text: &str, dir: &str, new: &str) -> String {
+    let dir = dir.trim_end_matches(['\\', '/']);
+    let same = |a: u8, b: u8| a.eq_ignore_ascii_case(&b) || (matches!(a, b'\\' | b'/') && matches!(b, b'\\' | b'/'));
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(first) = rest.chars().next() {
+        let bytes = rest.as_bytes();
+        let named = !dir.is_empty()
+            && bytes.len() >= dir.len()
+            && bytes.iter().zip(dir.as_bytes()).all(|(a, b)| same(*a, *b))
+            && match bytes.get(dir.len()) {
+                None | Some(b'\\' | b'/' | b'"') => true,
+                // (in quotes, a space is part of the name: "Body 2")
+                Some(b' ') => out.matches('"').count() % 2 == 0,
+                Some(_) => false,
+            };
+        if named {
+            out.push_str(new);
+            rest = &rest[dir.len()..];
+        } else {
+            out.push(first);
+            rest = &rest[first.len_utf8()..];
+        }
+    }
+    out
+}
+
+/// A mod renamed `old` -> `new`: the tools that name it (a program or start folder in it, their arguments, or it as their output) name
 /// the new one. The file is written only when something changed.
 pub fn rename_mod(setup: &GameSetup, old: &str, new: &str) -> Result<()> {
     let mut list = tools(setup)?;
@@ -238,6 +266,10 @@ pub fn rename_mod(setup: &GameSetup, old: &str, new: &str) -> Result<()> {
     for tool in &mut list {
         changed |= moved(&mut tool.exe);
         changed |= moved(&mut tool.start_in);
+        let [from, to] = [old, new].map(|name| format!("{MODS_PREFIX}\\{name}"));
+        let arguments = with_path(&tool.arguments, &from, &to);
+        changed |= arguments != tool.arguments;
+        tool.arguments = arguments;
         if tool.output.eq_ignore_ascii_case(old) {
             new.clone_into(&mut tool.output);
             changed = true;
@@ -339,7 +371,8 @@ mod tests {
         let (tool, is_known) = of_program(&known(), r"Mods\A\bin\EDIT.exe".into());
         assert!(is_known);
         assert_eq!((tool.name.as_str(), tool.sees_mods), ("Edit", true));
-        assert_eq!(arguments(&tool, Path::new(r"C:\A Game")), ["-x", r"-D:C:\A Game\Data"]);
+        let setup = GameSetup::at("D:\\StromaLibrary\\A Game");
+        assert_eq!(arguments(&setup, &tool, Path::new(r"C:\A Game")), ["-x", r"-D:C:\A Game\Data"]);
         let (tool, is_known) = of_program(&known(), r"Mods\A\My.Tool.exe".into());
         assert_eq!((tool.name.as_str(), tool.arguments.as_str(), is_known), ("My.Tool", "", false));
     }

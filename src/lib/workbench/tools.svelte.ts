@@ -293,7 +293,7 @@ export class Tools {
             placeholder: 'Arguments (none)',
             value: tool.arguments,
             prompt:
-              "As typed after the program in a command prompt; quotes keep spaces together, %GAME% is the game's folder.",
+              "As typed after the program in a command prompt; quotes keep spaces together, %GAME% is the game's folder, %MODS% that of its mods.",
             onsubmit: (value) => void this.change(index, { arguments: value }),
           }
         : {
