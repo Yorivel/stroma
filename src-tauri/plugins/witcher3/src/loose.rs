@@ -328,6 +328,8 @@ mod tests {
     use super::*;
 
     const GAME: &str = "[Bloom]\r\n; how bright\r\nScale = 1.0\r\nOn=true\r\n\r\n[Fog]\r\nFar=100\r\nNew=1";
+    const MENU: &str =
+        "<Group>\r\n\t<Var id=\"A\" n=\"1\"/>\r\n\t<Var id=\"B\" n=\"1\"/>\r\n\t<Var id=\"C\"/>\r\n</Group>";
 
     fn made(mods: &[&str]) -> (String, Vec<Contested>, Vec<usize>) {
         settings(GAME, mods)
@@ -380,8 +382,6 @@ mod tests {
             path
         };
         let (ini, menu) = (r"bin\config\base\Visuals.ini", r"bin\config\r4game\user_config_matrix\pc\hud.xml");
-        const MENU: &str =
-            "<Group>\r\n\t<Var id=\"A\" n=\"1\"/>\r\n\t<Var id=\"B\" n=\"1\"/>\r\n\t<Var id=\"C\"/>\r\n</Group>";
         // (its encoding stays, whatever the mods have)
         put(ini, &as_in(&[0xFF, 0xFE], GAME));
         put(menu, MENU.as_bytes());

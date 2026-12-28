@@ -268,7 +268,7 @@ mod tests {
             told_of("a.settings", &others),
             "HUD would set this in a.settings otherwise: Near 5 (yours: 2). Yours stays."
         );
-        assert!(other_values(text, &wanted, &all.iter().map(name_of).collect()).is_empty());
+        assert_eq!(other_values(text, &wanted, &all.iter().map(name_of).collect()), []);
     }
 
     #[cfg(windows)]
