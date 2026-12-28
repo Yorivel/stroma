@@ -6,7 +6,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
-import { inShort, type Imported } from '#lib/importreport.ts';
+import { inShort, profilesOf, type Imported } from '#lib/importreport.ts';
 import type { Game, NoticeAction, PickItem } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { bytesTold, type Operations } from './operations.svelte';
@@ -179,7 +179,7 @@ export class OtherManagers {
         ['Importing again goes on from there.', short].filter(Boolean).join(' '),
         [{ label: 'Import Again', run: again }, ...(short ? [show] : [])],
       );
-    const profile = done.main ?? done.profiles[0];
+    const [profile] = profilesOf(done);
     const open: NoticeAction[] = profile
       ? [{ label: `Open '${profile}'`, run: () => host.openProfile(game.id, profile) }]
       : [];

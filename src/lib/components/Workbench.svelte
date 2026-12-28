@@ -108,7 +108,7 @@
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
-  import type { Imported, ReportLink } from '#lib/importreport.ts';
+  import { profilesOf, type Imported, type ReportLink } from '#lib/importreport.ts';
   import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
   import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
@@ -3230,12 +3230,16 @@
   function openReportLink(game: Game, report: Imported, to: ReportLink) {
     if (to.to === 'mod') showMod(to.name);
     else if (to.to === 'profile') openProfile(game.id, to.name);
-    else if (to.to === 'mods')
+    else if (to.to === 'mods') {
+      // (in a profile that came along: in the others these mods are off)
+      const came = profilesOf(report).filter((name) => current?.profiles.some((p) => p.name === name));
+      const shown = current?.game.profile ?? game.profile;
+      const profile = came.includes(shown) ? shown : (came[0] ?? shown);
       void showMods(
-        { game: game.id, profile: game.profile },
+        { game: game.id, profile },
         report[to.which].filter((name) => modOf(name)),
       );
-    else if (to.to === 'tools') void showGameSide('tools');
+    } else if (to.to === 'tools') void showGameSide('tools');
     else if (to.to === 'again') void otherManagers.start(game);
     else openGuide('start/coming-from.md');
   }

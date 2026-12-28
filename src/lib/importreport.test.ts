@@ -47,7 +47,7 @@ const page = (more: Partial<Imported>, gone: string[] = []) => {
 
 it('names what needs a look first, then what is missing, then what came', () => {
   const said = page({
-    mods: ['A [1]', 'B'],
+    mods: ['B', 'A [1]'],
     'to-fix': ['B'],
     failed: [['C', 'it is in use']],
     gone: ['D'],

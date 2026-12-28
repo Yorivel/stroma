@@ -2,7 +2,7 @@
  * The report of an import from another mod manager (ImportReport.svelte), as blocks to draw (Markdown.svelte): what needs
  * a look first, then what didn't come along, then what did. VS Code has nothing like it; its look is the release notes'.
  */
-import { plural } from '#lib/format.ts';
+import { byName, plural } from '#lib/format.ts';
 import type { Block, Inline } from '#lib/markdown.ts';
 
 /** What an import did (core: other_managers::Imported). */
@@ -46,6 +46,9 @@ export const linkOf = (href: string) => JSON.parse(href) as ReportLink;
 /** How many things need a look, and how many didn't come along. */
 export const lookAt = (r: Imported) => Number(r.deployed) + r['to-fix'].length + r.unsorted.length + r.off.length;
 export const leftOut = (r: Imported) => r.failed.length + r.gone.length + r['tools-left'].length;
+
+/** The profiles made, the one that was in use there first. */
+export const profilesOf = (r: Imported): string[] => [...new Set([...(r.main ? [r.main] : []), ...r.profiles])];
 
 /** "2 things need a look, 1 didn't come along."; empty: nothing to say. */
 export function inShort(r: Imported): string {
@@ -99,7 +102,7 @@ export function reportBlocks(
         `${plural(fix.length, 'mod')} ${one(fix, 'needs', 'need')} fixing: the game gets nothing from ${one(fix, 'it as it is', 'them as they are')}. `,
         ...(fix.some(has) ? [link('Show in Mod List', { to: 'mods', which: 'to-fix' })] : []),
       ),
-      ...listed(fix.map(mod), 'mod'),
+      ...listed(fix.toSorted(byName).map(mod), 'mod'),
     );
   if (r.unsorted.length)
     look.push(
@@ -170,7 +173,8 @@ export function reportBlocks(
       ),
     );
   }
-  if (r.mods.length) came.push(says(`${plural(r.mods.length, 'mod')}:`), ...listed(r.mods.map(mod), 'mod'));
+  if (r.mods.length)
+    came.push(says(`${plural(r.mods.length, 'mod')}:`), ...listed(r.mods.toSorted(byName).map(mod), 'mod'));
   if (r.already) came.push(says(`${plural(r.already, 'mod')} ${r.already === 1 ? 'was' : 'were'} in already.`));
   if (r.tools.length)
     came.push(
