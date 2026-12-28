@@ -3,11 +3,12 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-28, 20:30)
+## Where things stand (2026-12-28, 21:15)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
 - **Next: #116.** Skyrim 1.6.1170, a longer session, then "find the culprit" and "this output is outdated".
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
+- **The app's session (branch `app`, #135):** #134 and #108 are on `main`, unreleased. Next: #119 together with the release workflow of #27 (GitHub builds, the update is signed on the PC after a check), then #120. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on.
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
@@ -18,12 +19,19 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
-- **Kept for later, not to be worked on yet (the user):** the download history (#108); questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
+- **Kept for later, not to be worked on yet (the user):** questions as Stroma's own cards instead of Windows' dialogs (#109); a rehearsal of a game update with an older version of Crimson Desert (#110).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
-- **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The tab stays as it is until then;
-  if the scan isn't allowed, the download history is rethought (the user).
+- **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, the Nexus Mods tab without the daily scan (#108, #134)
+
+- The tab asks Nexus Mods for the page it shows (80 mods); the download history is Stroma's own file per account and game, from one read that is started by hand. What 0.65 kept is taken over.
+- What Nexus Mods can and can't answer (TESTED against its API): name and author can be searched, the summary can't; there is no order by last download; a list of certain mods goes through their `id` (game number and mod number in one), as `modId` is refused inside a group; at most 80 a request.
+- TESTED live, hidden, by `tools/live/nexustab.py`, which counts the requests in the log: opening the tab, a page further, a search, an order: one each; back and a cleared search: none; a whole and a half list from before; stopped and gone on; the day after no read.
+- Found by counting: after a start the lists of the account were asked for up to five times (an effect took a renewed account for another one, and readers didn't share a read), and each card list was read twice (its first cards were reported before it was measured). Both fixed.
+- NOT tried in the running app: signed out and a second account (it would end the user's sign-in; there are tests for both), a download during the read, all of Skyrim's mods.
 
 ## 2026-12-28, the VFS under Skyrim's other tools (#116)
 

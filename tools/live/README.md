@@ -11,6 +11,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `dmm.py`        | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with            |
 | `relations.py`  | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                |
 | `gamefolder.py` | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                    |
+| `nexustab.py`   | The Nexus Mods tab: how many requests it makes, the download history, stopped and gone on with               |
 | `live.py`       | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders     |
 
 ```
