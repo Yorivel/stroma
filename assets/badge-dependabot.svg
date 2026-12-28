@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20" role="img" aria-label="Dependabot: on">
+  <title>Dependabot: on</title>
+  <defs>
+    <linearGradient id="left" x2="0" y2="1"><stop stop-color="#444D56"/><stop stop-color="#24292E" offset="1"/></linearGradient>
+    <linearGradient id="right" x2="0" y2="1"><stop stop-color="#34D058"/><stop stop-color="#28A745" offset="1"/></linearGradient>
+    <clipPath id="round"><rect width="120" height="20" rx="3"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)"><rect width="96" height="20" fill="url(#left)"/><rect x="96" width="24" height="20" fill="url(#right)"/></g>
+  <path d="M11 3l6 3.2v7.1L11 17l-6-3.7V6.2z M5 6.4l6 3.3 6-3.3 M11 9.7V17" fill="none" stroke="#959DA5" stroke-width="1.5" stroke-linejoin="round"/>
+  <g font-family="'DejaVu Sans', Verdana, Geneva, sans-serif" font-size="11"><text x="23" y="15" fill="#010101" fill-opacity=".3" aria-hidden="true">Dependabot</text><text x="23" y="14" fill="#FFFFFF">Dependabot</text><text x="101" y="15" fill="#010101" fill-opacity=".3" aria-hidden="true">on</text><text x="101" y="14" fill="#FFFFFF">on</text></g>
+</svg>

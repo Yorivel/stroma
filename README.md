@@ -13,6 +13,10 @@ Your mods stay in their own folders and are layered over the game while it runs,
 [Report a bug or an idea](https://github.com/Yorivel/stroma/issues/new/choose)
 
 [![Checks](https://github.com/Yorivel/stroma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Yorivel/stroma/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/github-code-scanning/codeql)
+[![Secret scanning: on](assets/badge-secrets.svg)](https://github.com/Yorivel/stroma/security)
+[![Dependabot: on](assets/badge-dependabot.svg)](https://github.com/Yorivel/stroma/security)
+[![Security problem? Report it privately](assets/badge-report.svg)](https://github.com/Yorivel/stroma/security/advisories/new)
 
 </div>
 

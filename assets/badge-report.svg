@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="242" height="20" role="img" aria-label="Security problem?: report it privately">
+  <title>Security problem?: report it privately</title>
+  <defs>
+    <linearGradient id="left" x2="0" y2="1"><stop stop-color="#444D56"/><stop stop-color="#24292E" offset="1"/></linearGradient>
+    <linearGradient id="right" x2="0" y2="1"><stop stop-color="#2188FF"/><stop stop-color="#0366D6" offset="1"/></linearGradient>
+    <clipPath id="round"><rect width="242" height="20" rx="3"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)"><rect width="132" height="20" fill="url(#left)"/><rect x="132" width="110" height="20" fill="url(#right)"/></g>
+  <path d="M11 3l6 2.2v4.3c0 3.4-2.4 6-6 7.5-3.6-1.5-6-4.1-6-7.5V5.2z M8.4 9.8l2 2 3.4-3.8" fill="none" stroke="#959DA5" stroke-width="1.6" stroke-linejoin="round"/>
+  <g font-family="'DejaVu Sans', Verdana, Geneva, sans-serif" font-size="11"><text x="23" y="15" fill="#010101" fill-opacity=".3" aria-hidden="true">Security problem?</text><text x="23" y="14" fill="#FFFFFF">Security problem?</text><text x="137" y="15" fill="#010101" fill-opacity=".3" aria-hidden="true">report it privately</text><text x="137" y="14" fill="#FFFFFF">report it privately</text></g>
+</svg>
