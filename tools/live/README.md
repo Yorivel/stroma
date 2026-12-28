@@ -10,6 +10,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `game.py`       | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back                  |
 | `stress.py`     | Many starts of every game, with its mods, with none and ended hard, and a table of how they went                 |
 | `faulty.py`     | The search for the faulty mod with the real Skyrim and a mod made up to end it at its start                      |
+| `rough.py`      | What goes wrong at a bad moment: Play pressed twice, two games, Stroma ended hard, a mod switched while starting |
 | `dmm.py`        | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                |
 | `cards.py`      | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods  |
 | `menus.py`      | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette           |

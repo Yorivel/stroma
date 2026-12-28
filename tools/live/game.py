@@ -20,7 +20,9 @@
                                           fit the game's version; the user's own answers to those questions stay open
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
-                                          or `text`: what a window of Windows' own parts says (an error message)
+                                          or `text`: what a window of Windows' own parts says (an error message), or
+                                          `size`: the memory and open handles of the game and of Stroma
+        --every 300=size                  the same again and again: a long session
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
 test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
@@ -119,6 +121,10 @@ def act(process: psutil.Process, at: int, what: str) -> None:
     """Presses the key `what` in the program's window, or takes a picture of it."""
     if what == 'level':
         print(f'{at} s: level', level(process.pid))
+        return
+    if what == 'size':
+        for one in [process, *running('Stroma.exe')]:
+            print(f'{at} s: size {one.name()}: {one.memory_info().private >> 20} MB, {one.num_handles()} handles', flush=True)
         return
     for number, window in enumerate(windows(process.pid, untitled=True)):
         if user32.IsHungAppWindow(window):  # (a picture of it would never come)
@@ -263,6 +269,7 @@ def main() -> int:
     parser.add_argument('--files', type=Path)
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
+    parser.add_argument('--every', action='append', default=[])
     parser.add_argument('--outside', action='store_true')
     parser.add_argument('--anyway', action='store_true')
     parser.add_argument('--times', type=int, default=1)
@@ -272,7 +279,10 @@ def main() -> int:
     if args.outside and not args.data:
         sys.exit('--outside changes which profile the game plays: only with --data')
     on_hidden_desktop(args.times * (args.seconds + 60) + 900)
-    acts = sorted((int(at), what) for at, _, what in (act.partition('=') for act in args.at))
+    acts = [(int(at), what) for at, _, what in (act.partition('=') for act in args.at)]
+    for every, _, what in (act.partition('=') for act in args.every):
+        acts += [(at, what) for at in range(int(every), args.seconds, int(every))]
+    acts.sort()
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
 
