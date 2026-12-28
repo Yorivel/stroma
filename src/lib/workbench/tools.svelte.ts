@@ -7,16 +7,19 @@ import { invoke } from '@tauri-apps/api/core';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { tick } from 'svelte';
 import { launchProblem } from '#lib/home.ts';
-import type { FileView, Game, MenuEntry, PickedTool, RunningGame, Tool, ToolsList } from '#lib/types.ts';
+import type { FileView, Game, GameView, MenuEntry, PickedTool, RunningGame, Tool, ToolsList } from '#lib/types.ts';
 import { baseName } from '#lib/tree.ts';
 import type ToolsView from '#lib/components/ToolsView.svelte';
-import type { Workbench } from './context';
+import { nameProblem } from '#lib/format.ts';
+import { targetOf, type Target, type Workbench } from './context';
 
 /** What the Tools area needs of the workbench besides the shared context. */
 export interface ToolsHost extends Workbench {
   /** The games starting or running now (a tool that sees the mods waits for its game). */
   readonly runs: RunningGame[];
   launchGame(game: Game): void;
+  /** An edit of the open profile's list (its command, with the game and profile added). */
+  edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<GameView | null>;
   /** Opens the Output view (a tool's notes say more there). */
   showOutput(): void;
   /** The mod open in the mod window: its programs can run or join the tools. */
@@ -31,6 +34,9 @@ export interface ToolsHost extends Workbench {
 export const MOD_PROGRAM = -2;
 /** A file that is a program a tool can be. */
 export const PROGRAM = /\.(exe|bat|cmd)$/i;
+
+/** Choose Output Mod...'s entry that makes one (no mod's name has a colon). */
+const NEW_MOD = ':new';
 
 export class Tools {
   /** The open game's exe and tools. */
@@ -307,20 +313,37 @@ export class Tools {
     );
   }
 
-  /** Choose Output Mod... (#56): where what the tool writes goes, Game Output or one of the mods. */
+  /** Choose Output Mod... (#56): where what the tool writes goes, Game Output, one of the mods, or a new one of its own. */
   chooseOutput = (index: number) => {
     const tool = this.list.tools[index];
     const current = this.#host.current;
     if (!tool || !current) return;
+    const mods = current.entries.filter((e) => !e.isSeparator);
+    const own = `${tool.name} Output`;
+    const target = targetOf(current);
+    const fresh =
+      !this.#host.runs.some((r) => r.game === current.game.id) &&
+      !nameProblem(
+        'mod',
+        own,
+        mods.map((e) => e.name),
+      );
     this.#host.ask({
       title: `Output of ${tool.name}`,
       placeholder: 'Select where what it writes goes',
       items: [
         { id: '', label: 'Game Output', description: 'As the game: Stroma collects it there' },
-        ...current.entries.filter((e) => !e.isSeparator).map((e) => ({ id: e.name, label: e.name })),
+        ...(fresh ? [{ id: NEW_MOD, label: `New Mod: ${own}`, description: 'To switch its work on and off' }] : []),
+        ...mods.map((e) => ({ id: e.name, label: e.name })),
       ],
       active: tool.output ?? '',
-      onpick: (item) => void this.change(index, { output: item.id || undefined }),
+      onpick: async (item) => {
+        if (item.id === NEW_MOD && !(await this.#host.edit('new_mod', { name: own, above: null }, target))) return;
+        // (the tools may have changed, or another game be open, by the time the mod is made)
+        const at = this.list.tools.findIndex((t) => t.name === tool.name);
+        if (at >= 0 && this.#host.current?.game.id === current.game.id)
+          await this.change(at, { output: item.id === NEW_MOD ? own : item.id || undefined });
+      },
     });
   };
 

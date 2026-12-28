@@ -194,8 +194,8 @@ impl GameSetup {
         Ok(())
     }
 
-    /// Makes a new mod of files of `Game Output` (none: everything). Answers with its name.
-    pub fn output_as_mod(&self, paths: &[String], name: &str) -> Result<FolderName> {
+    /// Makes an empty mod, for files of the user's own or what a tool writes. Answers with its name.
+    pub fn new_mod(&self, name: &str) -> Result<FolderName> {
         let name = FolderName::new(name)?;
         if self.has_mod(&name) {
             return Err(Error::exists("mod", name));
@@ -204,6 +204,12 @@ impl GameSetup {
         let dir = self.mods_dir().join(&name);
         std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
         info.write(&dir.join(mod_info::FILE))?;
+        Ok(name)
+    }
+
+    /// Makes a new mod of files of `Game Output` (none: everything). Answers with its name.
+    pub fn output_as_mod(&self, paths: &[String], name: &str) -> Result<FolderName> {
+        let name = self.new_mod(name)?;
         self.output_into_mod(paths, &name)?;
         Ok(name)
     }
@@ -334,6 +340,10 @@ mod tests {
         setup.output_as_mod(&[], "Cache").unwrap();
         assert_eq!(paths(&setup.mod_files("Cache").unwrap()), ["cache", "cache\\c.bin"]);
         assert_eq!(setup.output_files().unwrap(), []);
+
+        let empty = setup.new_mod(" Tool Output ").unwrap();
+        assert_eq!((empty.as_str(), setup.mod_files("Tool Output").unwrap()), ("Tool Output", vec![]));
+        assert!(setup.new_mod("tool output").is_err() && setup.new_mod("a:b").is_err());
 
         crate::testing::touch(&setup.output_dir(), &["d\\e.txt", "f.txt"]);
         setup.delete_output(&["d\\e.txt".into()]).unwrap();

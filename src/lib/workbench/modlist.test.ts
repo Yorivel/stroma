@@ -93,6 +93,8 @@ describe('ModListActions', () => {
     expect(labels(actions.menu(null, []))).toEqual([
       'install-mod',
       'clean-up-unused',
+      '-',
+      'New Mod...',
       'New Separator...',
       '-',
       'filter-mods',
@@ -118,6 +120,7 @@ describe('ModListActions', () => {
       'Fix Files...',
       'Mark as Tool...',
       '-',
+      'New Mod...',
       'New Separator...',
       'filter-mods',
       'Move To',
@@ -129,6 +132,27 @@ describe('ModListActions', () => {
       '-',
       'Rename...',
       'Delete',
+    ]);
+  });
+
+  it('puts a new mod above the row it was asked on, and first under a separator', async () => {
+    const { h, list } = host();
+    let request: QuickRequest | undefined;
+    const made: unknown[] = [];
+    h.ask = (r) => (request = r);
+    h.edit = async (command, args) => (made.push([command, args]), null);
+    const actions = new ModListActions(h);
+    const at = list.findIndex((e) => e.isSeparator);
+    const ref = (e: Entry | undefined) => (e ? { name: e.name, separator: e.isSeparator } : null);
+    for (const row of [null, list.find((e) => !e.isSeparator)!, list[at]]) {
+      actions.newMod(row);
+      expect(request!.validate!(list.find((e) => !e.isSeparator)!.name)).toMatch(/already exists/);
+      await request!.onsubmit!(' Mine ');
+    }
+    expect(made).toEqual([
+      ['new_mod', { name: 'Mine', above: null }],
+      ['new_mod', { name: 'Mine', above: ref(list.find((e) => !e.isSeparator)) }],
+      ['new_mod', { name: 'Mine', above: ref(list[at + 1]) }],
     ]);
   });
 

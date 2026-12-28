@@ -27,6 +27,10 @@ Drag a mod to where you want it. A line shows where it lands. Pick several first
 **Can't drag?** Sort the list by **Priority** first. In any other order, "between these two mods" has no meaning.
 {% endhint %}
 
+## A Mod of Your Own
+
+Right-click the list and choose **New Mod...**. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
+
 ## Separators
 
 A separator is a heading you can fold. Right-click the list, choose **New Separator...**, and drag mods under it.

@@ -4,7 +4,7 @@
  * and Clean Up Unused Mods. Moved out of Workbench.svelte in #66.
  */
 import { copyText } from '#lib/dom.ts';
-import { nameLines, plural, shortDate } from '#lib/format.ts';
+import { nameLines, nameProblem, plural, shortDate } from '#lib/format.ts';
 import { entryOf } from '#lib/commands.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
@@ -127,11 +127,14 @@ export class ModListActions {
   menu(at: Entry | null, selected: Entry[]): MenuEntry[] {
     const host = this.#host;
     const addSeparator = { label: 'New Separator...', run: () => this.#newSeparator(at) };
+    const newMod = { label: 'New Mod...', disabled: host.running, run: () => this.newMod(at) };
     const filterMods = host.command('filter-mods');
     if (!at)
       return [
         host.command('install-mod'),
         host.command('clean-up-unused'),
+        'separator',
+        newMod,
         addSeparator,
         'separator',
         filterMods,
@@ -175,6 +178,7 @@ export class ModListActions {
             ...this.#toolEntries(at),
           ]),
       'separator',
+      newMod,
       addSeparator,
       filterMods,
       ...(at.isSeparator
@@ -570,6 +574,29 @@ export class ModListActions {
       ...fixes,
       { label: 'Ignore Requirements', run: () => {}, submenu: ignore },
     ];
+  }
+
+  /** New Mod...: an empty one, for files of the user's own or what a tool writes, above the row it was asked on, or first under
+   *  a separator (the end of the list from anywhere else). */
+  newMod(at: Entry | null) {
+    const host = this.#host;
+    const entries = host.current?.entries ?? [];
+    const below = at?.isSeparator && entries[entries.findIndex((e) => e.isSeparator && e.name === at.name) + 1];
+    const above = at?.isSeparator ? below || null : at;
+    const target = targetOf(host.current);
+    if (!target) return;
+    const names = entries.filter((e) => !e.isSeparator).map((e) => e.name);
+    host.ask({
+      title: 'New Mod',
+      placeholder: 'Name of the mod',
+      prompt: 'It starts empty and is on. Its window takes files, and a tool can write into it (Choose Output Mod...).',
+      validate: (value) => nameProblem('mod', value, names)?.join('') ?? null,
+      onsubmit: async (value) => {
+        const name = value.trim();
+        const made = await host.edit('new_mod', { name, above: above && entryRef(above) }, target);
+        if (made) void host.modList?.showNew([name]);
+      },
+    });
   }
 
   /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in

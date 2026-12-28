@@ -1609,6 +1609,7 @@
       return current;
     },
     ask: (request) => (quick = request),
+    edit,
     get runs() {
       return runs;
     },
@@ -5081,6 +5082,13 @@
       run: () => installing.install(),
     },
     {
+      id: 'new-mod',
+      label: 'Mods: New Mod...',
+      menuLabel: 'New Mod...',
+      enabled: () => !!here && !isRunning,
+      run: () => modActions.newMod(null),
+    },
+    {
       id: 'update-all-mods',
       label: 'Mods: Update All Mods...', // (extensions.contribution.ts:777, Update All Extensions)
       menuLabel: 'Update All Mods...',
@@ -5868,6 +5876,7 @@
       'set-main-profile',
       '-',
       'install-mod',
+      'new-mod',
       'check-mod-updates',
       'update-all-mods',
       'track-installed',

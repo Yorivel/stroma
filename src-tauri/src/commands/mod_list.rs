@@ -926,6 +926,26 @@ pub fn set_mod_notes(
     change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_notes(&name, &notes))
 }
 
+/// Makes an empty mod called `name`, on in the profile, above an entry of its list (none: at the end).
+#[tauri::command(async)]
+pub fn new_mod(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    above: Option<EntryRef>,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| {
+        let made = g.setup.new_mod(&name)?;
+        let (mut order, _) = g.load_order()?;
+        order.set_enabled(made.as_str(), true)?;
+        if above.is_some() {
+            order.move_entries(&[EntryRef { name: made.to_string(), separator: false }], above.as_ref())?;
+        }
+        g.save_load_order(&order)
+    })
+}
+
 /// Moves files of `Game Output` (none: all) into a mod: an installed one, or a new one called `name` (`new`).
 #[tauri::command(async)]
 pub fn output_to_mod(

@@ -241,6 +241,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_mod_notes,
         commands::mod_text,
         commands::save_mod_text,
+        commands::new_mod,
         commands::output_to_mod,
         commands::output_replaces,
         commands::delete_for_good,

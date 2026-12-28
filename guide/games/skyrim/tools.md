@@ -21,9 +21,9 @@ Always start them from Stroma, or they don't see your mods.
 
 BodySlide, Nemesis, Pandora and DynDOLOD make files that the game needs. Give them a mod of their own:
 
-1. Make an empty mod, like **DynDOLOD Output**
-2. Right-click the tool, choose **Choose Output Mod...** and pick it
-3. Run the tool, and turn that mod on
+1. Right-click the tool and choose **Choose Output Mod...**
+2. Pick **New Mod**. Stroma names it after the tool, like **BodySlide Output**
+3. Run the tool. BodySlide asks for your game the first time: press **Choose Game** beside Skyrim Special Edition
 
 Now you can switch the tool's work on and off like any other mod. Run it again when you changed the mods it works with.
 

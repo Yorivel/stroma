@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **New Mod...** makes an empty mod: in the **Mods** menu and in the mod list's right-click menu, where it lands above the mod you clicked (#116). Fill it in its window, or let a tool write into it
+- **Choose Output Mod...** of a tool offers to make one for it, like **BodySlide Output** (#116)
+
+### Fixed
+
+- Skyrim: LOOT set up by Stroma stopped with "the game was not recognised" the first time it ever ran on a PC (#116). If you see that, close LOOT and start it again, or take `--game-path` out of its arguments
+
 ## [0.64.0] - 2026-12-28
 
 ### Added

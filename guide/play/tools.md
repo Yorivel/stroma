@@ -26,7 +26,7 @@ Right-click a tool:
 - **Choose Output Mod...** says where its files go
 
 {% hint style="info" %}
-**Where do its files go?** Into **Game Output**, unless you choose a mod. For a tool that builds files the game needs, make an empty mod for them: then you can switch its work on and off.
+**Where do its files go?** Into **Game Output**, unless you choose a mod. For a tool that builds files the game needs, pick **New Mod** there: then you can switch its work on and off.
 {% endhint %}
 
 <details>

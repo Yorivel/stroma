@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 
 import { MOD_PROGRAM, Tools, type ToolsHost } from './tools.svelte';
-import type { GameView, RunningGame, Tool } from '#lib/types.ts';
+import type { Entry, GameView, QuickRequest, RunningGame, Tool } from '#lib/types.ts';
 
 const tool = (name: string, seesMods = true): Tool => ({
   name,
@@ -31,6 +31,7 @@ function host(runs: RunningGame[] = [], saved: Tool[][] = []): ToolsHost {
     notify: () => {},
     current: { game, entries: [] } as unknown as GameView,
     ask: () => {},
+    edit: async () => null,
     runs,
     launchGame: () => {},
     showOutput: () => {},
@@ -60,6 +61,29 @@ describe('Tools', () => {
     expect(tools.problem(MOD_PROGRAM)).not.toBeNull();
     expect(new Tools(host([running('xEdit')])).problem(MOD_PROGRAM)).toMatch(/^xEdit is running with Alba's mods/);
     expect(new Tools(host()).problem(0)).toBeNull();
+  });
+
+  it('makes the mod a tool writes into where it has none, and never one that could not be made', async () => {
+    const saved: Tool[][] = [];
+    const h = host([], saved);
+    let request: QuickRequest | undefined;
+    const made: unknown[] = [];
+    h.ask = (r) => (request = r);
+    h.edit = async (command, args) => (made.push([command, args]), h.current);
+    const tools = new Tools(h);
+    tools.list = { gameExe: null, tools: [tool('BodySlide')], missing: [] };
+    tools.chooseOutput(0);
+    expect(request!.items!.map((i) => i.label)).toEqual(['Game Output', 'New Mod: BodySlide Output']);
+    await request!.onpick!(request!.items![1]);
+    expect(made).toEqual([['new_mod', { name: 'BodySlide Output', above: null }]]);
+    expect(saved.at(-1)![0].output).toBe('BodySlide Output');
+
+    h.edit = async () => null;
+    await request!.onpick!(request!.items![1]);
+    expect(saved.length).toBe(1);
+    h.current!.entries.push({ name: 'bodyslide output', isSeparator: false } as Entry);
+    tools.chooseOutput(0);
+    expect(request!.items!.map((i) => i.label)).toEqual(['Game Output', 'bodyslide output']);
   });
 
   it('starts a tool once for a double click', async () => {
