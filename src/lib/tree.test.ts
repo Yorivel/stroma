@@ -513,6 +513,18 @@ describe('a conflict over a name', () => {
   });
 });
 
+describe('a file that is merged', () => {
+  it('says how much of the losing mod is used all the same', () => {
+    const values = [{ at: 'line 4', gets: 'a', instead: 'b' }];
+    const contest = (other: string, used?: number) => ({ path: 'a.ws', mods: [other], merged: true, values, used });
+    const title = (wins: ReturnType<typeof contest>[], loses: ReturnType<typeof contest>[]) =>
+      conflictRows([{ name: 'Its', wins, loses, overridden: false }], {})[2].title;
+    expect(title([], [contest('Other', 3)])).toContain('\n3 other changes of this mod to it are used');
+    expect(title([contest('Other', 1)], [])).toContain("\n1 other change of 'Other' to it is used");
+    expect(title([], [contest('Other', 0)])).not.toContain('used');
+  });
+});
+
 describe('what decides a lost packed file', () => {
   const lost = (by: 'list' | 'there') => {
     const contest = { path: 'a.pak', inside: { name: 'x\\hat', files: 1 }, mods: ['Hats'], decided: { by } };

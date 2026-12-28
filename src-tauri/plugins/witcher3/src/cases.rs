@@ -84,6 +84,40 @@ fn goes_together(one: &[(&str, &str)], other: &[(&str, &str)], both: &[(&str, &s
     }
 }
 
+/// What is told of three mods: who wins, and who loses there.
+fn of_three(mods: [&[(&str, &str)]; 3]) -> Merged {
+    let texts = mods.map(a_mod);
+    merge(GAME, &texts.each_ref().map(String::as_str))
+}
+
+#[test]
+fn all_who_lose_are_told() {
+    let whose = |made: &Merged| made.clashes[0].mods.iter().map(|(at, _)| *at).collect::<Vec<_>>();
+    // (one line, one place where they add, one name)
+    assert_eq!(whose(&of_three([&[("1.5", "2")], &[("1.5", "3")], &[("1.5", "3")]])), [0, 1, 2]);
+    assert_eq!(whose(&of_three([&[("1.5", "2")], &[("1.5", "3")], &[("1.5", "2")]])), [0, 1]);
+    let bonus = |value: &str| {
+        let function =
+            format!("}}\n\n\tfunction Bonus() : float\n\t{{\n\t\treturn {value};\n\t}}\n\n\tfunction Rest()");
+        a_mod(&[("}\n\n\tfunction Rest()", &function)])
+    };
+    let texts = [bonus("1"), bonus("2"), bonus("2")];
+    assert_eq!(whose(&merge(GAME, &texts.each_ref().map(String::as_str))), [0, 1, 2]);
+}
+
+#[test]
+fn what_else_of_a_loser_is_used_is_counted() {
+    let other: &[(&str, &str)] =
+        &[("1.5", "3"), ("\t\tSit();\n", "\t\tSit();\n\t\tSleep();\n"), ("health + amount", "amount")];
+    let made = of_three([&[("1.5", "2")], other, &[("> 5", "> 6")]]);
+    assert_eq!((made.clashes.len(), &made.used[..]), (1, &[1, 2, 1][..]));
+    // (a whole function that loses)
+    let bonus = |value: &str| format!("\t\tSit();\n\t}}\n\n\tfunction Bonus()\n\t{{\n\t\t{value}();\n\t}}");
+    let (one, two) = (bonus("One"), bonus("Two"));
+    let made = of_three([&[("\t\tSit();\n\t}", &one)], &[("\t\tSit();\n\t}", &two), ("> 5", "> 6")], &[]]);
+    assert_eq!((made.clashes.len(), made.used[1]), (1, 1), "{:?}", made.clashes);
+}
+
 #[test]
 fn a_number_is_one_value() {
     clashes(&[("1.5", "2.5")], &[("1.5", "1.75")]);

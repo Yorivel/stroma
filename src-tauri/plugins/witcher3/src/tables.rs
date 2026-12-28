@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use stroma_game_api::packed::hash;
-use stroma_game_api::{io, Clash, ClashSide, Content, Made, Making, ModFile, Result, Settled};
+use stroma_game_api::{io, Clash, ClashSide, Content, Made, Making, ModFile, Result};
 
 use crate::bundles::{self, Stored};
 use stroma_game_api::text::text_of;
@@ -40,6 +40,14 @@ struct Ready<'a> {
     bytes: Vec<u8>,
     /// The game's bundle that has its own.
     from: String,
+}
+
+impl Ready<'_> {
+    /// Where the copies contradict each other.
+    fn clashes(&self) -> Vec<Clash> {
+        let side = |at: usize| ClashSide { order: self.copies[at].order, path: self.copies[at].path.to_owned() };
+        self.merged.for_user(&self.name, side)
+    }
 }
 
 /// The tables that mods have in different versions, each with the copies, the first one's winning. Of one that a merging
@@ -217,6 +225,7 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], making: &mut Mak
             from: from.clone(),
         });
     }
+    making.clashes.extend(ready.iter().flat_map(Ready::clashes));
     true
 }
 
@@ -227,25 +236,7 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], making: &mut Mak
 pub fn clashes(game: &Path, files: &[ModFile]) -> Result<Vec<Clash>> {
     let mut all = Vec::new();
     for table in ready(game, files, &order::folders(files))? {
-        let side = |at: usize| ClashSide { order: table.copies[at].order, path: table.copies[at].path.to_owned() };
-        for clash in &table.merged.clashes {
-            let (first, others) = (&clash.mods[0], &clash.mods[1..]);
-            for other in others {
-                let (won, lost) = (side(first.0), side(other.0));
-                if won.order == lost.order {
-                    continue; // (one mod's own folders)
-                }
-                all.push(Clash {
-                    file: table.name.clone(),
-                    at: Some(format!("line {}", clash.line)),
-                    gets: first.1.clone(),
-                    instead: other.1.clone(),
-                    settled: if won.order > lost.order { Settled::Later } else { Settled::First },
-                    lost,
-                    won,
-                });
-            }
-        }
+        all.extend(table.clashes());
     }
     Ok(all)
 }

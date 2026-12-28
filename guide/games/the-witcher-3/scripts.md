@@ -12,7 +12,7 @@ You don't have to do anything for it, and your mods' files stay as they are.
 
 ## Two Mods Change the Same Lines
 
-Then only one of them can have its way there: the mod **lower** in your list. Everything else of both still counts. The **Conflicts** view shows each such place under the script's name, also where two mods add a function of the same name. To get the other one, move that mod below, or use **Always Win Over...**
+Then only one of them can have its way there: the mod **lower** in your list. Everything else of both still counts. The **Conflicts** view shows each such place under the script's name, also where two mods add a function of the same name. Stroma tells you once when a new one turns up at the start. To get the other one, move that mod below, or use **Always Win Over...**
 
 {% content-ref url="../../mods/conflicts.md" %}
 [Conflicts](../../mods/conflicts.md)

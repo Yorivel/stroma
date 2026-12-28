@@ -3,7 +3,7 @@
  * virtual, as VS Code's listView), and where a dragged mod lands. Pure functions, tested without a window
  * (tree.test.ts).
  */
-import { bytes, nameLines } from './format';
+import { bytes, nameLines, plural } from './format';
 import { ruleInWords } from './rules';
 import type {
   Contest,
@@ -229,7 +229,7 @@ export function contestRow(
       ? `${f.path}\nThe archive doesn't say what its files are called`
       : f.inside
         ? `${path}\ninside ${f.path}${whyItLoses(f)}`
-        : path + (f.gameFile ? `\nfrom ${f.path}` : '') + whereElse(f) + whatIsLeft(f) + whyItLoses(f),
+        : path + (f.gameFile ? `\nfrom ${f.path}` : '') + whereElse(f) + whatIsLeft(f, loses) + whyItLoses(f),
     foldable: !!f.values,
   };
 }
@@ -238,9 +238,12 @@ export function contestRow(
 const byOrder = ({ inside, decided }: Contest): boolean =>
   inside ? decided?.by === 'list' : !['rule', 'merging', 'there'].includes(decided?.by ?? '');
 
-const whatIsLeft = ({ values, merged }: Contest): string =>
+const whatIsLeft = ({ values, merged, used, mods }: Contest, loses: boolean): string =>
   values
-    ? `\nIt is merged from both mods. ${values.length === 1 ? 'One place' : `${values.length} places`} in it can't have what both say`
+    ? `\nIt is merged from both mods. ${values.length === 1 ? 'One place' : `${values.length} places`} in it can't have what both say` +
+      (used
+        ? `\n${plural(used, 'other change')} ${loses ? 'of this mod' : `of '${mods[0]}'`} to it ${used === 1 ? 'is' : 'are'} used`
+        : '')
     : merged
       ? "\nOne of the mods' copies can't be read, so they can't be merged"
       : '';

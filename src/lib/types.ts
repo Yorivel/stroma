@@ -882,6 +882,8 @@ export interface Contest {
   merged?: boolean;
   /** The places in a merged file that only one of the mods can have (#103). Missing: it is about the whole file. */
   values?: { at: string; gets: string; instead: string }[];
+  /** How many other changes to that file of the mod that loses there the game gets, where that is known. */
+  used?: number;
   /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
    *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there (`first`), or this one wherever the two are.
    *  By the list: packed files whose order is the mod list's. There: this one lies in the game's own folder, and every mod of Stroma's wins

@@ -11,6 +11,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Skyrim: Stroma marks what BodySlide, Nemesis, Pandora, TexGen or DynDOLOD made once the mods it was made with are others (#116). The mark names them, and the mod's right-click menu runs the tool again. It counts from the tool's next run on, for what it writes into a mod
 - **Download History** in the Nexus Mods tab is kept by Stroma now (#108). Every mod you download with it goes in at once. For what you downloaded before, press **Get My Download History**: Stroma goes through the game's mods on Nexus Mods once, you can stop and go on later, and it never does that again by itself. What was already read is taken over. If you also download on the website, **Read Again** is in the **...** menu
 
+- The Witcher 3: when two mods newly change the same lines of a script, one message at the start says which mods, in how many places and who wins, with **Show Conflicts** (#123). Each is told once. **Conflicts** also says how many other changes of the losing mod are used
+
 ### Changed
 
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu

@@ -364,7 +364,7 @@ fn clash(
     (lost, won): (ClashSide, ClashSide),
     settled: Settled,
 ) -> Clash {
-    Clash { file: file.to_owned(), at, gets, instead, lost, won, settled }
+    Clash { file: file.to_owned(), at, gets, instead, lost, won, settled, used: None }
 }
 
 /// The packed file `key` as a document: XML, the action packages, a style sheet's rules or a page's elements. None for others.

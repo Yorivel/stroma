@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Settled, Unfit};
+use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Unfit};
 
 use crate::functions;
 use stroma_game_api::text::text_of;
@@ -35,6 +35,18 @@ struct Script<'a> {
     /// Its path among the game's scripts, as the first mod writes it.
     name: &'a str,
     copies: Vec<Copy<'a>>,
+}
+
+impl Script<'_> {
+    /// Whose copy it is, for a clash.
+    fn side(&self, at: usize) -> ClashSide {
+        ClashSide { order: self.copies[at].order, path: self.copies[at].path.to_owned() }
+    }
+
+    /// Where the `merged` copies contradict each other.
+    fn clashes(&self, merged: &Merged) -> Vec<Clash> {
+        merged.for_user(&format!(r"scripts\{}", self.name), |at| self.side(at))
+    }
 }
 
 /// The scripts that `folders` have; of one that a merging program put together, only its copy.
@@ -174,10 +186,9 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
                 }
             }
         }
-        for remark in &merged.remarks {
-            let to = if matches!(remark, Remark::Call { .. }) { &mut making.notes } else { &mut making.told };
-            to.push(told(remark, script.name, |at| mod_of(script.copies[at].from)));
-        }
+        let its_mod = |at: usize| mod_of(script.copies[at].from);
+        making.told.extend(merged.remarks.iter().map(|remark| told(remark, script.name, its_mod)));
+        making.clashes.extend(script.clashes(&merged));
         making.made.push(Made {
             path: format!(r"Mods\{MERGED}\content\scripts\{}", script.name),
             content: Content::Bytes(merged.text.into_bytes()),
@@ -321,43 +332,16 @@ pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = Clashes::default();
     let known = Known::of(game, files, kept);
     for script in scripts(files, &order::folders(files)).into_iter().filter(|script| script.copies.len() > 1) {
-        let side = |at: usize| ClashSide { order: script.copies[at].order, path: script.copies[at].path.to_owned() };
-        let mut tell = |at: Option<String>, won: (usize, &str), lost: (usize, &str)| {
-            let (won_by, lost_by) = (side(won.0), side(lost.0));
-            if won_by.order == lost_by.order {
-                return; // (one mod's own folders)
-            }
-            let settled = if won_by.order > lost_by.order { Settled::Later } else { Settled::First };
-            all.found.push(Clash {
-                file: format!(r"scripts\{}", script.name),
-                at,
-                gets: won.1.to_owned(),
-                instead: lost.1.to_owned(),
-                lost: lost_by,
-                won: won_by,
-                settled,
-            });
-        };
         match ready(game, &script, &known) {
-            Ok(Some(Ready { merged, .. })) => {
-                for clash in merged.clashes {
-                    let line = clash.line;
-                    let at = clash.function.map_or(format!("line {line}"), |name| format!("{name}, line {line}"));
-                    let at = (line > 0).then_some(at);
-                    let (first, others) = (&clash.mods[0], &clash.mods[1..]);
-                    for other in others {
-                        tell(at.clone(), (first.0, &first.1), (other.0, &other.1));
-                    }
-                }
-            }
+            Ok(Some(Ready { merged, .. })) => all.found.extend(script.clashes(&merged)),
             Ok(None) => {
                 let same = |at: usize| {
                     let bytes = |copy: &Copy| std::fs::read(&copy.source).ok();
                     bytes(&script.copies[0]) == bytes(&script.copies[at])
                 };
-                for at in (1..script.copies.len()).filter(|&at| !same(at)) {
-                    tell(None, (0, ""), (at, ""));
-                }
+                let mods = (0..script.copies.len()).filter(|&at| at == 0 || !same(at));
+                let whole = Merged::whole(mods.map(|at| (at, String::new())).collect());
+                all.found.extend(script.clashes(&whole));
             }
             Err(e) => all.unread.push(e.to_string()),
         }

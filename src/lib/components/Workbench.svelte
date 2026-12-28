@@ -2815,7 +2815,7 @@
       );
     }
     if (tool && made) tools.toldMade(game, tool, made, madeWithout);
-    if (!files.length) return;
+    if (search || !files.length) return; // (a search's card asks how it went, again and again)
     const place = outputMod ? `the mod '${outputMod}'` : 'Game Output';
     const mod = outputMod && current?.entries.find((e) => !e.isSeparator && e.name === outputMod);
     const show = { label: 'Show Files', run: () => openModWindow(mod || null) };
@@ -2853,7 +2853,13 @@
     if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null, said };
     const answer = await call<
-      | { kind: 'started'; notes: string[]; told: string[]; folder: { new: string[]; unchecked: boolean } }
+      | {
+          kind: 'started';
+          notes: string[];
+          told: string[];
+          clashes: { message: string; at: string } | null;
+          folder: { new: string[]; unchecked: boolean };
+        }
       | { kind: 'cancelled' }
       | { kind: 'updated'; update: VersionUpdate; unfit: Misfits | null }
       | { kind: 'unfit'; unfit: Misfits }
@@ -2882,7 +2888,8 @@
         `Steam has no list of ${game.name}'s files on this PC, so Stroma couldn't check its folder.`,
         "The game starts all the same. Steam's Verify integrity of game files brings the list back.",
       );
-    if (answer.notes.length)
+    // (a search leaves mods out, so what others miss then says nothing about the list)
+    if (answer.notes.length && !said.search)
       notify(
         'warning',
         answer.notes.length === 1
@@ -2900,6 +2907,13 @@
         '',
         { label: 'Show Output', run: () => void openView('output') },
       );
+    const { clashes } = answer;
+    if (clashes)
+      notify('info', clashes.message, '', {
+        label: 'Show Conflicts',
+        run: () =>
+          void withGame({ game, name: game.profile, main: false, only: false }, () => void showConflicts(clashes.at)),
+      });
   }
 
   /** The search for the faulty mod (its card: FaultSearch.svelte), which starts the game again and again. */

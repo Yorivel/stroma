@@ -28,12 +28,10 @@ pub(crate) fn two_of_a_name(made: &str, game: &str, mods: &[&str]) -> Vec<Clash>
             let now = of(&made).iter().find(|one| one.key() == key).map(|one| lines_of(&made, one));
             // (the one that is used first)
             versions.sort_by_key(|(_, lines)| Some(lines) != now.as_ref());
-            let mut differ: Vec<(usize, Vec<String>)> = Vec::new();
-            for (at, lines) in versions {
-                if !differ.iter().any(|(_, other)| *other == lines) {
-                    differ.push((at, lines));
-                }
-            }
+            let first = versions[0].1.clone();
+            let is_first = versions[0].0;
+            let differ: Versions =
+                versions.into_iter().filter(|(at, lines)| *at == is_first || *lines != first).collect();
             if differ.len() < 2 {
                 continue;
             }
@@ -45,7 +43,8 @@ pub(crate) fn two_of_a_name(made: &str, game: &str, mods: &[&str]) -> Vec<Clash>
             // (it has no line in the game's script: that of its class, or the last one)
             let line = own.block(key.0).map_or(own.lines.len(), |block| block.lines.start + 1);
             let mods = differ.iter().map(|(at, lines)| (*at, told(lines))).collect();
-            all.push(Clash { line: line.max(1), function: Some(key.1.to_owned()), mods });
+            let line = line.max(1);
+            all.push(Clash { line, function: Some(key.1.to_owned()), mods, own: line - 1..line - 1 });
         }
     }
     all

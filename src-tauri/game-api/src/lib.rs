@@ -760,6 +760,8 @@ pub struct Clash {
     pub won: ClashSide,
     /// Why that one.
     pub settled: Settled,
+    /// How many other changes of the losing mod to this file the game gets, where the plugin knows.
+    pub used: Option<usize>,
 }
 
 /// What makes one mod win over another where their files are put together.
@@ -795,6 +797,9 @@ pub struct Making {
     pub notes: Vec<String>,
     /// What else the user should know about them, though all is used: each is told once.
     pub told: Vec<String>,
+    /// Where the mods contradict each other, as far as the plugin sees it while it puts them together ([`GamePlugin::clashes`]
+    /// has them all): those that are new are told at a launch.
+    pub clashes: Vec<Clash>,
     /// What the game has to be started with to load them, besides its usual arguments ([`Start::Exe`]).
     pub arguments: Vec<&'static str>,
     /// Files in the user's own folders that the game gets otherwise for this run (its list of mods): each by a path as

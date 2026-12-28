@@ -237,6 +237,7 @@ pub fn clashes(files: &[ModFile]) -> Clashes {
             lost: side(at),
             won: side(by),
             settled: Settled::Later,
+            used: None,
         }));
     }
     all

@@ -181,8 +181,16 @@ mod tests {
                     std::mem::swap(&mut lost, &mut won);
                 }
                 let (gets, instead, settled) = (String::new(), String::new(), stroma_game_api::Settled::Later);
-                let clash =
-                    stroma_game_api::Clash { file: "ui\\x.dds".into(), at: None, gets, instead, lost, won, settled };
+                let clash = stroma_game_api::Clash {
+                    file: "ui\\x.dds".into(),
+                    at: None,
+                    gets,
+                    instead,
+                    lost,
+                    won,
+                    settled,
+                    used: None,
+                };
                 stroma_game_api::Clashes { found: vec![clash], unread: Vec::new() }
             }
         }
@@ -226,6 +234,7 @@ mod tests {
                     lost,
                     won: won.clone(),
                     settled: stroma_game_api::Settled::Later,
+                    used: None,
                 };
                 stroma_game_api::Clashes { found: all.into_iter().map(clash).collect(), unread: Vec::new() }
             }

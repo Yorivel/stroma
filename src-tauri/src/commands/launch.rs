@@ -15,6 +15,8 @@ pub enum Launch {
         notes: Vec<String>,
         /// What else there is to know about them, each told once.
         told: Vec<String>,
+        /// Where they newly contradict each other.
+        clashes: Option<crate::clash_news::News>,
         /// What isn't as Steam installed it in the game's folder.
         folder: Folder,
     },
@@ -206,6 +208,9 @@ struct Ready {
     told: Vec<String>,
     /// What of that is told only once.
     once: Vec<String>,
+    /// Where they contradict each other, as far as it is new. (None in the search for the faulty mod: it plays with some of
+    /// them only, which isn't the list the user made.)
+    clashes: Vec<crate::clash_news::Between>,
     /// Their loader, which starts the game in its exe's place.
     loader: Option<ModsLoader>,
     /// What the game is started with for them.
@@ -244,14 +249,8 @@ pub async fn launch_game(
             .ok_or_else(|| Error::refused("Game", &name, "Stroma has no plugin for it yet, so it can't run it")),
     )?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?.of_search(said.search);
-    // (#59: a game added before its anti-cheat was known, or before Stroma warned, is warned about once)
-    if managed.anti_cheat_accepted().is_none() {
-        if let Some(risk) = crate::anticheat::risk(steam_app.app_id, &steam_app.folder) {
-            if !super::game_list::accepts_anti_cheat(&window, &name, &risk).await? {
-                return Ok(Launch::Cancelled);
-            }
-            answer(managed.accept_anti_cheat(&risk.what))?;
-        }
+    if !accepts_anti_cheat(&window, &mut managed, &steam_app).await? {
+        return Ok(Launch::Cancelled);
     }
     let profile = managed.profile().to_string();
     let prepared = tauri::async_runtime::spawn_blocking({
@@ -299,6 +298,7 @@ pub async fn launch_game(
                 ready => ready?,
             };
             let once = crate::session::new_to_tell(&setup, &ready.told);
+            let clashes = if said.search { Vec::new() } else { session::new_clashes(&setup, &ready.clashes) };
             let (notes, told) = add_settings(&setup, plugin, &profile_dir, &ready, &once);
             // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
             // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
@@ -308,7 +308,7 @@ pub async fn launch_game(
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             let loader = loader_of(&name, plugin, &ready.index);
-            Ok(Ok(Ready { notes, told, once, loader, arguments: ready.arguments, folder: checked }))
+            Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
         }
     })
     .await
@@ -318,7 +318,7 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let Ready { notes, told, once, loader, arguments: for_mods, folder: checked } =
+    let Ready { notes, told, once, clashes, loader, arguments: for_mods, folder: checked } =
         match answer(prepared.map_err(put_back))? {
             Ok(ready) => ready,
             Err(instead) => return Ok(instead),
@@ -331,11 +331,29 @@ pub async fn launch_game(
         }),
     };
     answer(started.map_err(put_back))?;
-    session::keep_told(&managed.setup, once);
+    session::keep_told(&managed.setup, once, &clashes);
     if said.search {
         answer(fault_search::played(&managed.setup.profile_dir(managed.profile())))?;
     }
-    Ok(Launch::Started { notes, told, folder: checked })
+    Ok(Launch::Started { notes, told, clashes: crate::clash_news::news(&clashes), folder: checked })
+}
+
+/// Whether the user plays the game with mods although it has an anti-cheat: a game added before that was known, or before
+/// Stroma warned, is warned about once (#59).
+async fn accepts_anti_cheat(
+    window: &tauri::WebviewWindow,
+    managed: &mut ManagedGame,
+    steam_app: &SteamApp,
+) -> Answer<bool> {
+    if managed.anti_cheat_accepted().is_some() {
+        return Ok(true);
+    }
+    let Some(risk) = crate::anticheat::risk(steam_app.app_id, &steam_app.folder) else { return Ok(true) };
+    if !super::game_list::accepts_anti_cheat(window, &managed.name.to_string(), &risk).await? {
+        return Ok(false);
+    }
+    answer(managed.accept_anti_cheat(&risk.what))?;
+    Ok(true)
 }
 
 /// Puts what the mods bring into the game's folder for a session: a game the virtual file system doesn't serve.

@@ -47,6 +47,9 @@ pub struct Contest {
     /// The places in a merged file that only one of the mods can have (#103). Empty: it is about the whole file.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<Clashing>,
+    /// How many other changes to that file of the mod that loses there the game gets, where that is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used: Option<usize>,
     /// Losing where neither the mod list's order nor the archives' says who wins: what does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
@@ -76,6 +79,7 @@ impl Contest {
             game_file: None,
             merged: false,
             values: Vec::new(),
+            used: None,
             decided: None,
             ignored: Vec::new(),
         }
@@ -405,6 +409,7 @@ fn clash_contest(clash: &Clash, own: &ClashSide, other: &ClashSide, owner: &impl
     }
     let (gets, instead) = (clash.gets.clone(), clash.instead.clone());
     contest.values.extend(clash.at.clone().map(|at| Clashing { at, gets, instead }));
+    contest.used = clash.used;
     contest
 }
 
@@ -711,6 +716,7 @@ mod tests {
             lost: lost.clone(),
             won: won.clone(),
             settled: Settled::Later,
+            used: None,
         };
         let of = |by_path, lost, won| rule_over(&clash(lost, won), by_path, &[&a, &b, &c], &[0, 1, 2], by_rule);
         let decided = |lost, won| of(true, lost, won);

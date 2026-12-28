@@ -23,6 +23,7 @@ use stroma_game_api::{mod_of, step, Content, GamePlugin, Made, Making, ModCopy, 
 use stroma_vfs::launch::Mapping;
 use stroma_vfs::{made, Index, Layer, Side};
 
+use crate::clash_news::Between;
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, Document, FolderName};
 use crate::library::check::Judge;
@@ -160,6 +161,8 @@ pub struct Prepared {
     pub notes: Vec<String>,
     /// What else there is to know about them ([`new_to_tell`]).
     pub told: Vec<String>,
+    /// Where they contradict each other, as far as making them ready showed it.
+    pub clashes: Vec<Between>,
     /// What the game has to be started with for them, besides its usual arguments.
     pub arguments: Vec<&'static str>,
     /// What the mods want in the game's settings: a launch puts it in ([`crate::mod_settings`]).
@@ -171,12 +174,16 @@ pub struct Prepared {
 #[serde(default, rename_all = "kebab-case")]
 struct Told {
     told: std::collections::BTreeSet<String>,
+    clashes: std::collections::BTreeSet<String>,
 }
 
 impl files::Document for Told {
     const HEADER: &'static str =
         "What Stroma told you about the mods when it started the game: it tells each once. Safe to delete (it tells it again).";
-    const NOTES: &'static [(&'static str, &'static str)] = &[("told", "The messages.")];
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("told", "The messages."),
+        ("clashes", "The places where two mods contradict each other: the mod that wins, the other one, the file, and what each has."),
+    ];
 }
 
 /// `Generated\Told.toml`'s name.
@@ -188,14 +195,21 @@ pub fn new_to_tell(setup: &GameSetup, told: &[String]) -> Vec<String> {
     told.iter().filter(|one| !before.told.contains(*one)).cloned().collect()
 }
 
-/// Keeps that the user was told `new` ([`new_to_tell`]): only once they get to see it.
-pub fn keep_told(setup: &GameSetup, new: Vec<String>) {
-    if new.is_empty() {
+/// Those of `clashes` ([`Prepared::clashes`]) the user wasn't told before.
+pub fn new_clashes(setup: &GameSetup, clashes: &[Between]) -> Vec<Between> {
+    let before = Told::read_or_default(&setup.generated_dir().join(TOLD));
+    clashes.iter().filter(|one| !before.clashes.contains(&one.what)).cloned().collect()
+}
+
+/// Keeps that the user was told `new` ([`new_to_tell`]) and `clashes`: only once they get to see it.
+pub fn keep_told(setup: &GameSetup, new: Vec<String>, clashes: &[Between]) {
+    if new.is_empty() && clashes.is_empty() {
         return;
     }
     let path = setup.generated_dir().join(TOLD);
     let mut told = Told::read_or_default(&path);
     told.told.extend(new);
+    told.clashes.extend(clashes.iter().map(|one| one.what.clone()));
     if let Err(e) = told.write(&path) {
         log::warn!("what was told isn't kept, so it will be told again: {e}");
     }
@@ -257,13 +271,14 @@ pub fn prepare(
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, unused, notes, mut told, arguments, outside, settings } = match plugin {
+    let Making { made, unready, unused, notes, mut told, clashes, arguments, outside, settings } = match plugin {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
         }
         None => Making::default(),
     };
+    let clashes = crate::clash_news::between(&clashes, &order, &layers);
     progress(MADE_ALL, "")?; // (the last time it can be stopped: nothing is written yet)
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
@@ -326,7 +341,7 @@ pub fn prepare(
             unready.len()
         ));
     }
-    Ok(Prepared { index, notes: left, told, arguments, settings })
+    Ok(Prepared { index, notes: left, told, clashes, arguments, settings })
 }
 
 /// `made`, the plugin's own of the file at `real`; the game's list of mods with what the user's own says of those in the game's

@@ -19,6 +19,7 @@
 
 mod anticheat;
 mod backup;
+mod clash_news;
 mod clock;
 mod commands;
 mod conflicts;
