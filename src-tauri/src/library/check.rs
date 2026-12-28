@@ -170,6 +170,9 @@ impl GameSetup {
     /// Tool mods whose files stay in their own folder are off too, without a word: the game is to get none of them.
     pub fn without_broken(&self, order: &LoadOrder, judge: Judge) -> (LoadOrder, Vec<String>) {
         let (was, mut order, mut left) = (order, order.clone(), Vec::new());
+        // (a tool's output mod may well be empty before its first run: the list marks it, nothing is amiss)
+        let tools = super::tools::tools(self).unwrap_or_default();
+        let waits = |name: &str| tools.iter().any(|t| files::same_name(&t.output, name));
         for entry in &mut order.entries {
             let Entry::Mod { name, enabled: enabled @ true, .. } = entry else { continue };
             let dir = self.mods_dir().join(&*name);
@@ -182,7 +185,9 @@ impl GameSetup {
                 *enabled = false;
             } else if let Some(trouble) = judge.trouble(&dir, &info) {
                 *enabled = false;
-                left.push(format!("{name} was left out. {}", trouble.why));
+                if trouble.kind != Kind::Empty || !waits(name) {
+                    left.push(format!("{name} was left out. {}", trouble.why));
+                }
             }
         }
         let without = relations::without_their_mod(&mut order, was, |name| {
@@ -199,6 +204,17 @@ mod tests {
     use crate::files::FolderName;
 
     const JUDGE: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
+
+    fn tool(name: &str) -> crate::library::tools::Tool {
+        crate::library::tools::Tool {
+            name: name.into(),
+            exe: "a.exe".into(),
+            arguments: String::new(),
+            start_in: String::new(),
+            sees_mods: true,
+            output: String::new(),
+        }
+    }
 
     /// What is wrong with a mod of these files.
     fn kind(files: &[(&str, &str)], judge: Judge) -> Option<Kind> {
@@ -257,6 +273,20 @@ mod tests {
         assert_eq!(on(&kept), ["Good"]);
         assert_eq!(left.len(), 1);
         assert!(left[0].starts_with("Bad was left out. It only has files"), "{left:?}");
+
+        // (empty, waiting for its tool's first run: no word; an empty one of nobody's is named)
+        for name in ["Made", "Nobody's"] {
+            setup.new_mod(name).unwrap();
+        }
+        let mut order = setup.load_order(&FolderName::new("Default").unwrap()).unwrap().0;
+        order.set_enabled("Made", true).unwrap();
+        order.set_enabled("Nobody's", true).unwrap();
+        let tool = crate::library::tools::Tool { output: "Made".into(), ..tool("Maker") };
+        crate::library::tools::save(&setup, &[tool]).unwrap();
+        assert_eq!(setup.without_broken(&order, JUDGE).1, ["Nobody's was left out. It has no files."]);
+        for name in ["Made", "Nobody's"] {
+            std::fs::remove_dir_all(setup.mods_dir().join(name)).unwrap();
+        }
 
         // (an add-on of a mod whose folder is gone)
         crate::testing::files(
