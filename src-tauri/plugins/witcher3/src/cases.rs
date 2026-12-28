@@ -228,6 +228,19 @@ fn a_variable_of_two_types_is_told() {
 }
 
 #[test]
+fn a_variable_that_starts_with_two_values_is_told() {
+    let adds = |value: &str| format!("\tvar extra : int;\n\tdefault extra = {value};\n");
+    let one = a_mod(&[("\tvar dmg : float;\n", &format!("{}\tvar dmg : float;\n", adds("1")))]);
+    let other = a_mod(&[("\tvar dmg : float;\n", &format!("\tvar dmg : float;\n{}", adds("2")))]);
+    for (first, second, line) in [(&one, &other, "default extra = 1;"), (&other, &one, "default extra = 2;")] {
+        let made = made(first, second, &[]);
+        assert_eq!((text(&made).matches("var extra").count(), text(&made).matches("default extra").count()), (1, 1));
+        assert!(text(&made).contains(line), "the first one's");
+        assert_eq!((made.clashes.len(), &made.clashes[0].mods[0]), (1, &(0, line.to_owned())));
+    }
+}
+
+#[test]
 fn a_call_that_no_longer_fits_is_told() {
     let one =
         a_mod(&[("Heal( amount : float )", "Heal( amount : float, loud : bool )"), ("Heal( 10 )", "Heal( 10, true )")]);

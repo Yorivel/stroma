@@ -8,13 +8,14 @@ use crate::functions::{called, code_lines, functions, head_of, Function, Key};
 use crate::merge::{plain, Clash, Remark};
 use crate::whole::{Named, Parts};
 
-/// The functions and variables that several `mods` add to the script `game` under one name, each with something else in it: `made`
+/// The functions, variables and first values that several `mods` add to the script `game` under one name, each with something else in it: `made`
 /// has the one whose mod is named first.
 pub(crate) fn two_of_a_name(made: &str, game: &str, mods: &[&str]) -> Vec<Clash> {
     let (own, made) = (Parts::of(game), Parts::of(made));
     let theirs: Vec<Parts> = mods.iter().map(|text| Parts::of(text)).collect();
     let mut all = Vec::new();
-    let kinds: [fn(&Parts) -> &[Named]; 2] = [|parts| &parts.functions, |parts| &parts.variables];
+    let kinds: [fn(&Parts) -> &[Named]; 3] =
+        [|parts| &parts.functions, |parts| &parts.variables, |parts| &parts.values];
     for of in kinds {
         // (each mod with its lines)
         type Versions = Vec<(usize, Vec<String>)>;

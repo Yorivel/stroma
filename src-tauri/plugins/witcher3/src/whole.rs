@@ -29,6 +29,8 @@ pub(crate) struct Parts {
     blocks: Vec<Block>,
     pub functions: Vec<Named>,
     pub variables: Vec<Named>,
+    /// The lines that give a variable the value it starts with.
+    pub values: Vec<Named>,
 }
 
 impl Parts {
@@ -43,7 +45,7 @@ impl Parts {
                 lines: function.lines,
             })
             .collect();
-        let mut variables = Vec::new();
+        let (mut variables, mut values) = (Vec::new(), Vec::new());
         let mut next = functions.iter().peekable();
         for (at, line) in code_lines(text).iter().enumerate() {
             while next.next_if(|function| function.lines.end <= at).is_some() {}
@@ -53,8 +55,11 @@ impl Parts {
             for name in variables_in(line) {
                 variables.push(Named { of: of(at).to_owned(), name, lines: at..at + 1 });
             }
+            if let Some(name) = given_a_value(line) {
+                values.push(Named { of: of(at).to_owned(), name: name.to_owned(), lines: at..at + 1 });
+            }
         }
-        Self { lines: text.lines().map(str::to_owned).collect(), blocks, functions, variables }
+        Self { lines: text.lines().map(str::to_owned).collect(), blocks, functions, variables, values }
     }
 
     pub fn block(&self, name: &str) -> Option<&Block> {
@@ -81,6 +86,12 @@ fn variables_in(code: &str) -> Vec<String> {
         return Vec::new();
     }
     words.collect::<Vec<_>>().join(" ").split(',').map(|name| name.trim().to_owned()).collect()
+}
+
+/// The variable that a line gives its first value (`default a = 5;`).
+fn given_a_value(line: &str) -> Option<&str> {
+    let mut words = line.split(|c: char| c.is_whitespace() || c == '=').filter(|word| !word.is_empty());
+    words.next().filter(|first| *first == "default").and_then(|_| words.next())
 }
 
 /// `made`, put together from the `mods`' copies of `game`, with all that they add, and all that the `installed` game's script
@@ -276,15 +287,33 @@ fn with_names(line: &str, stay: impl Fn(&str) -> bool) -> Option<String> {
     (!kept.is_empty()).then(|| format!("{}{} :{rest}", &head[..start], kept.join(", ")))
 }
 
-/// `made` with each variable of a class once: two may have added the same one in different places, and the first mod's stays.
-/// None: it is so, as far as the scripts it was made of (`from`) are.
+/// `made` with each variable of a class, and the value it starts with, once: two may have added the same one in different places,
+/// and the first mod's stays. None: it is so, as far as the scripts it was made of (`from`) are.
 fn variables_once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn() -> I) -> Option<String> {
     let mut there = Parts::of(made);
+    let twice = again(&there, |parts| &parts.variables, &from);
+    for (at, name) in twice.iter().rev() {
+        there.lines[*at] = with_names(&there.lines[*at], |other| other != name).unwrap_or_default();
+    }
+    let values = again(&there, |parts| &parts.values, &from);
+    for (at, _) in values.iter().rev() {
+        there.lines.remove(*at);
+    }
+    (!twice.is_empty() || !values.is_empty()).then(|| text(&there.lines))
+}
+
+/// The lines, with the name, that say once more what another line of `there` does, and none of the scripts in `from` twice: all
+/// but the first mod's.
+fn again<'a, I: Iterator<Item = &'a Parts>>(
+    there: &Parts,
+    of: fn(&Parts) -> &[Named],
+    from: &impl Fn() -> I,
+) -> Vec<(usize, String)> {
     let mut by: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
-    for one in &there.variables {
+    for one in of(there) {
         by.entry(one.key()).or_default().push(one.lines.start);
     }
-    let count = |parts: &Parts, key: (&str, &str)| parts.variables.iter().filter(|one| one.key() == key).count();
+    let count = |parts: &Parts, key: (&str, &str)| of(parts).iter().filter(|one| one.key() == key).count();
     by.retain(|key, all| all.len() > 1 && !from().any(|parts| count(parts, *key) > 1));
     let mut twice: Vec<(usize, String)> = Vec::new();
     for (key, all) in by {
@@ -296,10 +325,7 @@ fn variables_once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn()
         twice.extend(all.iter().filter(|at| Some(**at) != stays).map(|at| (*at, key.1.to_owned())));
     }
     twice.sort_unstable();
-    for (at, name) in twice.iter().rev() {
-        there.lines[*at] = with_names(&there.lines[*at], |other| other != name).unwrap_or_default();
-    }
-    (!twice.is_empty()).then(|| text(&there.lines))
+    twice
 }
 
 /// Puts the variables that `its` adds to the game's classes into `made`, at the top of each class, with their first values.
@@ -310,10 +336,7 @@ fn add_variables(made: &mut String, own: &Parts, its: &Parts) {
     let mut new: Vec<(usize, String)> = Vec::new();
     for one in lost {
         let (Some(block), Some(from)) = (there.block(&one.of), its.block(&one.of)) else { continue };
-        let first = |line: &&String| {
-            let mut words = line.split(|c: char| c.is_whitespace() || c == '=').filter(|word| !word.is_empty());
-            words.next() == Some("default") && words.next() == Some(one.name.as_str())
-        };
+        let first = |line: &&String| given_a_value(line) == Some(one.name.as_str());
         // (of a line with several, only those that aren't there)
         let is_lost = |name: &str| {
             let key = (one.of.as_str(), name);
