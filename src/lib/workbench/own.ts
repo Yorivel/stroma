@@ -9,7 +9,7 @@ import { bytes, fullTime, nameLines, shortTime } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
-import type { MenuEntry, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
+import type { MenuEntry, NeededPlugin, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
 export interface OwnHost {
@@ -190,10 +190,17 @@ export function ownText(profile: Profile): string {
 export interface SaveRow extends TreeRow {
   kind: OwnKind;
   item?: SaveItem;
+  /** What the save was written with and the game wouldn't load now. */
+  needs?: NeededPlugin[];
 }
 
-/** The Saves view's rows: each kind the game names, with its files (newest first, as the core lists them). */
-export function saveRows(view: SavesView, folded: Record<string, boolean>): SaveRow[] {
+/** The Saves view's rows: each kind the game names, with its files (newest first, as the core lists them), and what each
+ *  save needs (`needs`, by its path). */
+export function saveRows(
+  view: SavesView,
+  folded: Record<string, boolean>,
+  needs: Record<string, NeededPlugin[]> = {},
+): SaveRow[] {
   return view.kinds.flatMap(({ kind, own, items }) => {
     const key = `k:${kind}`;
     const group: SaveRow = {
@@ -217,10 +224,45 @@ export function saveRows(view: SavesView, folded: Record<string, boolean>): Save
         title: item.modified === null ? item.path : `${item.path}\nWritten ${fullTime(item.modified)}`,
         kind,
         item,
+        needs: needs[item.path],
+        mark: needs[item.path] && { letter: '!', kind: 'warning' as const, title: needsText(needs[item.path]) },
         foldable: false,
       })),
     ];
   });
+}
+
+/** What a save needs, in words: a line for each plugin, with where it is. */
+export function needsText(needs: NeededPlugin[]): string {
+  const where = ({ off, ofMod }: NeededPlugin) =>
+    off ? 'off' : ofMod === null ? 'in none of your mods' : `its mod '${ofMod}' is off`;
+  const lines = nameLines(
+    needs.map((need) => `${need.name} (${where(need)})`),
+    'plugin',
+  );
+  const many = needs.length === 1 ? "a plugin that isn't" : `${needs.length} plugins that aren't`;
+  return `Made with ${many} loaded now. What it has from there is lost when you play on:\n${lines}`;
+}
+
+/** Turns on what saves need, as far as it is there: the mods that have it, and the plugins that are off. */
+function needsEntries(host: OwnHost, rows: SaveRow[]): MenuEntry[] {
+  const { target } = host;
+  const needs = rows.flatMap((r) => r.needs ?? []);
+  const only = (names: (string | null)[]) => [...new Set(names.flatMap((name) => name ?? []))];
+  const mods = only(needs.map((n) => n.ofMod));
+  const plugins = only(needs.map((n) => (n.off ? n.name : null)));
+  const entry = (names: string[], what: string, command: string): MenuEntry[] => {
+    if (!names.length) return [];
+    return [
+      {
+        label: `Turn On ${names.length === 1 ? `the ${what} '${names[0]}'` : `the ${names.length} ${what}s It Needs`}`,
+        disabled: host.running,
+        run: () => void host.edit(command, { names, enabled: true }, target),
+      },
+    ];
+  };
+  const entries = [...entry(mods, 'Mod', 'set_mod_enabled'), ...entry(plugins, 'Plugin', 'set_plugins_enabled')];
+  return entries.length ? [...entries, 'separator'] : [];
 }
 
 /** A Saves view row's right-click menu: a group's own-folder entries, a file's Reveal, Copy To (a save) and Delete. */
@@ -236,6 +278,7 @@ export function saveMenu(
   const saves = files.flatMap((r) => (r.kind === 'saves' && r.item ? [r.item] : []));
   if (!item) return [...ownEntries(host, profile), 'separator', { label: 'Refresh', run: refresh }];
   return [
+    ...needsEntries(host, saves.length === files.length ? files : []),
     {
       label: 'Reveal in File Explorer',
       keybinding: 'Shift+Alt+R',

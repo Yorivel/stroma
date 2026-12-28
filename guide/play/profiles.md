@@ -60,6 +60,8 @@ Not sure? **Keep Them Aside** is always safe.
 
 The **Saves & Settings** view shows the open profile's files, with a menu to copy, find or delete each one.
 
+In Skyrim, a yellow **!** marks a save that was made with plugins that aren't loaded now. Rest the pointer on it to see which ones and where they are. If you have them, the right-click menu turns them on. Do that before you load the save: whatever it has from a missing plugin is lost once you play on and save.
+
 {% content-ref url="launch.md" %}
 [Start the Game](launch.md)
 {% endcontent-ref %}

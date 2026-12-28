@@ -373,6 +373,15 @@ export interface SaveItem {
   size: number;
 }
 
+/** A plugin that a save was written with and the game wouldn't load now (core: plugin_saves::Needed). */
+export interface NeededPlugin {
+  name: string;
+  /** It is there, but off. */
+  off: boolean;
+  /** The mod that is off and has it. */
+  ofMod: string | null;
+}
+
 /** The Saves view's content: a profile's saves and settings, its own or the shared ones (core: commands::SavesView). */
 export interface SavesView {
   profile: string;

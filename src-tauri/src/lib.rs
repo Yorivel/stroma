@@ -41,6 +41,7 @@ mod nexus;
 mod notice;
 mod other_managers;
 mod plugin_files;
+mod plugin_saves;
 mod plugins;
 mod profile_folders;
 mod progress;
@@ -203,6 +204,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::rule_files,
         commands::ignore_conflicts,
         commands::plugin_files,
+        commands::save_needs,
         commands::plugin_advice,
         commands::set_plugins_enabled,
         commands::move_plugin_below,

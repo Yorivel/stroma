@@ -112,8 +112,8 @@ use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, skse::Extender, subfolders,
     Clashes, FolderDll, Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, NewerHeader,
-    Official, PageFile, Part, Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm,
-    Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    Official, PageFile, Part, Parts, PartsKind, PluginFiles, PluginSaves, Prepared, ProfileFolders, Progress, Result,
+    SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -196,6 +196,7 @@ struct PluginFilesTable {
     form: Option<u16>,
     newer_header: Option<NewerHeaderTable>,
     masterlist: Option<String>,
+    saves: Option<PluginSaves>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -475,14 +476,14 @@ fn save_form(table: &ProfileFoldersTable) -> std::result::Result<Option<SaveForm
 }
 
 fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
-    let PluginFilesTable { folder, files, always, always_listed, list, form, newer_header, masterlist } = table;
+    let PluginFilesTable { folder, files, always, always_listed, list, form, newer_header, masterlist, saves } = table;
     let with = newer_header.as_ref().map(|newer| &newer.with);
     [&folder].into_iter().chain(&always_listed).chain(with).try_for_each(inside)?;
     check_profile_path(&list)?;
     let endings = files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
     let newer_header =
         newer_header.map(|NewerHeaderTable { version, since, with }| NewerHeader { version, since, with });
-    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list), form, newer_header, masterlist })
+    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list), form, newer_header, masterlist, saves })
 }
 
 /// A known tool, its names and paths looked at.

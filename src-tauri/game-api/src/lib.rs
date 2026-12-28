@@ -349,6 +349,16 @@ pub struct PluginFiles {
     pub newer_header: Option<NewerHeader>,
     /// Where LOOT's list of what is known of them is: which don't go together, need cleaning or a patch.
     pub masterlist: Option<String>,
+    /// How its saves say which of them were loaded. None: Stroma doesn't read them.
+    pub saves: Option<PluginSaves>,
+}
+
+/// The form of a game's saves, for the plugins they name ([`PluginFiles::saves`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginSaves {
+    /// Skyrim Special Edition's `.ess`.
+    Skyrim,
 }
 
 /// A header of [`PluginFiles`] that came with an update of the game.

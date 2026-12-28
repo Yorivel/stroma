@@ -98,7 +98,7 @@ impl Header {
 }
 
 /// A header's text, up to its zero: UTF-8 where it is, else Windows-1252, as the games write it.
-fn text(field: &[u8]) -> String {
+pub(crate) fn text(field: &[u8]) -> String {
     let field = field.split(|b| *b == 0).next().unwrap_or_default();
     decode(field).map_or_default(|(text, _)| text)
 }
@@ -797,6 +797,7 @@ pub(crate) mod tests {
             form: None,
             newer_header: None,
             masterlist: None,
+            saves: None,
         }
     }
 

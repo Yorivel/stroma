@@ -134,6 +134,37 @@ describe('a profile’s own saves and settings', () => {
     ).toBe(true);
   });
 
+  it('says what a save needs that would not load, and turns on what is there of it', async () => {
+    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
+    const view: SavesView = {
+      profile: 'P',
+      kinds: [{ kind: 'saves', own: true, items: [save('1.ess'), save('2.ess'), save('3.ess')] }],
+    };
+    const off = { name: 'Off.esp', off: true, ofMod: null };
+    const other = { name: 'Other.esp', off: false, ofMod: 'A Mod' };
+    const gone = { name: 'Gone.esp', off: false, ofMod: null };
+    const rows = saveRows(view, {}, { 'C:\\s\\1.ess': [off, other, gone], 'C:\\s\\2.ess': [gone] });
+    expect(rows.map((r) => r.mark?.title)).toEqual([
+      undefined,
+      "Made with 3 plugins that aren't loaded now. What it has from there is lost when you play on:\n" +
+        "Off.esp (off)\nOther.esp (its mod 'A Mod' is off)\nGone.esp (in none of your mods)",
+      "Made with a plugin that isn't loaded now. What it has from there is lost when you play on:\n" +
+        'Gone.esp (in none of your mods)',
+      undefined,
+    ]);
+    const p = profile('P', true);
+    const { h, edits } = host([p]);
+    const menu = saveMenu(h, p, rows[1], () => {});
+    item(menu, "Turn On the Mod 'A Mod'").run();
+    item(menu, "Turn On the Plugin 'Off.esp'").run();
+    expect(edits).toEqual([
+      ['set_mod_enabled', { names: ['A Mod'], enabled: true }],
+      ['set_plugins_enabled', { names: ['Off.esp'], enabled: true }],
+    ]);
+    // (nothing to turn on for one that is gone)
+    expect(saveMenu(h, p, rows[2], () => {})[0]).toMatchObject({ label: 'Reveal in File Explorer' });
+  });
+
   it('acts on several files at once: one question, each deleted or copied', async () => {
     const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
     const file = { name: 'Settings.xml', path: 'C:\\s\\Settings.xml', folder: false, size: 1, modified: null };

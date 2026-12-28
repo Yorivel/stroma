@@ -161,6 +161,49 @@ pub async fn plugin_advice(
     .and_then(answer)
 }
 
+/// What each save of a profile (`profile`, else the one in use) was written with that the game wouldn't load now, by its
+/// path; one that needs nothing, or can't be read, isn't among them. None: the game's saves say nothing of it.
+#[tauri::command]
+pub async fn save_needs(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<Option<HashMap<std::path::PathBuf, Vec<crate::plugin_saves::Needed>>>> {
+    use crate::profile_folders::{items, Kind};
+    let opened = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some((plugin, form)) = opened.plugin().and_then(|p| Some((p, p.plugin_files()?.saves?))) else {
+        return Ok(None); // (it needn't be installed to know that)
+    };
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (order, _) = managed.load_order()?;
+        let Some((plugins, _)) = plugins_of(&managed, &order, &folder)? else { return Ok(None) };
+        let name = managed.setup.existing_profile(profile.as_deref().unwrap_or(managed.profile()))?;
+        // (many saves need the same ones: each is looked for once)
+        let mut mods: HashMap<String, Option<String>> = HashMap::new();
+        let mut needs = HashMap::new();
+        for save in items(plugin, &managed.setup.profile_dir(&name), Kind::Saves)? {
+            let of_save = match crate::plugin_saves::read(form, &save.path) {
+                Ok(of_save) => of_save,
+                Err(e) => {
+                    log::debug!("{}: {}: {e}", managed.name, save.name);
+                    continue;
+                }
+            };
+            let needed = crate::plugin_saves::needed(&of_save, &plugins, |name| {
+                mods.entry(name.to_owned()).or_insert_with(|| mod_with(&managed, &order, name)).clone()
+            });
+            if !needed.is_empty() {
+                needs.insert(save.path, needed);
+            }
+        }
+        Ok(Some(needs))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
 /// The mod that is off and has the plugin `name`.
 fn mod_with(managed: &ManagedGame, order: &LoadOrder, name: &str) -> Option<String> {
     let files = managed.plugin()?.plugin_files()?;
