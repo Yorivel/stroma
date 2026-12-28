@@ -46,6 +46,7 @@ def _my_turn():
     """Waits for another run to end: they share the desktop, the port and what they end afterwards. Held until this one ends
     (the lock goes with its file)."""
     lock, told = open(RUNS / 'turn.lock', 'a'), False
+    time.sleep(2)  # (a run that waits already looks every second: it goes first, also between the sets of `stress.py`)
     while True:
         try:
             lock.seek(0)
