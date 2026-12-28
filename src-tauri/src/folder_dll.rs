@@ -118,7 +118,8 @@ launch. For a run without mods: Play Without Mods in Stroma, or remove both file
 
 /// Puts the folder DLL and its note into the game's `folder`, or brings them up to date. Refused when a file that
 /// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out). One an earlier
-/// library left there (it has no record here, but Stroma's note is beside it) is taken over.
+/// library left there (it has no record here, but Stroma's note is beside it) is taken over, and a launch takes over one
+/// that another Stroma put there.
 pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll, plays: Plays) -> Result<Note> {
     let at = folder.join(dll.path);
     let machine = machine_of(folder, dll);
@@ -130,8 +131,12 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     let there = std::fs::read(&at).ok();
     let current = there.as_deref() == Some(bytes);
     let ours = |there: &[u8]| match &record {
-        Some(record) => record.sha256 == sha256(there),
-        None => at.parent().and_then(Note::read).is_some_and(|note| !kept_by_another(&note)),
+        Some(record) if record.sha256 == sha256(there) => true,
+        Some(_) if !is_a_build(there) => false,
+        _ => at
+            .parent()
+            .and_then(Note::read)
+            .is_some_and(|note| !kept_by_another(&note) || plays != Plays::Default && is_a_build(there)),
     };
     if !current && there.as_deref().is_some_and(|there| !ours(there)) {
         return Err(Error::refused(
@@ -358,6 +363,12 @@ pub fn forget_record(setup: &GameSetup) {
     let _ = std::fs::remove_file(setup.generated_dir().join(RECORD));
 }
 
+/// Whether `bytes` are a folder DLL of Stroma's, of any version: it has the name it was built with in it.
+fn is_a_build(bytes: &[u8]) -> bool {
+    const NAME: &[u8] = b"StromaFolder.dll\0";
+    bytes.windows(NAME.len()).any(|part| part == NAME)
+}
+
 /// Whether the file at `path` is a folder DLL of Stroma's: its note is beside it (any version of Stroma).
 pub fn is_ours(path: &Path) -> bool {
     path.parent().and_then(Note::read).is_some()
@@ -370,7 +381,7 @@ pub fn in_the_way(setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<bo
     let Ok(there) = std::fs::read(&at) else { return Ok(false) };
     let note = at.parent().and_then(Note::read);
     let ours = match Record::read(&setup.generated_dir().join(RECORD))? {
-        Some(record) => record.sha256 == sha256(&there),
+        Some(record) => record.sha256 == sha256(&there) || note.is_some() && is_a_build(&there),
         None => note.is_some(),
     };
     let current = built_as(dll, machine_of(folder, dll)) == Some(there.as_slice());
@@ -841,6 +852,28 @@ mod tests {
         assert!(game.join(DLL_AT.path).is_file());
         assert_eq!(game_paths(&game, DLL_AT).len(), 2, "with its note");
         assert!(remove(&setup).expect("removes"));
+    }
+
+    #[test]
+    fn a_launch_takes_over_what_another_stroma_put_there() {
+        let (dir, data, setup, game) = setup();
+        let mut note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        // (another Stroma with a library of its own, of another version)
+        let other = dir.path().join("Other Stroma.exe");
+        std::fs::write(&other, b"an exe").expect("(written)");
+        note.notice = Some(other);
+        note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+        let theirs = [FOLDER_DLL[0][0], b"of another version".as_slice()].concat();
+        let at = game.join(DLL_AT.path);
+        let second = GameSetup::at(dir.path().join("Second").join("Game"));
+        for setup in [&setup, &second] {
+            std::fs::write(&at, &theirs).expect("(written)");
+            assert!(!in_the_way(setup, &game, DLL_AT).expect("reads"));
+            assert!(install(&data, setup, &game, DLL_AT, Plays::Default).is_err(), "not without a launch");
+            install(&data, setup, &game, DLL_AT, Plays::Launched).expect("a launch");
+            assert_eq!(std::fs::read(&at).expect("(there)"), FOLDER_DLL[0][0]);
+            note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+        }
     }
 
     #[test]
