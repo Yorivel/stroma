@@ -747,6 +747,68 @@ fn deletes_and_renames(exe: &Path) {
 }
 
 #[test]
+fn what_is_moved_or_linked_into_the_games_folder_goes_to_game_output() {
+    for exe in probes() {
+        moved_in(&exe);
+    }
+}
+
+fn moved_in(exe: &Path) {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla"), ("data\\linked.txt", "vanilla"), ("data\\two.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\modded.txt", "from the mod")]);
+    let made = ["new.txt", "over.txt", "mod.txt", "at.txt", "link.txt", "tree\\deep\\a.txt"];
+    files(&root.join("Work"), &made.map(|n| (n, "made")));
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let paths = [
+        "mv:Work\\new.txt>Game\\data\\new.txt",
+        "mv:Work\\over.txt>Game\\data\\vanilla.txt",
+        "mv:Work\\mod.txt>Game\\data\\modded.txt",
+        "mvat:Work\\at.txt>Game\\data\\at.txt",
+        "mvat:Game\\data\\two.txt>Game\\data\\moved.txt",
+        "mv:Work\\tree>Game\\tree",
+        "ln:Work\\link.txt>Game\\data\\link.txt",
+        "ln:Game\\data\\linked.txt>Game\\data\\again.txt",
+        "append:Game\\data\\again.txt",
+        "ln:Game\\data\\linked.txt>Work\\out.txt",
+        "append:Work\\out.txt",
+        "mv:Work\\link.txt>Game\\none\\link.txt",
+        "Game\\data\\vanilla.txt",
+        "Game\\data\\modded.txt",
+        "Game\\tree\\deep\\a.txt",
+        "Game\\data\\*",
+    ];
+    let seen = probe_as(exe, None, &game, root, &paths, Some(&index_path));
+    for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
+        let expected = if path.contains("none") { "failed" } else { "ok" };
+        assert_eq!(seen[&(way.into(), path.into())], expected, "{way}:{path}");
+    }
+    for path in ["Game\\data\\vanilla.txt", "Game\\data\\modded.txt", "Game\\tree\\deep\\a.txt"] {
+        assert_eq!(seen[&("std".into(), path.into())], "made", "{path}");
+    }
+    assert_eq!(
+        seen[&("find".into(), "Game\\data\\*".into())],
+        "./|../|again.txt:12|at.txt:4|link.txt:4|linked.txt:7|modded.txt:4|moved.txt:7|new.txt:4|vanilla.txt:4"
+    );
+    let text = |path: &str| std::fs::read_to_string(root.join(path)).unwrap_or_else(|_| "(none)".into());
+    for path in ["Game\\data\\vanilla.txt", "Game\\data\\linked.txt", "Game\\data\\two.txt"] {
+        assert_eq!(text(path), "vanilla", "{path} is as it was");
+    }
+    assert_eq!(text("Mod\\data\\modded.txt"), "from the mod");
+    let folder = |path: &str| std::fs::read_dir(root.join(path)).expect("(there)").count();
+    assert_eq!((folder("Game"), folder("Game\\data")), (1, 3), "nothing new in the game's folder");
+    for path in ["data\\new.txt", "data\\at.txt", "data\\link.txt", "tree\\deep\\a.txt"] {
+        assert_eq!(text(&format!("Game Output\\{path}")), "made", "{path}");
+    }
+    assert_eq!(text("Work\\out.txt"), "vanilla+more");
+    assert_eq!(folder("Work"), 2, "what was moved is gone from where it was");
+}
+
+#[test]
 fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
     for exe in probes() {
         mapped_folder(&exe);

@@ -126,19 +126,20 @@ pub(crate) fn plan(disposition: u32, exists: Option<bool>) -> Plan {
 /// Takes in what is in `Game Output\` (`dir`) already, from earlier sessions, as if this one had made it: it comes
 /// first in every lookup, and deleting or renaming it is real (it is the game's own). Read before the hooks are on.
 pub(crate) fn preload(dir: &std::path::Path) {
-    fn walk(dir: &std::path::Path, prefix: &str) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = if prefix.is_empty() { name } else { format!("{prefix}\\{name}") };
-            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-            add(&path, is_dir);
-            if is_dir {
-                walk(&entry.path(), &path);
-            }
+    add_below(dir, "");
+}
+
+/// Remembers all that is in the real folder `dir`, which is `path` in the game's folder.
+pub(crate) fn add_below(dir: &std::path::Path, path: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = name::join(path, &entry.file_name().to_string_lossy());
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        add(&path, is_dir);
+        if is_dir {
+            add_below(&entry.path(), &path);
         }
     }
-    walk(dir, "");
 }
 
 /// What this session made at `path`, if anything.

@@ -1,4 +1,5 @@
-//! `FILE_RENAME_INFORMATION(Ex)`, what a program hands `NtSetInformationFile` to rename a file: read and written in one
+//! `FILE_RENAME_INFORMATION(Ex)`, what a program hands `NtSetInformationFile` to rename a file, and
+//! `FILE_LINK_INFORMATION(Ex)`, which has the same fields and makes a hard link: read and written in one
 //! place, its fields where this build has them (`RootDirectory` is a handle, so a 32-bit program's are elsewhere than a
 //! 64-bit one's).
 
@@ -44,8 +45,8 @@ impl Rename {
 
     /// Whether what is there is replaced; `class`: the information class it came with.
     pub(crate) fn replaces(&self, class: u32) -> bool {
-        // (FileRenameInformation, 10: a BOOLEAN; FileRenameInformationEx: FILE_RENAME_REPLACE_IF_EXISTS = 1)
-        if class == 10 {
+        // (FileRenameInformation and FileLinkInformation, 10 and 11: a BOOLEAN; the Ex ones: 1 is REPLACE_IF_EXISTS)
+        if matches!(class, 10 | 11) {
             self.flags[0] != 0
         } else {
             self.flags[0] & 1 != 0
@@ -55,6 +56,22 @@ impl Rename {
     /// Whether the name is relative to another open handle.
     pub(crate) fn is_relative(&self) -> bool {
         self.root != 0
+    }
+
+    /// Whether the name is one in the folder the file is in.
+    pub(crate) fn is_name_alone(&self) -> bool {
+        !self.is_relative() && !self.name.contains(&u16::from(b'\\'))
+    }
+
+    /// The full Win32 path (`C:\...`) it asks for. None: a name alone, or relative to a handle without a path.
+    pub(crate) fn full(&self) -> Option<Vec<u16>> {
+        if self.is_relative() {
+            let mut full = crate::names::real_path(self.root)?;
+            full.push(u16::from(b'\\'));
+            full.extend(&self.name);
+            return Some(full);
+        }
+        (!self.is_name_alone()).then(|| self.name.strip_prefix(&crate::NT_PREFIX[..]).unwrap_or(&self.name).to_vec())
     }
 
     /// The structure for the same rename to `name`, a full NT path.

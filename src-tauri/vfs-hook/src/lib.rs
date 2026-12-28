@@ -29,6 +29,7 @@
 //! review (5).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
+mod arrive;
 mod asi;
 mod child;
 mod cow;
@@ -1018,7 +1019,8 @@ fn changes_file(class: u32) -> bool {
 }
 
 /// `NtSetInformationFile`: a completion port bound before the first write is bound to the copy too; a rename into a
-/// mapped folder goes to the folder that takes its place (`maps`).
+/// mapped folder goes to the folder that takes its place (`maps`), one into the game's folder to `Game Output\`
+/// (`arrive`; a hard link too).
 unsafe extern "system" fn nt_set_information_file(
     handle: HANDLE,
     status: Ptr,
@@ -1039,6 +1041,24 @@ unsafe extern "system" fn nt_set_information_file(
     if class == cow::FILE_COMPLETION_INFORMATION {
         // SAFETY: `info` is the caller's, `length` readable bytes (NtSetInformationFile's contract).
         unsafe { cow::note_completion(handle.0 as usize, info, length) };
+    }
+    if let (Some(state), 10 | 11 | 65 | 72, false) = (STATE.get(), class, info.is_null()) {
+        // SAFETY: as above.
+        let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
+        let answer = rename::Rename::read(bytes).and_then(|asked| {
+            if matches!(class, 11 | 72) {
+                // SAFETY: the caller's open handle and IO_STATUS_BLOCK.
+                unsafe { arrive::linked(state, handle, &asked, status, class) }
+            } else if deletes::get(handle.0 as usize).is_none() {
+                // SAFETY: as above.
+                unsafe { arrive::moved(state, handle, &asked, status, class) }
+            } else {
+                None // (from the game's folder: below)
+            }
+        });
+        if let Some(answer) = answer {
+            return answer;
+        }
     }
     if let (Some(doomed), Some(state)) = (deletes::get(handle.0 as usize), STATE.get()) {
         let answer = match class {
@@ -1122,7 +1142,7 @@ fn folder_is_empty(state: &State, path: &str) -> bool {
 /// `FileRenameInformation(Ex)` on a tracked handle. Into the game's folder: a file this session made (or copied on
 /// a write) is moved for real inside `Game Output\`; a mod's or the game's is copied there under its new name; either
 /// way the old name goes on the deleted list. Out of the game's folder: moved for real, or copied. Renaming a folder a
-/// mod or the game has, and names relative to another handle, are refused for now.
+/// mod or the game has is refused for now.
 ///
 /// # Safety
 /// `info` points at `length` readable bytes.
@@ -1139,11 +1159,11 @@ unsafe fn rename(
     // SAFETY: `length` readable bytes at `info` (this function's promise), only read while the call lasts.
     let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
     let asked = rename::Rename::read(bytes)?;
-    let (replace, target) = (asked.replaces(class), rename_target(state, &doomed.path, &asked));
+    let (replace, target) = (asked.replaces(class), rename_target(state, Some(&doomed.path), &asked));
     let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
     let source_made = real.is_some();
     match target {
-        Target::Relative => Some(STATUS_ACCESS_DENIED),
+        Target::Unknown => Some(STATUS_ACCESS_DENIED),
         Target::Inside(to) => {
             let parent = stroma_vfs::name::split(&to).0;
             if exists(state, parent) != Some(true) {
@@ -1204,20 +1224,20 @@ unsafe fn rename(
     }
 }
 
-/// Where `asked` sends the file at `from` (in the game's folder).
-fn rename_target(state: &State, from: &str, asked: &rename::Rename) -> Target {
-    if asked.is_relative() {
-        return Target::Relative;
-    }
-    if asked.name.contains(&u16::from(b'\\')) {
-        let full = asked.name.strip_prefix(&NT_PREFIX[..]).unwrap_or(&asked.name);
-        match in_game(state, full) {
+/// Where `asked` sends the file at `from` (its path in the game's folder, when it is in it).
+fn rename_target(state: &State, from: Option<&str>, asked: &rename::Rename) -> Target {
+    if let Some(full) = asked.full() {
+        return match in_game(state, &full) {
             Some(inside) => Target::Inside(inside),
-            None => Target::Outside(String::from_utf16_lossy(full)),
+            None => Target::Outside(String::from_utf16_lossy(&full)),
+        };
+    }
+    match from {
+        Some(from) if asked.is_name_alone() => {
+            let (folder, _) = stroma_vfs::name::split(from);
+            Target::Inside(stroma_vfs::name::join(folder, &String::from_utf16_lossy(&asked.name)))
         }
-    } else {
-        let (folder, _) = stroma_vfs::name::split(from);
-        Target::Inside(stroma_vfs::name::join(folder, &String::from_utf16_lossy(&asked.name)))
+        _ => Target::Unknown,
     }
 }
 
@@ -1252,8 +1272,8 @@ unsafe fn rename_real(
 enum Target {
     Inside(String),
     Outside(String),
-    /// Relative to another open handle (refused for now).
-    Relative,
+    /// It can't be told: a name in the same folder outside the game's, or relative to a handle without a path.
+    Unknown,
 }
 
 /// The real file the game sees at `path` (in the game's folder): what this session made, a mod's, or the game's.

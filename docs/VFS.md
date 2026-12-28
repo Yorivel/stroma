@@ -438,7 +438,10 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    Windows does: the path goes on the session's deleted list (every lookup, listing and attribute query checks it
    first; a deleted folder hides everything under it; a folder must be empty as the game sees it). What this session
    made is deleted for real. A rename copies a mod's or the game's file to `Game Output\` under the new name and
-   deletes the old name; what this session made moves for real. Deletes and makes-again are journalled in the session
+   deletes the old name; what this session made moves for real. A file or folder moved in from elsewhere goes to
+   `Game Output\`, copied when that is on another drive, and a hard link with an end in the game's folder is a copy
+   (`arrive.rs`, 2026-12-28: until then a rename from outside went into the real game folder, as Wrye Bash's patch
+   did). Deletes and makes-again are journalled in the session
    log (`deleted`, `restored`) for the review. Opens relative to an open folder of the game's (`RootDirectory`, as
    `remove_dir_all` uses) resolve through that folder's path; relative to a folder no hook saw opened (the process's
    current folder, opened with it before the hooks were in: a command prompt's `echo x> file`), through the path the
@@ -447,7 +450,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    `STROMA_VFS_SELF` names that place, which `GetModuleFileNameW` and `GetModuleFileNameA` answer for its own module, and `STROMA_VFS_DIR`
    the folder it starts in, set by the DLL through the hooks (it may be there only through the mods). Both are taken
    out of the environment as the DLL starts, so the programs it starts are themselves. Still open: renaming a folder a mod or the game has
-   (refused), rename targets relative to another handle (refused), the review.
+   (refused), the review.
 6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
    starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import
    table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an

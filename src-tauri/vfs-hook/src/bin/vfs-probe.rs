@@ -13,7 +13,8 @@
 //! file that exists: `stdwrite:` (`std::fs::write`: opened, truncated, written), `append:` (appends `+more`), `rw:`
 //! (reads it all through a read-write handle, then writes `!`: the position carries over), `map:` (a writable mapping
 //! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
-//! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
+//! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle), `mv:<from>><to>` (`std::fs::rename`, replacing), `mvat:<from>><to>` (the same, the
+//! new name told relative to its folder's handle) and `ln:<from>><to>` (`std::fs::hard_link`). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
 //! `SystemRoot`), `childof:<path>` the program that the variable `PROBE_CHILD` names (a copy of the probe); the child's
 //! lines follow, their way prefixed `child.`, `childenv.` or `childof.`. `module:<name>` says whether a
@@ -225,8 +226,15 @@ fn main() {
                 "entry" => entry_unchanged()
                     .then_some(())
                     .ok_or_else(|| std::io::Error::other("the entry point's code changed")),
-                "mv" => match target.split_once('>') {
-                    Some((from, to)) => std::fs::rename(Path::new(folder).join(from), Path::new(folder).join(to)),
+                "mv" | "mvat" | "ln" => match target.split_once('>') {
+                    Some((from, to)) => {
+                        let (from, to) = (Path::new(folder).join(from), Path::new(folder).join(to));
+                        match way {
+                            "mv" => std::fs::rename(from, to),
+                            "mvat" => rename_at(&from, &to),
+                            _ => std::fs::hard_link(from, to),
+                        }
+                    }
                     None => Err(std::io::ErrorKind::InvalidInput.into()),
                 },
                 _ => std::fs::OpenOptions::new().write(true).open(&full).map(drop),
@@ -322,6 +330,44 @@ fn find(wide: &[u16]) -> String {
         }
         let _ = FindClose(search);
         entries.join("|")
+    }
+}
+
+/// Renames `from` to `to`, whose name is told relative to its folder, opened first: only ntdll takes such a name.
+fn rename_at(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows::core::{s, w};
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_RENAME_INFO};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    type Set = unsafe extern "system" fn(HANDLE, *mut [usize; 2], *const FILE_RENAME_INFO, u32, u32) -> i32;
+    const DELETE: u32 = 0x1_0000;
+    const FILE_RENAME_INFORMATION: u32 = 10;
+    let (Some(parent), Some(name)) = (to.parent(), to.file_name()) else {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    };
+    let folder = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(parent)?;
+    let file = std::fs::OpenOptions::new().access_mode(DELETE).open(from)?;
+    let name: Vec<u16> = name.to_string_lossy().encode_utf16().collect();
+    let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
+    let mut buffer = vec![0u64; size.div_ceil(8)];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    let mut status = [0usize; 2];
+    // SAFETY: the buffer is aligned for the structure and has room for it and the name after it; both handles are open;
+    // the function has NtSetInformationFile's signature.
+    let answer = unsafe {
+        (*info).Anonymous.ReplaceIfExists = true;
+        (*info).RootDirectory = HANDLE(folder.as_raw_handle());
+        (*info).FileNameLength = u32::try_from(name.len() * 2).expect("(short)");
+        std::ptr::copy_nonoverlapping(name.as_ptr(), (&raw mut (*info).FileName).cast::<u16>(), name.len());
+        let size = u32::try_from(size).expect("(short)");
+        let set = GetProcAddress(GetModuleHandleW(w!("ntdll.dll"))?, s!("NtSetInformationFile"));
+        let set: Set = std::mem::transmute(set.ok_or(std::io::ErrorKind::NotFound)?);
+        set(HANDLE(file.as_raw_handle()), &raw mut status, info, size, FILE_RENAME_INFORMATION)
+    };
+    if answer < 0 {
+        Err(std::io::Error::other(format!("{answer:x}")))
+    } else {
+        Ok(())
     }
 }
 
