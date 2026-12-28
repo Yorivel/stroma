@@ -14,7 +14,8 @@
 //! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
 //! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
-//! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. `module:<name>` says whether a
+//! `SystemRoot`), `childof:<path>` the program that the variable `PROBE_CHILD` names (a copy of the probe); the child's
+//! lines follow, their way prefixed `child.`, `childenv.` or `childof.`. `module:<name>` says whether a
 //! DLL of that name is loaded (an ASI mod); `import:<path>` whether the function the probe imports from version.dll is
 //! the one of the DLL at the path; `entry:` whether the code at the exe's entry point is as in its file (a protected
 //! exe checks it). Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
@@ -159,6 +160,23 @@ fn named(folder: &str, target: &str) -> String {
     )
 }
 
+/// Runs the probe again on `target`, the way `way` says, and puts its lines among `lines`.
+fn run_child(way: &str, out: &str, folder: &str, target: &str, lines: &mut String) -> std::io::Result<()> {
+    let child_out = format!("{out}.{way}");
+    let other = std::env::var_os("PROBE_CHILD").filter(|_| way == "childof").map(Into::into);
+    let own = || std::env::current_exe().expect("(its own path)");
+    let mut command = std::process::Command::new(other.unwrap_or_else(own));
+    command.args([child_out.as_str(), folder, target]);
+    if way == "childenv" {
+        command.env_clear().env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default());
+    }
+    let ran = command.status().map(|s| s.success());
+    for line in std::fs::read_to_string(&child_out).unwrap_or_default().lines() {
+        let _ = writeln!(lines, "{way}.{line}");
+    }
+    ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
+}
+
 fn main() {
     // SAFETY: no query to close: it answers an error.
     let _ = unsafe { PdhCloseQuery(std::ptr::null_mut()) };
@@ -194,19 +212,7 @@ fn main() {
                 "del" => std::fs::remove_file(&full),
                 "rmdir" => std::fs::remove_dir(&full),
                 "rmtree" => std::fs::remove_dir_all(&full),
-                "child" | "childenv" => {
-                    let child_out = format!("{out}.{way}");
-                    let mut command = std::process::Command::new(std::env::current_exe().expect("(its own path)"));
-                    command.args([child_out.as_str(), folder.as_str(), target]);
-                    if way == "childenv" {
-                        command.env_clear().env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default());
-                    }
-                    let ran = command.status().map(|s| s.success());
-                    for line in std::fs::read_to_string(&child_out).unwrap_or_default().lines() {
-                        let _ = writeln!(lines, "{way}.{line}");
-                    }
-                    ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
-                }
+                "child" | "childenv" | "childof" => run_child(way, out, folder, target, &mut lines),
                 "module" => {
                     let name: Vec<u16> = target.encode_utf16().chain([0]).collect();
                     // SAFETY: a NUL-terminated name, alive for the call.

@@ -122,6 +122,33 @@ pub struct Vfs<'a> {
     pub asi_exe: Option<&'a OsStr>,
 }
 
+/// The first `N` bytes of the PE header of the program `exe`.
+fn header<const N: usize>(exe: &Path) -> io::Result<[u8; N]> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(exe)?;
+    let mut dos = [0u8; 0x40];
+    file.read_exact(&mut dos)?;
+    let nt = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]);
+    let mut head = [0u8; N];
+    file.seek(SeekFrom::Start(u64::from(nt)))?;
+    file.read_exact(&mut head)?;
+    if dos[..2] != *b"MZ" || head[..4] != *b"PE\0\0" {
+        return Err(io::Error::other("not a Windows program"));
+    }
+    Ok(head)
+}
+
+/// Whether `exe` is a console program (its PE header's `Subsystem`), not one with windows of its own.
+///
+/// # Errors
+/// It can't be read, or isn't a Windows program.
+pub fn is_console(exe: &Path) -> io::Result<bool> {
+    const CONSOLE: u16 = 3;
+    // (at the same place in a 64-bit and a 32-bit program)
+    let head: [u8; 0x5E] = header(exe)?;
+    Ok(u16::from_le_bytes([head[0x5C], head[0x5D]]) == CONSOLE)
+}
+
 /// What kind of code a program is (its PE header's `Machine`): the DLL put into it must be the same kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Machine {
@@ -148,17 +175,7 @@ impl Machine {
     /// # Errors
     /// It can't be read, or isn't a Windows program of a kind Stroma has a DLL for.
     pub fn of_exe(exe: &Path) -> io::Result<Self> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut file = std::fs::File::open(exe)?;
-        let mut dos = [0u8; 0x40];
-        file.read_exact(&mut dos)?;
-        let nt = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]);
-        let mut head = [0u8; 6];
-        file.seek(SeekFrom::Start(u64::from(nt)))?;
-        file.read_exact(&mut head)?;
-        if dos[..2] != *b"MZ" || head[..4] != *b"PE\0\0" {
-            return Err(io::Error::other("not a Windows program"));
-        }
+        let head: [u8; 6] = header(exe)?;
         Self::from_header(u16::from_le_bytes([head[4], head[5]]))
             .ok_or_else(|| io::Error::other("neither a 64-bit nor a 32-bit Windows program"))
     }

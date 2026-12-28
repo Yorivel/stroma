@@ -54,7 +54,8 @@ start.
    deleting it really deletes it, plus a deleted-list entry if a mod or vanilla file sits under it. Creating the path
    again takes it off the list.
 6. **Child processes** (launchers, tools the game starts) inside the game's folder are started paused and injected the
-   same way, from the same index; a program elsewhere (Steam, a browser) runs as it is.
+   same way, from the same index; a program elsewhere (Steam, a browser) runs as it is. What a tool starts gets it too when
+   it lies in the tool's folder or is a console program: that is where its helpers are.
 7. **After exit:** nothing to undo. The review shows what the game read (the access log: mods used, never touched,
    which conflicting files really loaded, what was read before a crash) and what it wrote or deleted: keep, move into
    a mod, or throw away / undo.
@@ -451,7 +452,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
    environment of its own gets the VFS's variables and the DLL's folder added to it; the DLL puts its folder first in
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
-   it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A child of the other kind (32-bit in a 64-bit game, or the other way round) runs without the VFS.
+   it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected, and for a tool (its own program lies outside it) those in its
+   folder and console programs anywhere (2026-12-28: DynDOLOD's LODGen saw the bare game and failed; Synthesis runs
+   its patchers with `dotnet`; browsers have windows, so they stay out). A child of the other kind (32-bit in a 64-bit game, or the other way round) runs without the VFS.
 
    **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.dll` in a `VFS\<hash>\` folder of its own. The launcher reads the exe's header (`launch::Machine`) and puts that folder in `PATH`; the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) has a 32-bit build as well, which goes in for a 32-bit exe (`folder_dll::machine_of`).
    Names (`names.rs`, 2026-12-19): a handle opened elsewhere (a mod's file, a folder a mod has, one in `Game

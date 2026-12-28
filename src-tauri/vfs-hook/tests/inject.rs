@@ -831,11 +831,32 @@ fn a_program_the_game_starts_sees_the_mods_files_too() {
         assert_eq!(seen[&(way.into(), "data\\replaced.txt".into())], "ok", "{way}");
         assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "from the mod", "{way}");
     }
-    // (a program outside the game's folder, Steam say, runs as it is)
-    let seen = probe(&game, &paths, Some(&index_path));
-    for way in ["child", "childenv"] {
-        assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "vanilla", "{way}");
-    }
+    // (a program outside the game's folder, Steam say, runs as it is, a console one too)
+    let copy = |place: &str, console: bool| {
+        let at = root.join(place);
+        std::fs::create_dir_all(at.parent().expect("(in a folder)")).expect("(a temp folder)");
+        let mut bytes = std::fs::read(env!("CARGO_BIN_EXE_vfs-probe")).expect("(the probe)");
+        let nt = u32::from_le_bytes(bytes[0x3C..0x40].try_into().expect("(4 bytes)")) as usize;
+        // (its PE header's Subsystem: 3 is a console program, 2 one with windows)
+        bytes[nt + 0x5C] = if console { 3 } else { 2 };
+        std::fs::write(&at, bytes).expect("(a copy)");
+        at
+    };
+    let of = |parent: &Path, child: &Path| {
+        let vars = [("PROBE_CHILD", child.to_str().expect("(a temp path)"))];
+        let paths = ["childof:data\\replaced.txt"];
+        let seen = probe_with(parent, None, &game, &game, &paths, Some(&index_path), &vars);
+        seen[&("childof.std".into(), "data\\replaced.txt".into())].clone()
+    };
+    let (steam, console) = (copy(r"Steam\steam.exe", false), copy(r"dotnet\dotnet.exe", true));
+    assert_eq!(of(&exe, &steam), "vanilla");
+    assert_eq!(of(&exe, &console), "vanilla");
+    // (a tool outside the game's folder: its own helpers and console programs work on the mods' files, #116)
+    let tool = copy(r"Mods\Tool\tool.exe", false);
+    assert_eq!(of(&tool, &copy(r"Mods\Tool\Scripts\helper.exe", false)), "from the mod");
+    assert_eq!(of(&tool, &console), "from the mod");
+    assert_eq!(of(&tool, &steam), "vanilla");
+    assert_eq!(of(&tool, &copy(r"Mods\Tool 2\other.exe", false)), "vanilla");
 }
 
 #[test]
