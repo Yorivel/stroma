@@ -9,7 +9,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - **New Mod...** makes an empty mod: in the **Mods** menu and in the mod list's right-click menu, where it lands above the mod you clicked (#116). Fill it in its window, or let a tool write into it
 - **Choose Output Mod...** of a tool offers to make one for it, like **BodySlide Output** (#116)
-- Skyrim: when TexGen or DynDOLOD is done, Stroma offers to turn what it made into a mod (#116). Run it again, and that mod gets the new version. Before, you had to find the folder and install it yourself. TexGen's last output is left out while TexGen runs, as its guide asks
+- Skyrim: when TexGen or DynDOLOD is done, Stroma offers to turn what it made into a mod (#116). Run it again, and that mod gets the new version. Before, you had to find the folder and install it yourself. TexGen's last output is left out while TexGen runs, as its guide asks. When DynDOLOD stopped halfway, Stroma says so before you use what it left
 
 ### Fixed
 

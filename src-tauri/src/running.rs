@@ -81,7 +81,7 @@ pub struct Tool {
     /// The mod its output goes into, when not Game Output.
     pub output: Option<FolderName>,
     /// The folder it fills with a finished mod ([`crate::library::tools::makes`]).
-    pub makes: Option<PathBuf>,
+    pub makes: Option<crate::library::tools::Makes>,
     /// The archives' order file as it was before it started, for a game that has one.
     pub order_file: Option<crate::tool_order::Before>,
 }
@@ -124,6 +124,8 @@ struct GameEnded {
     output_mod: Option<String>,
     /// How many files the finished mod has that it made in its own folder: to be put among the mods.
     made: usize,
+    /// The file that only a finished run leaves in it, when this run didn't.
+    made_without: Option<String>,
     /// The tool wrote an order for the mods' archives that changes who wins (it was taken out again).
     order: Option<ToolOrder>,
     /// What it changed in the game's plugin list (Skyrim's Plugins.txt).
@@ -631,7 +633,7 @@ fn ended(
     let order = written.and_then(|(tool, profile, list)| tool_order(&managed, &tool, profile, &list));
     // (what the session took out of the game's folder is this run's too, whatever its date)
     let mut output = ended.as_ref().map_or_default(|e| e.output.clone());
-    let mut made = 0;
+    let (mut made, mut made_without) = (0, None);
     if let Some(over) = over.as_ref().filter(|over| over.since > SystemTime::UNIX_EPOCH) {
         let into = output_mod.as_ref().map_or_else(|| managed.setup.output_dir(), |m| managed.setup.mods_dir().join(m));
         match crate::library::mod_files::written_since(&into, over.since) {
@@ -641,8 +643,10 @@ fn ended(
         output.sort_unstable();
         output.dedup();
         if let Some(makes) = &makes {
-            made = crate::library::mod_files::written_since(makes, over.since).map_or(0, |files| files.len());
-            log::info!("{}: {made} files made in {}", managed.name, makes.display());
+            let files = crate::library::mod_files::written_since(&makes.folder, over.since).unwrap_or_default();
+            made = files.len();
+            made_without = makes.last.clone().filter(|last| !files.iter().any(|f| f.eq_ignore_ascii_case(last)));
+            log::info!("{}: {made} files made in {}", managed.name, makes.folder.display());
         }
         for path in &output {
             log::info!("{}: written: {path}", managed.name);
@@ -660,6 +664,7 @@ fn ended(
         output,
         output_mod: output_mod.map(|m| m.to_string()),
         made,
+        made_without,
         order,
         plugins,
     };

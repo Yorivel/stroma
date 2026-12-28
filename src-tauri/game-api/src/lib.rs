@@ -581,6 +581,8 @@ pub struct KnownTool {
     pub installed: Vec<String>,
     /// The folder beside its program that it fills with a finished mod, for the user to install.
     pub makes: Option<String>,
+    /// The file in that folder that only a finished run leaves.
+    pub last: Option<String>,
     /// It makes that mod from the start: the one of its last run is left out while it runs.
     pub anew: bool,
 }

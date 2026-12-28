@@ -372,14 +372,21 @@ export class Tools {
     if (view) this.#host.notify('info', `What ${tool} made is the mod '${name}' now.`, '', undefined, [name]);
   }
 
-  /** A tool ended and left a finished mod of `files` files in its own folder, where the game never gets it. */
-  toldMade(game: string, tool: string, files: number) {
+  /** A tool ended and left a mod of `files` files in its own folder, where the game never gets it; `without` the file
+   *  that only a finished run leaves. */
+  toldMade(game: string, tool: string, files: number, without: string | null = null) {
     const here = this.#host.current?.game.id === game;
     const { name, there } = this.#madeInto(tool);
     this.#host.notify(
-      'info',
-      `${tool} made ${plural(files, 'file')}. The game gets them once they are a mod.`,
-      here && there ? `They take the place of what is in '${name}'.` : '',
+      without ? 'warning' : 'info',
+      without
+        ? `${tool} doesn't seem to have finished: ${without} isn't among the ${plural(files, 'file')} it made.`
+        : `${tool} made ${plural(files, 'file')}. The game gets them once they are a mod.`,
+      without
+        ? `Its own log says why. Better run it again ${here && there ? `before they take the place of what is in '${name}'` : 'first'}.`
+        : here && there
+          ? `They take the place of what is in '${name}'.`
+          : '',
       here ? this.madeEntry(tool) : undefined,
     );
   }

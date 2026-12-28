@@ -235,6 +235,8 @@ export interface GameEnded {
   outputMod: string | null;
   /** How many files the finished mod has that a tool made in its own folder. */
   made: number;
+  /** The file that only a finished run leaves in it, when this run didn't. */
+  madeWithout: string | null;
   order: ToolOrder | null;
   /** What it changed in the game's plugin list. */
   plugins: RunPlugins | null;

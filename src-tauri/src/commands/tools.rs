@@ -39,7 +39,7 @@ pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
         let base = folder.cloned().unwrap_or_default();
         let has_made = |t: &&core::Tool| {
             core::makes(known, &core::resolve(&managed.setup, &base, &t.exe))
-                .is_some_and(|(made, _)| crate::library::mod_files::has_files(&made))
+                .is_some_and(|made| crate::library::mod_files::has_files(&made.folder))
         };
         let made = tools.iter().filter(has_made).map(|t| t.name.clone()).collect();
         Ok(ToolsView { game_exe, tools, missing, made })
@@ -67,8 +67,9 @@ pub fn take_tool_mod(
         let found = core::tools(&g.setup)?.into_iter().find(|t| t.name == tool).ok_or_else(nothing)?;
         let exe = core::resolve(&g.setup, judge.game.unwrap_or(std::path::Path::new("")), &found.exe);
         let known = g.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
-        let (made, _) = core::makes(known, &exe)
-            .filter(|(made, _)| crate::library::mod_files::has_files(made))
+        let made = core::makes(known, &exe)
+            .map(|made| made.folder)
+            .filter(|made| crate::library::mod_files::has_files(made))
             .ok_or_else(nothing)?;
         let name = FolderName::new(&name)?;
         if core::take_made(&g.setup, &tool, &made, &name, judge)? {
@@ -271,7 +272,7 @@ pub async fn run_program(
         return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
     let makes = crate::library::tools::makes(plugin.known_tools(), &exe);
-    let anew = makes.as_ref().is_some_and(|(_, anew)| *anew);
+    let anew = makes.as_ref().is_some_and(|made| made.anew);
     let (output, output_mod) = answer(output_of(&managed.setup, &tool, anew))?;
     answer(state.hold(&data, &managed))?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
@@ -306,7 +307,7 @@ pub async fn run_program(
             name: tool.name,
             folder: steam_app.folder.clone(),
             output: output_mod,
-            makes: makes.map(|(made, _)| made),
+            makes,
             order_file,
         };
         launching.start_exe(&app, data.clone(), &profile, Some(followed), || {

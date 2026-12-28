@@ -138,11 +138,21 @@ fn known_as<'a>(known: &'a [KnownTool], exe: &str) -> Option<&'a KnownTool> {
     known.iter().find(|k| k.programs.iter().any(|p| same_name(p, file)))
 }
 
-/// The folder that the tool at `exe` fills with a finished mod, and whether it makes that anew each time; None: it is no
-/// `known` tool that does.
-pub fn makes(known: &[KnownTool], exe: &Path) -> Option<(PathBuf, bool)> {
+/// The finished mod that a known tool makes in a folder of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Makes {
+    pub folder: PathBuf,
+    /// The file in it that only a finished run leaves.
+    pub last: Option<String>,
+    /// It makes it from the start each time.
+    pub anew: bool,
+}
+
+/// What the tool at `exe` [`Makes`]; None: it is no `known` tool that does.
+pub fn makes(known: &[KnownTool], exe: &Path) -> Option<Makes> {
     let known = known_as(known, &exe.to_string_lossy())?;
-    Some((exe.parent()?.join(known.makes.as_ref()?), known.anew))
+    let folder = exe.parent()?.join(known.makes.as_ref()?);
+    Some(Makes { folder, last: known.last.clone(), anew: known.anew })
 }
 
 /// Puts the finished mod in `made` (see [`makes`]) among the mods as `name`: a new one, or in the place of the one of that
@@ -402,6 +412,7 @@ mod tests {
             place: ToolPlace::Own,
             installed: vec![format!(r"%GAME%\{}", programs[0])],
             makes: (name == "Sort").then(|| "Sort_Output".into()),
+            last: None,
             anew: false,
         };
         vec![one("Edit", &["Edit64.exe", "Edit.exe"], r#"-x -D:"%GAME%\Data""#), one("Sort", &["Sort.exe"], "")]
@@ -442,7 +453,7 @@ mod tests {
         save(&setup, &[tool("Sort", r"Mods\Sort\Sort.exe"), tool("Edit", r"Mods\Sort\Edit.exe")]).unwrap();
         let exe = setup.mods_dir().join("Sort").join("SORT.exe");
         assert_eq!(makes(&known(), &exe.with_file_name("Edit.exe")), None);
-        let (made, _) = makes(&known(), &exe).unwrap();
+        let made = makes(&known(), &exe).unwrap().folder;
         assert_eq!(made, setup.mods_dir().join("Sort").join("Sort_Output"));
         let name = FolderName::new("Sort Output").unwrap();
         for (file, new) in [("a.txt", true), ("b.txt", false)] {

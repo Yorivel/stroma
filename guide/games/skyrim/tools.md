@@ -27,6 +27,17 @@ BodySlide, Nemesis and Pandora make files that the game needs. Give them a mod o
 
 Now you can switch the tool's work on and off like any other mod. Run it again when you changed the mods it works with.
 
+## Clean Plugins with SSEEdit
+
+Some plugins carry leftovers from when they were made. DynDOLOD stops when it finds them, also in the game's own plugins, and names the ones to clean:
+
+1. Right-click **SSEEdit Quick Auto Clean** and choose **Choose Output Mod...**, then **New Mod**
+2. Run it. Tick the plugin that was named and press **OK**
+3. Wait until it says that it's done, and close it
+4. Do the same for each plugin, then turn the new mod on
+
+The cleaned copies are in that mod. The game's own files stay as they are: turn the mod off, and nothing was ever cleaned. The big ones take a few minutes.
+
 ## Distant Land with TexGen and DynDOLOD
 
 You need [DynDOLOD](https://www.nexusmods.com/skyrimspecialedition/mods/68518) itself, and [DynDOLOD Resources](https://www.nexusmods.com/skyrimspecialedition/mods/52897) as a mod.
@@ -35,6 +46,8 @@ You need [DynDOLOD](https://www.nexusmods.com/skyrimspecialedition/mods/68518) i
 2. Stroma says how many files it made. Press **Make a Mod**
 3. Do the same with **DynDOLOD**
 4. Keep both mods on, below all others
+
+DynDOLOD ends with an error and names a plugin to clean? [Clean it](#clean-plugins-with-sseedit), then run DynDOLOD again. Stroma tells you when what it made isn't finished.
 
 When you change your mods, run both again. The button then says **Update**, and the old files make room for the new ones. Missed the message? Right-click the tool: the entry is there until you use it.
 

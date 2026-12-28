@@ -89,6 +89,7 @@
 //! place = "game"                          # where its files go ([`ToolPlace`]); left out: a folder of its own
 //! installed = ['%LOCALAPPDATA%\Programs\Checker\Checker.exe'] # where its installer puts it
 //! makes = "Checker_Output"                # the folder beside its program that it fills with a finished mod
+//! last = "Checker.esp"                    # the file in it that only a finished run leaves
 //! anew = true                             # the one of its last run is left out while it runs
 //! ```
 //!
@@ -166,6 +167,8 @@ struct ToolTable {
     installed: Vec<String>,
     #[serde(default)]
     makes: Option<String>,
+    #[serde(default)]
+    last: Option<String>,
     #[serde(default)]
     anew: bool,
 }
@@ -484,7 +487,7 @@ fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, Str
 
 /// A known tool, its names and paths looked at.
 fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
-    let ToolTable { name, programs, arguments, place, installed, makes, anew } = table;
+    let ToolTable { name, programs, arguments, place, installed, makes, last, anew } = table;
     let is_program = |p: &String| inside(p).is_ok() && !p.contains('\\') && p.to_ascii_lowercase().ends_with(".exe");
     if programs.is_empty() || !programs.iter().all(is_program) {
         return Err(format!("the tool \"{name}\" has no program's names, like Checker.exe"));
@@ -496,11 +499,13 @@ fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
             None => check_profile_path(path)?,
         }
     }
-    makes.as_ref().map_or(Ok(()), inside)?;
-    if anew && makes.is_none() {
-        return Err(format!("the tool \"{name}\" is `anew`, but no folder says what it makes"));
+    for path in [&makes, &last].into_iter().flatten() {
+        inside(path)?;
     }
-    Ok(KnownTool { name, programs, arguments, place, installed, makes, anew })
+    if (anew || last.is_some()) && makes.is_none() {
+        return Err(format!("the tool \"{name}\" has `anew` or `last`, but no folder says what it makes"));
+    }
+    Ok(KnownTool { name, programs, arguments, place, installed, makes, last, anew })
 }
 
 /// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
@@ -1165,6 +1170,7 @@ mod tests {
             ("%APPDATA%", "C:"),
             ("name = 'T'", "name = 'T'\nmakes = '..\\x'"),
             ("name = 'T'", "name = 'T'\nanew = true"),
+            ("name = 'T'", "name = 'T'\nlast = 'T.esp'"),
         ] {
             assert!(with(&tool.replacen(from, to, 1)).is_err(), "{to}");
         }

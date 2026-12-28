@@ -117,6 +117,12 @@ describe('Tools', () => {
     ]);
     tools.toldMade('lib/Brin', 'TexGen', 2);
     expect(said[3][2]).toBeUndefined();
+    tools.toldMade('lib/Alba', 'TexGen', 2, 'LOD.esp');
+    expect(said[4]).toEqual([
+      "TexGen doesn't seem to have finished: LOD.esp isn't among the 2 files it made.",
+      "Its own log says why. Better run it again before they take the place of what is in 'LOD'.",
+      "Update 'LOD'",
+    ]);
   });
 
   it('starts a tool once for a double click', async () => {

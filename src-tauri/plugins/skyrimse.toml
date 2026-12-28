@@ -148,6 +148,8 @@ name = "DynDOLOD"
 programs = ["DynDOLODx64.exe", "DynDOLOD.exe"]
 arguments = '-sse'
 makes = 'DynDOLOD_Output'
+# (its plugins are saved at the very end; what it leaves after an error has none)
+last = 'DynDOLOD.esp'
 
 [[tool]]
 name = "TexGen"

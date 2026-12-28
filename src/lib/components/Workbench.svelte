@@ -2742,7 +2742,7 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made }: GameEnded,
+    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made, madeWithout }: GameEnded,
     name: string,
     here: boolean,
   ) {
@@ -2767,7 +2767,7 @@
         [...(tool || !again ? [] : [launch]), showOutput],
       );
     }
-    if (tool && made) tools.toldMade(game, tool, made);
+    if (tool && made) tools.toldMade(game, tool, made, madeWithout);
     if (!files.length) return;
     const place = outputMod ? `the mod '${outputMod}'` : 'Game Output';
     const mod = outputMod && current?.entries.find((e) => !e.isSeparator && e.name === outputMod);
