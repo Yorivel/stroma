@@ -9,7 +9,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
-- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. The proof at size is done (below). An import ends with a report (below). Next: hard links, the same list in Mod Organizer 2. Live tests in between.
+- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. The proof at size is done (below). An import ends with a report, and plugins of another version of the game are told (below). Hard links for the import: researched, the decision is the user's (comment in #116). Next: SKSE and Address Library in the fitting version, LOOT's messages, the same list in Mod Organizer 2. Live tests in between.
 - **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
   Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -22,6 +22,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, plugins of another version of the game (#116), Home (#117)
+
+- A plugin's header is read for its form version (43: the old Skyrim's, a warning, told once at a launch) and its own version (1.71: only from 1.6.1130 on or with Backported Extended ESL Support, told at each launch). Which numbers count is in `skyrimse.toml`.
+- OBSERVED: the 80 plugins of Skyrim 1.7.104 are form 44; 65 have header 1.70, 15 have 1.71.
+- TESTED in the real window and game, hidden: a form 43 plugin is marked in the Plugins view, the first launch says so, the second doesn't. NOT tried in a real game: the 1.71 header on an older Skyrim (only in a test with a made-up version).
+- Home names all games Stroma starts, from the plugins themselves.
 
 ## 2026-12-28, the import's report (#116)
 
