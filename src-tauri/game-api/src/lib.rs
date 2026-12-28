@@ -56,6 +56,13 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// Whether the folder `dir` of an unpacked archive is one mod to the game, by its own name (a script mod's folder): alone in
+    /// an archive it is kept, like [`is_content`](Self::is_content), which knows only names. None by default.
+    fn is_whole(&self, dir: &Path) -> bool {
+        let _ = dir;
+        false
+    }
+
     /// The folder most mods' archives start in, when it isn't the game's own (Skyrim's `Data`): the paths a mod's
     /// installer names are from there too. None by default.
     fn mods_start_in(&self) -> Option<&str> {

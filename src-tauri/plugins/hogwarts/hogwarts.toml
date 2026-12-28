@@ -1,0 +1,55 @@
+# Hogwarts Legacy for Stroma: what goes where. What is in this file is explained in
+# src-tauri\game-api\src\described.rs; where script mods go and what is in the packed files is in src\.
+
+[game]
+name = "Hogwarts Legacy"
+called = "Hogwarts Legacy"
+steam-app-id = 990080
+exe = 'Phoenix\Binaries\Win64\HogwartsLegacy.exe'
+# Its name in Nexus Mods' addresses (nexusmods.com/hogwartslegacy), and its number there.
+nexus-mods = "hogwartslegacy"
+nexus-mods-id = 5113
+
+# The game's folders that mods add to: Phoenix (the game itself; its packed files are in Content\Paks, programs' plugins and
+# UE4SS beside the exe) and Engine. A mod with a file in neither needs fixing.
+[mods]
+folders = ["Phoenix", "Engine"]
+
+# Files that lie loose in a mod's archive, and the folder they belong in. A packed mod is one `.pak`, or three files of one
+# name (`.pak`, `.ucas`, `.utoc`); the game reads them from any folder in Paks, and `~mods` is the one most mods name.
+[mods.loose-files]
+"*.pak" = 'Phoenix\Content\Paks\~mods'
+"*.ucas" = 'Phoenix\Content\Paks\~mods'
+"*.utoc" = 'Phoenix\Content\Paks\~mods'
+"*.dll" = 'Phoenix\Binaries\Win64'
+"*.asi" = 'Phoenix\Binaries\Win64'
+"*.addon64" = 'Phoenix\Binaries\Win64'
+"*ue4ss-settings.ini" = 'Phoenix\Binaries\Win64'
+"*reshade.ini" = 'Phoenix\Binaries\Win64'
+"*reshadepreset.ini" = 'Phoenix\Binaries\Win64'
+
+# Folders at a mod's top that belong further in. (`Mods` can be two: src\place.rs)
+[mods.top-folders]
+Content = 'Phoenix\Content'
+Paks = 'Phoenix\Content\Paks'
+"~mods" = 'Phoenix\Content\Paks\~mods'
+LogicMods = 'Phoenix\Content\Paks\LogicMods'
+Binaries = 'Phoenix\Binaries'
+Win64 = 'Phoenix\Binaries\Win64'
+ue4ss = 'Phoenix\Binaries\Win64\ue4ss'
+reshade-shaders = 'Phoenix\Binaries\Win64\reshade-shaders'
+
+# Packed files in a folder of the mod's own.
+[mods.other-folders]
+"*" = 'Phoenix\Content\Paks\~mods'
+
+# Where it keeps its saves and its settings (a profile can have its own of each).
+[profile-folders]
+saves = ['%LOCALAPPDATA%\Hogwarts Legacy\Saved\SaveGames']
+settings = ['%LOCALAPPDATA%\Hogwarts Legacy\Saved\Config\WindowsNoEditor']
+# A save is one of these files (downloaded ones are known by it).
+save-files = ['*.sav']
+
+# UE4SS, which script mods need: known by its file, wherever it was downloaded.
+[requirements]
+by-file = { 'Phoenix\Binaries\Win64\ue4ss\UE4SS.dll' = 942, 'Phoenix\Binaries\Win64\UE4SS.dll' = 942 }

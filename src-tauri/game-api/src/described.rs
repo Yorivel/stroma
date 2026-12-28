@@ -316,6 +316,8 @@ pub struct Own {
     pub make: Option<Make>,
     /// The end of [`GamePlugin::prepare`], once the file's folders have what is theirs: for the mod in this folder.
     pub place: Option<fn(&Path) -> Result<()>>,
+    /// [`GamePlugin::is_whole`].
+    pub whole: Option<fn(&Path) -> bool>,
     /// [`GamePlugin::shares`].
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::clashes`].
@@ -736,7 +738,7 @@ impl Described {
         }
         let content = |(name, is_dir): &(String, bool)| {
             if *is_dir {
-                self.is_content(name)
+                self.is_content(name) || self.is_whole(&dir.join(name))
             } else {
                 self.loose_place(name).is_some()
             }
@@ -759,7 +761,7 @@ impl Described {
         let here = names(root)?;
         let known = |(name, dir): &(String, bool)| {
             if *dir {
-                self.is_content(name)
+                self.is_content(name) || self.is_whole(&root.join(name))
             } else {
                 self.loose_place(name).is_some() || self.is_top_file(name)
             }
@@ -870,6 +872,10 @@ impl GamePlugin for Described {
     fn is_content(&self, folder: &str) -> bool {
         self.content.iter().any(|c| c.eq_ignore_ascii_case(folder))
             || self.other_place(folder).is_some_and(|(start, _)| !start.is_empty())
+    }
+
+    fn is_whole(&self, dir: &Path) -> bool {
+        self.own.whole.is_some_and(|whole| whole(dir))
     }
 
     fn mods_start_in(&self) -> Option<&str> {

@@ -37,6 +37,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
     Ok(Described::read(FILE)?.with(Own {
         make: Some(make),
         place: Some(place),
+        whole: None,
         shares: Some(menus::is_merged),
         clashes: Some(clashes),
         unfit: Some(unfit),

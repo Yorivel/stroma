@@ -4263,6 +4263,7 @@ dependencies = [
  "stroma-cyberpunk2077",
  "stroma-embed",
  "stroma-game-api",
+ "stroma-hogwarts",
  "stroma-vfs",
  "stroma-witcher3",
  "tauri",
@@ -4329,6 +4330,14 @@ dependencies = [
  "serde",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
+]
+
+[[package]]
+name = "stroma-hogwarts"
+version = "0.1.0"
+dependencies = [
+ "stroma-game-api",
+ "tempfile",
 ]
 
 [[package]]
