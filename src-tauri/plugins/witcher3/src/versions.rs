@@ -15,8 +15,9 @@ use std::time::UNIX_EPOCH;
 
 use stroma_game_api::{io, packed::hash, Result};
 
-use crate::merge::{matches, merge_by, plain, text_of, Judge};
+use crate::merge::{matches, merge_by, plain, Judge};
 use crate::whole::renamed;
+use stroma_game_api::text::text_of;
 
 /// The scripts that later versions changed, as they were in: 1.32 (the classic game), 4.04 (the last one before the Remaster)
 /// and 5.01 (October 2026). Most mods were made for one of the first two.

@@ -9,8 +9,8 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use stroma_game_api::{ModFile, Unfit};
 
 use crate::functions::code_lines;
-use crate::merge::text_of;
 use crate::versions;
+use stroma_game_api::text::text_of;
 
 /// Where programs go that the game loads.
 const PLACE: &str = r"bin\x64_dx12";

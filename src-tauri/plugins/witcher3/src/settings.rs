@@ -7,7 +7,7 @@ use std::path::Path;
 
 use stroma_game_api::{mod_of, ModCopy, ModFile, Setting};
 
-use crate::merge::text_of;
+use stroma_game_api::text::text_of;
 
 const KEYS: &str = r"%DOCUMENTS%\The Witcher 3\input.settings";
 const MENUS: &str = r"%DOCUMENTS%\The Witcher 3\dx12user.settings";

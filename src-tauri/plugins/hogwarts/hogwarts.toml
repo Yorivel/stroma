@@ -27,6 +27,11 @@ folders = ["Phoenix", "Engine"]
 "*ue4ss-settings.ini" = 'Phoenix\Binaries\Win64'
 "*reshade.ini" = 'Phoenix\Binaries\Win64'
 "*reshadepreset.ini" = 'Phoenix\Binaries\Win64'
+# The engine's settings, which the game takes from a packed file only: src\settings.rs makes one of them.
+"*engine.ini" = 'Phoenix\Config'
+"*input.ini" = 'Phoenix\Config'
+"*scalability.ini" = 'Phoenix\Config'
+"*gameusersettings.ini" = 'Phoenix\Config'
 
 # Folders at a mod's top that belong further in. (`Mods` can be two: src\place.rs)
 [mods.top-folders]
@@ -35,6 +40,8 @@ Paks = 'Phoenix\Content\Paks'
 "~mods" = 'Phoenix\Content\Paks\~mods'
 LogicMods = 'Phoenix\Content\Paks\LogicMods'
 Binaries = 'Phoenix\Binaries'
+Config = 'Phoenix\Config'
+Saved = 'Phoenix\Saved'
 Win64 = 'Phoenix\Binaries\Win64'
 ue4ss = 'Phoenix\Binaries\Win64\ue4ss'
 reshade-shaders = 'Phoenix\Binaries\Win64\reshade-shaders'

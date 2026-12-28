@@ -20,6 +20,7 @@ pub mod described;
 pub mod order;
 pub mod packed;
 mod skse;
+pub mod text;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

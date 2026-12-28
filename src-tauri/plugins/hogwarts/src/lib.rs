@@ -5,6 +5,7 @@
 //! - [`lua`]: script mods for UE4SS, brought to the version that is there;
 //! - [`packs`]: in which order the game takes the packed files, made that of the mod list;
 //! - [`containers`]: what is in them;
+//! - [`settings`]: the engine's settings that mods bring (`Engine.ini`), put together and packed;
 //! - [`there`]: the mods that are in the game's folder already.
 
 use stroma_game_api::described::{Described, Own};
@@ -14,6 +15,7 @@ pub mod containers;
 pub mod lua;
 pub mod packs;
 pub mod place;
+pub mod settings;
 pub mod there;
 
 /// The game's file.
@@ -32,13 +34,16 @@ pub fn plugin() -> std::result::Result<Described, String> {
             let mut making = Making::default();
             packs::make(game, files, &mut making);
             lua::make(game, files, &mut making);
+            settings::make(files, &mut making);
             Ok(making)
         }),
         packed: Some(packs::contests),
-        shares: Some(lua::is_merged),
+        shares: Some(|path| lua::is_merged(path) || settings::is_merged(path)),
+        clashes: Some(|_, files, _| settings::clashes(files)),
         unfit: Some(|game, _, files| {
             let mut all = packs::unfit(files);
             all.extend(lua::unfit(game, files));
+            all.extend(settings::unfit(files));
             all
         }),
         there: Some(there::mods),

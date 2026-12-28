@@ -8,7 +8,7 @@ use std::path::Path;
 use stroma_game_api::order::arrange;
 use stroma_game_api::{io, is_under, Content, Made, Making, ModFile, Result};
 
-use crate::merge::text_of;
+use stroma_game_api::text::text_of;
 
 const FOLDER: &str = r"bin\config\r4game\user_config_matrix\pc";
 const LISTS: [&str; 2] = ["input.xml", "hidden.xml"];

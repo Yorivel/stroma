@@ -10,7 +10,9 @@ use stroma_game_api::packed::hash;
 use stroma_game_api::{io, Clash, ClashSide, Content, Made, Making, ModFile, Result, Settled};
 
 use crate::bundles::{self, Stored};
-use crate::merge::{merge_lines, text_of, Merged};
+use stroma_game_api::text::text_of;
+
+use crate::merge::{merge_lines, Merged};
 use crate::order::{self, split, Folder, MERGED};
 
 /// Where the game has its own.

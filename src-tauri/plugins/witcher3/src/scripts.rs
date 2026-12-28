@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Settled, Unfit};
 
 use crate::functions;
-use crate::merge::{merge, text_of, Merged};
+use stroma_game_api::text::text_of;
+
+use crate::merge::{merge, Merged};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
 

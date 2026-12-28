@@ -10,6 +10,7 @@ use stroma_game_api::described::merge_into;
 use stroma_game_api::{io, subfolders, Result};
 
 use crate::containers;
+use crate::settings::{CONFIG, WRITTEN};
 
 /// Where the game's packed files are.
 pub(crate) const PAKS: &str = r"Phoenix\Content\Paks";
@@ -101,7 +102,34 @@ pub fn place(root: &Path) -> Result<()> {
             }
         }
     }
+    settings(root)?;
     blueprint_mods(root)
+}
+
+/// Puts the engine's settings (`Engine.ini`) where [`crate::settings`] takes them from: those in the folder that the user's own
+/// have, and one that is beside packed files.
+fn settings(root: &Path) -> Result<()> {
+    let config = root.join(CONFIG);
+    let written = root.join(WRITTEN);
+    if written.is_dir() {
+        merge_into(&written, &config)?;
+        // (the folders around it, where nothing else is in them)
+        for around in [r"Phoenix\Saved\Config", r"Phoenix\Saved"] {
+            let _ = std::fs::remove_dir(root.join(around));
+        }
+    }
+    let mods = root.join(MODS);
+    let mut beside = Vec::new();
+    for name in if mods.is_dir() { subfolders(&mods)? } else { Vec::new() } {
+        beside.push(mods.join(name).join("Engine.ini"));
+    }
+    beside.retain(|file| file.is_file());
+    // (which of several is the user's to say)
+    if let ([only], false) = (&beside[..], config.join("Engine.ini").exists()) {
+        std::fs::create_dir_all(&config).map_err(io("create", &config))?;
+        std::fs::rename(only, config.join("Engine.ini")).map_err(io("move", only))?;
+    }
+    Ok(())
 }
 
 /// Puts the packed files that UE4SS loads by their name into its folder.
@@ -185,6 +213,9 @@ mod tests {
             (r"shared\Lib\a.lua", r"Phoenix\Binaries\Win64\ue4ss\Mods\shared\Lib\a.lua"),
             (r"Skip\dlls\main.dll", r"Phoenix\Binaries\Win64\ue4ss\Mods\Skip\dlls\main.dll"),
             ("hid.dll", r"Phoenix\Binaries\Win64\hid.dll"),
+            ("Engine.ini", r"Phoenix\Config\Engine.ini"),
+            (r"Saved\Config\WindowsNoEditor\Input.ini", r"Phoenix\Config\Input.ini"),
+            (r"Config\DefaultInput.ini", r"Phoenix\Config\DefaultInput.ini"),
         ] {
             assert_eq!(laid_out(&[from]), [to]);
         }
@@ -195,6 +226,15 @@ mod tests {
         let plugin = [r"Phoenix\Mods\NPC\Content\Paks\WindowsNoEditor\a.pak", r"Phoenix\Mods\NPC\NPC.uplugin"];
         assert_eq!(laid_out(&[r"NPC\NPC.uplugin", r"NPC\Content\Paks\WindowsNoEditor\a.pak"]), plugin);
         assert_eq!(laid_out(&["NPC.uplugin", r"Content\Paks\WindowsNoEditor\a.pak"]), plugin);
+        assert_eq!(
+            laid_out(&[r"Look\a_P.pak", r"Look\Engine.ini"]),
+            [r"Phoenix\Config\Engine.ini", r"Phoenix\Content\Paks\~mods\Look\a_P.pak"]
+        );
+        // (an `Engine.ini` for each strength: one is chosen)
+        assert_eq!(
+            laid_out(&[r"Full\Engine.ini", r"Light\Engine.ini"]),
+            [r"Full\Phoenix\Config\Engine.ini", r"Light\Phoenix\Config\Engine.ini"]
+        );
         let unnamed = laid_out(&[r"Scripts\main.lua", "enabled.txt"]);
         assert!(unnamed[1].starts_with(r"Phoenix\Binaries\Win64\ue4ss\Mods\Unnamed_"), "{unnamed:?}");
         assert!(unnamed[0].ends_with(r"\Scripts\main.lua"), "{unnamed:?}");

@@ -583,20 +583,6 @@ pub(crate) fn words(text: &str) -> Vec<&str> {
     all
 }
 
-/// A script's text: the game's are UTF-8, those of its earlier versions UTF-16.
-pub fn text_of(bytes: &[u8]) -> String {
-    match bytes {
-        [0xFF, 0xFE, rest @ ..] => {
-            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|two| u16::from_le_bytes(*two)).collect();
-            String::from_utf16_lossy(&units)
-        }
-        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        // (an old editor's: every byte a letter)
-        _ => std::str::from_utf8(bytes)
-            .map_or_else(|_| bytes.iter().map(|&byte| char::from(byte)).collect(), str::to_owned),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,15 +665,6 @@ mod tests {
         let made = merge(&game, &[&first, &second]);
         assert_eq!(made.text.replace("\r\n", "\n"), first);
         assert_eq!(made.clashes[0].mods, [(0, "var i : int;".to_owned()), (1, "var i : float;".to_owned())]);
-    }
-
-    #[test]
-    fn a_script_is_read_in_the_encodings_there_are() {
-        let utf16: Vec<u8> =
-            [0xFF, 0xFE].into_iter().chain("a\u{e9}".encode_utf16().flat_map(u16::to_le_bytes)).collect();
-        for bytes in [&utf16[..], "a\u{e9}".as_bytes(), b"\xEF\xBB\xBFa\xC3\xA9", b"a\xE9"] {
-            assert_eq!(text_of(bytes), "a\u{e9}");
-        }
     }
 
     #[test]

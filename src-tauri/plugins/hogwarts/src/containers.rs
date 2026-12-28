@@ -12,6 +12,8 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::path::Path;
 
+use sha1::{Digest, Sha1};
+
 const CONTAINER: &[u8] = b"-==--==--==--==-";
 const PAK: u32 = 0x5A6F_12E1;
 /// The largest list there can be, against a broken file.
@@ -46,6 +48,34 @@ pub fn read(path: &Path) -> Result<Files> {
         *all = all.wrapping_add(sum);
     }
     Ok(files)
+}
+
+/// The bytes of a `.pak` with these files, each by its path as the game knows it (`Phoenix/Config/A.ini`): version 3, nothing in
+/// it made smaller.
+pub fn pak_of(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let text = |text: &str| {
+        let size = u32::try_from(text.len() + 1).unwrap_or(u32::MAX);
+        [&size.to_le_bytes()[..], text.as_bytes(), &[0]].concat()
+    };
+    // (its place, its two sizes, the way it is packed and its checksum, then that it isn't encrypted, and no blocks)
+    let entry = |at: usize, bytes: &[u8]| {
+        let size = (bytes.len() as u64).to_le_bytes();
+        [&(at as u64).to_le_bytes()[..], &size, &size, &[0; 4], &Sha1::digest(bytes), &[0; 5]].concat()
+    };
+    let mut all = Vec::new();
+    let mut list = text("../../../");
+    list.extend(u32::try_from(files.len()).unwrap_or(u32::MAX).to_le_bytes());
+    for (name, bytes) in files {
+        list.extend(text(name));
+        list.extend(entry(all.len(), bytes));
+        all.extend(entry(0, bytes));
+        all.extend(bytes);
+    }
+    let (at, size) = ((all.len() as u64).to_le_bytes(), (list.len() as u64).to_le_bytes());
+    let end = [&PAK.to_le_bytes()[..], &3_u32.to_le_bytes(), &at, &size, &Sha1::digest(&list)].concat();
+    all.extend(list);
+    all.extend(end);
+    all
 }
 
 /// Where a container says its id, and the kind of the chunk that has it in its own id, the list of its packages.
