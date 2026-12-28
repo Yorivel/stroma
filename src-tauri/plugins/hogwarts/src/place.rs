@@ -14,7 +14,7 @@ use crate::containers;
 /// Where the game's packed files are.
 pub(crate) const PAKS: &str = r"Phoenix\Content\Paks";
 /// Where most packed mods go.
-const MODS: &str = r"Phoenix\Content\Paks\~mods";
+pub(crate) const MODS: &str = r"Phoenix\Content\Paks\~mods";
 /// Where UE4SS looks for blueprint mods.
 pub(crate) const LOGIC: &str = r"Phoenix\Content\Paks\LogicMods";
 /// The exe's folder.
@@ -25,7 +25,7 @@ pub(crate) const SCRIPTS: &str = r"Phoenix\Binaries\Win64\ue4ss\Mods";
 pub(crate) const PLUGINS: &str = r"Phoenix\Mods";
 
 /// The name of the file in `dir` with this ending.
-fn file_ending(dir: &Path, end: &str) -> Option<String> {
+pub(crate) fn file_ending(dir: &Path, end: &str) -> Option<String> {
     std::fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -34,7 +34,7 @@ fn file_ending(dir: &Path, end: &str) -> Option<String> {
 }
 
 /// Whether the folder `dir` is a script mod: `Scripts\main.lua`, or a program's `dlls\main.dll`.
-fn is_script_mod(dir: &Path) -> bool {
+pub(crate) fn is_script_mod(dir: &Path) -> bool {
     dir.join(r"Scripts\main.lua").is_file() || dir.join(r"dlls\main.dll").is_file()
 }
 

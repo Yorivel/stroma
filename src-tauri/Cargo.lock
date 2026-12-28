@@ -4336,6 +4336,8 @@ dependencies = [
 name = "stroma-hogwarts"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "stroma-game-api",
  "tempfile",
 ]

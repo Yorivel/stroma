@@ -13,13 +13,13 @@ use crate::place::EXE;
 use crate::place::SCRIPTS;
 
 /// UE4SS itself, in its two places.
-const NEW: &str = r"Phoenix\Binaries\Win64\ue4ss\UE4SS.dll";
-const OLD: &str = r"Phoenix\Binaries\Win64\UE4SS.dll";
+pub(crate) const NEW: &str = r"Phoenix\Binaries\Win64\ue4ss\UE4SS.dll";
+pub(crate) const OLD: &str = r"Phoenix\Binaries\Win64\UE4SS.dll";
 /// Its mods' folder beside the exe.
-const OLD_SCRIPTS: &str = r"Phoenix\Binaries\Win64\Mods";
+pub(crate) const OLD_SCRIPTS: &str = r"Phoenix\Binaries\Win64\Mods";
 const LIST: &str = "mods.txt";
 /// A mod of UE4SS's own, which has to be the last of the list.
-const LAST: &str = "Keybinds";
+pub(crate) const LAST: &str = "Keybinds";
 
 /// The folder for mods of the UE4SS there is: the mods', else the one in the `game`'s folder.
 fn folder(game: &Path, files: &[ModFile]) -> Option<&'static str> {
@@ -40,7 +40,7 @@ pub fn is_merged(path: &str) -> bool {
 }
 
 /// The mods that a list switches on or off, in its order.
-fn listed(bytes: &[u8]) -> Vec<(String, bool)> {
+pub(crate) fn listed(bytes: &[u8]) -> Vec<(String, bool)> {
     let text = String::from_utf8_lossy(bytes);
     let lines = text.trim_start_matches('\u{feff}').lines().filter(|line| !line.trim_start().starts_with(';'));
     lines

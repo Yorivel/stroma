@@ -100,7 +100,7 @@ use serde::Deserialize;
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, Clashes, FolderDll,
-    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, Needs, Official, Part, Parts, PartsKind,
+    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, Official, Part, Parts, PartsKind,
     PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS,
     GAME_ROOT, PROGRAMS_ROOT,
 };
@@ -328,6 +328,8 @@ pub struct Own {
     pub packed: Option<Contests>,
     /// [`GamePlugin::mod_order`].
     pub order: Option<ModOrder>,
+    /// [`GamePlugin::mods_there`].
+    pub there: Option<fn(&Path) -> Vec<ModThere>>,
 }
 
 /// Where mods' files contradict each other, looked for by code.
@@ -924,6 +926,10 @@ impl GamePlugin for Described {
 
     fn mod_order(&self) -> Option<ModOrder> {
         self.own.order
+    }
+
+    fn mods_there(&self, game: &Path) -> Vec<ModThere> {
+        self.own.there.map_or_default(|there| there(game))
     }
 
     fn packed_order(&self) -> Option<String> {

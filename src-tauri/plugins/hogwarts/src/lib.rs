@@ -4,7 +4,8 @@
 //! - [`place`]: script mods, and mods in the form the game's own mod browser installs;
 //! - [`lua`]: script mods for UE4SS, brought to the version that is there;
 //! - [`packs`]: in which order the game takes the packed files, made that of the mod list;
-//! - [`containers`]: what is in them.
+//! - [`containers`]: what is in them;
+//! - [`there`]: the mods that are in the game's folder already.
 
 use stroma_game_api::described::{Described, Own};
 use stroma_game_api::Making;
@@ -13,6 +14,7 @@ pub mod containers;
 pub mod lua;
 pub mod packs;
 pub mod place;
+pub mod there;
 
 /// The game's file.
 const FILE: &str = include_str!("../hogwarts.toml");
@@ -32,13 +34,14 @@ pub fn plugin() -> std::result::Result<Described, String> {
             lua::make(game, files, &mut making);
             Ok(making)
         }),
-        packed: Some(|_, files| packs::contests(files)),
+        packed: Some(packs::contests),
         shares: Some(lua::is_merged),
         unfit: Some(|game, _, files| {
             let mut all = packs::unfit(files);
             all.extend(lua::unfit(game, files));
             all
         }),
+        there: Some(there::mods),
         ..Own::default()
     }))
 }

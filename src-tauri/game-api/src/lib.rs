@@ -223,6 +223,14 @@ pub trait GamePlugin: Sync {
         ProfileFolders::default()
     }
 
+    /// The mods that lie in the `game`'s own folder, whoever put them there: the game's own mod browser, or the user. The mod
+    /// list shows them, and can move them into Stroma. In the order the game takes them: of two with the same file the later
+    /// one wins. None by default.
+    fn mods_there(&self, game: &Path) -> Vec<ModThere> {
+        let _ = game;
+        Vec::new()
+    }
+
     /// What is official in the game's folder though Steam's record of the game doesn't have it, or not as it is. None by
     /// default: a game's folder holds what Steam installed.
     fn official(&self) -> Option<&Official> {
@@ -253,6 +261,29 @@ pub trait GamePlugin: Sync {
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
     }
+}
+
+/// A mod in the game's own folder ([`GamePlugin::mods_there`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModThere {
+    /// What it is called.
+    pub name: String,
+    /// Who made it.
+    pub author: Option<String>,
+    /// What it does, in its author's words.
+    pub about: Option<String>,
+    /// Its page (`https://`).
+    pub page: Option<String>,
+    /// When it was installed (`2025-07-26T02:42:51`).
+    pub installed: Option<String>,
+    /// Where the game got it, when its own mod browser installed it (`CurseForge`). None: it was put there by hand.
+    pub from: Option<&'static str>,
+    /// The game uses it.
+    pub enabled: bool,
+    /// The game knows of a newer version.
+    pub update: bool,
+    /// Its files, and folders with all in them, in the game's folder (never empty).
+    pub paths: Vec<String>,
 }
 
 /// Official files that Steam's record of a game doesn't have ([`GamePlugin::official`]), so the vanilla check neither calls

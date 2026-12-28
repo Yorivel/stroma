@@ -9,6 +9,8 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 stroma-game-api = { path = "../../game-api" }
 
 [dev-dependencies]
