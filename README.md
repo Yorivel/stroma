@@ -22,8 +22,9 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 ![A profile's mod list, with separators, conflicts and updates](guide/.gitbook/assets/mod-list.png)
 
-> [!NOTE]
-> Stroma is a test version in early development (`0.x`): new versions come often, and things still change.
+> [!WARNING]
+> **Stroma is under heavy development and not fully tested yet. Please don't use it as your main mod manager.** Try it beside
+> the one you have, and keep a backup of your mods and saves. New versions come often, and things still change.
 >
 > Signing in to Nexus Mods with a Personal API Key is only there while Stroma is being tested. Once Nexus Mods has registered
 > Stroma, you sign in on their site in your browser instead.
