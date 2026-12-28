@@ -14,7 +14,10 @@ use stroma_game_api::described::{merge_into, Described, Own};
 use stroma_game_api::{io, subfolders, Clashes, Making, ModFile, ModOrder, Progress, Result, Unfit};
 
 pub mod bundles;
+mod by_words;
 pub mod caches;
+#[cfg(test)]
+mod cases;
 pub mod functions;
 pub mod menus;
 pub mod merge;
@@ -23,6 +26,7 @@ pub mod order;
 pub mod scripts;
 pub mod settings;
 pub mod tables;
+mod together;
 pub mod versions;
 pub mod whole;
 

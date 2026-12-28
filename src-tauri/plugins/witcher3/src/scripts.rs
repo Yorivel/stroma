@@ -15,7 +15,7 @@ use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Maki
 use crate::functions;
 use stroma_game_api::text::text_of;
 
-use crate::merge::{merge, Merged};
+use crate::merge::{merge, Merged, Remark};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
 
@@ -174,6 +174,10 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
                 }
             }
         }
+        for remark in &merged.remarks {
+            let to = if matches!(remark, Remark::Call { .. }) { &mut making.notes } else { &mut making.told };
+            to.push(told(remark, script.name, |at| mod_of(script.copies[at].from)));
+        }
         making.made.push(Made {
             path: format!(r"Mods\{MERGED}\content\scripts\{}", script.name),
             content: Content::Bytes(merged.text.into_bytes()),
@@ -185,6 +189,29 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
         to.push(whose.told(&name, &places));
     }
     Ok(any)
+}
+
+/// What the user is told of a merged `script` in which every mod's lines are; `of`: a mod's name.
+fn told<'a>(remark: &Remark, script: &str, of: impl Fn(usize) -> &'a str) -> String {
+    let script = script.rsplit('\\').next().unwrap_or(script);
+    let values = |count: usize| if count == 1 { "1 value".to_owned() } else { format!("{count} values") };
+    match remark {
+        Remark::Call { function, changed_by, called_by, wants, gets } => format!(
+            "{} and {} don't go together in {script}: {function} takes {} with the first one, and the second one calls it \
+             with {gets}. The game may not start with these scripts; if so, turn one of the two off.",
+            of(*changed_by),
+            of(*called_by),
+            values(*wants)
+        ),
+        Remark::Twice { function, calls, mods } => {
+            let names: Vec<&str> = mods.iter().map(|at| of(*at)).collect();
+            format!(
+                "{} each add {} to {function} in {script}, in different places. Both are used, so it runs twice there.",
+                names.join(" and "),
+                calls.iter().map(|call| call.trim_end_matches(';')).collect::<Vec<_>>().join(", ")
+            )
+        }
+    }
 }
 
 /// Whose lines are used where a mod made for an earlier version of the game and an update changed the same ones.
@@ -343,6 +370,23 @@ mod tests {
     use stroma_game_api::ModCopy;
 
     use super::*;
+    use crate::merge::plain;
+
+    #[test]
+    fn what_a_merge_leaves_open_is_told_by_the_mods_names() {
+        let of = |at: usize| ["Harder Fights", "Easy Stamina"][at];
+        let call = Remark::Call { function: "Heal".to_owned(), changed_by: 0, called_by: 1, wants: 2, gets: 1 };
+        assert_eq!(
+            told(&call, r"game\player\a.ws", of),
+            "Harder Fights and Easy Stamina don't go together in a.ws: Heal takes 2 values with the first one, and the second \
+             one calls it with 1. The game may not start with these scripts; if so, turn one of the two off."
+        );
+        let twice =
+            Remark::Twice { function: "One".to_owned(), calls: vec!["CountHit();".to_owned()], mods: vec![0, 1] };
+        assert!(
+            told(&twice, "a.ws", of).starts_with("Harder Fights and Easy Stamina each add CountHit() to One in a.ws")
+        );
+    }
 
     #[test]
     fn a_script_for_a_class_that_is_nowhere_is_told() {
@@ -486,6 +530,15 @@ mod tests {
                         let shown = made.clashes.iter().map(|c| (c.line, c.function.as_deref()));
                         if !made.clashes.is_empty() {
                             println!("{name}: {one} / {other}: {:?}", shown.collect::<Vec<_>>());
+                        }
+                        for remark in &made.remarks {
+                            println!("{name}: {}", told(remark, name, |at| if at == 0 { "A" } else { "B" }));
+                        }
+                        // (what none of the scripts has: put together word by word)
+                        let known: HashSet<String> =
+                            [own.as_str(), a, b].iter().flat_map(|text| text.lines()).map(plain).collect();
+                        for line in made.text.lines().map(plain).filter(|line| !known.contains(line)) {
+                            println!("{name}: {one} / {other}: NEW {line}");
                         }
                     }
                 }

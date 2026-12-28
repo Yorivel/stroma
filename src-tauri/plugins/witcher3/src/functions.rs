@@ -239,6 +239,42 @@ pub fn code_lines(text: &str) -> Vec<String> {
     text.lines().map(|line| code.of(line)).collect()
 }
 
+/// Of each of a script's lines, whether it starts within a comment of several lines.
+pub fn in_comments(lines: &[&str]) -> Vec<bool> {
+    let mut code = Code::default();
+    let mut of = |line: &&str| {
+        let starts_within = code.in_comment;
+        code.of(line);
+        starts_within
+    };
+    lines.iter().map(&mut of).collect()
+}
+
+/// Where the comments of a script are, in bytes.
+pub fn comments(text: &str) -> Vec<Range<usize>> {
+    let (mut all, mut at) = (Vec::new(), 0);
+    while let Some(next) = text[at..].find(['"', '\'', '/']).map(|next| at + next) {
+        let rest = &text[next..];
+        // (a text ends with its line at the latest)
+        let long = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if let Some(comment) = rest.strip_prefix("/*") {
+            comment.find("*/").map_or(rest.len(), |end| end + 4)
+        } else if rest.starts_with('/') {
+            1
+        } else {
+            rest[1..]
+                .find([&rest[..1], "\n"].concat().chars().collect::<Vec<_>>().as_slice())
+                .map_or(rest.len(), |end| end + 2)
+        };
+        if rest.starts_with("//") || rest.starts_with("/*") {
+            all.push(next..next + long);
+        }
+        at = next + long;
+    }
+    all
+}
+
 /// The names of the functions that `text` calls.
 pub fn called(text: &str) -> HashSet<String> {
     let mut code = Code::default();

@@ -3,36 +3,36 @@
 //! one's lines are used; what the other adds there goes in all the same: its functions, variables and classes. A list of
 //! names (`enum`) is put together name by name, as most mods add theirs at its end.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::functions::{blocks, code_lines, functions, head_of, parameters, Block};
 use crate::merge::{matches, plain};
 
 /// Something with a name in a script, and its lines.
-struct Named {
+pub(crate) struct Named {
     /// The class it is in, "" for none.
-    of: String,
-    name: String,
-    lines: Range<usize>,
+    pub of: String,
+    pub name: String,
+    pub lines: Range<usize>,
 }
 
 impl Named {
-    fn key(&self) -> (&str, &str) {
+    pub fn key(&self) -> (&str, &str) {
         (&self.of, &self.name)
     }
 }
 
 /// A script, by its parts.
-struct Parts {
-    lines: Vec<String>,
+pub(crate) struct Parts {
+    pub lines: Vec<String>,
     blocks: Vec<Block>,
-    functions: Vec<Named>,
-    variables: Vec<Named>,
+    pub functions: Vec<Named>,
+    pub variables: Vec<Named>,
 }
 
 impl Parts {
-    fn of(text: &str) -> Self {
+    pub fn of(text: &str) -> Self {
         let blocks = blocks(text);
         let of = |at: usize| blocks.iter().find(|block| block.lines.contains(&at)).map_or("", |block| &block.name);
         let functions: Vec<Named> = functions(text)
@@ -57,7 +57,7 @@ impl Parts {
         Self { lines: text.lines().map(str::to_owned).collect(), blocks, functions, variables }
     }
 
-    fn block(&self, name: &str) -> Option<&Block> {
+    pub fn block(&self, name: &str) -> Option<&Block> {
         self.blocks.iter().find(|block| block.name == name)
     }
 
@@ -139,7 +139,8 @@ fn blocks_once<'a, I: Iterator<Item = &'a Parts>>(made: &Parts, from: impl Fn() 
 }
 
 /// `made` with each function once: a mod may have added one that an update brought too, elsewhere in the script. The one with
-/// the `installed` game's parameters stays, as the game calls it with those; of several such, one that isn't the game's.
+/// the `installed` game's parameters stays, as the game calls it with those; of several such, one that isn't the game's, and of
+/// these the first mod's.
 /// None: it is so, as far as the scripts it was made of are.
 fn once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn() -> I, installed: &Parts) -> Option<String> {
     let mut there = Parts::of(made);
@@ -156,7 +157,10 @@ fn once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn() -> I, ins
         let rank = |one: &&&Named| {
             let text = of(&there, one);
             let calls = its.as_ref().is_some_and(|its| types(its) == types(&text));
-            (!calls, its.as_ref().is_some_and(|its| plain(its) == plain(&text)))
+            // (none: it was put together from several, so it has the most in it)
+            let whose =
+                from().position(|parts| parts.functions.iter().any(|one| plain(&of(parts, one)) == plain(&text)));
+            (!calls, its.as_ref().is_some_and(|its| plain(its) == plain(&text)), whose)
         };
         let stays = all.iter().min_by_key(rank).map(|one| one.lines.clone());
         gone.extend(all.iter().map(|one| one.lines.clone()).filter(|lines| Some(lines) != stays.as_ref()));
@@ -272,18 +276,26 @@ fn with_names(line: &str, stay: impl Fn(&str) -> bool) -> Option<String> {
     (!kept.is_empty()).then(|| format!("{}{} :{rest}", &head[..start], kept.join(", ")))
 }
 
-/// `made` with each variable of a class once: two may have added the same one in different places. None: it is so, as far as the
-/// scripts it was made of (`from`) are.
+/// `made` with each variable of a class once: two may have added the same one in different places, and the first mod's stays.
+/// None: it is so, as far as the scripts it was made of (`from`) are.
 fn variables_once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn() -> I) -> Option<String> {
     let mut there = Parts::of(made);
-    let mut seen: HashSet<(&str, &str)> = HashSet::new();
-    let mut twice: Vec<(usize, String)> = Vec::new();
+    let mut by: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for one in &there.variables {
-        let count = |parts: &Parts| parts.variables.iter().filter(|other| other.key() == one.key()).count();
-        if !seen.insert(one.key()) && !from().any(|parts| count(parts) > 1) {
-            twice.push((one.lines.start, one.name.clone()));
-        }
+        by.entry(one.key()).or_default().push(one.lines.start);
     }
+    let count = |parts: &Parts, key: (&str, &str)| parts.variables.iter().filter(|one| one.key() == key).count();
+    by.retain(|key, all| all.len() > 1 && !from().any(|parts| count(parts, *key) > 1));
+    let mut twice: Vec<(usize, String)> = Vec::new();
+    for (key, all) in by {
+        let whose = |at: &usize| {
+            let is_it = |line: &String| plain(line) == plain(&there.lines[*at]);
+            from().position(|parts| parts.lines.iter().any(is_it)).unwrap_or(usize::MAX)
+        };
+        let stays = all.iter().copied().min_by_key(whose);
+        twice.extend(all.iter().filter(|at| Some(**at) != stays).map(|at| (*at, key.1.to_owned())));
+    }
+    twice.sort_unstable();
     for (at, name) in twice.iter().rev() {
         there.lines[*at] = with_names(&there.lines[*at], |other| other != name).unwrap_or_default();
     }
