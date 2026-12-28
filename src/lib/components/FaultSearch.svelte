@@ -125,7 +125,7 @@
               with some of them left out, and asks each time whether the problem was there. With {plural(
                 mods.length,
                 'mod',
-              )} on, that takes {view?.left} starts at most.
+              )} on, that takes about {view?.left} starts.
             {:else}
               This time {plural(view?.out.length ?? 0, 'mod')} stay out. Do what brings the problem up, then close the game.
             {/if}

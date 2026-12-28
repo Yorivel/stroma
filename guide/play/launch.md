@@ -36,7 +36,7 @@ Right-click the game on Home and choose **Play Without Mods**. The game starts a
 | "The mods didn't come in"     | Close the game and launch it from Stroma again. If it stays, a virus scanner may have taken Stroma's files away: look into its quarantine |
 | "Wasn't Started"              | The game's folder has files that don't belong to the game: see [A Clean Game Folder](clean-folder.md)                                     |
 | It keeps saying "Starting"    | Steam may be asking something. Answer it there. Cancelled it? Press **Stop Waiting**, or right-click the game and choose it               |
-| The game crashes at the start | Turn off half of your mods and try again, then half of what is left, until you know which one it is                                       |
+| The game crashes at the start | [Find the Faulty Mod](../help/faulty-mod.md): Stroma does it with a few starts                                                            |
 | One mod does nothing          | Right-click it and choose **Show in Game Log**: it says what the last run did with it                                                     |
 
 </details>

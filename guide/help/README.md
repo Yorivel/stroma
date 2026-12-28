@@ -10,6 +10,10 @@ Most problems have a short answer. If yours doesn't, tell us, and we'll look int
 [Problems & Answers](problems.md)
 {% endcontent-ref %}
 
+{% content-ref url="faulty-mod.md" %}
+[Find the Faulty Mod](faulty-mod.md)
+{% endcontent-ref %}
+
 {% content-ref url="known-issues.md" %}
 [Known Issues](known-issues.md)
 {% endcontent-ref %}

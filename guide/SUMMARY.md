@@ -30,6 +30,7 @@
   - [Update & Uninstall Stroma](setup/update-uninstall.md)
 - [When It's Wrong](help/README.md)
   - [Problems & Answers](help/problems.md)
+  - [Find the Faulty Mod](help/faulty-mod.md)
   - [Known Issues](help/known-issues.md)
   - [Report a Problem](help/report.md)
   - [Changelog](help/changelog.md)

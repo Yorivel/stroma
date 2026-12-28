@@ -186,7 +186,7 @@ export interface LaunchSaid {
 export interface FaultSearchView {
   /** How many starts are answered. */
   answered: number;
-  /** How many are left, at most, the next one among them. */
+  /** About how many are left, the next one among them. */
   left: number;
   /** The next one was played: it can be answered. */
   played: boolean;

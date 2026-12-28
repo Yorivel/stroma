@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- **Find the Faulty Mod...** in the Run menu and a game's right-click menu (#116): Stroma starts the game without your mods, then with some of them left out, and asks each time whether the problem was there, until it can name the mod. 100 mods take about 8 starts. Your list stays as it is, and the game plays copies of your saves and settings meanwhile
 - Skyrim: Stroma marks what BodySlide, Nemesis, Pandora, TexGen or DynDOLOD made once the mods it was made with are others (#116). The mark names them, and the mod's right-click menu runs the tool again. It counts from the tool's next run on, for what it writes into a mod
 - **Download History** in the Nexus Mods tab is kept by Stroma now (#108). Every mod you download with it goes in at once. For what you downloaded before, press **Get My Download History**: Stroma goes through the game's mods on Nexus Mods once, you can stop and go on later, and it never does that again by itself. What was already read is taken over. If you also download on the website, **Read Again** is in the **...** menu
 

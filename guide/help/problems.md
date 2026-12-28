@@ -12,14 +12,14 @@ description: By what you see
 
 ## The Game
 
-| What you see                      | What to do                                                                         |
-| --------------------------------- | ---------------------------------------------------------------------------------- |
-| It isn't in Stroma's list         | Stroma finds games installed through Steam. Install it there first                 |
-| "Wasn't Started"                  | [A Clean Game Folder](../play/clean-folder.md)                                     |
-| It starts without mods from Steam | Click the plug on its picture on Home, and look which profile is the main one      |
-| "The mods didn't come in"         | Launch it from Stroma again. Check your virus scanner's quarantine                 |
-| It crashes since you added mods   | Turn off half of them and try, then half of what's left. A few starts find the one |
-| It crashes since a game update    | [After a Game Update](../play/game-update.md)                                      |
+| What you see                      | What to do                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| It isn't in Stroma's list         | Stroma finds games installed through Steam. Install it there first            |
+| "Wasn't Started"                  | [A Clean Game Folder](../play/clean-folder.md)                                |
+| It starts without mods from Steam | Click the plug on its picture on Home, and look which profile is the main one |
+| "The mods didn't come in"         | Launch it from Stroma again. Check your virus scanner's quarantine            |
+| It crashes since you added mods   | [Find the Faulty Mod](faulty-mod.md): Stroma does it with a few starts        |
+| It crashes since a game update    | [After a Game Update](../play/game-update.md)                                 |
 
 ## Mods
 

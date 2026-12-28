@@ -27,6 +27,8 @@ Install [Crash Logger](https://www.nexusmods.com/skyrimspecialedition/mods/59818
 - **"names 'A', 'B'":** they were at work at that moment, but it may be something else
 - **"names none of your mods":** press **Show Crash Log**. The file is what others need to help you
 
+Still no idea? [Find the Faulty Mod](../../help/faulty-mod.md) starts the game a few times and narrows it down.
+
 {% content-ref url="plugins.md" %}
 [Plugins](plugins.md)
 {% endcontent-ref %}
