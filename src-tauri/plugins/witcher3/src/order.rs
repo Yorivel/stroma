@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use stroma_game_api::order::arrange;
 use stroma_game_api::ModFile;
@@ -83,6 +84,48 @@ pub fn place(list: &[u8], path: &str) -> Option<usize> {
         .find_map(|(_, value)| value.trim().parse().ok())
 }
 
+/// The folders the game switched off in `list`: it does so with mods whose scripts it can't use, one after another until the
+/// rest works. (It then says `Enabled=false` under the folder's name in lower case, beside what the list had.)
+pub fn off(list: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(list);
+    let (mut folder, mut all) = ("", Vec::new());
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|name| name.strip_suffix(']')) {
+            folder = name;
+        } else if let Some((key, value)) = line.split_once('=') {
+            let is_off = key.trim().eq_ignore_ascii_case("Enabled")
+                && ["false", "0"].iter().any(|off| value.trim().eq_ignore_ascii_case(off));
+            let path = format!(r"Mods\{folder}");
+            if is_off && !folder.is_empty() && !all.contains(&path) {
+                all.push(path);
+            }
+        }
+    }
+    all
+}
+
+/// `made`, Stroma's list, with what the user's own (`users`) says of the folders in the game's folder itself: installed by hand,
+/// they come after the mods in the order they had, and what was off stays off.
+pub fn with(made: &[u8], users: &[u8], game: &Path) -> Vec<u8> {
+    let of = |list: &[u8], name: &str| place(list, &format!(r"Mods\{name}\"));
+    let there = std::fs::read_dir(game.join("Mods")).into_iter().flatten().flatten();
+    let mut own: Vec<(usize, String)> = there
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| of(made, name).is_none())
+        .filter_map(|name| Some((of(users, &name)?, name)))
+        .collect();
+    own.sort();
+    let off = off(users);
+    let first = String::from_utf8_lossy(made).matches("Priority=").count();
+    let mut text = String::new();
+    for (at, (_, name)) in own.iter().enumerate() {
+        let is_off = off.iter().any(|path| path.eq_ignore_ascii_case(&format!(r"Mods\{name}")));
+        let _ = write!(text, "[{name}]\r\nEnabled={}\r\nPriority={}\r\n\r\n", u8::from(!is_off), first + at);
+    }
+    [made, text.as_bytes()].concat()
+}
+
 /// The game's list for `folders`; with `merged`, Stroma's own folder before them.
 pub fn list(folders: &[Folder], merged: bool) -> Vec<u8> {
     let own = merged.then_some(MERGED);
@@ -98,6 +141,19 @@ pub fn list(folders: &[Folder], merged: bool) -> Vec<u8> {
 pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn what_the_user_installed_by_hand_comes_after_the_mods_as_it_was() {
+        let game = tempfile::tempdir().unwrap();
+        for name in ["modHand", "modOff", "modA", "modNew"] {
+            std::fs::create_dir_all(game.path().join("Mods").join(name)).unwrap();
+        }
+        let made = b"[modA]\r\nEnabled=1\r\nPriority=0\r\n\r\n";
+        let users = b"[modHand]\nEnabled=1\nPriority=7\n[modOff]\nEnabled=0\nPriority=3\n[modA]\nPriority=9\n[modGone]\nPriority=1\n";
+        let all = String::from_utf8(with(made, users, game.path())).unwrap();
+        let own = "[modOff]\r\nEnabled=0\r\nPriority=1\r\n\r\n[modHand]\r\nEnabled=1\r\nPriority=2\r\n\r\n";
+        assert_eq!(all, format!("{}{own}", String::from_utf8_lossy(made)));
+    }
     use stroma_game_api::ModCopy;
 
     /// Files of mods: path, the mod's place, and those it wins over.
@@ -144,5 +200,8 @@ pub(crate) mod tests {
         let list = b"[modB]\r\nEnabled=1\r\nPriority=7\r\n\r\n[modA]\r\nEnabled=1\r\n[modC]\nPriority = 2\nVK=1";
         let at = |folder: &str| place(list, &format!(r"mods\{folder}\content\a.bundle"));
         assert_eq!((at("MODB"), at("modA"), at("modC"), at("modD")), (Some(7), None, Some(2), None));
+        assert_eq!(off(list), Vec::<String>::new());
+        let after = b"[modB]\r\nPriority=7\r\nEnabled=1\r\n\r\n[modb]\r\nEnabled=false\r\n[modC]\r\nEnabled = 0\r\n";
+        assert_eq!(off(after), [r"Mods\modb", r"Mods\modC"]);
     }
 }

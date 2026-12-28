@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use stroma_game_api::order::arrange;
 use stroma_game_api::{io, is_under, Content, Made, Making, ModFile, Result};
 
 use crate::merge::text_of;
@@ -125,18 +126,22 @@ pub fn make(game: &Path, files: &[ModFile], making: &mut Making) -> Result<()> {
                 || is_text && name.contains("hidden") == (list == "hidden.xml") && !is_under(file.path, "content");
             for copy in file.copies.iter().filter(|_| its) {
                 let text = std::fs::read(&copy.source).map_err(io("read", &copy.source))?;
-                brought.push((copy.order, keys(&text_of(&text))));
+                brought.push((copy.order, copy.over, keys(&text_of(&text))));
             }
         }
-        brought.sort_by_key(|(order, _)| *order);
+        brought.sort_by_key(|(order, ..)| *order);
+        let brought: Vec<&Key> = arrange(brought.len(), |a, b| brought[a].1.contains(&brought[b].0))
+            .into_iter()
+            .flat_map(|at| &brought[at].2)
+            .collect();
         let mut added: Vec<Key> = Vec::new();
-        for key in brought.into_iter().flat_map(|(_, keys)| keys) {
+        for key in brought {
             if known.iter().any(|own| own.id == key.id) {
                 continue;
             }
             match added.iter_mut().find(|other| other.id == key.id) {
-                Some(other) => *other = key,
-                None => added.push(key),
+                Some(other) => other.clone_from(key),
+                None => added.push(key.clone()),
             }
         }
         // (also with nothing to add: a mod's older copy of the list doesn't take the game's keys away)

@@ -179,18 +179,26 @@ impl files::Document for Told {
     const NOTES: &'static [(&'static str, &'static str)] = &[("told", "The messages.")];
 }
 
-/// What of `told` ([`Prepared::told`]) the user wasn't told before; from now on they were.
+/// `Generated\Told.toml`'s name.
+const TOLD: &str = "Told.toml";
+
+/// What of `told` ([`Prepared::told`]) the user wasn't told before.
 pub fn new_to_tell(setup: &GameSetup, told: &[String]) -> Vec<String> {
-    use files::Document;
-    let path = setup.generated_dir().join("Told.toml");
-    let mut before = Told::read_or_default(&path);
-    let new: Vec<String> = told.iter().filter(|one| before.told.insert((*one).clone())).cloned().collect();
-    if !new.is_empty() {
-        if let Err(e) = before.write(&path) {
-            log::warn!("what was told isn't kept, so it will be told again: {e}");
-        }
+    let before = Told::read_or_default(&setup.generated_dir().join(TOLD));
+    told.iter().filter(|one| !before.told.contains(*one)).cloned().collect()
+}
+
+/// Keeps that the user was told `new` ([`new_to_tell`]): only once they get to see it.
+pub fn keep_told(setup: &GameSetup, new: Vec<String>) {
+    if new.is_empty() {
+        return;
     }
-    new
+    let path = setup.generated_dir().join(TOLD);
+    let mut told = Told::read_or_default(&path);
+    told.told.extend(new);
+    if let Err(e) = told.write(&path) {
+        log::warn!("what was told isn't kept, so it will be told again: {e}");
+    }
 }
 
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
@@ -284,7 +292,9 @@ pub fn prepare(
         .and_then(GamePlugin::plugin_files)
         .map(|files| crate::plugin_files::write(files, folder, &order, (&index, &layers), &path));
     let (mut first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+    let mod_order = plugin.and_then(GamePlugin::mod_order);
     for (real, bytes) in outside {
+        let bytes = with_users(mod_order.as_ref(), real, folder, bytes);
         let file = real.rsplit('\\').next().unwrap_or(real);
         let own = path.with_file_name(name.replace(INDEX, file));
         files::write_atomic(&own, &bytes)?;
@@ -308,6 +318,14 @@ pub fn prepare(
         ));
     }
     Ok(Prepared { index, notes: left, told, arguments, settings })
+}
+
+/// `made`, the plugin's own of the file at `real`; the game's list of mods with what the user's own says of those in the game's
+/// `folder` itself.
+fn with_users(order: Option<&stroma_game_api::ModOrder>, real: &str, folder: &Path, made: Vec<u8>) -> Vec<u8> {
+    let Some(order) = order.filter(|order| order.list == real) else { return made };
+    let users = crate::profile_folders::real(real).into_iter().find_map(|real| std::fs::read(real).ok());
+    users.map_or_else(|| made.clone(), |users| (order.with)(&made, &users, folder))
 }
 
 /// The enabled mods of `order` that bring programs (ASI plugins, DLLs): the ones a game update breaks, as they are

@@ -110,6 +110,8 @@ pub fn annotated(text: &str) -> BTreeSet<String> {
 /// The script's functions, in order.
 pub fn functions(text: &str) -> Vec<Function> {
     let (mut code, mut within, mut all) = (Code::default(), String::new(), Vec::new());
+    // (how deep it is in the class, and whether that one's first brace came)
+    let mut of_class = (0, false);
     // (the one that isn't over: its start, how deep it is in, and whether its first brace came)
     let mut now: Option<(Key, usize, i64, bool)> = None;
     for (at, line) in text.lines().enumerate() {
@@ -117,8 +119,15 @@ pub fn functions(text: &str) -> Vec<Function> {
         if now.is_none() {
             if let Some(name) = head(&line) {
                 now = Some(((within.clone(), name.to_owned()), at, 0, false));
-            } else if let Some(name) = class(&line) {
-                within = name;
+            } else {
+                if let Some(name) = class(&line) {
+                    (within, of_class) = (name, (0, false));
+                }
+                of_class = (of_class.0 + opened(&line), of_class.1 || line.contains('{'));
+                // (one of the game's own may be only named)
+                if of_class.0 <= 0 && (of_class.1 || line.trim_end().ends_with(';')) {
+                    within.clear();
+                }
             }
         }
         let Some((_, _, deep, begun)) = &mut now else { continue };
@@ -143,6 +152,72 @@ pub fn function_at(lines: &[&str], at: usize) -> Option<String> {
 pub fn text_of_function(text: &str, key: &Key) -> Option<String> {
     let function = functions(text).into_iter().find(|function| function.key == *key)?;
     Some(text.lines().skip(function.lines.start).take(function.lines.len()).collect::<Vec<_>>().join("\n"))
+}
+
+/// What a function is called with and gives back: its head, up to its body.
+pub fn head_of(function: &str) -> String {
+    let mut code = Code::default();
+    let code = function.lines().map(|line| code.of(line)).collect::<Vec<_>>().join(" ");
+    let head = code.split_once('{').map_or(code.as_str(), |(head, _)| head);
+    head.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A function's parameters, each with its type, from its [`head_of`].
+pub fn parameters(head: &str) -> Vec<(String, String)> {
+    let Some((_, list)) = head.split_once('(') else { return Vec::new() };
+    let (mut all, mut open) = (Vec::new(), 0);
+    for part in list.rsplit_once(')').map_or(list, |(inside, _)| inside).split(',') {
+        let (names, of) = part.split_once(':').unwrap_or((part, ""));
+        all.extend(words(names).last().map(|name| (name.to_owned(), String::new())));
+        // (`a, b : int`: the type is that of all before it that have none yet)
+        if !of.is_empty() {
+            all[open..].iter_mut().for_each(|(_, its)| of.trim().clone_into(its));
+            open = all.len();
+        }
+    }
+    all
+}
+
+/// A class, state, struct or enum, and its place in a script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    /// Its name; an enum's after `enum `.
+    pub name: String,
+    /// Its lines, from its head to its last brace.
+    pub lines: Range<usize>,
+    /// The line of its first brace.
+    pub opens: usize,
+}
+
+/// The script's classes, states, structs and enums, in order.
+pub fn blocks(text: &str) -> Vec<Block> {
+    let (mut code, mut all) = (Code::default(), Vec::new());
+    // (the one that isn't over, and how deep it is in)
+    let mut now: Option<(Block, i64)> = None;
+    for (at, line) in text.lines().enumerate() {
+        let line = code.of(line);
+        if now.is_none() {
+            let list = line.trim_start().strip_prefix("enum ").and_then(|rest| words(rest).next());
+            let name = list.map(|name| format!("enum {name}")).or_else(|| class(&line));
+            now = name.map(|name| (Block { name, lines: at..at, opens: usize::MAX }, 0));
+        }
+        let Some((block, deep)) = &mut now else { continue };
+        if line.contains('{') {
+            block.opens = block.opens.min(at);
+        }
+        *deep += opened(&line);
+        if *deep <= 0 && (block.opens < usize::MAX || line.trim_end().ends_with(';')) {
+            let block = now.take().map(|(block, _)| Block { lines: block.lines.start..at + 1, ..block });
+            all.extend(block.filter(|block| block.opens < usize::MAX));
+        }
+    }
+    all
+}
+
+/// The script without its comments, line by line.
+pub fn code_lines(text: &str) -> Vec<String> {
+    let mut code = Code::default();
+    text.lines().map(|line| code.of(line)).collect()
 }
 
 /// The names of the functions that `text` calls.
@@ -204,7 +279,7 @@ fn code_of(text: &str) -> (Vec<(Key, Vec<String>)>, Vec<String>) {
 }
 
 /// The functions of `made` that don't hold together though they do in the `texts` it was put together from: one uses a
-/// variable that it declares in one of those and here no more, or declares one twice.
+/// variable that it declares in one of those and here no more, declares one twice, or has words that it has in none of them.
 pub fn broken(made: &str, texts: &[&str]) -> Vec<Key> {
     let (functions, outside) = code_of(made);
     let before: Vec<_> = texts.iter().map(|text| code_of(text).0).collect();
@@ -226,7 +301,10 @@ pub fn broken(made: &str, texts: &[&str]) -> Vec<Key> {
         let lost = theirs
             .iter()
             .any(|name| used.contains(name.as_str()) && !names.contains(name) && !members.contains(name.as_str()));
-        lost || twice(code) && !versions.iter().any(|code| twice(code))
+        // (lines of another function, where the changes of two mods lie across both)
+        let known: HashSet<&str> = versions.iter().flat_map(|code| code.iter()).flat_map(|line| words(line)).collect();
+        let strays = !versions.is_empty() && !used.is_subset(&known);
+        lost || strays || twice(code) && !versions.iter().any(|code| twice(code))
     };
     functions.iter().filter(is_broken).map(|(key, _)| key.clone()).collect()
 }
@@ -248,6 +326,13 @@ mod tests {
     }
 
     #[test]
+    fn a_class_ends_where_its_last_brace_is() {
+        let text = "import class CNone extends CThing;\nclass A {}\nclass B\n{\n\tfunction In()\n\t{\n\t}\n}\nfunction G()\n{\n}\n";
+        let found: Vec<_> = functions(text).into_iter().map(|function| function.key).collect();
+        assert_eq!(found, [("B".to_owned(), "In".to_owned()), (String::new(), "G".to_owned())]);
+    }
+
+    #[test]
     fn annotations_name_classes_and_states() {
         assert_eq!(classes(SCRIPT), ["CThing".to_owned(), "CThingStateTwo".to_owned()].into());
         let text = "@wrapMethod( CThing ) function One()\n// @addField( CNo )\n @addField(CThingStateTwo)\n@other(X)\n@replaceMethod function Own()\n";
@@ -261,7 +346,11 @@ mod tests {
         assert_eq!(broken(&made, &[SCRIPT]), one);
         assert_eq!(broken(&made, &[SCRIPT, &made]), [], "one mod has it so");
         assert_eq!(broken(&SCRIPT.replace("var f : int;", "var f : int; var f : int;"), &[SCRIPT]), one);
-        assert_eq!(broken(&made.replace("var member", "var f : int; var member"), &[SCRIPT]), [], "it moved out");
-        assert_eq!(broken(&SCRIPT.replace("Say(", "Tell("), &[SCRIPT]), []);
+        assert_eq!(
+            broken(&SCRIPT.replace("var f : int;", "").replace("var member", "var f : int; var member"), &[SCRIPT]),
+            [],
+            "it moved out"
+        );
+        assert_eq!(broken(&SCRIPT.replace("Say(", "Tell("), &[SCRIPT]), one, "a line of another function");
     }
 }

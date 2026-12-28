@@ -4367,6 +4367,8 @@ dependencies = [
 name = "stroma-witcher3"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "lz4_flex",
  "stroma-game-api",
  "tempfile",
 ]

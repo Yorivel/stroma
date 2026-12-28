@@ -9,17 +9,21 @@
 //! the game's text. Versions from before Stroma came to a PC are in `versions\\`; each one a launch finds is kept in
 //! `Generated\\Known Scripts\\` ([`remember`]) for the updates to come.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use stroma_game_api::{io, packed::hash, Result};
 
-use crate::merge::{matches, merge_by, plain, text_of, Clash, Judge};
+use crate::merge::{matches, merge_by, plain, text_of, Judge};
+use crate::whole::renamed;
 
-/// The scripts that later updates changed, as they were in: the build of October 2026.
-const SHIPPED: &[&[u8]] = &[include_bytes!("../versions/2026-10.bin")];
+/// The scripts that later versions changed, as they were in: 1.32 (the classic game), 4.04 (the last one before the Remaster)
+/// and 5.01 (October 2026). Most mods were made for one of the first two.
+const SHIPPED: &[u8] = include_bytes!("../versions/earlier.bin");
 const MAGIC: &[u8] = b"W3LINES1";
+/// Of a file with several versions, in which a script is told by what differs from the version before.
+const SEVERAL: &[u8] = b"W3LINES2";
 const FOLDER: &str = "Known Scripts";
 /// How many versions are kept.
 const MOST: usize = 8;
@@ -36,22 +40,61 @@ fn number(line: &str) -> u32 {
     u32::try_from((hash ^ (hash >> 32)) & 0xFFFF_FFFF).unwrap_or_default()
 }
 
-fn read(bytes: &[u8]) -> Option<Version> {
-    let mut rest = bytes.strip_prefix(MAGIC)?;
-    let mut version = HashMap::new();
-    let mut take = |count: usize| {
-        let (taken, left) = rest.split_at_checked(count)?;
-        rest = left;
+/// What is left of a file's bytes.
+struct Rest<'a>(&'a [u8]);
+
+impl<'a> Rest<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (taken, left) = self.0.split_at_checked(count)?;
+        self.0 = left;
         Some(taken)
-    };
-    while let Some(length) = take(4) {
-        let length = u32::from_le_bytes(length.try_into().ok()?) as usize;
-        let name = String::from_utf8(take(length)?.to_vec()).ok()?;
-        let lines = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;
-        let lines = take(lines.checked_mul(4)?)?.as_chunks::<4>().0.iter().map(|four| u32::from_le_bytes(*four));
-        version.insert(name, lines.collect());
+    }
+
+    fn number(&mut self) -> Option<usize> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?) as usize)
+    }
+
+    fn name(&mut self) -> Option<String> {
+        let length = self.number()?;
+        String::from_utf8(self.take(length)?.to_vec()).ok()
+    }
+
+    fn lines(&mut self) -> Option<Vec<u32>> {
+        let count = self.number()?.checked_mul(4)?;
+        Some(self.take(count)?.as_chunks::<4>().0.iter().map(|four| u32::from_le_bytes(*four)).collect())
+    }
+}
+
+fn read(bytes: &[u8]) -> Option<Version> {
+    let mut rest = Rest(bytes.strip_prefix(MAGIC)?);
+    let mut version = HashMap::new();
+    while !rest.0.is_empty() {
+        version.insert(rest.name()?, rest.lines()?);
     }
     Some(version)
+}
+
+/// The versions in a file of several.
+fn read_several(bytes: &[u8]) -> Option<Vec<Version>> {
+    let mut rest = Rest(bytes.strip_prefix(SEVERAL)?);
+    let mut all = vec![Version::new(); rest.number()?.min(MOST)];
+    while !rest.0.is_empty() {
+        let name = rest.name()?;
+        let mut before: Vec<u32> = Vec::new();
+        for _ in 0..rest.number()? {
+            let version = all.get_mut(rest.number()?)?;
+            let mut lines = Vec::new();
+            // (each part: lines of the version before, by their place and number, and new ones)
+            for _ in 0..rest.number()? {
+                let (start, count) = (rest.number()?, rest.number()?);
+                lines.extend(before.get(start..start.checked_add(count)?)?);
+                lines.extend(rest.lines()?);
+            }
+            version.insert(name.clone(), lines.clone());
+            before = lines;
+        }
+    }
+    Some(all)
 }
 
 fn write<'a>(scripts: impl Iterator<Item = (&'a str, String)>) -> Vec<u8> {
@@ -71,13 +114,19 @@ impl Versions {
     pub fn known(kept: &Path) -> Self {
         let there = std::fs::read_dir(kept.join(FOLDER)).into_iter().flatten().flatten();
         let there = there.filter_map(|entry| read(&std::fs::read(entry.path()).ok()?));
-        Self(SHIPPED.iter().filter_map(|bytes| read(bytes)).chain(there).collect())
+        Self(read_several(SHIPPED).into_iter().flatten().chain(there).collect())
     }
 
     /// The script `name` in each.
     fn of(&self, name: &str) -> impl Iterator<Item = &[u32]> {
         let name = name.to_lowercase();
         self.0.iter().filter_map(move |version| version.get(&name)).map(Vec::as_slice)
+    }
+
+    /// Whether the game's script `name` had this line in one of them.
+    pub fn had(&self, name: &str, line: &str) -> bool {
+        let number = number(line);
+        self.of(name).any(|version| version.contains(&number))
     }
 
     /// `copy`, a mod's of the script `name`, with what the game changed since the version it was made from; None when it was
@@ -109,11 +158,21 @@ impl Versions {
             None => format!("\u{1}{number}"),
         };
         let old = text.into_iter().zip(old).map(line).collect::<Vec<_>>().join("\n");
-        let merged = merge_by(&old, &[copy, own], &Update { is_there });
+        let copy = renamed(copy, &old, own, is_there);
+        // (the game's lines in it, also those of another version than the one it is closest to)
+        let known: HashSet<u32> = self.of(name).flatten().copied().collect();
+        let games = copy.lines().filter(|line| known.contains(&number(line))).chain(old.lines());
+        let games = games.collect::<Vec<_>>().join("\n");
+        let gone = crate::functions::called(&games).into_iter().filter(|name| !is_there(name)).collect();
+        let merged = merge_by(&old, &[&copy, own], own, &Update { is_there, gone });
         let (mut both, mut without) = (Vec::new(), Vec::new());
         for clash in merged.clashes {
             let list = if clash.mods[0].0 == 0 { &mut both } else { &mut without };
-            let function = clash.function.unwrap_or_else(|| "all of it".to_owned());
+            let function = match (clash.function, clash.line) {
+                (Some(function), _) => function,
+                (None, 0) => "all of it".to_owned(),
+                (None, _) => "its first lines".to_owned(),
+            };
             if !list.contains(&function) {
                 list.push(function);
             }
@@ -137,11 +196,13 @@ pub struct Carried {
 struct Update<'a> {
     /// Whether there is a function of this name.
     is_there: &'a dyn Fn(&str) -> bool,
+    /// The functions that earlier versions' scripts called and that are there no more.
+    gone: HashSet<String>,
 }
 
 impl Judge for Update<'_> {
-    fn whole(&self, clash: &Clash) -> bool {
-        !self.fits(&clash.mods[0].1)
+    fn is_stale(&self, function: &str) -> bool {
+        !self.gone.is_empty() && !crate::functions::called(function).is_disjoint(&self.gone)
     }
 
     fn fits(&self, function: &str) -> bool {
@@ -273,26 +334,90 @@ mod tests {
 
     #[test]
     fn the_versions_that_ship_can_be_read() {
-        for bytes in SHIPPED {
-            assert!(read(bytes).unwrap().len() > 50);
-        }
+        let shipped = read_several(SHIPPED).unwrap();
+        let actor = |version: &Version| version[r"game\actor.ws"].len();
+        assert_eq!(shipped.iter().map(|version| actor(version) > 5000).collect::<Vec<_>>(), [true; 3]);
         assert!(read(b"W3LINES1\x05\0\0\0ab").is_none(), "cut short");
+        assert!(read_several(&SHIPPED[..SHIPPED.len() - 1]).is_none(), "cut short");
         assert!(read(b"something else").is_none());
     }
 
-    /// Writes `STROMA_W3_OUT`: the scripts in `STROMA_W3_OLD` that are others in `STROMA_W3_NEW`, as [`SHIPPED`] has them.
+    /// The scripts `name` of several versions, the oldest first, as [`read_several`] reads them.
+    fn write_several(name: &str, versions: &[(usize, Vec<u32>)]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let put = |bytes: &mut Vec<u8>, number: usize| bytes.extend(u32::try_from(number).unwrap().to_le_bytes());
+        put(&mut bytes, name.len());
+        bytes.extend(name.as_bytes());
+        put(&mut bytes, versions.len());
+        let mut before: &[u32] = &[];
+        for (which, lines) in versions {
+            let mut parts: Vec<(usize, usize, Vec<u32>)> = vec![(0, 0, Vec::new())];
+            let mut same = matches(before, lines).into_iter().peekable();
+            for (at, line) in lines.iter().enumerate() {
+                let Some((from, _)) = same.next_if(|(_, there)| *there == at) else {
+                    parts.last_mut().unwrap().2.push(*line);
+                    continue;
+                };
+                match parts.last_mut() {
+                    Some((start, count, new)) if new.is_empty() && *start + *count == from => *count += 1,
+                    _ => parts.push((from, 1, Vec::new())),
+                }
+            }
+            put(&mut bytes, *which);
+            put(&mut bytes, parts.len());
+            for (start, count, new) in parts {
+                put(&mut bytes, start);
+                put(&mut bytes, count);
+                put(&mut bytes, new.len());
+                bytes.extend(new.iter().flat_map(|line| line.to_le_bytes()));
+            }
+            before = lines;
+        }
+        bytes
+    }
+
     #[test]
-    #[ignore = "needs an earlier version of the game's scripts"]
-    fn write_version() {
-        let folder = |name: &str| std::path::PathBuf::from(std::env::var_os(name).unwrap());
-        let (old, new) = (folder("STROMA_W3_OLD"), folder("STROMA_W3_NEW"));
-        let text = |path: &Path| text_of(&std::fs::read(path).unwrap_or_default());
-        let same = |a: &str, b: &str| a.lines().map(plain).eq(b.lines().map(plain));
-        let all: Vec<(String, String)> =
-            scripts(&old).unwrap().into_iter().map(|(name, path)| (name, text(&path))).collect();
-        let changed: Vec<_> = all.iter().filter(|(name, its)| !same(its, &text(&new.join(name)))).collect();
-        println!("{} of {} scripts", changed.len(), all.len());
-        std::fs::write(folder("STROMA_W3_OUT"), write(changed.into_iter().map(|(n, t)| (n.as_str(), t.clone()))))
-            .unwrap();
+    fn several_versions_are_told_by_what_differs() {
+        let versions = [(0, vec![1, 2, 3, 4, 5]), (1, vec![1, 2, 9, 4, 5, 6]), (2, vec![4, 5])];
+        let mut bytes = SEVERAL.to_vec();
+        bytes.extend(3_u32.to_le_bytes());
+        bytes.extend(write_several("a.ws", &versions));
+        bytes.extend(write_several("b.ws", &versions[1..2]));
+        let read = read_several(&bytes).unwrap();
+        for (which, lines) in &versions {
+            assert_eq!(read[*which]["a.ws"], *lines);
+        }
+        assert_eq!((read[0].len(), read[1]["b.ws"].len()), (1, 6));
+    }
+
+    /// Writes `STROMA_W3_OUT`: the scripts in the folders `STROMA_W3_OLD` (the oldest version first, `;` between them) whose
+    /// code is another in `STROMA_W3_NEW`, as [`SHIPPED`] has them.
+    #[test]
+    #[ignore = "needs earlier versions of the game's scripts"]
+    fn write_versions() {
+        let new = std::path::PathBuf::from(std::env::var_os("STROMA_W3_NEW").unwrap());
+        let old = std::env::var("STROMA_W3_OLD").unwrap();
+        let text = |path: &Path| std::fs::read(path).map(|bytes| text_of(&bytes)).ok();
+        let code = |text: &str| -> Vec<String> {
+            let lines = crate::functions::code_lines(text);
+            lines.iter().map(|line| plain(line)).filter(|line| !line.is_empty()).collect()
+        };
+        let mut all: std::collections::BTreeMap<String, Vec<(usize, Vec<u32>)>> = std::collections::BTreeMap::new();
+        for (which, folder) in old.split(';').enumerate() {
+            for (name, path) in scripts(Path::new(folder)).unwrap() {
+                let (its, Some(now)) = (text(&path).unwrap(), text(&new.join(&name))) else {
+                    println!("{which}: {name} is gone");
+                    continue;
+                };
+                if code(&its) != code(&now) {
+                    all.entry(name).or_default().push((which, its.lines().map(number).collect()));
+                }
+            }
+        }
+        let mut bytes = SEVERAL.to_vec();
+        bytes.extend(u32::try_from(old.split(';').count()).unwrap().to_le_bytes());
+        bytes.extend(all.iter().flat_map(|(name, versions)| write_several(name, versions)));
+        println!("{} scripts, {} bytes", all.len(), bytes.len());
+        std::fs::write(std::env::var_os("STROMA_W3_OUT").unwrap(), bytes).unwrap();
     }
 }

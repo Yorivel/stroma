@@ -298,6 +298,11 @@ pub struct ModOrder {
     /// The place the list (what is in it) gives the mod whose file is at this game path, the one that wins first. None: it
     /// isn't in it.
     pub place: fn(&[u8], &str) -> Option<usize>,
+    /// The mods' folders (game paths) that the list has switched off: after a run, those the game wouldn't use.
+    pub off: fn(&[u8]) -> Vec<String>,
+    /// The list Stroma made (the first) with what the user's own (the second) says of the mods in the game's folder (the
+    /// path) itself, which aren't Stroma's.
+    pub with: fn(&[u8], &[u8], &Path) -> Vec<u8>,
 }
 
 /// Files a game downloads itself, by a list of its own that Steam installs with it.

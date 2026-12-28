@@ -5,21 +5,25 @@
 //! - [`scripts`]: the scripts several mods change, made into one ([`merge`]), and those made for an earlier version of the
 //!   game brought to this one ([`versions`]);
 //! - [`menus`]: the mods' keys in the game's own lists of keys;
-//! - [`bundles`]: the packed files that several mods have.
+//! - [`bundles`]: the packed files that several mods have;
+//! - [`tables`]: the packed XML and CSV files that several mods change, made into one.
 
 use std::path::Path;
 
 use stroma_game_api::described::{merge_into, Described, Own};
-use stroma_game_api::{io, subfolders, Making, ModFile, ModOrder, Progress, Result};
+use stroma_game_api::{io, subfolders, Clashes, Making, ModFile, ModOrder, Progress, Result};
 
 pub mod bundles;
+pub mod caches;
 pub mod functions;
 pub mod menus;
 pub mod merge;
 pub mod order;
 pub mod scripts;
 pub mod settings;
+pub mod tables;
 pub mod versions;
+pub mod whole;
 
 /// The game's file.
 const FILE: &str = include_str!("../witcher3.toml");
@@ -33,10 +37,10 @@ pub fn plugin() -> std::result::Result<Described, String> {
         make: Some(make),
         place: Some(place),
         shares: Some(menus::is_merged),
-        clashes: Some(scripts::clashes),
+        clashes: Some(clashes),
         unfit: Some(scripts::unfit),
-        packed: Some(|_, files| bundles::contests(files)),
-        order: Some(ModOrder { list: order::LIST, place: order::place }),
+        packed: Some(|game, files| bundles::contests(files, &tables::merged(game, files))),
+        order: Some(ModOrder { list: order::LIST, place: order::place, off: order::off, with: order::with }),
     }))
 }
 
@@ -46,13 +50,27 @@ fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Resu
     let folders = order::folders(files);
     progress(0.1, "Merging scripts")?;
     let merged = scripts::make(game, files, &folders, into.parent().unwrap_or(into), &mut making)?;
+    progress(0.7, "Merging tables")?;
+    let merged = tables::make(game, files, &folders, &mut making) || merged;
     progress(0.8, "Adding the mods' keys")?;
     menus::make(game, files, &mut making)?;
-    making.settings = settings::wanted(files);
+    let (wanted, whole) = settings::wanted(files);
+    making.settings = wanted;
+    making.told.extend(whole);
     if !folders.is_empty() {
         making.outside.push((order::LIST, order::list(&folders, merged)));
     }
     Ok(making)
+}
+
+/// Where the mods' scripts and packed tables contradict each other.
+fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
+    let mut all = scripts::clashes(game, files, kept);
+    match tables::clashes(game, files) {
+        Ok(found) => all.found.extend(found),
+        Err(e) => all.unread.push(e.to_string()),
+    }
+    all
 }
 
 /// Puts a mod's folder that lies at the top of its archive (`modName\content`), or a DLC's, into `Mods` or `dlc`; what is in
@@ -89,13 +107,24 @@ fn place(root: &Path) -> Result<()> {
             merge_into(&dir, &root.join("Mods").join(name_for(&dir)?).join("content"))?;
         }
     }
-    // (settings to paste, beside the mod's folder: into it, so they come along)
     let mods = root.join("Mods");
-    if let Some(first) = if mods.is_dir() { subfolders(&mods)?.into_iter().next() } else { None } {
-        for entry in std::fs::read_dir(root).map_err(io("read", root))?.flatten() {
+    let inside = if mods.is_dir() { subfolders(&mods)? } else { Vec::new() };
+    // (what a mod's folder brings for the game's own ones, for the user to copy there: Friendly HUD's menus)
+    for name in &inside {
+        for own in ["bin", "dlc"] {
+            let dir = mods.join(name).join(own);
+            if dir.is_dir() {
+                merge_into(&dir, &root.join(own))?;
+            }
+        }
+    }
+    // (settings to paste, beside the mod's folder or by the path of the user's: into it, so they come along)
+    let Some(first) = inside.first().map(|name| mods.join(name)) else { return Ok(()) };
+    for from in [root.to_owned(), root.join(r"Documents\The Witcher 3")].iter().filter(|dir| dir.is_dir()) {
+        for entry in std::fs::read_dir(from).map_err(io("read", from))?.flatten() {
             let (path, name) = (entry.path(), entry.file_name());
             if path.is_file() && settings::target(&name.to_string_lossy()).is_some() {
-                let to = mods.join(&first).join(&name);
+                let to = first.join(&name);
                 if !to.exists() {
                     std::fs::rename(&path, &to).map_err(io("move", &path))?;
                 }
@@ -170,6 +199,10 @@ mod tests {
         assert_eq!(
             laid_out(&["add_to_input.settings", r"modA\content\a.ws", "readme.txt"]),
             [r"Mods\modA\add_to_input.settings", r"Mods\modA\content\a.ws", "readme.txt"]
+        );
+        assert_eq!(
+            laid_out(&[r"modA\bin\config\a.xml", r"modA\content\a.ws", r"Documents\The Witcher 3\input.settings"]),
+            [r"Mods\modA\content\a.ws", r"Mods\modA\input.settings", r"bin\config\a.xml"]
         );
         let unnamed = laid_out(&[r"content\scripts\local\a.ws"]);
         assert!(unnamed[0].starts_with(r"Mods\modUnnamed_"), "{unnamed:?}");
