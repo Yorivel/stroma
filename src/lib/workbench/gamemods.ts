@@ -6,7 +6,7 @@
 import { Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { nameLines, plural } from '#lib/format.ts';
-import type { Entry, GameModsMoved, ListPlace, MenuEntry, MoveStep } from '#lib/types.ts';
+import type { Entry, GameModsMoved, ListPlace, MenuEntry, MoveStep, NoticeAction } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Operations, Tell } from './operations.svelte.ts';
 
@@ -17,6 +17,8 @@ export interface GameModsHost extends Pick<Workbench, 'call' | 'notify' | 'curre
   readonly operations: Operations;
   /** The open game runs: its files stay where they are. */
   readonly running: boolean;
+  /** Says what was moved, instead of what was said of the move before. */
+  told(message: string, action?: NoticeAction): void;
   /** What was asked for shows: the view, and the mods selected in it. */
   took(moved: GameModsMoved, target: Target): Promise<void>;
   /** "Show Conflicts" of a mod that has some. */
@@ -174,10 +176,8 @@ export class GameMods {
     const { moved, failed } = done;
     await host.took(done, target);
     if (moved.length)
-      host.notify(
-        'info',
+      host.told(
         `Moved ${moved.length > 1 ? plural(moved.length, 'mod') : `'${moved[0]}'`} ${where}.`,
-        '',
         back ? undefined : { label: 'Move Back', run: () => void this.moveBack(moved, target) },
       );
     if (failed.length) {

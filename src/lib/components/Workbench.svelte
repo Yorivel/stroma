@@ -2078,6 +2078,11 @@
     get running() {
       return isRunning;
     },
+    told(message, action) {
+      const id = 'game-mods';
+      notifications.clear(id);
+      notifications.add({ id, severity: 'info', message, suggestion: '', actions: action ? [action] : [] });
+    },
     async took({ view, moved }, { game }) {
       await takeView(view);
       if (moved.length && current?.game.id === game) await modList?.showNew(moved);

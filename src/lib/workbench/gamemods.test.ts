@@ -22,8 +22,9 @@ function setUp({ sure = true, running = false, moved = {} as Partial<GameModsMov
   const undo: (() => void)[] = [];
   const host = {
     call: async (command: string, args: unknown) => void log.push(`${command} ${JSON.stringify(args)}`),
-    notify: (severity: string, message: string, detail?: string, action?: { label: string; run: () => void }) => {
-      log.push([`${severity}: ${message}`, detail, action?.label].filter(Boolean).join(' | '));
+    notify: (severity: string, message: string) => void log.push(`${severity}: ${message}`),
+    told: (message: string, action?: { label: string; run: () => void }) => {
+      log.push([`info: ${message}`, action?.label].filter(Boolean).join(' | '));
       if (action) undo.push(action.run);
     },
     current: { game: { id: 'Alba', profile: 'Default' }, there } as unknown as GameView,
