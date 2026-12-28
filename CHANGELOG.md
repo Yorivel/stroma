@@ -17,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Programs that a tool starts see your mods too (#116), 32-bit ones of a 64-bit tool and the other way round as well. DynDOLOD couldn't finish before: the program it uses for the distant objects saw the game without them
 - A tool can start a program that one of your mods brings by its path in the game's folder (#116). Windows said it couldn't find it
+- A tool sees at once what the programs it starts write or delete (#116). Nemesis failed with "Failed to output hkx file", as the file its converter had just made was there only for the converter
 - Tools made with .NET Framework, as many older modding tools are, crashed at the start or didn't see your mods (#116)
 - A file that a game or a tool makes elsewhere and then moves into the game's folder goes to Game Output, like everything else it writes (#116). Before, it landed in the real game folder, and could replace a file of the game there. Wrye Bash makes its patch that way
 - Tools written in Python see your mods' files on newer versions of Windows 11 (#116). They could open a file, but asking whether it exists said no

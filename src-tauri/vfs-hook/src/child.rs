@@ -14,7 +14,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use stroma_vfs::launch::{Vfs, DIR_VAR, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR, SELF_VAR};
+use stroma_vfs::launch::{Vfs, DIR_VAR, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR, SELF_VAR, SESSION_VAR};
 use stroma_vfs::name::key;
 use windows::core::BOOL;
 use windows::core::{PCWSTR, PWSTR};
@@ -287,7 +287,8 @@ impl Environment {
             output: &output,
             asi_exe: asi_exe.as_deref(),
         };
-        let added = added.iter().map(|(name, value)| (OsString::from(name), value.clone()));
+        let session = std::env::var_os(SESSION_VAR).map(|session| (SESSION_VAR, session));
+        let added = added.iter().cloned().chain(session).map(|(name, value)| (OsString::from(name), value));
         Some(stroma_vfs::launch::environment_block(vars.into_iter().chain(added), &vfs))
     }
 }

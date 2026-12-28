@@ -469,6 +469,13 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    prompt. The same for a folder to start in that only the mods have (`STROMA_VFS_DIR`). Such a program finds the DLLs it
    imports beside its own file, not those another mod puts at its place.
 
+   **What the others do** (`journal.rs`, 2026-12-28): each process keeps what the session made and deleted itself, as it
+   is asked at every lookup. Until now it only knew its own changes and what was in `Game Output\` when it started, so
+   Nemesis never saw what its converter wrote. The processes of a session (`STROMA_VFS_SESSION`, set by the first, inherited)
+   share a list of changes in memory: a lookup compares one number, and only when it differs takes the new ones in, in order. When the list
+   is full (8 MB) it starts again with what is deleted, and who is behind reads `Game Output\` again. A process that can't get at the
+   list within two seconds goes on by itself.
+
    **Programs of .NET Framework** (2026-12-28; Papyrus' compiler, Script Merger, FNIS): Windows doesn't read their import
    table, and .NET refuses a changed one (`BadImageFormatException`, tried on x64, x86 and "any CPU" programs). They get a queued
    call instead (`QueueUserAPC` of `LoadLibraryW` with the DLL's full path on the paused first thread), which runs once Windows

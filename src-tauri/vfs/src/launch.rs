@@ -59,6 +59,10 @@ pub const DIR_VAR: &str = "STROMA_VFS_DIR";
 /// inherit it.
 pub const FOLDERS_VAR: &str = "STROMA_VFS_FOLDERS";
 
+/// The environment variable naming the session: the DLL of its first program sets it, and the programs that one starts
+/// inherit it, so they know of each other's changes. Never passed on by a launch, which begins a new one.
+pub const SESSION_VAR: &str = "STROMA_VFS_SESSION";
+
 /// A folder or file mapped onto another ([`FOLDERS_VAR`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mapping {
@@ -282,8 +286,7 @@ impl Drop for Process {
 /// (it is then ended).
 pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
     Machine::of_exe(exe)?; // (said before anything runs)
-    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
-    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
+    let inherited = inherited(vars);
     let environment =
         environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
     create(exe, args, dir, &environment, Some(vfs.dll_dir))
@@ -295,8 +298,7 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vf
 /// # Errors
 /// The exe can't be started.
 pub fn start(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)]) -> io::Result<Process> {
-    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
-    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
+    let inherited = inherited(vars);
     let mut environment = Vec::new();
     for (k, v) in inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))) {
         environment.extend(k.encode_wide());
@@ -306,6 +308,12 @@ pub fn start(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)]) -> 
     }
     environment.push(0);
     create(exe, args, dir, &environment, None)
+}
+
+/// This program's environment for one it launches: without what `vars` sets, and without a session, which is new.
+fn inherited<'a>(vars: &'a [(&str, &str)]) -> impl Iterator<Item = (OsString, OsString)> + use<'a> {
+    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
+    std::env::vars_os().filter(move |(name, _)| !set(name) && !name.eq_ignore_ascii_case(SESSION_VAR))
 }
 
 /// Creates the process (paused while the DLL of `inject`, the folder they are in, goes into it) and lets it run.

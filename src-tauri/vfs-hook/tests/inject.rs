@@ -974,6 +974,22 @@ fn a_program_the_game_starts_sees_the_mods_files_too() {
         assert_eq!(seen[&(way.into(), "data\\replaced.txt".into())], "ok", "{way}");
         assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "from the mod", "{way}");
     }
+    // (each knows at once what the other made and deleted)
+    let paths = [
+        "write:data\\mine.txt",
+        "child:data\\mine.txt",
+        "childenv:write:data\\theirs.txt",
+        "data\\theirs.txt",
+        "child:del:data\\replaced.txt",
+        "data\\replaced.txt",
+        "data\\*",
+    ];
+    let seen = probe_as(&exe, None, &game, &game, &paths, Some(&index_path));
+    let at = |way: &str, what: &str| seen.get(&(way.to_owned(), what.to_owned())).cloned().unwrap_or_default();
+    assert_eq!(at("child.std", "data\\mine.txt"), "written!");
+    assert_eq!(at("std", "data\\theirs.txt"), "written!");
+    assert_eq!(at("std", "data\\replaced.txt"), "(none)");
+    assert_eq!(std::fs::read_to_string(game.join("data\\replaced.txt")).expect("(there)"), "vanilla");
     // (a program outside the game's folder, Steam say, runs as it is, a console one too)
     let copy = |place: &str, console: bool| {
         let at = root.join(place);

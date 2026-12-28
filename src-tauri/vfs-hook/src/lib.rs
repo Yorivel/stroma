@@ -34,6 +34,7 @@ mod asi;
 mod child;
 mod cow;
 mod deletes;
+mod journal;
 mod listing;
 mod maps;
 mod names;
@@ -163,7 +164,7 @@ fn start() {
         output,
     };
     if let Some(output) = &state.output {
-        output::preload(std::path::Path::new(&String::from_utf16_lossy(output)));
+        output::preload(std::path::Path::new(&String::from_utf16_lossy(output)), &session());
     }
     if STATE.set(state).is_err() {
         return;
@@ -248,6 +249,18 @@ fn on_handles() -> [(windows::core::PCSTR, *mut c_void, &'static OnceLock<usize>
         (s!("NtFsControlFile"), nt_fs_control_file as *mut c_void, &NT_FS_CONTROL_FILE),
         (s!("NtCreateSection"), nt_create_section as *mut c_void, &NT_CREATE_SECTION),
     ]
+}
+
+/// The session this program is part of: the one of the program that started it, else a new one, which the programs it
+/// starts inherit.
+fn session() -> String {
+    use stroma_vfs::launch::SESSION_VAR;
+    std::env::var(SESSION_VAR).ok().filter(|session| !session.is_empty()).unwrap_or_else(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let session = format!("{}-{}", std::process::id(), now.as_nanos());
+        std::env::set_var(SESSION_VAR, &session);
+        session
+    })
 }
 
 /// The DLL's folder first in `PATH`: a program the game starts finds the DLL its import table names, also when the
