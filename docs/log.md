@@ -30,6 +30,21 @@ or mod lists, private paths or unreleased matters of others in it.
 - TESTED live, hidden (`tools/live/menus.py`, `cards.py`, `questions.py`): mouse and keyboard, 0 ticked to 313 rows, a very long name, a narrow window, light and high contrast themes, a link that arrives while something is typed. The updates in it are made up by the test.
 - NOT tried: a real update of several mods from the card, a screen reader, a collection's optional mods and another manager's profiles on their cards in the running app (unit tests only), a game that starts while a card is open.
 
+## 2026-12-29, many starts, the faulty mod, and The Witcher 3's merges (#126, #116, #123, #124)
+
+- **Many starts** (`tools/live/stress.py`, the released 0.65.0, hidden, on a busy PC). "With mods": a real list, or for Skyrim the test one; "ended hard": the game's process is killed instead of closed. After each round the profiles, saves, settings and Game Output were as before.
+
+  | Game            | With mods | Without  | Ended hard | First window, half within (with mods) |
+  | --------------- | --------- | -------- | ---------- | ------------------------------------- |
+  | Crimson Desert  | 10 of 10  | 10 of 10 | 10 of 10   | 3 s                                   |
+  | Cyberpunk 2077  | 10 of 10  | 10 of 10 | 10 of 10   | 19 s                                  |
+  | Hogwarts Legacy | 10 of 10  | 10 of 10 | 10 of 10   | 10 s                                  |
+  | The Witcher     | 10 of 10  | 10 of 10 | 10 of 10   | 3 s                                   |
+  | The Witcher 3   | 10 of 10  | 10 of 10 | 10 of 10   | 8 s                                   |
+  | Skyrim          | 10 of 10  | 10 of 10 | 10 of 10   | 1 s                                   |
+
+  Stroma's open handles don't grow over a round. Only starts from Stroma: from Steam and the exe are still to do. Before Skyrim's round without mods, Stroma itself once got no window from Windows and ran on invisibly (#138).
+
 ## 2026-12-28, Skyrim 1.5.97 and the outdated sign (#116)
 
 - **Skyrim 1.5.97 didn't work with Stroma at all**, found with a whole copy of it. Its exe has its version only as text, so Stroma took it for 1.0.0 and called fitting mods misfits. And Steam's DRM wrapper refused the exe ("Application load error 3:0000065432"), as the import-table launch left its header changed. `StromaVFS.dll` puts the header back as it starts now (`inject::put_back`); the wrapper's check is untouched and passes. Both have tests that failed before.
