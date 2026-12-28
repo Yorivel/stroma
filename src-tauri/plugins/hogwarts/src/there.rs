@@ -1,4 +1,4 @@
-//! The mods that are in the game's own folder: those its mod browser installed (from CurseForge, into `Phoenix\Mods`, with a list
+//! The mods that are in the game's own folder: those its mod browser installed (from `CurseForge`, into `Phoenix\Mods`, with a list
 //! of them beside the saves), and those put there by hand: packed mods, script mods, and UE4SS itself.
 
 use std::collections::{BTreeMap, HashMap};
@@ -11,7 +11,7 @@ use crate::lua::{self, LAST, NEW, OLD, OLD_SCRIPTS};
 use crate::packs::{self, split};
 use crate::place::{file_ending, is_script_mod, EXE, PLUGINS, SCRIPTS};
 
-/// Where the game's list of what it installed is, below `%LOCALAPPDATA%`: in a folder with the game's number at CurseForge.
+/// Where the game's list of what it installed is, below `%LOCALAPPDATA%`: in a folder with the game's number at `CurseForge`.
 const LISTS: &str = r"Hogwarts Legacy\Mods\UserData";
 const FROM: &str = "CurseForge";
 
@@ -25,11 +25,14 @@ struct Library {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Installed {
-    date_installed: String,
+    #[serde(rename = "dateInstalled")]
+    date: String,
     enabled: bool,
     details: Details,
-    installed_file: Version,
-    latest_updated_file: Version,
+    #[serde(rename = "installedFile")]
+    file: Version,
+    #[serde(rename = "latestUpdatedFile")]
+    latest: Version,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -67,7 +70,7 @@ struct Version {
 #[serde(default, rename_all = "PascalCase")]
 struct Plugin {
     friendly_name: String,
-    /// Its text, and `&cf_ugcID=` with its number at CurseForge.
+    /// Its text, and `&cf_ugcID=` with its number at `CurseForge`.
     description: String,
     created_by: String,
     #[serde(rename = "MarketplaceURL")]
@@ -135,9 +138,9 @@ fn installed(game: &Path, data: &Path) -> Vec<ModThere> {
             one.author = details.authors.first().and_then(|author| some(&author.name)).or(one.author);
             one.about = some(&details.summary).or(one.about);
             one.page = some(&details.links.website_url).or(one.page);
-            one.installed = date(&listed.date_installed);
+            one.installed = date(&listed.date);
             one.enabled = listed.enabled;
-            one.update = ![0, listed.installed_file.id].contains(&listed.latest_updated_file.id);
+            one.update = ![0, listed.file.id].contains(&listed.latest.id);
         }
         one.page = one.page.filter(|page| page.starts_with("https://"));
         Some(one)
@@ -319,6 +322,8 @@ mod tests {
         let began = std::time::Instant::now();
         let all = mods(Path::new(&std::env::var("STROMA_GAME").unwrap()));
         println!("{} in {:?}", all.len(), began.elapsed());
-        all.iter().for_each(|one| println!("{one:?}"));
+        for one in &all {
+            println!("{one:?}");
+        }
     }
 }

@@ -140,7 +140,7 @@ impl GameSetup {
         }
         move_all(&dir, folder, &paths, moved)?;
         files::delete_for_good(&dir)?;
-        self.forget_mods(&[name.clone()])?;
+        self.forget_mods(std::slice::from_ref(&name))?;
         log::info!("{name}: back in the game's folder");
         Ok(())
     }

@@ -36,8 +36,14 @@ const NOT_GAMES: &[u32] = &[
     1_628_350, // Steam Linux Runtime - Sniper
 ];
 
+/// Names a folder to take for Steam's: a live test's made-up games.
+const STEAM_VAR: &str = "STROMA_STEAM";
+
 /// Steam's folder on this PC, if Steam is installed.
 pub fn steam_folder() -> Option<PathBuf> {
+    if let Some(tests) = std::env::var_os(STEAM_VAR) {
+        return Some(PathBuf::from(tests)).filter(|path| path.is_dir());
+    }
     #[cfg(windows)]
     {
         use winreg::enums::HKEY_CURRENT_USER;

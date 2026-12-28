@@ -255,10 +255,10 @@ pub fn make(game: &Path, files: &[ModFile], making: &mut Making) {
         let new_id = containers::id(pack.source).ok().filter(|_| pack.is_container).filter(|id| !ids.insert(*id));
         // (in a place that says something itself: it stays there, and is among the others as well)
         let stays = pack.place != Place::Paks;
-        let named = names.get(&at).map(String::as_str);
+        let numbered = names.get(&at).map(String::as_str);
         let places = [
-            Some((named.filter(|_| !stays).unwrap_or(stem), new_id.is_some())),
-            named.filter(|_| stays).map(|name| (name, pack.is_container)),
+            Some((numbered.filter(|_| !stays).unwrap_or(stem), new_id.is_some())),
+            numbered.filter(|_| stays).map(|name| (name, pack.is_container)),
         ];
         for (name, needs_id) in places.into_iter().flatten() {
             let id = needs_id.then(|| hash(&name.to_lowercase()));

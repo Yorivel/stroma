@@ -34,8 +34,9 @@ pub struct OwnView {
 }
 
 /// One line of the mod list.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // (each a fact of its own that the list shows)
 pub struct EntryView {
     /// The mod's folder name, or the separator's label.
     pub(super) name: String,
@@ -263,30 +264,9 @@ pub(super) fn entry_views(
         .iter()
         .zip(infos)
         .map(|(e, info)| match e {
-            Entry::Separator { label } => EntryView {
-                name: label.clone(),
-                is_separator: true,
-                enabled: true,
-                priority: None,
-                version: None,
-                missing: false,
-                parts: None,
-                update_note: None,
-                nexus_id: None,
-                page: None,
-                from_game: false,
-                updates: None,
-                author: None,
-                installed: None,
-                notes: None,
-                broken_record: None,
-                trouble: None,
-                changes: 0,
-                tool: None,
-                options: None,
-                requirements: Vec::new(),
-                asks: Vec::new(),
-            },
+            Entry::Separator { label } => {
+                EntryView { name: label.clone(), is_separator: true, enabled: true, ..EntryView::default() }
+            }
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
                 let missing = info.is_none();

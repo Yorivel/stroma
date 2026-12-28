@@ -278,8 +278,8 @@ pub fn find(
                 let mut contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
                 let by_list = || (first.by == By::List).then_some(Decided::List);
                 let is_ruled = holder.by != By::There && first.by != By::There;
-                let ruled = || is_ruled.then(|| by_rule(first.order, holder.order, None)).flatten();
-                contest.decided = Decided::of(&holder.by, &first.by, &plugins).or_else(ruled).or_else(by_list);
+                let ruling = || is_ruled.then(|| by_rule(first.order, holder.order, None)).flatten();
+                contest.decided = Decided::of(&holder.by, &first.by, &plugins).or_else(ruling).or_else(by_list);
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
@@ -295,6 +295,13 @@ pub fn find(
     for (layer, _) in index.files().flat_map(|f| &f.named) {
         kept.entry(owner(*layer)).or_default();
     }
+    say_ignored(&mut found, order, &kept);
+    let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
+    Ok(Found { mods: found.into_values().collect(), unread, unfit })
+}
+
+/// Says which conflicts are ignored, and which mods the game gets nothing from (`kept`: whether it gets a file from a mod).
+fn say_ignored(found: &mut BTreeMap<(bool, usize), ModConflicts>, order: &LoadOrder, kept: &BTreeMap<String, bool>) {
     let ignored = order.ignored_conflicts();
     for mods in found.values_mut() {
         for contest in mods.wins.iter_mut().chain(&mut mods.loses) {
@@ -304,8 +311,6 @@ pub fn find(
         }
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
-    let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
-    Ok(Found { mods: found.into_values().collect(), unread, unfit })
 }
 
 /// The mods in the game's `folder` that it uses, without Stroma's.
