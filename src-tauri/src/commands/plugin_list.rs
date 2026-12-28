@@ -174,6 +174,11 @@ pub async fn save_needs(
     let Some((plugin, form)) = opened.plugin().and_then(|p| Some((p, p.plugin_files()?.saves?))) else {
         return Ok(None); // (it needn't be installed to know that)
     };
+    // (without the game its own plugins aren't known; the saves are listed all the same)
+    let Some(app_id) = opened.steam_app_id() else { return Ok(None) };
+    if !state.steam_apps(false).iter().any(|app| app.app_id == app_id) {
+        return Ok(None);
+    }
     let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
     tauri::async_runtime::spawn_blocking(move || {
         let (order, _) = managed.load_order()?;

@@ -82,8 +82,7 @@ pub(crate) unsafe fn moved(state: &State, handle: HANDLE, asked: &Rename, status
 /// `handle` is an open handle with the right to delete, `status` null or an `IO_STATUS_BLOCK`.
 unsafe fn across_drives(handle: HANDLE, from: &str, destination: &[u16], status: Ptr) -> NTSTATUS {
     let destination = String::from_utf16_lossy(destination);
-    if std::fs::copy(from, &destination).is_err() {
-        let _ = std::fs::remove_file(&destination); // (what there is of it: half a file)
+    if copy_whole(from, &destination).is_err() {
         return STATUS_ACCESS_DENIED;
     }
     let mut own = [0usize; 2];
@@ -140,9 +139,39 @@ pub(crate) unsafe fn linked(
 /// # Safety
 /// `status` is null or an `IO_STATUS_BLOCK`.
 unsafe fn copied(source: &[u16], destination: &str, status: Ptr) -> NTSTATUS {
-    match std::fs::copy(String::from_utf16_lossy(source), destination) {
+    match copy_whole(&String::from_utf16_lossy(source), destination) {
         // SAFETY: this function's promise.
-        Ok(_) => unsafe { succeeded(status) },
+        Ok(()) => unsafe { succeeded(status) },
         Err(_) => STATUS_ACCESS_DENIED,
+    }
+}
+
+/// Copies the file `from` to `to`, where one is only replaced once the new one is whole.
+fn copy_whole(from: &str, to: &str) -> std::io::Result<()> {
+    let part = format!("{to}.stroma-{}", std::process::id());
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    copied
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_that_fails_leaves_the_file_there_as_it_was() {
+        let dir = std::env::temp_dir().join(format!("stroma-arrive-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        std::fs::write(at("patch.esp"), "last").unwrap();
+        assert!(copy_whole(&at("missing.esp"), &at("patch.esp")).is_err());
+        assert_eq!(std::fs::read_to_string(at("patch.esp")).unwrap(), "last");
+        std::fs::write(at("new.esp"), "new").unwrap();
+        copy_whole(&at("new.esp"), &at("patch.esp")).unwrap();
+        assert_eq!(std::fs::read_to_string(at("patch.esp")).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "nothing else stays");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1260,6 +1260,8 @@ export interface ToolsList {
   missing: string[];
   /** The names of those with a finished mod in their own folder, which isn't among the mods yet. */
   made: string[];
+  /** The mod each tool's finished mod becomes, by the tool's name. */
+  madeInto: Record<string, string>;
 }
 
 export type MenuEntry =

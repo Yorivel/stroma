@@ -16,7 +16,7 @@ use stroma_game_api::{KnownTool, ToolPlace};
 
 use super::check::Judge;
 use super::GameSetup;
-use crate::error::{Error, Result};
+use crate::error::{io, Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
 
 /// The tools file's name, in the game's library folder.
@@ -153,17 +153,81 @@ pub fn makes(known: &[KnownTool], exe: &Path) -> Option<Makes> {
     Some(Makes { folder, last: known.last.clone(), anew: known.anew })
 }
 
+/// The mod that the finished mod of `tool` becomes: the one chosen for what it writes, else one named after it. That
+/// mod is replaced whole, so not one that another tool of the `list` writes into, or that the tool itself is in.
+pub fn made_into(list: &[Tool], tool: &Tool) -> String {
+    let shared = list.iter().any(|t| !same_name(&t.name, &tool.name) && same_name(&t.output, &tool.output));
+    if tool.output.is_empty() || shared || is_in(&tool.exe, &tool.output) {
+        return format!("{} Output", tool.name);
+    }
+    tool.output.clone()
+}
+
+/// Whether the program written as `exe` is one of the mod `name`'s files.
+fn is_in(exe: &str, name: &str) -> bool {
+    let mut parts = exe.split(['\\', '/']);
+    parts.next().is_some_and(|mods| same_name(mods, "Mods")) && parts.next().is_some_and(|own| same_name(own, name))
+}
+
+impl Makes {
+    /// Where its folder waits while the tool makes a new one.
+    fn aside(&self) -> PathBuf {
+        let mut name = self.folder.file_name().unwrap_or_default().to_owned();
+        name.push(" (before)");
+        self.folder.with_file_name(name)
+    }
+
+    /// Moves what an earlier run left in the folder out of the way, as the tool would only write over a part of it. Of
+    /// two, the one that is whole is kept.
+    pub fn set_aside(&self) -> Result<()> {
+        if !super::mod_files::has_files(&self.folder) {
+            return Ok(());
+        }
+        let aside = self.aside();
+        let whole = self.last.as_ref().is_none_or(|last| self.folder.join(last).is_file());
+        if aside.is_dir() && !whole {
+            return std::fs::remove_dir_all(&self.folder).map_err(io("clear", &self.folder));
+        }
+        if aside.is_dir() {
+            std::fs::remove_dir_all(&aside).map_err(io("clear", &aside))?;
+        }
+        std::fs::rename(&self.folder, &aside).map_err(io("set aside", &self.folder))
+    }
+
+    /// The run is over: what was set aside goes when the new one is `whole`, and comes back when there is none.
+    pub fn run_ended(&self, whole: bool) {
+        let aside = self.aside();
+        if !aside.is_dir() {
+            return;
+        }
+        let done = if whole {
+            std::fs::remove_dir_all(&aside)
+        } else if super::mod_files::has_files(&self.folder) {
+            return; // (half a one: the last whole one stays beside it)
+        } else {
+            let _ = std::fs::remove_dir_all(&self.folder); // (at most empty folders)
+            std::fs::rename(&aside, &self.folder)
+        };
+        if let Err(e) = done {
+            log::warn!("{} can't be put in order: {e}", aside.display());
+        }
+    }
+}
+
 /// Puts the finished mod in `made` (see [`makes`]) among the mods as `name`: a new one, or in the place of the one of that
 /// name, which goes to the Recycle Bin. The folder is gone then, and the tool's own files go into that mod from now on.
 /// Whether it is new.
 pub fn take_made(setup: &GameSetup, tool: &str, made: &Path, name: &FolderName, judge: Judge) -> Result<bool> {
+    let mut list = tools(setup)?;
+    if list.iter().any(|t| same_name(&t.name, tool) && is_in(&t.exe, name)) {
+        return Err(Error::refused("Tool", tool, format!("{name} is the mod it is in itself")));
+    }
     let new = !setup.has_mod(name);
     let staged = setup.stage_own_folder(made, judge)?;
     if let Some(trouble) = &staged.look().trouble {
         return Err(Error::refused("Tool", tool, format!("the mod it made is no use to the game. {}", trouble.why)));
     }
     setup.finish(staged, name, false)?;
-    let mut list = tools(setup)?;
     if let Some(tool) = list.iter_mut().find(|t| same_name(&t.name, tool)).filter(|t| !same_name(&t.output, name)) {
         tool.output = name.to_string();
         save(setup, &list)?;
@@ -466,6 +530,61 @@ mod tests {
         std::fs::create_dir_all(&made).unwrap();
         assert!(take_made(&setup, "Sort", &made, &name, Judge::default()).is_err());
         assert_eq!((made.exists(), setup.mod_files("Sort Output").unwrap().len()), (true, 1));
+    }
+
+    #[test]
+    fn what_a_tool_made_never_takes_the_place_of_a_mod_that_holds_more() {
+        let of = |name: &str, exe: &str, output: &str| Tool { output: output.into(), ..tool(name, exe) };
+        let list = [
+            of("TexGen", r"Mods\DynDOLOD\TexGen.exe", "LOD"),
+            of("DynDOLOD", r"Mods\DynDOLOD\DynDOLOD.exe", "lod"),
+            of("Sort", r"Mods\Sort\Sort.exe", "sort"),
+            of("Edit", r"C:\Edit\Edit.exe", "Edits"),
+            of("New", r"Mods\New\New.exe", ""),
+        ];
+        let into: Vec<_> = list.iter().map(|tool| made_into(&list, tool)).collect();
+        assert_eq!(into, ["TexGen Output", "DynDOLOD Output", "Sort Output", "Edits", "New Output"]);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        crate::testing::files(&setup.mods_dir(), &[("Sort\\Sort.exe", ""), ("Sort\\Sort_Output\\a.txt", "")]);
+        save(&setup, &list[2..3]).unwrap();
+        let made = setup.mods_dir().join("Sort\\Sort_Output");
+        assert!(take_made(&setup, "Sort", &made, &FolderName::new("Sort").unwrap(), Judge::default()).is_err());
+        assert!(setup.mods_dir().join("Sort\\Sort.exe").is_file() && made.is_dir());
+    }
+
+    #[test]
+    fn what_an_earlier_run_left_is_out_of_the_way_of_the_next() {
+        let tmp = tempfile::tempdir().unwrap();
+        let makes = Makes { folder: tmp.path().join("Out"), last: Some("done.esp".into()), anew: true };
+        let there = || {
+            let mut files: Vec<_> = files::files_in(tmp.path()).unwrap().into_iter().collect();
+            files.sort_by(|a, b| a.0.cmp(&b.0));
+            files
+                .into_iter()
+                .map(|(p, _)| p.strip_prefix(tmp.path()).unwrap().display().to_string())
+                .collect::<Vec<_>>()
+        };
+        let run = |made: &[&str]| {
+            makes.set_aside().unwrap();
+            assert!(!makes.folder.exists());
+            crate::testing::files(&makes.folder, &made.iter().map(|name| (*name, "")).collect::<Vec<_>>());
+            makes.run_ended(made.contains(&"done.esp"));
+        };
+        run(&["old.dds", "done.esp"]);
+        run(&[]);
+        assert_eq!(there(), [r"Out\done.esp", r"Out\old.dds"], "a run that made nothing: the last one is back");
+        run(&["half.dds"]);
+        run(&["half 2.dds"]);
+        assert_eq!(
+            there(),
+            [r"Out\half 2.dds", r"Out (before)\done.esp", r"Out (before)\old.dds"],
+            "the whole one is kept"
+        );
+        run(&["new.dds", "done.esp"]);
+        assert_eq!(there(), [r"Out\done.esp", r"Out\new.dds"]);
     }
 
     #[test]

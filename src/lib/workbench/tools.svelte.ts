@@ -40,7 +40,7 @@ const NEW_MOD = ':new';
 
 export class Tools {
   /** The open game's exe and tools. */
-  list = $state<ToolsList>({ gameExe: null, tools: [], missing: [], made: [] });
+  list = $state<ToolsList>({ gameExe: null, tools: [], missing: [], made: [], madeInto: {} });
   /** How the reading of it stands. */
   read = $state.raw<Loaded<unknown>>(READING);
   /** What the ▷ runs: -1 the game, else a tool's index. */
@@ -66,7 +66,7 @@ export class Tools {
     if (game !== this.#game) {
       this.#game = game;
       this.chosen = -1;
-      this.list = { gameExe: null, tools: [], missing: [], made: [] };
+      this.list = { gameExe: null, tools: [], missing: [], made: [], madeInto: {} };
       this.read = READING;
     } else if (this.read.state === 'failed') this.read = READING;
     const read = await load(
@@ -99,7 +99,10 @@ export class Tools {
     this.#saves += 1;
     const saved = await this.#host.call<boolean>('save_tools', { game: current.game.id, tools });
     // (another game's tools may show by now)
-    if (!saved && this.#host.current?.game.id === current.game.id) this.list = before;
+    if (this.#host.current?.game.id !== current.game.id) return;
+    if (!saved) this.list = before;
+    else if (tools.some((t) => before.tools.find((b) => b.name === t.name)?.output !== t.output))
+      await this.load(current.game.id, () => this.#host.current?.game.id === current.game.id); // (madeInto)
   }
 
   /** Why the game (-1), a tool or a mod's program ({@link MOD_PROGRAM}) can't run now, else null: a tool that sees
@@ -348,10 +351,9 @@ export class Tools {
     });
   };
 
-  /** The mod that the finished mod of `tool` becomes: the one it writes into, else one named after it; and whether that
-   *  is there, to be replaced. */
+  /** The mod that the finished mod of `tool` becomes, and whether that is there, to be replaced. */
   #madeInto(tool: string) {
-    const own = this.list.tools.find((t) => t.name === tool)?.output || `${tool} Output`;
+    const own = this.list.madeInto[tool] ?? `${tool} Output`;
     const there = this.#host.current?.entries.find((e) => !e.isSeparator && e.name.toLowerCase() === own.toLowerCase());
     return { name: there?.name ?? own, there: !!there };
   }

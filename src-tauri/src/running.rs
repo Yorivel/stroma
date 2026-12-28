@@ -649,6 +649,9 @@ fn ended(
             made = files.len();
             made_without = makes.last.clone().filter(|last| !files.iter().any(|f| f.eq_ignore_ascii_case(last)));
             log::info!("{}: {made} files made in {}", managed.name, makes.folder.display());
+            if makes.anew {
+                makes.run_ended(made > 0 && made_without.is_none());
+            }
         }
         for path in &output {
             log::info!("{}: written: {path}", managed.name);

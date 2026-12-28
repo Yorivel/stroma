@@ -13,6 +13,8 @@ pub struct ToolsView {
     missing: Vec<String>,
     /// The names of those with a finished mod in their own folder, which isn't among the mods yet.
     made: Vec<String>,
+    /// The mod each tool's finished mod becomes, by the tool's name ([`crate::library::tools::made_into`]).
+    made_into: HashMap<String, String>,
 }
 
 /// The game's tools.
@@ -42,7 +44,8 @@ pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
                 .is_some_and(|made| crate::library::mod_files::has_files(&made.folder))
         };
         let made = tools.iter().filter(has_made).map(|t| t.name.clone()).collect();
-        Ok(ToolsView { game_exe, tools, missing, made })
+        let made_into = tools.iter().map(|t| (t.name.clone(), core::made_into(&tools, t))).collect();
+        Ok(ToolsView { game_exe, tools, missing, made, made_into })
     })
     .await
     .map_err(|e| e.to_string())
@@ -182,6 +185,11 @@ fn output_of(
     Ok((setup.mods_dir().join(&folder), Some(folder)))
 }
 
+/// Where in the game the mods put the program `exe` (a tool mod's "Into the Game"): it starts there.
+fn place_in_game(index: &stroma_vfs::Index, exe: &std::path::Path) -> Option<String> {
+    index.files().find(|p| p.source.as_os_str().eq_ignore_ascii_case(exe.as_os_str())).map(|p| p.path.clone())
+}
+
 /// Turns off the mod `last`, which a tool made in its last run and makes from the start now, for this run only.
 fn leave_out(order: &mut LoadOrder, last: &str) {
     for entry in &mut order.entries {
@@ -282,18 +290,14 @@ pub async fn run_program(
         managed.save_mod_list()?;
         let (mut order, _) = managed.load_order()?;
         if anew {
-            leave_out(&mut order, &tool.output);
+            let list = crate::library::tools::tools(&managed.setup)?;
+            leave_out(&mut order, &crate::library::tools::made_into(&list, &tool));
         }
         let profile_dir = managed.setup.profiles_dir().join(managed.profile());
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
         drop(turn);
         let profile = managed.profile().to_owned();
-        // (a program the mods put into the game, a tool mod's "Into the Game", starts at its place there)
-        let place = ready
-            .index
-            .files()
-            .find(|p| p.source.as_os_str().eq_ignore_ascii_case(exe.as_os_str()))
-            .map(|p| steam_app.folder.join(&p.path));
+        let place = place_in_game(&ready.index, &exe).map(|path| steam_app.folder.join(path));
         if let Some(place) = &place {
             log::info!("{name}: tool {} runs at its place in the game, {}", tool.name, place.display());
         }
@@ -310,7 +314,12 @@ pub async fn run_program(
             makes,
             order_file,
         };
-        launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
+        // (what is left of an earlier run would be taken for this one's)
+        let made_before = followed.makes.clone().filter(|made| made.anew);
+        if let Some(made) = &made_before {
+            made.set_aside()?;
+        }
+        let started = launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
             let run = crate::folder_dll::ToolRun {
                 exe: &exe,
                 arguments: &arguments,
@@ -319,7 +328,11 @@ pub async fn run_program(
                 place: place.as_deref(),
             };
             crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, run)
-        })?;
+        });
+        if let (Err(_), Some(made)) = (&started, &made_before) {
+            made.run_ended(false);
+        }
+        started?;
         Ok(ready.notes)
     })
     .await
