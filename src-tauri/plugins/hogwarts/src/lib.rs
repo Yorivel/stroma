@@ -2,11 +2,16 @@
 //! what a file can't say is here:
 //!
 //! - [`place`]: script mods, and mods in the form the game's own mod browser installs;
-//! - [`containers`]: what is in the packed files.
+//! - [`lua`]: script mods for UE4SS, brought to the version that is there;
+//! - [`packs`]: in which order the game takes the packed files, made that of the mod list;
+//! - [`containers`]: what is in them.
 
 use stroma_game_api::described::{Described, Own};
+use stroma_game_api::Making;
 
 pub mod containers;
+pub mod lua;
+pub mod packs;
 pub mod place;
 
 /// The game's file.
@@ -17,5 +22,23 @@ const FILE: &str = include_str!("../hogwarts.toml");
 /// # Errors
 /// The game's file can't be read (a mistake in it).
 pub fn plugin() -> std::result::Result<Described, String> {
-    Ok(Described::read(FILE)?.with(Own { place: Some(place::place), whole: Some(place::is_a_mod), ..Own::default() }))
+    Ok(Described::read(FILE)?.with(Own {
+        place: Some(place::place),
+        whole: Some(place::is_a_mod),
+        make: Some(|game, files, _, progress| {
+            progress(0.1, "Putting the packed files in order")?;
+            let mut making = Making::default();
+            packs::make(game, files, &mut making);
+            lua::make(game, files, &mut making);
+            Ok(making)
+        }),
+        packed: Some(|_, files| packs::contests(files)),
+        shares: Some(lua::is_merged),
+        unfit: Some(|game, _, files| {
+            let mut all = packs::unfit(files);
+            all.extend(lua::unfit(game, files));
+            all
+        }),
+        ..Own::default()
+    }))
 }

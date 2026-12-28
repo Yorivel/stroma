@@ -109,9 +109,8 @@ def act(process: psutil.Process, at: int, what: str) -> None:
         return
     for number, window in enumerate(windows(process.pid, untitled=True)):
         if user32.IsHungAppWindow(window):  # (a picture of it would never come)
-            print(f'{at} s: the game does not answer')
-            process.kill()
-            return
+            print(f'{at} s: the game does not answer (it may be loading)')
+            continue
         if what == 'picture':
             print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}{"-" + str(number + 1) if number else ""}.png'))
         elif what == 'text':

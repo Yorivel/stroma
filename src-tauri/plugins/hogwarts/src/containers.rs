@@ -37,15 +37,50 @@ pub fn read(path: &Path) -> Result<Files> {
         let name = name.replace('\\', "/").to_lowercase();
         let name = name.trim_start_matches("../").trim_start_matches('/');
         let whole = match name.rsplit_once('.') {
-            Some((stem, "uexp" | "ubulk" | "uptnl")) => format!("{stem}.uasset"),
-            Some((stem, "umap")) => format!("{stem}.uasset"),
+            Some((stem, "uexp" | "ubulk" | "uptnl" | "umap")) => format!("{stem}.uasset"),
             _ => name.to_owned(),
         };
-        let sum = sum.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, b| (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+        let sum =
+            sum.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, b| (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
         let all = files.entry(whole).or_default();
         *all = all.wrapping_add(sum);
     }
     Ok(files)
+}
+
+/// Where a container says its id, and the kind of the chunk that has it in its own id, the list of its packages.
+const ID_AT: usize = 56;
+const PACKAGES: u8 = 10;
+
+/// The id of the container whose list is at `path`: the game takes only one of each.
+///
+/// # Errors
+/// It can't be read, or is no container.
+pub fn id(path: &Path) -> Result<u64> {
+    let mut head = [0; ID_AT + 8];
+    File::open(path)?.read_exact(&mut head)?;
+    if !head.starts_with(CONTAINER) {
+        return Err(broken("no container"));
+    }
+    Bytes(&head[ID_AT..]).u64()
+}
+
+/// The container's list at `path`, with another `id`. (Its content says the old one too, but the game doesn't look there.)
+///
+/// # Errors
+/// It can't be read, or is no container.
+pub fn with_id(path: &Path, id: u64) -> Result<Vec<u8>> {
+    let old = self::id(path)?.to_le_bytes();
+    let mut all = std::fs::read(path)?;
+    let mut head = Bytes(&all[20..]);
+    let (size, chunks) = (head.count()?, head.count()?);
+    all[ID_AT..ID_AT + 8].copy_from_slice(&id.to_le_bytes());
+    let end = chunks.checked_mul(12).and_then(|long| long.checked_add(size));
+    let ids = end.and_then(|end| all.get_mut(size..end)).ok_or_else(|| broken("it ends too early"))?;
+    for chunk in ids.as_chunks_mut::<12>().0.iter_mut().filter(|chunk| chunk[11] == PACKAGES && chunk[..8] == old) {
+        chunk[..8].copy_from_slice(&id.to_le_bytes());
+    }
+    Ok(all)
 }
 
 fn broken(what: &str) -> Error {
@@ -109,11 +144,9 @@ impl<'a> Bytes<'a> {
 
 /// The files of a container, each with its content's hash.
 fn container(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
-    const COMPRESSED: u8 = 1;
     const ENCRYPTED: u8 = 2;
     const SIGNED: u8 = 4;
     const NAMED: u8 = 8;
-    let _ = COMPRESSED;
     if std::fs::metadata(path)?.len() > MOST {
         return Err(broken("its list is too long"));
     }
@@ -140,7 +173,10 @@ fn container(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     }
     let sum = |chunk: u32| sums.get(chunk as usize * 33..).and_then(|sum| sum.get(..20)).map(<[u8]>::to_vec);
     let files = named(tree)?;
-    files.into_iter().map(|(name, chunk)| Ok((name, sum(chunk).ok_or_else(|| broken("a file it doesn't have"))?))).collect()
+    files
+        .into_iter()
+        .map(|(name, chunk)| Ok((name, sum(chunk).ok_or_else(|| broken("a file it doesn't have"))?)))
+        .collect()
 }
 
 fn head_numbers(head: &mut Bytes) -> Result<[usize; 9]> {
@@ -163,7 +199,8 @@ fn named(tree: &[u8]) -> Result<Vec<(String, u32)>> {
     let (mut found, mut todo, mut seen) = (Vec::new(), vec![(0, top)], 0);
     while let Some((at, above)) = todo.pop() {
         seen += 1;
-        let &[own, mut child, _, mut file] = folders.get(at as usize).ok_or_else(|| broken("a folder it doesn't have"))?;
+        let &[own, mut child, _, mut file] =
+            folders.get(at as usize).ok_or_else(|| broken("a folder it doesn't have"))?;
         if seen > folders.len() {
             return Err(broken("its folders go in a circle"));
         }
@@ -272,8 +309,82 @@ fn pak(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    fn text(text: &str) -> Vec<u8> {
+        let mut all = u32::try_from(text.len() + 1).unwrap().to_le_bytes().to_vec();
+        all.extend(text.bytes().chain([0]));
+        all
+    }
+
+    /// The list of a container with this `id` and these files, each with what its content's hash starts with.
+    pub(crate) fn container(id: u64, files: &[(&str, u8)]) -> Vec<u8> {
+        let count = u32::try_from(files.len()).unwrap();
+        let mut tree = text("../../../");
+        // (one folder, the top; each file with its whole path as its name)
+        for number in [1, NONE, NONE, NONE, 0, count] {
+            tree.extend(number.to_le_bytes());
+        }
+        for at in 0..count {
+            for number in [at, if at + 1 == count { NONE } else { at + 1 }, at] {
+                tree.extend(number.to_le_bytes());
+            }
+        }
+        tree.extend(count.to_le_bytes());
+        tree.extend(files.iter().flat_map(|(name, _)| text(name)));
+        let mut all = CONTAINER.to_vec();
+        all.extend([3, 0, 0, 0]);
+        for number in [144, count + 1, 0, 12, 0, 32, 65536, u32::try_from(tree.len()).unwrap(), 1] {
+            all.extend(number.to_le_bytes());
+        }
+        all.extend(id.to_le_bytes());
+        all.resize(144, 0);
+        all[80] = 8;
+        for at in 0..count {
+            all.extend([&at.to_le_bytes()[..], &[1; 7], &[2]].concat());
+        }
+        all.extend([&id.to_le_bytes()[..], &[0, 0, 0, PACKAGES]].concat());
+        all.resize(all.len() + 10 * (files.len() + 1), 0);
+        all.extend(tree);
+        for (_, sum) in files.iter().chain([&("", 0)]) {
+            all.extend([&[*sum][..], &[0; 32]].concat());
+        }
+        all
+    }
+
+    /// A `.pak` of version 3 with these files, each with what its checksum starts with.
+    pub(crate) fn pak(files: &[(&str, u8)]) -> Vec<u8> {
+        let mut list = text("../../../");
+        list.extend(u32::try_from(files.len()).unwrap().to_le_bytes());
+        for (name, sum) in files {
+            list.extend(text(name));
+            list.extend([&[0; 24][..], &[0; 4], &[*sum], &[0; 19], &[0; 5]].concat());
+        }
+        let mut all = list.clone();
+        all.extend([PAK.to_le_bytes(), 3_u32.to_le_bytes()].concat());
+        all.extend(0_u64.to_le_bytes());
+        all.extend((list.len() as u64).to_le_bytes());
+        all.extend([0; 20]);
+        all
+    }
+
+    #[test]
+    fn both_kinds_say_what_they_hold() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (toc, single) = (tmp.path().join("a.utoc"), tmp.path().join("a.pak"));
+        let files = [("Phoenix/Content/A.uasset", 1), ("Phoenix/Content/A.ubulk", 2), ("Phoenix/Content/B.wem", 3)];
+        std::fs::write(&toc, container(1, &files)).unwrap();
+        std::fs::write(&single, pak(&files)).unwrap();
+        for file in [&toc, &single] {
+            let found = read(file).unwrap();
+            assert_eq!(found.keys().collect::<Vec<_>>(), ["phoenix/content/a.uasset", "phoenix/content/b.wem"]);
+        }
+        for cut in [0, 10, 60, 150, 200] {
+            std::fs::write(&toc, &container(1, &files)[..cut]).unwrap();
+            assert!(read(&toc).is_err(), "{cut}");
+        }
+    }
 
     /// `STROMA_PAKS`: a folder with packed mods.
     #[test]

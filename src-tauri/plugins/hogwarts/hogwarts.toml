@@ -50,6 +50,10 @@ settings = ['%LOCALAPPDATA%\Hogwarts Legacy\Saved\Config\WindowsNoEditor']
 # A save is one of these files (downloaded ones are known by it).
 save-files = ['*.sav']
 
+# The mods that the game's own browser installs, with the game's own list of them: the vanilla check leaves them alone.
+[official]
+written = ['Phoenix\Mods\*']
+
 # UE4SS, which script mods need: known by its file, wherever it was downloaded.
 [requirements]
 by-file = { 'Phoenix\Binaries\Win64\ue4ss\UE4SS.dll' = 942, 'Phoenix\Binaries\Win64\UE4SS.dll' = 942 }

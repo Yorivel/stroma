@@ -12,23 +12,25 @@ use stroma_game_api::{io, subfolders, Result};
 use crate::containers;
 
 /// Where the game's packed files are.
-const PAKS: &str = r"Phoenix\Content\Paks";
+pub(crate) const PAKS: &str = r"Phoenix\Content\Paks";
 /// Where most packed mods go.
 const MODS: &str = r"Phoenix\Content\Paks\~mods";
 /// Where UE4SS looks for blueprint mods.
-const LOGIC: &str = r"Phoenix\Content\Paks\LogicMods";
+pub(crate) const LOGIC: &str = r"Phoenix\Content\Paks\LogicMods";
 /// The exe's folder.
-const EXE: &str = r"Phoenix\Binaries\Win64";
+pub(crate) const EXE: &str = r"Phoenix\Binaries\Win64";
 /// The mods of UE4SS since version 3.0.1; an older one has its `Mods` beside the exe.
 pub(crate) const SCRIPTS: &str = r"Phoenix\Binaries\Win64\ue4ss\Mods";
 /// The mods the game's own browser installs.
-const PLUGINS: &str = r"Phoenix\Mods";
+pub(crate) const PLUGINS: &str = r"Phoenix\Mods";
 
 /// The name of the file in `dir` with this ending.
 fn file_ending(dir: &Path, end: &str) -> Option<String> {
-    std::fs::read_dir(dir).ok()?.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).find(|name| {
-        name.len() > end.len() && name.to_ascii_lowercase().ends_with(end) && dir.join(name).is_file()
-    })
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .find(|name| name.len() > end.len() && name.to_ascii_lowercase().ends_with(end) && dir.join(name).is_file())
 }
 
 /// Whether the folder `dir` is a script mod: `Scripts\main.lua`, or a program's `dlls\main.dll`.
@@ -134,7 +136,8 @@ fn blueprint_mods(root: &Path) -> Result<()> {
 
 /// A name for the folder of a script mod that brings none, always the same for the same script.
 fn name_for(dir: &Path) -> Result<String> {
-    let script = [r"Scripts\main.lua", r"dlls\main.dll"].map(|file| dir.join(file)).into_iter().find(|file| file.is_file());
+    let script =
+        [r"Scripts\main.lua", r"dlls\main.dll"].map(|file| dir.join(file)).into_iter().find(|file| file.is_file());
     let script = script.unwrap_or_default();
     let text = std::fs::read(&script).map_err(io("read", &script))?;
     Ok(format!("Unnamed_{:08x}", stroma_game_api::packed::hash(&String::from_utf8_lossy(&text)) & 0xFFFF_FFFF))
