@@ -623,6 +623,40 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// How long each step of a compile takes on a real library: the game's folder in it is `STROMA_LIBRARY`, the game
+    /// `STROMA_GAME` (its Steam app id `STROMA_APP_ID`), the profile `STROMA_PROFILE`.
+    #[test]
+    #[ignore = "reads a real library"]
+    fn real_times() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let (setup, folder) = (GameSetup::at(var("STROMA_LIBRARY")), PathBuf::from(var("STROMA_GAME")));
+        let plugin = crate::games::plugin_for(var("STROMA_APP_ID").parse().unwrap());
+        for _ in 0..2 {
+            let start = std::time::Instant::now();
+            let at = |what: &str| println!("{:>6} ms {what}", start.elapsed().as_millis());
+            let order = setup.saved_load_order(&setup.existing_profile(&var("STROMA_PROFILE")).unwrap()).unwrap();
+            at("the order");
+            let judge = Judge { plugin, game: Some(&folder) };
+            let (order, left) = setup.without_broken(&order, judge);
+            at("the broken ones");
+            let mut layers = layers(&setup, &order);
+            at("the layers");
+            leave_out_dlc_parts(&setup, &mut layers, judge);
+            leave_out_the_exe(&mut layers, plugin);
+            at("the DLC and the exe");
+            let index = index_of(&layers, &order.rules, &folder, plugin).unwrap();
+            at("the index");
+            let print = {
+                // (the whole of it, to compare before and after a change to how it is made)
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut hasher = DefaultHasher::new();
+                format!("{index:?}").hash(&mut hasher);
+                hasher.finish()
+            };
+            println!("{} files, {} layers, {} left out: {print:x}", index.files().count(), layers.len(), left.len());
+        }
+    }
+
     /// What a game's mods come to in a real library, to compare with another way of putting them in order: each file's
     /// path and the file the game gets for it, written to `STROMA_OUT`. The library's game folder is `STROMA_LIBRARY`,
     /// the game `STROMA_GAME` (its Steam app id `STROMA_APP_ID`).

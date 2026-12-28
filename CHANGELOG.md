@@ -13,6 +13,10 @@ All notable changes to Stroma are recorded here. The format follows
 - An import from Mod Organizer 2 brings your programs into the **Tools** view (#116), with what they are given and the mod their files go into. One that would write into Mod Organizer 2's own folders is named and left out
 - Skyrim's `SkyrimCustom.ini` belongs to a profile's **Own Settings** (#116), also in an import. Does a profile of yours have its own settings already? Then copy yours into its `Settings` folder: the shared one doesn't count for it anymore
 
+### Changed
+
+- Long mod lists: launching and the **Explorer** view are ready several times faster (#116). With 1,000 mods and 73,000 files, that step takes 1.5 seconds instead of 6.5
+
 ### Fixed
 
 - Skyrim mods packed for Mod Organizer 2's Root Builder: what is in their `Root` folder goes beside the game's exe (#116), also when the mod has other files next to it. Mods you already have are offered to be put right

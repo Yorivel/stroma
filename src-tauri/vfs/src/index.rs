@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::name;
 
@@ -129,22 +130,23 @@ impl Index {
         // (the layer that first made each folder: one side of a clash)
         let mut made_by: BTreeMap<Vec<u16>, usize> = BTreeMap::new();
         let mut listed = HashSet::new();
-        for (at, layer) in layers.iter().enumerate() {
+        let mut own = GameFolder { dir: game, folders: HashMap::new() };
+        for (at, (layer, found)) in layers.iter().zip(walk_all(layers)).enumerate() {
             let target = name::normalize(&layer.target);
             index.add_dir(&mut listed, &target, true, Some(&layer.dir));
-            for (relative, dir) in walk(&layer.dir, &layer.skip)? {
+            for (relative, dir) in found? {
                 let path = name::join(&target, &relative);
                 let key = name::key(&path);
                 let clash = if dir {
                     made_by.entry(key.clone()).or_insert(at);
                     match index.files.get(&key) {
                         Some(lower) => Some((Side::Layer(lower.winner), Side::Layer(at))),
-                        None => game.join(&path).is_file().then_some((Side::Game, Side::Layer(at))),
+                        None => own.has_file(&path).then_some((Side::Game, Side::Layer(at))),
                     }
                 } else {
                     match made_by.get(&key) {
                         Some(&lower) => Some((Side::Layer(at), Side::Layer(lower))),
-                        None => game.join(&path).is_dir().then_some((Side::Layer(at), Side::Game)),
+                        None => own.has_dir(&path).then_some((Side::Layer(at), Side::Game)),
                     }
                 };
                 if let Some((file, folder)) = clash {
@@ -152,11 +154,11 @@ impl Index {
                 }
                 index.add_dir(&mut listed, &path, dir, Some(&layer.dir.join(&relative)));
                 if !dir {
-                    index.provide(game, &path, &layer.dir.join(&relative), at);
+                    index.provide(&mut own, &path, &layer.dir.join(&relative), at);
                 }
             }
         }
-        index.merge_game_listings(game)?;
+        index.merge_game_listings(&mut own)?;
         Ok(index)
     }
 
@@ -300,7 +302,7 @@ impl Index {
     }
 
     /// Layer `at` provides `path` from `source`: it wins it, the previous winner (if any) lost it.
-    fn provide(&mut self, game: &Path, path: &str, source: &Path, at: usize) {
+    fn provide(&mut self, game: &mut GameFolder, path: &str, source: &Path, at: usize) {
         self.files
             .entry(name::key(path))
             .and_modify(|p| {
@@ -314,16 +316,16 @@ impl Index {
                 winner: at,
                 losers: Vec::new(),
                 named: Vec::new(),
-                over_game: game.join(path).is_file(),
+                over_game: game.has_file(path),
             });
     }
 
     /// Adds the game's own entries to every folder a mod adds to (the game's spelling wins), then sorts each listing
     /// as NTFS lists it.
-    fn merge_game_listings(&mut self, game: &Path) -> io::Result<()> {
+    fn merge_game_listings(&mut self, game: &mut GameFolder) -> io::Result<()> {
         for Dir { path, source, children } in self.dirs.values_mut() {
-            let real = game.join(path.as_str());
-            if real.is_dir() {
+            if if path.is_empty() { game.dir.is_dir() } else { game.has_dir(path) } {
+                let real = game.dir.join(path.as_str());
                 *source = None;
                 let places: HashMap<Vec<u16>, usize> =
                     children.iter().enumerate().map(|(at, c)| (name::key(&c.name), at)).collect();
@@ -341,6 +343,75 @@ impl Index {
         }
         Ok(())
     }
+}
+
+/// What the game's folder has, each folder read once: asking the disk for each file of a thousand mods takes seconds.
+struct GameFolder<'a> {
+    dir: &'a Path,
+    /// The folders asked for so far, by their keys: each entry's key and whether it is a folder; None: there is no such
+    /// folder, or it can't be read.
+    folders: HashMap<Vec<u16>, Option<HashMap<Vec<u16>, bool>>>,
+}
+
+impl GameFolder<'_> {
+    fn has_file(&mut self, path: &str) -> bool {
+        self.entry(path) == Some(false)
+    }
+
+    fn has_dir(&mut self, path: &str) -> bool {
+        self.entry(path) == Some(true)
+    }
+
+    /// Whether `path` is a folder there; None: the game has nothing of that name.
+    fn entry(&mut self, path: &str) -> Option<bool> {
+        let (parent, last) = name::split(path);
+        let key = name::key(parent);
+        if !self.folders.contains_key(&key) {
+            let there = parent.is_empty() || self.has_dir(parent);
+            let read = if there { self.read(parent) } else { None };
+            self.folders.insert(key.clone(), read);
+        }
+        self.folders[&key].as_ref()?.get(&name::key(last)).copied()
+    }
+
+    fn read(&self, folder: &str) -> Option<HashMap<Vec<u16>, bool>> {
+        let entries = std::fs::read_dir(self.dir.join(folder)).ok()?.flatten();
+        let entry = |entry: std::fs::DirEntry| {
+            let kind = entry.file_type().ok()?;
+            // (a link is what it leads to; one that leads nowhere is nothing)
+            let dir = if kind.is_symlink() { std::fs::metadata(entry.path()).ok()?.is_dir() } else { kind.is_dir() };
+            Some((name::key(&entry.file_name().to_string_lossy()), dir))
+        };
+        Some(entries.filter_map(entry).collect())
+    }
+}
+
+/// [`walk`] for each of `layers`, several at a time: most of it is waiting for the disk.
+fn walk_all(layers: &[Layer]) -> Vec<io::Result<Vec<(String, bool)>>> {
+    const AT_ONCE: usize = 8;
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut done = Vec::new();
+        while let Some((at, layer)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|n| Some((n, layers.get(n)?)))
+        {
+            done.push((at, walk(&layer.dir, &layer.skip)));
+        }
+        done
+    };
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(AT_ONCE).min(layers.len());
+    let mut all = if threads < 2 {
+        some()
+    } else {
+        std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..threads).map(|_| scope.spawn(some)).collect();
+            threads
+                .into_iter()
+                .flat_map(|thread| thread.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        })
+    };
+    all.sort_by_key(|&(at, _)| at);
+    all.into_iter().map(|(_, found)| found).collect()
 }
 
 /// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the paths in `skip`, as paths relative to it
@@ -396,6 +467,35 @@ pub(crate) mod tests {
         let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "bin64")];
         let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
         (tmp, index)
+    }
+
+    #[test]
+    fn the_games_folder_is_asked_once_and_answers_as_the_disk_does() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        files(tmp.path(), &["Data\\Ä\\a.txt", "b.txt"]);
+        let mut game = GameFolder { dir: tmp.path(), folders: HashMap::new() };
+        assert!(game.has_file("DATA\\ä\\A.TXT") && game.has_dir("data\\ä") && game.has_file("B.txt"));
+        assert!(!game.has_file("data\\ä") && !game.has_dir("b.txt"));
+        assert!(!game.has_file("none\\at\\all.txt") && !game.has_file("b.txt\\c.txt"), "nothing under a file");
+        std::fs::remove_file(tmp.path().join("b.txt")).expect("(it is there)");
+        assert!(game.has_file("b.txt"), "(not asked again)");
+    }
+
+    #[test]
+    fn many_layers_are_read_at_once_and_stay_in_their_order() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let names: Vec<String> = (0..60).map(|n| format!("m{n}")).collect();
+        for name in &names {
+            files(&tmp.path().join(name), &["same.txt", &format!("{name}.txt")]);
+        }
+        std::fs::create_dir(tmp.path().join("game")).expect("(a temp folder)");
+        let mut layers: Vec<Layer> = names.iter().map(|name| layer(tmp.path(), name, "")).collect();
+        let index = Index::compile(&tmp.path().join("game"), &layers).expect("(it compiles)");
+        let same = index.file("same.txt").expect("(they have it)");
+        assert_eq!((same.winner, same.losers.clone()), (59, (0..59).collect()));
+        assert_eq!(index.files().count(), 61);
+        layers.push(layer(tmp.path(), "gone", ""));
+        assert!(Index::compile(&tmp.path().join("game"), &layers).is_err(), "a mod that can't be read is no empty one");
     }
 
     #[test]

@@ -7,6 +7,10 @@ use std::cmp::Ordering;
 /// full uppercase makes it `SS`. Uses each character's uppercase when that is a single unit (the table is built from
 /// the same Unicode data); surrogates and the rest stay as they are.
 pub fn upcase_unit(unit: u16) -> u16 {
+    // (nearly all of them, and this runs for each letter of each path a game opens)
+    if let Ok(byte @ 0..=0x7f) = u8::try_from(unit) {
+        return u16::from(byte.to_ascii_uppercase());
+    }
     let Some(c) = char::from_u32(u32::from(unit)) else { return unit };
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
@@ -24,7 +28,14 @@ pub fn normalize(path: &str) -> String {
 /// A path's key: normalized, in UTF-16, upcased. Two paths name the same file exactly when their keys are equal,
 /// and keys sort as NTFS lists.
 pub fn key(path: &str) -> Vec<u16> {
-    normalize(path).encode_utf16().map(upcase_unit).collect()
+    let mut key = Vec::with_capacity(path.len());
+    for part in path.split(['\\', '/']).filter(|part| !part.is_empty()) {
+        if !key.is_empty() {
+            key.push(u16::from(b'\\'));
+        }
+        key.extend(part.encode_utf16().map(upcase_unit));
+    }
+    key
 }
 
 /// How NTFS orders two names (or paths): by their upcased UTF-16 units.
@@ -76,6 +87,8 @@ mod tests {
         assert_eq!(key("Textures/sky.dds"), key("TEXTURES\\SKY.DDS"));
         assert_eq!(key("éa"), key("ÉA"));
         assert_ne!(key("ß"), key("SS"), "(one unit to one unit)");
+        assert_eq!(key("//a\\\\é/B\\"), key(&normalize("//a\\\\é/B\\")));
+        assert_eq!(key("a{|~z@[`"), "A{|~Z@[`".encode_utf16().collect::<Vec<_>>(), "(only letters)");
         assert_eq!(upcase_unit(0xD83D), 0xD83D, "(a surrogate stays)");
     }
 
