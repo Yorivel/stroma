@@ -145,7 +145,7 @@ the same field to the same bytes in all of them, and left out the same ones (con
 - `python tools/live/dmm.py <lists.json>`: what DMM makes, in `testing/runs/dmm`. The same mods through Stroma: the `make` example of
   `stroma-crimson-desert`. The scripts and test mods of #50 are in `testing/data/dmm-probes` (`both.py` compares the two), DMM's release notes in
   `testing/data/dmm-docs` (`filtered.txt`: those about mods).
-- The checks in `CONTRIBUTING.md`, with at most 4 threads; commit before long runs.
+- The checks in `docs/RULES.md`, with at most 4 threads; commit before long runs.
 
 ### Learned
 

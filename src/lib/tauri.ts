@@ -8,7 +8,7 @@ import { log } from './log';
 /**
  * Asks before something that can't simply be undone, in Windows' own dialog, as VS Code's native dialogs: `message`
  * as the question, `detail` under it, `primary` (its `&` marks the mnemonic: '&Delete') and Cancel. Whether `primary`
- * was chosen. The only blocking dialog (CONTRIBUTING.md, "Errors and feedback").
+ * was chosen. The only blocking dialog (docs/RULES.md, "Errors and feedback").
  */
 export async function confirm(
   message: string,

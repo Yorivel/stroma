@@ -1,5 +1,5 @@
 //! The core's error type. Every error names the file or thing it is about, so a log line or a message to the user
-//! says what failed and where without more context. How they read (CONTRIBUTING.md, "Errors and feedback"): a phrase
+//! says what failed and where without more context. How they read (docs/RULES.md, "Errors and feedback"): a phrase
 //! starting in lower case (the interface capitalises it when it shows one), files named from the folder Stroma.exe is
 //! in ([`shown`]), the system's reason without its error number (that goes to the log: [`Error::log_line`]).
 
@@ -195,7 +195,7 @@ impl Error {
         Self::Refused { what, name: name.into(), reason: reason.into() }
     }
 
-    /// How bad it is, for the log (CONTRIBUTING.md, "Logging"): `Error` when something the user asked for didn't
+    /// How bad it is, for the log (docs/RULES.md, "Logging"): `Error` when something the user asked for didn't
     /// happen because something failed (a file not written), `Warn` for a service that failed (Nexus Mods), `Info` for
     /// a request refused as it should be (a name taken, the only profile).
     pub fn level(&self) -> log::Level {

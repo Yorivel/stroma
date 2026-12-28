@@ -37,6 +37,7 @@
 ## Game Guides
 
 - [Choose Your Game](games/README.md)
+- [Add Your Game](games/add-a-game.md)
 - [Crimson Desert](games/crimson-desert/README.md)
   - [Mods for Crimson Desert](games/crimson-desert/mods.md)
   - [Crimson Desert Problems](games/crimson-desert/problems.md)

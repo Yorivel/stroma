@@ -1,0 +1,185 @@
+# The rules Stroma is built by
+
+For whoever works on Stroma every day. New here, or here for one fix? [CONTRIBUTING.md](../CONTRIBUTING.md) is all you need.
+
+## Before committing
+
+```
+npm run format   # Prettier + rustfmt
+npm run lint     # formatting check, svelte-check, clippy with warnings as errors
+npm test         # unit tests: the interface's (vitest, src/**/*.test.ts) and the core's (cargo test)
+```
+
+All three must pass; CI runs the same on every push (`.github/workflows/ci.yml`: `lint:ui` / `test:ui` on Linux,
+`lint:core` / `test:core` on Windows; pushes that only touch docs or `tools/` skip it). The Rust version is pinned in
+`rust-toolchain.toml` for both; raising it is its own commit, with whatever its clippy finds fixed. Pure logic in the interface (lib/\*.ts) gets tests
+next to it; a test file that needs a DOM asks for one at its top (`// @vitest-environment happy-dom`).
+
+## Commits and the changelog
+
+- [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, summary in the imperative,
+  under ~72 characters. Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`. The body
+  says _why_ when the diff doesn't.
+- One logical change per commit; formatting-only changes go in their own commit.
+- Every change a user would notice adds a line to `## [Unreleased]` in `CHANGELOG.md`, in plain words. Released
+  sections are never rewritten.
+- Commit as the project's noreply address (`git config user.email`), never a private one.
+
+## Code
+
+- **Own code only.** No code taken from other mod managers or game tools. Knowledge of game formats comes from our
+  own research. Open-source libraries are fine; `python tools/release/notices.py` adds them to `THIRD_PARTY_NOTICES.md`.
+- **Matching VS Code, before any interface work:** compare twice, every time.
+
+  1. The source (Code - OSS, MIT): values, especially its Modern UI (`src/vs/workbench/contrib/modernUI`, sizes in
+     `platform/theme/common/sizes/baseSizes.ts`), and who sets each CSS variable at run time (a `var(--x, fallback)`
+     fallback is not what VS Code shows: the frosted glass is 80 %, set from a setting, not the 92 % fallback).
+  2. Live: drive both windows, VS Code and Stroma. Click, hover, drag, press keys, right-click, resize; watch the
+     behaviour, the mouse pointer's shape, timing, focus, every literal detail; capture and measure both. Translucency
+     and blur are compared over a high-contrast pattern, never over flat backgrounds.
+
+  Then write the code, and check it live again. Findings go in `docs/VSCODE-PARITY.md`. Code taken from VS Code keeps
+  its MIT notice (THIRD_PARTY_NOTICES.md). Saying that Stroma looks and works like VS Code is fine. Stroma is never called "VS Code" or "Visual Studio Code",
+  never uses its logo, and never reads as if it came from Microsoft.
+
+- **Everything new goes through the baseline:** a new function, interface element or behaviour isn't done until it
+  uses the baseline's shared pieces (an existing component, helper, token, command or style, extended if needed; say
+  which, or why none fits), has its parity check (`tools/parity/checks`) and parity record, stays within the
+  performance budget (`tools/perf/measure.py`) when it touches start-up, lists or motion, and passes the tests and CI.
+  Nothing grows its own stray version of something the baseline has.
+- **Decisions are never final:** before revisiting a part or starting the next one, review the decisions that touch it
+  (`docs/ROADMAP.md`, the issues, the deliberate differences in `docs/VSCODE-PARITY.md`) and say which still hold.
+- **One implementation per kind of thing:** a button, menu, list, input, drag or style that exists is used or extended,
+  never copied for one more place.
+- **Comments say why**, not what the next line does. Every module starts with a doc comment saying what it is for;
+  every public Rust item has a `///` doc (the `missing_docs` lint enforces it); exported TypeScript functions and
+  types get a `/** */` comment.
+- **Names are whole words** (`profile`, not `prf`), except the usual short ones (`i`, `e`, `id`, `ui`).
+- **Rust:** no `unwrap()` outside tests; errors are `Result`s with a module error type. `unsafe` only in modules that
+  need Windows APIs, each block with a `// SAFETY:` comment.
+- **Interface:** colours and sizes come from the variables in `app.css`; no logic that touches the disk.
+- **No dead code**, commented-out code or debug leftovers in commits.
+
+## How a feature behaves
+
+What the audit of 2026-12 found wrong was seldom one mistake: the same few causes came back in one part after another.
+So a new feature is held against these, and a bug is looked for wherever its cause can be:
+
+- **People already know how it works.** Do what VS Code does in the nearest place, keys, menus and all; where it has
+  nothing like it, what Windows does. Something else needs a reason, written in `docs/VSCODE-PARITY.md`.
+- **Finish the feature.** What a user would try next is part of it: several at once, the keyboard, the right-click menu,
+  Escape, undoing it, the way back. Look what the same thing elsewhere in Stroma can do.
+- **Repair the cause, not the place it showed.** A second key listener, flag or timer for one case is a sign that the
+  shared piece is missing something: extend that (`ListState`, `place`, `finds`, `trackPointer`, `holdFocus`).
+- **What shows is true.** No mark, count or button without the behaviour behind it, and no behaviour without a sign of
+  it. "Nothing here" is said only once it was read; still reading, and couldn't be read (why, Try Again), say so.
+- **Take the target before waiting.** The game, the profile and the rows are taken when the user asks and passed along to
+  the end (`targetOf`); after an `await`, "the open one" may be another. The core is told the profile and the names, never
+  "the current" or a row's number.
+- **What remembers a thing by its name follows a new one.** Open tabs, every profile's order, tools' paths, a mod's own
+  record: all follow a rename or a move, or none does.
+- **A name from outside isn't a key.** What an installer, Steam, Nexus Mods or a file edited by hand names can come twice
+  and hold any letter: drop doubles where the list is read, and cut text with `get`, never at a byte.
+- **When work leaves the window's thread, ask what can be clicked now that couldn't be before.** Changes to one game take
+  its turn (`alone`); launching, tools and closing wait for them.
+- **Several rows are one action:** one question, one call to the core, one message that names what failed, and the rest
+  still done.
+- **Nothing is lost.** The new one is in place before the old one goes, and that goes to the Recycle Bin. A question is
+  asked only when something is really lost, and it names it. A file that can't be read is left as it is. "It worked" from
+  Windows or a library isn't proof that a deletion can be undone: look. What the tests do in another way than the program
+  (`#[cfg(test)]` in `files::recycle`) is tried on Windows by hand.
+- **An effect doesn't follow what it sets off.** In an `$effect`, name what it follows and put the rest in `untrack`:
+  everything read before the first `await` counts, in the functions it calls too.
+- **The place is kept.** Reading again, switching tabs or a rename moves neither the scroll place, the active row, the
+  selection nor what is being typed. The keyboard is never left nowhere (`lib/focus.ts`).
+- **Seen, not assumed.** It is done when it was tried: with the mouse, a double click too, without it, with nothing in
+  the list, with three hundred, while something else runs, and with the core answering an error. Say what wasn't
+  tried.
+
+## Files people may open
+
+Every file Stroma writes for people to see (settings, load orders, mod info) is meant to be read and edited by hand:
+
+- TOML, never JSON for these (TOML allows comments and reads like an INI file).
+- A header comment saying what the file is and whether editing it by hand is fine.
+- A comment above each setting saying what it does and which values work.
+- Readable names for files and folders (`Load order.toml`, `Game Output\`), no full paths inside.
+
+Write them with `files::write_toml(path, value, header, notes)`, which adds the comments.
+
+## Errors and feedback
+
+What the user is told, and how, written once (#23). VS Code is the model: it tells little, and what it tells can be
+acted on.
+
+- **Nothing, when the change shows itself.** A profile switched, a mod turned on, a setting changed: the screen is the
+  answer. No "Saved" or "Done" notifications.
+- **A notification** (`notify`, the toasts) for what the user should know and can't see:
+  - _error_: what they asked for didn't happen (a file couldn't be written, a launch failed). Every failed command
+    becomes one by itself (`call` in `Workbench.svelte`); the core's error is the message.
+  - _warning_: it happened, but with a problem, or something needs their attention (a setting fell back to its
+    default, Stroma sits somewhere it shouldn't). It carries the button that fixes it ("Open Settings (TOML)"), or
+    Don't Show Again when nothing in the app can.
+  - _info_: only what they asked to know (About), or the end of something long they started and may have looked away
+    from.
+- **Under the input, not after it:** a name or value typed into the quick input is checked as it is typed and its
+  problem shows there (`validate`); the core's refusal is the backstop, not the way to say it.
+- **The log only:** what happens without the user asking (start-up scans, folders read, a file read again), and the
+  detail behind every notification. The Output view (#24) is where a user finds it.
+- **A blocking dialog only to confirm** what can't simply be undone (deleting a profile): Windows' own dialog, as VS
+  Code's native ones (`confirm` in `#lib/tauri.ts`): the question as the message, a detail when it helps, the button
+  named for what it does (`&Delete`) and Cancel. Never to report an error; nothing else blocks.
+- **The status bar** shows lasting states (the vanilla check's shield, signed in to Nexus Mods), never events.
+- **How errors read:** the core's errors (`error.rs`) are phrases in lower case that say what failed and with what:
+  "couldn't write Stroma\User\Settings.toml: access is denied"; the user data's files named from `%APPDATA%`, a
+  library's whole, the system's reason without its error number (the log keeps it: `Error::log_line`); never a token
+  or an account detail.
+  The interface capitalises the first letter when it shows one. A failed command is logged at the error's level
+  (`Error::level`).
+- **Crash safety:** a file is written whole or not at all (`write_atomic`, `write_toml`); a folder operation is done
+  aside and moved into place (a profile copy), or handed to Windows whole (a profile delete goes to the Recycle Bin).
+  Several files in a row are written in the order that, cut short anywhere, still opens (a new game's `Game.toml`
+  before its folders, which are made again when missing).
+
+## Logging
+
+- Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `#lib/log.ts`, never `console.*`.
+- `error`: something failed and the user lost something (a file not written, a launch that didn't happen).
+  `warn`: something unexpected that we worked around. `info`: what the user did and its outcome (profile switched,
+  mod installed). `debug`: details for tracing a problem.
+- Say what happened and with what: `"profile switched: Default -> Testing (41 mods)"`, not `"switching profile"`.
+- Never log the user's name, account details or sign-in tokens. Prefer paths relative to the folder they belong to.
+- A line about many things names the first few and how many there were.
+
+## The guide
+
+`guide/` is shown by GitBook (`.gitbook.yaml`) and is built into Stroma (Help > Guide).
+
+- For a player who has never seen Stroma: what to do comes first, how it works after it. One page for one thing a user wants to
+  do, short friendly sentences, choices in tables, examples and what can go wrong folded away in `<details>`.
+- Buttons and menus by their exact names, in bold. Every step is read in the code or tried, never written from memory.
+- What is every game's stands in the general pages; what is one game's own in that game's guide.
+- A feature and its page change in the same commit. Pictures: `docs/GUIDE-MEDIA.md`; GIFs stay small, as they are in the
+  download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere.
+
+## Releasing
+
+1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,
+   `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. Commit, push, and push the tag `v<x.y.z>`. GitHub builds Stroma.exe and StromaSetup.exe from it and attests them
+   (`.github/workflows/release.yml`); it publishes nothing. `gh run watch` waits for it.
+3. With the tag checked out: `python tools/release/release.py --github` takes these files, checks that GitHub built them from
+   this tag and commit, signs the update and writes `dist/<x.y.z>/`. Never sign a file that didn't pass this. The signing key's
+   private half is `%USERPROFILE%\.stroma\stroma-update.key` (or `STROMA_UPDATE_KEY`); it never goes in the repo, a secret or
+   a workflow, and must be backed up: without it no update can be signed again. Its public half, `src-tauri/update-key.pub`,
+   is built into Stroma, which refuses anything it didn't sign.
+4. `python tools/live/update.py <the release before> <x.y.z>`: the published Stroma updates itself to these files on test
+   data, and nothing is lost.
+5. Publish three files, from `dist/<x.y.z>/`: `gh release create v<x.y.z> StromaSetup.exe stroma-update-<x.y.z>.bin latest.json
+--verify-tag --title "Stroma <x.y.z>" --notes-file release-notes.md`. `StromaSetup.exe` and `latest.json` have to keep
+   their names: the download links and every installed Stroma go to them.
+
+Without `--github` the script builds on your PC, for tests.
+
+To try an update locally, serve a newer build's `dist/<version>/` (`--base-url http://127.0.0.1:<port>`) and start
+the older release build with `STROMA_UPDATE_URL=http://127.0.0.1:<port>/latest.json`. Debug builds never check.

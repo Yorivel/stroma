@@ -97,7 +97,7 @@ pub fn missing_ok<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
 // --- Readable TOML files
 
 /// A file Stroma keeps as TOML that people can read and edit by hand: a commented header, and a note above each
-/// setting (the rule is in CONTRIBUTING.md). Implementing it gives the type `read` / `write`.
+/// setting (the rule is in docs/RULES.md). Implementing it gives the type `read` / `write`.
 pub trait Document: Serialize + DeserializeOwned {
     /// Comment lines at the top: what the file is, and whether editing it by hand is fine.
     const HEADER: &'static str;

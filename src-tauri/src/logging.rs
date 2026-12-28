@@ -12,7 +12,7 @@
 //! The level is the `log-level` setting at start ([`START`] until it is read) and the Output view's gear changes it
 //! while Stroma runs ([`set_level`]), for the core and the interface alike.
 //!
-//! Rules (also in `CONTRIBUTING.md`): log what happened and with what, not that a function ran; never log the user's
+//! Rules (also in `docs/RULES.md`): log what happened and with what, not that a function ran; never log the user's
 //! name, account details or sign-in tokens; log paths relative to the folder they belong to where possible.
 
 use std::cell::Cell;

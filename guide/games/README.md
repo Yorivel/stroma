@@ -18,5 +18,5 @@ The rest of this guide is the same for every game. What is special about yours i
 | [Hogwarts Legacy](hogwarts-legacy/README.md) | Mods from the game's own menu beside yours, and packed files in your order |
 
 {% hint style="info" %}
-**Your game isn't here?** Stroma still installs, sorts and updates its mods, but can't start it with them yet. [Ask for it on GitHub](https://github.com/Yorivel/stroma/issues/new?template=game.yml), or give an existing request a thumbs up.
+**Your game isn't here?** Stroma still installs, sorts and updates its mods, but can't start it with them yet. [Ask for it, or add it yourself](add-a-game.md).
 {% endhint %}

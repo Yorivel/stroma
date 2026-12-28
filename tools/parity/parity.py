@@ -1,4 +1,4 @@
-"""Parity tool: compare Stroma with VS Code live, repeatably (issue #15; CONTRIBUTING.md, "Matching VS Code").
+"""Parity tool: compare Stroma with VS Code live, repeatably (issue #15; docs/RULES.md, "Matching VS Code").
 
 Drives either app's window with the user's own input locked (released in every case), reads the mouse pointer's shape,
 captures and compares. Stroma is also read from the inside in dev runs, through its webview's DevTools protocol

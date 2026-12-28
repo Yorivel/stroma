@@ -31,7 +31,7 @@ StromaSetup.exe is VS Code's User Setup copied (StromaSetup.iss), built with Inn
 by `winget install JRSoftware.InnoSetup --scope user`, or for all users). Its wizard images are made here from Stroma's
 icon, at VS Code's sizes and place (wizard_images).
 
-Publishing (`gh release create`) is a separate step: CONTRIBUTING.md, Releasing.
+Publishing (`gh release create`) is a separate step: docs/RULES.md, Releasing.
 """
 import argparse
 import datetime

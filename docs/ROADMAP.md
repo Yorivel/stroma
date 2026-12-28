@@ -13,8 +13,7 @@ check they still hold with what we know now; change them here when they don't.
   development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
   existing uses are in unrelated fields (a 2023 US application for workplace-safety software, a UK building-compliance
   company, a plant-care app). Check the EU register (TMview) once more before release.
-- **One app per PC, libraries for the mods (decided 2026-12-13, #36; the user data and libraries built the same
-  night, the installer next).** It replaces the 0.1.36 workspace: with several setups, drives and
+- **One app per PC, libraries for the mods (decided 2026-12-13, #36; built).** It replaces the 0.1.36 workspace: with several setups, drives and
   copies, users ended up with several Stromas. Now, as Steam does with its library folders:
 
   ```
@@ -134,8 +133,7 @@ check they still hold with what we know now; change them here when they don't.
   after connecting an account; built 2026-12-15, `shell.rs`), so it never takes them from another manager unasked:
   it names that program, asks, and gives the links back when turned off or uninstalled. Links of games Stroma doesn't
   manage go on to that program before Stroma opens (decided 2026-12-15).
-- **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
-  any license).
+- **License: MPL-2.0**, (2026-12-19): Stroma's own files stay open, plugins may use any license.
 
 - **The Crimson Desert loader is rewritten in Rust (user, 2026-12-14)** on `stroma-vfs`, sharing the hook groundwork
   with `StromaVFS.dll`; MO2CDLoader stays the reference for which game functions to hook. A scripting API for game
@@ -223,6 +221,9 @@ in DMM 5.6.5; DMM itself refuses byte patches with `insert` or counted from a re
 | M6    | Saves per profile, game update check (changed files vs enabled mods), menus                                                                                                                                                                                                                                   | Daily use without MO2                                                   |
 | M7    | Plugin interface opened to others: manifest, WebAssembly host, game definitions                                                                                                                                                                                                                               | A second game added as a plugin                                         |
 | Later | Other games that need a virtual file system                                                                                                                                                                                                                                                                   | Its own design round                                                    |
+
+M1 to M6 and the baseline are built. Of M7 there are games described by a file ([ADD-A-GAME.md](ADD-A-GAME.md)); plugins from outside
+Stroma aren't started. What comes next is in the [issues](https://github.com/Yorivel/stroma/issues).
 
 ## Throughout
 

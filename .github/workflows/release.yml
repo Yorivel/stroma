@@ -1,7 +1,7 @@
 # Builds a release from its tag (issue #27) and attests it, so that anybody can check that a file comes from this code:
 #   gh attestation verify StromaSetup.exe --repo Yorivel/stroma
 # It publishes nothing and has no secret: tools/release/release.py --github takes the files, checks the attestation, the
-# tag and the commit, and signs the update on the maintainer's PC (CONTRIBUTING.md, Releasing).
+# tag and the commit, and signs the update on the maintainer's PC (docs/RULES.md, Releasing).
 # Everything it uses is pinned, and nothing comes from a cache other workflows write to. Started by hand it is a trial.
 name: Release build
 

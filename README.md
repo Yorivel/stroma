@@ -83,7 +83,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 ## Add a game, or help out
 
-- **A game:** one whose mods are files for its own folder needs a single text file and no code. The steps are in [Adding a game](src-tauri/plugins/crimson-desert/README.md#adding-a-game). Send it as a pull request, and everyone gets it.
+- **A game:** one whose mods are files for its own folder needs a text file and one line of code: [Adding a game](docs/ADD-A-GAME.md). Send it as a pull request, and everyone gets it.
 - **A bug:** [report it](https://github.com/Yorivel/stroma/issues/new?template=bug.yml), or send a fix.
 - **A feature:** please [open an issue](https://github.com/Yorivel/stroma/issues/new?template=idea.yml) before you build it.
 
@@ -93,22 +93,19 @@ Never include game files, anything taken out of them, or other people's mods.
 <summary><b>Build it yourself</b></summary>
 <br>
 
-Stroma's core is Rust (Tauri 2), its interface Svelte 5 and TypeScript. You need Rust (stable), Node.js 22.17 or newer and
-the WebView2 runtime (part of Windows 11).
+Stroma's core is Rust (Tauri 2), its interface Svelte 5 and TypeScript. You need [Rust](https://rustup.rs) with the C++ build tools and
+[Node.js](https://nodejs.org) 22.17 or newer.
 
 ```
-npm install
-npm run tauri dev      # run with hot reload
-npm run tauri build    # release build + installer
-npm run format         # format everything
-npm run lint           # all checks (formatting, types, clippy)
-python scripts/make_icons.py   # rebuild the app icons from assets/logo*.svg
-cargo test --manifest-path src-tauri/Cargo.toml
+npm ci
+npm run tauri dev                        # run it, with hot reload
+npm run tauri build -- --no-bundle       # src-tauri/target/release/Stroma.exe
 ```
 
-- How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- The rules it follows (commits, comments, logging): [CONTRIBUTING.md](CONTRIBUTING.md)
-- Logs: `%APPDATA%\Stroma\Logs\stroma.log`
+`StromaSetup.exe`, the installer, is made by `python tools/release/release.py --build-only` with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) and Python's Pillow.
+
+How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md). How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 </details>
 

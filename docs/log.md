@@ -1,7 +1,8 @@
 # Development log
 
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
-What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
+What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
+or mod lists, private paths or unreleased matters of others in it.
 
 ## Where things stand (2026-12-28, 21:15)
 
@@ -9,12 +10,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Next: #116.** Skyrim 1.6.1170, a longer session, then "find the culprit" and "this output is outdated".
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The app's session (branch `app`, #135):** #134 and #108 are on `main`, unreleased. Next: #119 together with the release workflow of #27 (GitHub builds, the update is signed on the PC after a check), then #120. #130 and #131 begin with pictures for the user's OK. It makes the releases from 0.66.0 on.
-- **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
-  same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
-- **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
 - **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170, a long session, a long-used real setup, a free Nexus Mods account. Then parts 5 and 6.
-- **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
-  Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.

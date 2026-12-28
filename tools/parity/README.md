@@ -1,7 +1,7 @@
 # Parity tool
 
 Compares Stroma with VS Code live (issue #15). Interface work starts by comparing VS Code's source and both
-windows driven live, and checks live again after (CONTRIBUTING.md, "Matching VS Code"); this tool makes that quick
+windows driven live, and checks live again after (docs/RULES.md, "Matching VS Code"); this tool makes that quick
 and repeatable.
 
 ## Setup
