@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-28
+
 ### Added
 
 - Skyrim: mods that need SKSE say so when it isn't among your mods, before the game starts (#116)
@@ -15,7 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 - An import from Mod Organizer 2 brings along the saves a profile has of its own (#116). Skyrim then keeps them in the profile, not in a folder that is only there while Mod Organizer 2 runs
 - An import from Mod Organizer 2 brings your programs into the **Tools** view (#116), with what they are given and the mod their files go into. One that would write into Mod Organizer 2's own folders is named and left out
 - An import from another mod manager ends with a report (#116): what needs a look, what didn't come along and why, and what did, each mod a click away. One message leads to it instead of up to six, and **Show Import Report** in the File menu opens it again later. It also names the mods that were in the other manager's list without their files
-- Skyrim's `SkyrimCustom.ini` belongs to a profile's **Own Settings** (#116), also in an import. Does a profile of yours have its own settings already? Then copy yours into its `Settings` folder: the shared one doesn't count for it anymore
+- Skyrim's `SkyrimCustom.ini` belongs to a profile's **Own Settings** (#116), also in an import. A profile that has none of its own plays with the shared one, as before
 
 ### Changed
 

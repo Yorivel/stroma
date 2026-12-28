@@ -23,6 +23,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-28, code review before 0.64.0
+
+- Seven findings on what is new since 0.63.0, six fixed: Play Anyway after a page without a fitting file asked again; a tool from an import lost its folder when the mod was renamed or the library moved (`%MODS%` in arguments now); a cancelled import made a profile twice the next time; a tool whose program or start folder was in Mod Organizer 2's own folders came along; a profile's own settings from before had no `SkyrimCustom.ini` (it shares yours then: `optional` in the game's file); a damaged LOOT list on the disk was never fetched again.
+- The seventh was wrong: LOOT's documentation says that the version of a missing file is never what a condition asks for.
+
 ## 2026-12-28, the same 1,000 mods in Mod Organizer 2 (#116)
 
 - MEASURED with Mod Organizer 2.5.2 (its own portable copy in `testing/`) and the made-up list of 1,000 mods, by one program that walks the game's folder in both and reads every made-up file, which holds its mod's name.
