@@ -4,18 +4,17 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-29, 01:00)
+## Where things stand (2026-12-29, 02:00)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
-- **Games and tests (#135):** on `main`, unreleased: the outdated sign and Skyrim 1.5.97 (both #116). Next: #126's first round (many starts, long sessions, stress), with #116's long session and "find the culprit", which are the same work; then #110, #123 and #124.
+- **Games and tests (#135):** on `main`, unreleased: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma. Next: the rehearsal of a Crimson Desert update (#110; 2.04 is being downloaded to `testing/games/cd204`, a link to a drive with more speed), an hour's session for #126 and #116, then #128.
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120), the question cards (#109) and #129 (names, menus, lists on cards, names typed in place). Next: #130 and #131, which begin with pictures for the user's OK, then #125 and #132. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
-- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: finding the culprit, groups in the Plugins view, which plugins change the same record.
+- **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: groups in the Plugins view, which plugins change the same record.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
-- **Kept for later, not to be worked on yet (the user):** a rehearsal of a game update with an older version of Crimson Desert (#110).
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
@@ -44,6 +43,13 @@ or mod lists, private paths or unreleased matters of others in it.
   | Skyrim          | 10 of 10  | 10 of 10 | 10 of 10   | 1 s                                   |
 
   Stroma's open handles don't grow over a round. Only starts from Stroma: from Steam and the exe are still to do. Before Skyrim's round without mods, Stroma itself once got no window from Windows and ran on invisibly (#138).
+
+- **Rough handling** (`tools/live/rough.py`, Skyrim and The Witcher 3, a build of `main`): Play pressed twice, two games at once, Stroma ended hard while a game runs and at five moments while it prepares one, a mod switched right before the start. TESTED: only what was asked for runs, the next start works, lists and saves are as before.
+- FOUND by it and fixed: with two copies of Stroma for one game, a launch was refused over "a file that isn't Stroma's", which was the other's DLL. A launch takes it over now, a start of Stroma still doesn't.
+- **Find the Faulty Mod...** (#116; `library/fault_search.rs`, `tools/live/faulty.py`): TESTED with the real Skyrim, 24 mods and one made up that ends the game at its start: named after 5 starts, the list and saves untouched meanwhile, Turn Off works. It named the mod that builds on the made-up one, which is right: Skyrim leaves out a plugin whose master is missing and crashes at the one that needs it. NOT tried: another game, a problem two mods only cause together.
+- **Merged scripts** (#123): the cases of the issue are tests, in both orders. TESTED: 2,140 merges of 191 real scripts, no wrong one of the known kinds left; the whole list of 28 mods (221 scripts) compiled by the game without an error of the merges. A new contradiction is told once at a start, with the way to it. Not covered: a call from another script that no longer fits, and a value given on the line that declares a variable.
+- **Loose settings and menus** (#124; `witcher3/src/loose.rs`): `.ini` by section and name, `.xml` as the tables. TESTED in the running game with two mods that change one line each in `rendering.ini` and `hud.xml`: it opens the two files as put together. NOT seen: the values' effect on the screen. One mod's `.xml` alone still counts whole.
+- Learned: a mod list whose scripts don't compile makes The Witcher 3 turn mods off one after another by the alphabet, Stroma's merged ones too, until it shows an error that has nothing to do with the first one. The first is found with all scripts laid into `content0` for a run without mods.
 
 ## 2026-12-28, Skyrim 1.5.97 and the outdated sign (#116)
 

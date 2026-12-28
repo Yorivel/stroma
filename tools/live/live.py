@@ -141,6 +141,24 @@ def _port_is_free() -> None:
             sys.exit(f'port {PORT} is taken by {by.exe() if by else "a program"} ({by.pid if by else "?"}): close it first')
 
 
+def beside_the_game(install: Path) -> dict[Path, bytes]:
+    """Stroma's note in the game's folder and the DLLs beside it: what a start without Stroma gives the user's game."""
+    notes = list(install.rglob('StromaVFS.toml'))
+    return {file: file.read_bytes() for note in notes for file in (note, *note.parent.glob('*.dll')) if file.stat().st_size < 1 << 24}
+
+
+def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
+    """Makes it as it `was`; the names of what was otherwise. (A launch of a test's library takes the DLL over.)"""
+    now = beside_the_game(install)
+    other = [file for file in was if not file.is_file() or file.read_bytes() != was[file]]
+    new = [file for file in now if file not in was and file.name == 'StromaVFS.toml']
+    for file in new:
+        file.unlink()
+    for file in other:
+        file.write_bytes(was[file])
+    return [file.name for file in other + new]
+
+
 class Live:
     """A running Stroma. `data`: its user data (without: the user's own)."""
 

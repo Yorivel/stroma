@@ -41,8 +41,8 @@ from typing import NamedTuple
 
 import psutil
 
-from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, compared, fingerprint, level, mute, on_hidden_desktop, picture,
-                  press, running, texts, user32, windows)
+from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, compared, fingerprint, level, mute, on_hidden_desktop,
+                  picture, press, put_back_beside, running, texts, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -306,7 +306,7 @@ def main() -> int:
         shutil.copytree(output, backup / 'Game Output', symlinks=True)
         kept = {folder: fingerprint(folder) for folder in filter(None, (profiles, args.saves))}
         written = fingerprint(output)
-        notes = {note: note.read_bytes() for note in Path(game['install']).rglob('StromaVFS.toml')}
+        beside = beside_the_game(Path(game['install']))
         unfinished.touch()
         source = None if args.empty else args.copy_of or game['profile']
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=source)
@@ -359,8 +359,8 @@ def main() -> int:
             installed_again(args.stroma)
     other = {str(folder): compared(before, fingerprint(folder)) for folder, before in kept.items()}
     good = ran and not any(found for changes in other.values() for found in changes.values())
-    if notes != {note: note.read_bytes() for note in Path(game['install']).rglob('StromaVFS.toml')}:
-        print("STROMA'S NOTE IN THE GAME'S FOLDER IS NOT AS IT WAS")
+    if changed := put_back_beside(beside, Path(game['install'])):
+        print("beside the game's program, put back:", changed)
         good = False
     print('profiles and saves:', other)
     print('GOOD' if good else 'NOT GOOD')

@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from live import DATA, HIDDEN, ROOT, RUNS, Live, compared, fingerprint, mute, on_hidden_desktop, running, windows
+from live import DATA, HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, fingerprint, mute, on_hidden_desktop, put_back_beside, running, windows
 
 SKYRIM, WITCHER = 'Skyrim Special Edition', 'The Witcher 3'
 EXES = {SKYRIM: 'SkyrimSE.exe', WITCHER: 'witcher3.exe'}
@@ -47,15 +47,10 @@ def until(what, seconds: float = 60):
     return found
 
 
-def beside_the_games() -> dict[Path, bytes]:
-    """Stroma's note in each game's folder, and the DLL beside it: which mods the game gets when it is started without Stroma."""
-    found = {}
-    for data, _ in SETUPS.values():
-        games = (data / 'User/Games.toml').read_text(encoding='utf-8')
-        install = Path(next(line for line in games.splitlines() if line.startswith('install')).split("'")[1])
-        for note in install.rglob('StromaVFS.toml'):
-            found |= {file: file.read_bytes() for file in (note, *note.parent.glob('*.dll')) if file.stat().st_size < 1 << 24}
-    return found
+def installs() -> list[Path]:
+    """The games' folders."""
+    each = [(data / 'User/Games.toml').read_text(encoding='utf-8').splitlines() for data, _ in SETUPS.values()]
+    return [Path(next(line for line in lines if line.startswith('install')).split("'")[1]) for lines in each]
 
 
 def make_data() -> None:
@@ -210,7 +205,7 @@ def main() -> int:
     for name, folder in watched.items():
         shutil.copytree(folder, KEPT / name)
     before = {folder: fingerprint(folder) for folder in [*OWN, *watched.values()]}
-    beside = beside_the_games()
+    beside = {install: beside_the_game(install) for install in installs()}
     session = Session(args.stroma)
     try:
         for name in args.only or WAYS:
@@ -225,13 +220,9 @@ def main() -> int:
             print('Stroma:', session.stroma.close())
         except Exception as error:  # noqa: BLE001 (it is gone: what comes next matters more)
             print('Stroma could not be closed:', error)
-    now = beside_the_games()
-    check("what is beside the games' programs is as before", now == beside, [str(file) for file in now if now[file] != beside.get(file)])
-    for file in now.keys() - beside.keys():
-        file.unlink()
-    for file, was in beside.items():
-        if now.get(file) != was:
-            file.write_bytes(was)
+    for install, was in beside.items():
+        if changed := put_back_beside(was, install):
+            print("beside the game's program, put back:", changed)
     for folder, was in before.items():
         changes = compared(was, fingerprint(folder))
         if folder in watched.values():  # (the game's own settings there are its to change, and an order put back needs no kept one)
