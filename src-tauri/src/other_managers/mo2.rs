@@ -2,8 +2,8 @@
 //! `%LOCALAPPDATA%\ModOrganizer\<name>\`.
 //!
 //! - `ModOrganizer.ini`: `[General] gameName`, `gamePath`, `selected_profile`; `[Settings] base_directory` and the
-//!   folders in it (`mod_directory`, `profiles_directory`, `overwrite_directory`, with `%BASE_DIR%`), when they aren't the
-//!   usual `mods`, `profiles`, `overwrite`.
+//!   folders in it (`mod_directory`, `profiles_directory`, `overwrite_directory`, `download_directory`, with `%BASE_DIR%`), when they aren't the
+//!   usual `mods`, `profiles`, `overwrite`, `downloads`.
 //! - `profiles\<name>\modlist.txt`: a line per mod, the one that wins first: `+` on, `-` off, `*` the game's own. A name
 //!   that ends in `_separator` is a heading.
 //! - `profiles\<name>\plugins.txt`: the order of a game's plugin files, as the game reads it.
@@ -63,7 +63,8 @@ pub fn read(dir: &Path) -> Result<Setup> {
         None => base.join(usual),
     };
     let (mods_dir, profiles_dir) = (folder("mod_directory", "mods"), folder("profiles_directory", "profiles"));
-    let overwrite = folder("overwrite_directory", "overwrite");
+    let (overwrite, downloads) =
+        (folder("overwrite_directory", "overwrite"), folder("download_directory", "downloads"));
     let folders = files::subfolders(&mods_dir)?;
     let mut mods: Vec<OtherMod> = Vec::new();
     let mut profiles = Vec::new();
@@ -82,7 +83,7 @@ pub fn read(dir: &Path) -> Result<Setup> {
             let Some(folder) = folders.iter().find(|f| files::same_name(f, listed)) else { continue };
             if !mods.iter().any(|m| m.id == *folder) {
                 let dir = mods_dir.join(folder);
-                let info = known(&dir);
+                let info = known(&dir, &downloads);
                 mods.push(OtherMod { id: folder.clone(), name: folder.clone(), dir, info });
             }
             lines.push(Line::Mod(folder.clone(), on));
@@ -140,13 +141,16 @@ fn lines_of(text: &str) -> Vec<(bool, &str)> {
     lines
 }
 
-/// What the mod folder's `meta.ini` says of it: its page, the archive it came from, the user's comment.
-fn known(dir: &Path) -> ModInfo {
+/// What the mod folder's `meta.ini` says of it: its page, the archive it came from (by its name alone when it is in the
+/// folder `downloads`), the user's comment.
+fn known(dir: &Path, downloads: &Path) -> ModInfo {
     let mut info = meta_ini::read(dir).unwrap_or_default();
     if let Some(ini) = meta_ini::file(dir) {
         info.notes = ini.get("General", "comments");
-        let archive = ini.get("General", "installationFile").map(|f| f.replace('/', "\\"));
-        info.source = archive.filter(|f| Path::new(f).is_absolute() && Path::new(f).is_file());
+        let archive = ini.get("General", "installationFile").filter(|f| !f.is_empty());
+        // (an absolute path stays one when it is joined)
+        let archive = archive.map(|f| downloads.join(f.replace('/', "\\")));
+        info.source = archive.filter(|f| f.is_absolute() && f.is_file()).map(|f| f.display().to_string());
     }
     info
 }

@@ -713,6 +713,8 @@ mod tests {
             &[
                 ("ModOrganizer.ini", "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n"),
                 ("mods/Music/music/a.xwm", "x"),
+                ("mods/Music/meta.ini", "[General]\ninstallationFile=Music 1.7z\n"),
+                ("downloads/Music 1.7z", "x"),
                 ("profiles/Main/modlist.txt", "+Music\n"),
                 ("profiles/Main/settings.ini", "[General]\nLocalSaves=true\nLocalSettings=true\n"),
                 ("profiles/Main/skyrim.ini", "[General]\r\nsIntroSequence=\r\n"),
@@ -733,6 +735,8 @@ mod tests {
         let own = tmp.path().join("Plugins.txt");
         let done = import_skyrim(&mo2::read(&dir).unwrap(), &game, &["Main", "Shared"], &own);
         assert_eq!(done.failed, Vec::new());
+        let archive = game.mod_info(&FolderName::new("Music").unwrap()).source;
+        assert_eq!(archive.map(PathBuf::from), Some(dir.join(r"downloads\Music 1.7z")), "named without its folder");
         let main = game.profile_dir(&FolderName::new("Main").unwrap());
         assert_eq!(std::fs::read_to_string(main.join(r"Saves\Saves\Save1.ess")).unwrap(), "one");
         assert!(main.join(r"Saves\Saves\Save1.skse").is_file());

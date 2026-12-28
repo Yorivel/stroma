@@ -71,7 +71,9 @@ impl GameSetup {
         let Some(plugin) = judge.plugin else { return Ok(Vec::new()) };
         let info = self.mod_info(name);
         let theirs = info.tool.is_some() || info.layout.is_some() || info.changes() > 0;
-        if theirs || info.parts().is_some() || !info.fomod.is_empty() || info.source.is_none() {
+        // (one of no archive and no other manager was made here, by the user)
+        let made_here = info.source.is_none() && info.imported_from.is_none();
+        if theirs || made_here || info.parts().is_some() || !info.fomod.is_empty() {
             return Ok(Vec::new());
         }
         let dir = self.mods_dir().join(name);
@@ -174,7 +176,8 @@ mod tests {
     #[test]
     fn a_skyrim_mod_with_root_builders_folder_goes_beside_the_exe() {
         let judge = Judge { plugin: Some(crate::plugins::for_steam(489_830).unwrap()), game: None };
-        let (_tmp, setup) = library(&["Data\\a.esp", "Data\\Root\\d3dx9_42.dll", "Data\\Root\\enb\\b.fx"], INFO);
+        let imported = "imported-from = 'C:\\MO2\\mods\\Mod'\n";
+        let (_tmp, setup) = library(&["Data\\a.esp", "Data\\Root\\d3dx9_42.dll", "Data\\Root\\enb\\b.fx"], imported);
         assert_eq!(setup.misplaced(judge).unwrap(), ["Mod"]);
         assert!(setup.put_right("Mod", judge).unwrap());
         assert_eq!(there(&setup), ["Data\\a.esp", "d3dx9_42.dll", "enb\\b.fx"]);

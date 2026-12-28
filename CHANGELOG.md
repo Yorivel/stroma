@@ -15,6 +15,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Skyrim mods packed for Mod Organizer 2's Root Builder: what is in their `Root` folder goes beside the game's exe (#116), also when the mod has other files next to it. Mods you already have are offered to be put right
+- Mods from Mod Organizer 2 know the archive they came from (#116), so they can be installed again from it. Before, that was lost for archives in its downloads folder
 - An import from Mod Organizer 2 gave up on a profile's settings when the game's own file was read-only
 - The progress of an import no longer jumps back and forth while a large mod is copied
 
