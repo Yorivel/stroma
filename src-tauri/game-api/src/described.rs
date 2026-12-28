@@ -1119,8 +1119,8 @@ mod tests {
         assert_eq!(Described::read(TEXT).unwrap().folder_dll(), None);
         let with =
             |dll: &str| Described::read(&TEXT.replace("[mods]", &format!("[start]\nfolder-dll = '{dll}'\n[mods]")));
-        let dll = with(r"bin\PowrProf.dll").unwrap().folder_dll();
-        assert_eq!(dll, Some(FolderDll { path: r"bin\PowrProf.dll", asi_exe: Some(r"bin\game.exe"), loader: None }));
+        let dll = with(r"bin\Hid.dll").unwrap().folder_dll();
+        assert_eq!(dll, Some(FolderDll { path: r"bin\Hid.dll", asi_exe: Some(r"bin\game.exe"), loader: None }));
         for (dll, says) in
             [(r"bin\winmm.dll", "Stroma's is built as"), ("pdh.dll", "beside the exe"), (r"..\pdh.dll", "isn't a path")]
         {
