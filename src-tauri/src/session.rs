@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{mod_of, step, Content, GamePlugin, Making, ModCopy, ModFile, Progress, Start, PART};
+use stroma_game_api::{mod_of, step, Content, GamePlugin, Made, Making, ModCopy, ModFile, Progress, Start, PART};
 use stroma_vfs::launch::Mapping;
 use stroma_vfs::{made, Index, Layer, Side};
 
@@ -201,6 +201,31 @@ pub fn keep_told(setup: &GameSetup, new: Vec<String>) {
     }
 }
 
+/// Writes what the plugin made (`made`) into `dir`, and removes what an earlier launch left there.
+fn write_made(made: &[Made], dir: &Path, progress: Progress) -> Result<()> {
+    let mut keep = HashSet::new();
+    for (done, file) in made.iter().enumerate() {
+        // (from here on it isn't stopped: files half written would no longer fit the index beside them)
+        let _ = step(progress, [0.0, 1.0], done, made.len(), "Writing the prepared files");
+        let path = dir.join(&file.path);
+        match &file.content {
+            Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
+            Content::Bytes(bytes) => files::write_atomic(&path, bytes)?,
+            Content::Same(source) => files::stand_in(source, &path)?,
+            Content::Copy(source) => files::copy_of(source, &path)?,
+            Content::Made(other) => files::stand_in(&dir.join(other), &path)?,
+        }
+        keep.insert(name_key(&file.path));
+    }
+    if dir.is_dir() {
+        for old in game_paths(dir)?.into_iter().filter(|p| !keep.contains(&name_key(p))) {
+            let old = dir.join(old);
+            std::fs::remove_file(&old).map_err(io("remove", &old))?;
+        }
+    }
+    Ok(())
+}
+
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
 /// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
 /// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch), and
@@ -242,26 +267,7 @@ pub fn prepare(
     progress(MADE_ALL, "")?; // (the last time it can be stopped: nothing is written yet)
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
-    let mut keep = HashSet::new();
-    for (done, file) in made.iter().enumerate() {
-        // (from here on it isn't stopped: files half written would no longer fit the index beside them)
-        let _ = step(progress, [MADE_ALL, 1.0], done, made.len(), "Writing the prepared files");
-        let path = dir.join(&file.path);
-        match &file.content {
-            Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
-            Content::Bytes(bytes) => files::write_atomic(&path, bytes)?,
-            Content::Same(source) => files::stand_in(source, &path)?,
-            Content::Copy(source) => files::copy_of(source, &path)?,
-            Content::Made(other) => files::stand_in(&dir.join(other), &path)?,
-        }
-        keep.insert(name_key(&file.path));
-    }
-    if dir.is_dir() {
-        for old in game_paths(&dir)?.into_iter().filter(|p| !keep.contains(&name_key(p))) {
-            let old = dir.join(old);
-            std::fs::remove_file(&old).map_err(io("remove", &old))?;
-        }
-    }
+    write_made(&made, &dir, &|done, doing| progress(MADE_ALL + done * (1.0 - MADE_ALL), doing))?;
     // (a stale list of the game's packs, laid over the game's own, could keep it from finding its files)
     for layer in layers.iter_mut().filter(|_| !unready.is_empty()) {
         layer.skip.extend(unready.iter().cloned());

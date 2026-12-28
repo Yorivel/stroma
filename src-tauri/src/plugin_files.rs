@@ -1053,6 +1053,6 @@ pub(crate) mod tests {
         assert_eq!(told("1.6.1130.0", false), ["old.esp"]);
         assert_eq!(told("1.7.104.0", false), ["old.esp"]);
         assert_eq!(told("?", false), ["old.esp"], "an unknown version refuses nothing");
-        assert!(troubles(&plugins, Reads::default()).is_empty());
+        assert_eq!(troubles(&plugins, Reads::default()), []);
     }
 }
