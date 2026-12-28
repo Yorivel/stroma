@@ -226,12 +226,18 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
     if start == Start::Kept && kept.is_dir() {
         return std::fs::rename(&kept, &dir).map_err(io("rename", &kept));
     }
+    start_with(profile, kind, |new| if start == Start::Copy { copy_shared(plugin, profile, kind, new) } else { Ok(()) })
+}
+
+/// Gives the profile at `profile` its own `kind`, with what `fill` puts into the folder it is given (each folder and file
+/// by its name: [`Pair::own`]). When that fails, the profile is as it was.
+pub fn start_with(profile: &Path, kind: Kind, fill: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let dir = profile.join(kind.dir());
     // (made beside it and named once it is complete: the folder being there is what turns them on)
     let new = profile.join(format!("{}.new", kind.dir()));
     files::missing_ok(std::fs::remove_dir_all(&new)).map_err(io("remove", &new))?;
     std::fs::create_dir_all(&new).map_err(io("create", &new))?;
-    let copied = if start == Start::Copy { copy_shared(plugin, profile, kind, &new) } else { Ok(()) };
-    let placed = copied.and_then(|()| files::rename(&new, &dir).map_err(io("rename", &new)));
+    let placed = fill(&new).and_then(|()| files::rename(&new, &dir).map_err(io("rename", &new)));
     if placed.is_err() {
         let _ = std::fs::remove_dir_all(&new);
     }

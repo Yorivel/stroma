@@ -13,19 +13,19 @@ mod order;
 pub mod vortex;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::MutexGuard;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, FolderName};
 use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder, PluginEntry};
 use crate::library::mod_info::ModInfo;
 use crate::library::GameSetup;
-use crate::profile_folders::{self, Kind};
+use crate::profile_folders::{self, Kind, Pair};
 
 /// The managers whose setups Stroma reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +93,8 @@ pub struct OtherProfile {
     pub dir: Option<PathBuf>,
     /// The profile plays with the settings in [`Self::dir`], not the game's shared ones.
     pub own_settings: bool,
+    /// The profile has its own saved games, in the folder `saves` in [`Self::dir`].
+    pub own_saves: bool,
 }
 
 /// A manager's setup of one game.
@@ -211,18 +213,24 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     let game = into.game;
     let was_empty = game.mod_names()?.is_empty();
     let Compared { copy, there: mut names } = compare(setup, game)?;
-    let total: u64 = copy.iter().map(|(_, size)| size).sum();
+    let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name));
+    let saves: u64 = wanted().filter_map(|p| saves_of(p, into)).map(|(dir, _)| files::size_of(&dir)).sum();
+    let total = copy.iter().map(|(_, size)| size).sum::<u64>() + saves;
     if let Some(space) = crate::desktop::disk_space(&game.dir) {
         if space.free < total {
             let (needs, free) = (total.div_ceil(1 << 30), space.free >> 30);
-            let reason = format!("its mods take {needs} GB, and the drive has {free} GB free");
+            let reason = format!("it takes {needs} GB, and the drive has {free} GB free");
             return Err(Error::refused("Setup", &setup.name, reason));
         }
     }
     let mut done = Imported { already: names.len(), ..Imported::default() };
     let mut before = 0;
     for (m, size) in copy {
-        let copied = copy_mod(m, into, &mut |bytes| told((before + bytes).min(total), total));
+        let mut so_far = before;
+        let copied = copy_mod(m, into, &mut |bytes| {
+            so_far += bytes;
+            told(so_far.min(total), total);
+        });
         match copied {
             Ok((name, fix)) => {
                 if fix {
@@ -243,7 +251,16 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
         before += size;
         told(before.min(total), total);
     }
-    for profile in setup.profiles.iter().filter(|p| profiles.contains(&p.name)) {
+    for profile in wanted() {
+        // (before the profile is made: a cancelled import makes none that lacks its saves)
+        let saves = copy_saves(profile, into, &mut |bytes| {
+            before += bytes;
+            told(before.min(total), total);
+        });
+        if matches!(saves, Err(Error::Stopped)) {
+            done.stopped = true;
+            return Ok(done);
+        }
         let mut order = order_of(profile, &names);
         match plugins_of(setup, profile, into) {
             Some(plugins) => order.plugins = plugins,
@@ -260,6 +277,10 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
                 done.off.extend(off);
                 bring_settings(profile, into, &made)
             });
+        if let Err(e) = saves.and_then(|saves| saves.map_or(Ok(()), |saves| saves.put_into(game, &made))) {
+            log::warn!("import: {made}: its saves: {e}");
+            done.failed.push((made.clone(), format!("its saves didn't come along: {e}")));
+        }
         if let Err(e) = more {
             log::warn!("import: {made}: {e}");
             done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
@@ -273,21 +294,86 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
 
 /// Gives the profile `made` the settings of its own that `profile` had there.
 fn bring_settings(profile: &OtherProfile, into: &Target, made: &str) -> Result<()> {
-    let (Some(plugin), Some(from)) = (into.judge.plugin, profile.dir.as_ref().filter(|_| profile.own_settings)) else {
-        return Ok(());
-    };
+    let (Some(plugin), Some(from)) = (into.judge.plugin, &profile.dir) else { return Ok(()) };
     let to = into.game.profile_dir(&FolderName::new(made)?);
-    let pairs = profile_folders::pairs(plugin, Kind::Settings, &to);
-    let theirs = |pair: &profile_folders::Pair| from.join(pair.own.file_name().unwrap_or_default());
-    if profile_folders::has(&to, Kind::Settings) || !pairs.iter().any(|pair| pair.file && theirs(pair).is_file()) {
+    settings_into(&to, &profile_folders::pairs(plugin, Kind::Settings, &to), profile, from)
+}
+
+/// Fills the settings `pairs` of the profile at `to` with those that `profile` had in its folder `from`. One that had only
+/// its own saves gets settings too where the shared ones would send the game to Mod Organizer 2's folder for them.
+fn settings_into(to: &Path, pairs: &[Pair], profile: &OtherProfile, from: &Path) -> Result<()> {
+    let name = |pair: &Pair| pair.own.file_name().unwrap_or_default().to_owned();
+    let theirs = |pair: &Pair| Some(from.join(name(pair))).filter(|at| profile.own_settings && at.is_file());
+    let sent_away = |pair: &Pair| std::fs::read(&pair.real).is_ok_and(|text| mo2::without_its_saves(&text).is_some());
+    let needed = |pair: &Pair| pair.file && (theirs(pair).is_some() || (profile.own_saves && sent_away(pair)));
+    if profile_folders::has(to, Kind::Settings) || !pairs.iter().any(needed) {
         return Ok(());
     }
-    // (what the other manager's profile has none of is as the game has it now)
-    profile_folders::turn_on(plugin, &to, Kind::Settings, profile_folders::Start::Copy)?;
-    for pair in pairs.iter().filter(|pair| pair.file && theirs(pair).is_file()) {
-        std::fs::copy(theirs(pair), &pair.own).map_err(crate::error::io("copy", theirs(pair)))?;
+    profile_folders::start_with(to, Kind::Settings, |new| {
+        for pair in pairs {
+            // (what the other manager's profile has none of is as the game has it now)
+            let (source, to) = (theirs(pair).unwrap_or_else(|| pair.real.clone()), new.join(name(pair)));
+            if pair.file && source.is_file() {
+                let text = std::fs::read(&source).map_err(io("read", &source))?;
+                let text = mo2::without_its_saves(&text).unwrap_or(text);
+                std::fs::write(&to, text).map_err(io("write", &to))?;
+                // (read-only is how players keep the game from changing one)
+                let permissions = std::fs::metadata(&source).map_err(io("read", &source))?.permissions();
+                std::fs::set_permissions(&to, permissions).map_err(io("change", &to))?;
+            } else if !pair.file && source.is_dir() {
+                files::copy_dir(&source, &to)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The folder with the saves of its own that `profile` had there, and the name that folder has in a profile of Stroma's;
+/// None where it shares the game's, or the game keeps its saves in more than one folder.
+fn saves_of(profile: &OtherProfile, into: &Target) -> Option<(PathBuf, String)> {
+    let dir = profile.dir.as_ref().filter(|_| profile.own_saves)?.join("saves");
+    let [place] = into.judge.plugin?.profile_folders().saves else { return None };
+    let name = place.rsplit('\\').next().filter(|name| *name != "*")?;
+    Some((dir, name.to_owned()))
+}
+
+/// A profile's saves, copied beside the game's mods and not in a profile yet. Dropped before that, they are gone.
+struct CopiedSaves {
+    at: PathBuf,
+    name: String,
+}
+
+impl CopiedSaves {
+    /// Makes them the own ones of the profile `made`.
+    fn put_into(self, game: &GameSetup, made: &str) -> Result<()> {
+        let to = game.profile_dir(&FolderName::new(made)?);
+        if profile_folders::has(&to, Kind::Saves) {
+            return Err(Error::refused("Profile", made, "it has saves of its own already"));
+        }
+        profile_folders::start_with(&to, Kind::Saves, |new| {
+            files::rename(&self.at, &new.join(&self.name)).map_err(io("move", &self.at))
+        })
     }
-    Ok(())
+}
+
+impl Drop for CopiedSaves {
+    fn drop(&mut self) {
+        if let Err(e) = files::missing_ok(std::fs::remove_dir_all(&self.at)) {
+            log::warn!("{} couldn't be cleared: {e}", self.at.display());
+        }
+    }
+}
+
+/// Copies the saves of its own that `profile` had there; `copied`: the bytes so far.
+fn copy_saves(profile: &OtherProfile, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<Option<CopiedSaves>> {
+    let Some((from, name)) = saves_of(profile, into) else { return Ok(None) };
+    let saves = CopiedSaves { at: into.game.staging_place(), name };
+    std::fs::create_dir_all(&saves.at).map_err(io("create", &saves.at))?;
+    // (none yet: the profile starts without any)
+    if from.is_dir() && !files::copy_dir_with(&from, &saves.at, into.stop, copied)? {
+        return Err(Error::Stopped);
+    }
+    Ok(Some(saves))
 }
 
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.
@@ -369,8 +455,6 @@ fn make_profile(game: &GameSetup, name: &str, from: Manager, fresh: bool, order:
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
     use crate::testing::files;
 
@@ -620,6 +704,97 @@ mod tests {
     }
 
     #[test]
+    fn a_skyrim_profiles_own_saves_and_settings_come_along() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        let redirect = "[General]\r\nsLocalSavePath=__MO_Saves\\\r\nsLanguage=ENGLISH\r\n";
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n"),
+                ("mods/Music/music/a.xwm", "x"),
+                ("profiles/Main/modlist.txt", "+Music\n"),
+                ("profiles/Main/settings.ini", "[General]\nLocalSaves=true\nLocalSettings=true\n"),
+                ("profiles/Main/skyrim.ini", "[General]\r\nsIntroSequence=\r\n"),
+                ("profiles/Main/skyrimcustom.ini", redirect),
+                ("profiles/Main/saves/Save1.ess", "one"),
+                ("profiles/Main/saves/Save1.skse", "more"),
+                ("profiles/Shared/modlist.txt", "+Music\n"),
+                ("profiles/Shared/settings.ini", "[General]\nLocalSaves=false\nLocalSettings=false\n"),
+                ("profiles/Shared/saves/Old.ess", "from when it had its own"),
+            ],
+        );
+        // (as a player keeps the game from changing it)
+        let ini = dir.join("profiles/Main/skyrim.ini");
+        let mut permissions = std::fs::metadata(&ini).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&ini, permissions).unwrap();
+
+        let own = tmp.path().join("Plugins.txt");
+        let done = import_skyrim(&mo2::read(&dir).unwrap(), &game, &["Main", "Shared"], &own);
+        assert_eq!(done.failed, Vec::new());
+        let main = game.profile_dir(&FolderName::new("Main").unwrap());
+        assert_eq!(std::fs::read_to_string(main.join(r"Saves\Saves\Save1.ess")).unwrap(), "one");
+        assert!(main.join(r"Saves\Saves\Save1.skse").is_file());
+        let settings = |name: &str| std::fs::read_to_string(main.join("Settings").join(name)).unwrap();
+        assert_eq!(settings("Skyrim.ini"), "[General]\r\nsIntroSequence=\r\n");
+        assert_eq!(settings("SkyrimCustom.ini"), "[General]\r\nsLanguage=ENGLISH\r\n", "not Mod Organizer 2's folder");
+        let shared = game.profile_dir(&FolderName::new("Shared").unwrap());
+        assert!(!shared.join("Saves").exists() && !shared.join("Settings").exists());
+        assert!(dir.join("profiles/Main/saves/Save1.ess").is_file(), "theirs stay");
+    }
+
+    #[test]
+    fn own_saves_need_settings_that_dont_send_the_game_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let documents = tmp.path().join("Documents");
+        let to = tmp.path().join("Profile");
+        let pair = |name: &str| Pair { real: documents.join(name), own: to.join("Settings").join(name), file: true };
+        let pairs = [pair("Skyrim.ini"), pair("SkyrimCustom.ini")];
+        let profile = with_own_saves(tmp.path().join("MO2"));
+        let bring = || settings_into(&to, &pairs, &profile, profile.dir.as_ref().unwrap()).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        files(
+            &documents,
+            &[("Skyrim.ini", "[General]\n"), ("SkyrimCustom.ini", "[General]\nsLocalSavePath=Saves\\\n")],
+        );
+        bring();
+        assert!(!to.join("Settings").exists(), "the shared ones do");
+        files(&documents, &[("SkyrimCustom.ini", "[General]\nSLocalSavePath = __MO_Saves\\")]);
+        bring();
+        let own = |name: &str| std::fs::read_to_string(to.join("Settings").join(name)).unwrap();
+        assert_eq!((own("Skyrim.ini"), own("SkyrimCustom.ini")), ("[General]\n".into(), "[General]\n".into()));
+    }
+
+    /// A profile that shares the settings and has its own saves.
+    fn with_own_saves(dir: PathBuf) -> OtherProfile {
+        OtherProfile {
+            name: "Main".into(),
+            lines: Vec::new(),
+            plugin_list: None,
+            dir: Some(dir),
+            own_settings: false,
+            own_saves: true,
+        }
+    }
+
+    #[test]
+    fn a_cancelled_copy_of_saves_leaves_nothing() {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        files(&dir, &[("saves/Save1.ess", "one")]);
+        let profile = with_own_saves(dir);
+        let judge = Judge { plugin: crate::games::plugin_for(489_830), game: None };
+        let stop = AtomicBool::new(true);
+        let target =
+            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| TURN.lock().unwrap() };
+        assert!(matches!(copy_saves(&profile, &target, &mut |_| {}), Err(Error::Stopped)));
+        let left = std::fs::read_dir(game.staging_place().parent().unwrap()).map_or(0, Iterator::count);
+        assert_eq!(left, 0);
+    }
+
+    #[test]
     fn root_builders_folder_comes_in_beside_the_exe() {
         let tmp = tempfile::tempdir().unwrap();
         let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
@@ -674,6 +849,7 @@ mod tests {
             plugin_list: Some(base.join("skyrimse/profiles").join(id).join("plugins.txt")),
             dir: None,
             own_settings: false,
+            own_saves: false,
         };
         let setup = Setup {
             at: SetupRef { manager: Manager::Vortex, dir: base.clone(), game: "skyrimse".into() },

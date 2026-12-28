@@ -916,7 +916,7 @@ impl GameSetup {
     }
 
     /// A free name in [`Self::staging_dir`], which is cleared of an earlier run's first.
-    pub(super) fn staging_place(&self) -> PathBuf {
+    pub fn staging_place(&self) -> PathBuf {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
         let mut cleared = CLEARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !cleared.contains(&self.staging_dir()) {

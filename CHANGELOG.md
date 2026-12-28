@@ -9,10 +9,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Skyrim: mods that need SKSE say so when it isn't among your mods, before the game starts (#116)
 - Skyrim: a launch tells you when more plugins are on than the game takes (#116). Before, only the Plugins view did
+- An import from Mod Organizer 2 brings along the saves a profile has of its own (#116). Skyrim then keeps them in the profile, not in a folder that is only there while Mod Organizer 2 runs
+- Skyrim's `SkyrimCustom.ini` belongs to a profile's **Own Settings** (#116), also in an import. Does a profile of yours have its own settings already? Then copy yours into its `Settings` folder: the shared one doesn't count for it anymore
 
 ### Fixed
 
 - Skyrim mods packed for Mod Organizer 2's Root Builder: what is in their `Root` folder goes beside the game's exe (#116), also when the mod has other files next to it. Mods you already have are offered to be put right
+- An import from Mod Organizer 2 gave up on a profile's settings when the game's own file was read-only
+- The progress of an import no longer jumps back and forth while a large mod is copied
 
 ## [0.63.0] - 2026-12-28
 
@@ -197,7 +201,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
-- Cyberpunk 2077: REDmods are loaded (#95). Stroma runs the game's own REDmod tool for the ones that are on, in the order of the mod list (the lowest wins, and *Always Win Over* counts first), and starts the game with them. It takes up to half a minute after a change to them and nothing after that, and writes nothing into the game's folder. A REDmod the tool can't use is left out and named with the reason, and the others are loaded. Needed is the free "REDmod" DLC; REDmods with scripts also need "REDmod 2.5 Deploy Fix" from Nexus Mods, as the game's own scripts for them are broken since version 2.5
+- Cyberpunk 2077: REDmods are loaded (#95). Stroma runs the game's own REDmod tool for the ones that are on, in the order of the mod list (the lowest wins, and _Always Win Over_ counts first), and starts the game with them. It takes up to half a minute after a change to them and nothing after that, and writes nothing into the game's folder. A REDmod the tool can't use is left out and named with the reason, and the others are loaded. Needed is the free "REDmod" DLC; REDmods with scripts also need "REDmod 2.5 Deploy Fix" from Nexus Mods, as the game's own scripts for them are broken since version 2.5
 - **Set Up in Steam** puts what a game's mods need into its Launch Options in Steam, so nothing has to be copied: Stroma's line for Skyrim, and `-modded` for Cyberpunk 2077 once it has REDmods. Stroma shows the Launch Options as they are and as they will be, and asks; Steam then restarts, never while a game runs or updates. What is in there already stays, and when all of it is there nothing is touched. **Take Out of Steam** undoes it, and removing the game from Stroma or uninstalling it offers it too. Doing it by hand is still possible
 
 ### Fixed
@@ -210,7 +214,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - Saved games from Nexus Mods can be installed, for every game (#91). They go into the profile's own saves and never among those the game uses without Stroma; a profile without its own is asked first. A save that has the name of one of yours gets the next free slot or name, so none is replaced
-- Conflict rules: let one mod always win over another, whatever their places in the list are, for all files, a folder or a single file (#89). *Always Win Over...* in the Conflicts view and the mod list opens a window that shows which files change before you add the rule. Rules belong to the profile and can be undone. Who wins inside archives (*Let This Mod Win*) is such a rule now; the winners picked so far are kept. Going back to an earlier version of Stroma loses the rules once it saves the mod list
+- Conflict rules: let one mod always win over another, whatever their places in the list are, for all files, a folder or a single file (#89). _Always Win Over..._ in the Conflicts view and the mod list opens a window that shows which files change before you add the rule. Rules belong to the profile and can be undone. Who wins inside archives (_Let This Mod Win_) is such a rule now; the winners picked so far are kept. Going back to an earlier version of Stroma loses the rules once it saves the mod list
 - A Conflicts tab (the button at the top of the Conflicts view): every two mods that share files, who wins and why, by folder, with a search. Above them all conflict rules, each with what it does now. Import Rules from Another Profile and Clear Rules are in its menu (#89)
 - Stroma says when a rule stops working because a mod or its files are gone, and when a rule still decides after you moved a mod. Mods with rules have a flag in the mod list (#89)
 - Crimson Desert: a mod with several `.json` files that change the same things (`cost_25pct`, `cost_50pct`) asks which one to use, instead of using all of them (#96). With more than one such choice in a mod, one of each kind can be on. The gear beside its name changes it later. Mods that are already installed stay as they are until you install them again

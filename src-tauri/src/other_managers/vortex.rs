@@ -160,7 +160,7 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
         // (a folder's name, never a way out of it)
         let own = crate::files::FolderName::new(id).ok();
         let plugin_list = own.map(|id| base.join(game).join("profiles").join(id).join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, plugin_list, dir: None, own_settings: false });
+        profiles.push(OtherProfile { name, lines, plugin_list, dir: None, own_settings: false, own_saves: false });
     }
     (!mods.is_empty() && !profiles.is_empty()).then(|| Setup {
         at: SetupRef { manager: Manager::Vortex, dir: base.to_owned(), game: game.to_owned() },

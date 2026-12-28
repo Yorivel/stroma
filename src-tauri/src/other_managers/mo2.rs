@@ -8,7 +8,7 @@
 //!   that ends in `_separator` is a heading.
 //! - `profiles\<name>\plugins.txt`: the order of a game's plugin files, as the game reads it.
 //! - `profiles\<name>\settings.ini`: `LocalSettings=true` where the profile has its own of the game's settings files,
-//!   beside it.
+//!   beside it, `LocalSaves=true` where it has its own saves, in `saves\`.
 //! - `mods\<name>\`: the files, with a `meta.ini` ([`crate::library::meta_ini`]).
 //! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
 
@@ -89,10 +89,11 @@ pub fn read(dir: &Path) -> Result<Setup> {
         }
         let dir = profiles_dir.join(&name);
         let own = std::fs::read(dir.join("settings.ini")).unwrap_or_default();
-        let own = Ini::parse(&String::from_utf8_lossy(&own)).get("General", "LocalSettings");
-        let own_settings = own.is_some_and(|on| on.eq_ignore_ascii_case("true"));
+        let own = Ini::parse(&String::from_utf8_lossy(&own));
+        let has_own = |key: &str| own.get("General", key).is_some_and(|on| on.eq_ignore_ascii_case("true"));
+        let (own_settings, own_saves) = (has_own("LocalSettings"), has_own("LocalSaves"));
         let plugin_list = Some(dir.join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, plugin_list, dir: Some(dir), own_settings });
+        profiles.push(OtherProfile { name, lines, plugin_list, dir: Some(dir), own_settings, own_saves });
     }
     if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
         let name = "Overwrite (Mod Organizer 2)".to_owned();
@@ -110,6 +111,18 @@ pub fn read(dir: &Path) -> Result<Setup> {
         profiles,
         main: ini.get("General", "selected_profile"),
     })
+}
+
+/// The settings file `text` without the line that has a Bethesda game keep its saves in Mod Organizer 2's folder, which is
+/// only there while that runs; None: it has no such line. Mod Organizer 2 writes it for a profile with its own saves, into
+/// the profile's settings, or into the shared ones when the profile has none of its own.
+pub fn without_its_saves(text: &[u8]) -> Option<Vec<u8>> {
+    let theirs = |line: &&[u8]| {
+        let line = String::from_utf8_lossy(line).to_ascii_lowercase();
+        line.trim_start().starts_with("slocalsavepath") && line.contains("__mo_saves")
+    };
+    let lines = || text.split_inclusive(|b| *b == b'\n');
+    lines().any(|line| theirs(&line)).then(|| lines().filter(|line| !theirs(line)).flatten().copied().collect())
 }
 
 /// A profile's lines in Stroma's order (the last wins): whether each is on, and its name.
