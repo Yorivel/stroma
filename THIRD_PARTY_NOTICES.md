@@ -20,6 +20,10 @@ the following open-source work:
 - **red4lib**'s list of Cyberpunk 2077's file paths (`metadata-resources.zip`, MIT, © rfuzzo): not shipped with Stroma.
   Stroma downloads it once, pinned to a commit and checked against its SHA-256, into
   `%APPDATA%\Stroma\Tools\Names\`, to name the files inside the game's archives. https://github.com/rfuzzo/red4lib
+- **LOOT's masterlist** for Skyrim Special Edition (CC0-1.0, the LOOT team and its contributors): not shipped with Stroma, which
+  fetches it into `%APPDATA%\Stroma\Tools\LOOT\` for the messages in the Plugins view. LOOT itself is GPL-3.0; nothing of its code
+  is in Stroma. https://github.com/loot/skyrimse
+- **yaml-rust2** (MIT / Apache-2.0), **regex** (MIT / Apache-2.0) and **crc32fast** (MIT / Apache-2.0): reading that list.
 - **MinHook** (© Tsuda Kageyu, BSD-2-Clause), compiled into `StromaVFS.dll` through the **minhook** crate (MIT):
   hooking the game's file calls. https://github.com/TsudaKageyu/minhook
 - **Simple Icons** (CC0-1.0): the shape of CurseForge's sign, which says where a mod in a game's folder is from. CurseForge's name
@@ -72,6 +76,7 @@ Every package built into Stroma.exe, with its licence (SPDX). Their licence text
 | anstyle-query | 1.1.6 | MIT OR Apache-2.0 |
 | anstyle-wincon | 3.0.12 | MIT OR Apache-2.0 |
 | anyhow | 1.0.104 | MIT OR Apache-2.0 |
+| arraydeque | 0.5.1 | MIT/Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
@@ -158,6 +163,7 @@ Every package built into Stroma.exe, with its licence (SPDX). Their licence text
 | h2 | 0.4.20 | MIT |
 | hashbrown | 0.12.3 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
+| hashlink | 0.12.3 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | html5ever | 0.39.0 | MIT OR Apache-2.0 |
@@ -404,6 +410,7 @@ Every package built into Stroma.exe, with its licence (SPDX). Their licence text
 | writeable | 0.6.4 | Unicode-3.0 |
 | wry | 0.57.2 | Apache-2.0 OR MIT |
 | xxhash-rust | 0.8.21 | BSL-1.0 |
+| yaml-rust2 | 0.13.2 | MIT OR Apache-2.0 |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |

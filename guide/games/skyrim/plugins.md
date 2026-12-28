@@ -29,6 +29,18 @@ A mark means that something the plugin needs isn't right. Right-click it, and th
 
 You don't have the missing one? The mod's page on Nexus Mods says where to get it.
 
+## LOOT's Messages
+
+LOOT's team keeps a list of what is known about thousands of plugins: a patch that is missing, mods that don't go together, a plugin that needs cleaning. Stroma reads it for the plugins you have on, also without LOOT itself.
+
+- What needs a look gets a yellow mark. Rest the pointer on it to read why
+- The blue line at the top of the view opens all messages in a tab, with links to the pages they name
+- Right-click a marked plugin and choose **Show LOOT's Messages** to go straight to its own
+
+{% hint style="info" %}
+These are tips, not faults: the game may run fine with them. Stroma looks for a newer list once a day while you use the view.
+{% endhint %}
+
 ## Light Plugins
 
 The game takes 254 full plugins. Light ones don't count towards those: they have places of their own. The view counts both for you.

@@ -11,6 +11,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Skyrim: a launch tells you when more plugins are on than the game takes (#116). Before, only the Plugins view did
 - The **Plugins** view marks plugins made for the old Skyrim and never converted, and plugins too new for your version of Skyrim (#116). Launching tells you about the new ones each time, as the game can't load them, and about the old ones once
 - Skyrim: when SKSE or Address Library is missing or made for another version of the game, the question before the start can install the right one, or switch it on if you have it (#116)
+- Skyrim: the **Plugins** view marks what LOOT's list warns of (#116): a missing patch, mods that don't go together, plugins that need cleaning. **Show LOOT's Messages** opens all of it in a tab, with the links. The list comes from LOOT's team, and Stroma looks for a newer one once a day
 - An import from Mod Organizer 2 brings along the saves a profile has of its own (#116). Skyrim then keeps them in the profile, not in a folder that is only there while Mod Organizer 2 runs
 - An import from Mod Organizer 2 brings your programs into the **Tools** view (#116), with what they are given and the mod their files go into. One that would write into Mod Organizer 2's own folders is named and left out
 - An import from another mod manager ends with a report (#116): what needs a look, what didn't come along and why, and what did, each mod a click away. One message leads to it instead of up to six, and **Show Import Report** in the File menu opens it again later. It also names the mods that were in the other manager's list without their files
@@ -27,6 +28,7 @@ All notable changes to Stroma are recorded here. The format follows
 - An import from Mod Organizer 2 gave up on a profile's settings when the game's own file was read-only
 - Skyrim: updates of SKSE are only offered for your version of the game (#116). Before, the newest one was, which would have switched off every SKSE mod on an older Skyrim. Installing a mod that needs SKSE takes the right file too, without asking which
 - Home names all the games Stroma can start with mods, not only two of them (#117)
+- Undo and Redo in the **Edit** menu work in the **Plugins** view while another tab than the mod list is open
 - The progress of an import no longer jumps back and forth while a large mod is copied
 
 ## [0.63.0] - 2026-12-28

@@ -14,6 +14,7 @@ description: What to do when a mod or the game misbehaves
 | The game closes before the menu             | Look for marks in the **Plugins** view: a plugin without the one it needs does that                                                         |
 | A plugin was made for the old Skyrim        | Most of it may work. Look on its mod page for a version for Special Edition                                                                 |
 | A plugin is made for a newer version        | Update the game, or install Backported Extended ESL Support                                                                                 |
+| A yellow mark that starts with "LOOT"       | LOOT's team knows something about that plugin: see [LOOT's Messages](plugins.md#loots-messages)                                             |
 | The game can't start with too many plugins  | Stroma tells you when you launch, and the top of the Plugins view counts them. Turn some off, or use light versions of them                 |
 | A plugin can't be dragged higher            | Master files load before the others. The label at the pointer says so                                                                       |
 | Characters stand with their arms spread out | The animations aren't built. Run Nemesis or Pandora again, and turn on its output mod                                                       |
