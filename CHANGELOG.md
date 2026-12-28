@@ -26,6 +26,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Skyrim 1.5.97 and older: Stroma took the game for version 1.0.0, so it said that SKSE, Address Library and other mods don't fit, and had no file to offer (#116)
+- Skyrim 1.5.97 didn't start through Stroma: Steam showed "Application load error 3:0000065432" (#116). Other games that check their own program with Steam as they start can gain from this too
 
 ## [0.65.0] - 2026-12-28
 

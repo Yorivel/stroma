@@ -222,7 +222,7 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     let index = Index::compile(&game, &layers).expect("(it compiles)");
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
-    let paths = ["data\\vanilla.txt", "data\\replaced.txt", "DATA\\NEW.TXT"];
+    let paths = ["data\\vanilla.txt", "data\\replaced.txt", "DATA\\NEW.TXT", "header:"];
 
     let plain = probe(&game, &paths, None);
     assert_eq!(plain[&("std".into(), "data\\replaced.txt".into())], "vanilla");
@@ -234,6 +234,7 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
         assert_eq!(seen[&(way.into(), "data\\replaced.txt".into())], "from the mod", "{way}");
         assert_eq!(seen[&(way.into(), "DATA\\NEW.TXT".into())], "new", "{way}");
     }
+    assert_eq!(seen[&("header".into(), String::new())], "ok", "as in its file (Steam's DRM wrapper checks it)");
     assert_eq!(seen[&("attributes".into(), "DATA\\NEW.TXT".into())], "found");
     assert_eq!(seen[&("attributesex".into(), "data\\replaced.txt".into())], "12");
     for (path, size) in [("data\\vanilla.txt", "7"), ("data\\replaced.txt", "12"), ("DATA\\NEW.TXT", "3")] {
@@ -271,8 +272,8 @@ fn a_32_bit_program_gets_the_32_bit_dll() {
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
     let out = root.join("seen.txt");
-    let args: Vec<&OsStr> =
-        [out.as_os_str(), game.as_os_str(), OsStr::new("data\\replaced.txt"), OsStr::new("Override\\new.txt")].into();
+    let paths = ["data\\replaced.txt", "Override\\new.txt", "header:"];
+    let args: Vec<&OsStr> = [out.as_os_str(), game.as_os_str()].into_iter().chain(paths.map(OsStr::new)).collect();
     let (log, output) = (root.join("Access.log"), root.join("Game Output"));
     let dll_dir = dll_dir();
     let vfs =
@@ -281,6 +282,7 @@ fn a_32_bit_program_gets_the_32_bit_dll() {
     assert_eq!(child.wait().expect("(it ends)"), 0);
     let seen = std::fs::read_to_string(&out).expect("(the probe wrote its lines)");
     eprintln!("probe (x86):\n{seen}");
+    assert!(seen.contains("header\t\tok"), "as in its file");
     for path in ["data\\replaced.txt", "Override\\new.txt"] {
         let line = seen.lines().find(|l| l.starts_with(&format!("std\t{path}\t"))).expect("(the probe read it)");
         assert!(line.ends_with(if path.starts_with("data") { "from the mod" } else { "new" }), "{line}");

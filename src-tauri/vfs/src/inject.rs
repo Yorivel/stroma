@@ -6,7 +6,9 @@
 //!   its code. The import names the DLL by its file name only: the folder it is in goes first in the program's `PATH`,
 //!   so a user folder with any letters in it works (import names are ANSI). A program that limits where its imports
 //!   load from (its load configuration's `DependentLoadFlags`, as .NET's launcher does: System32 only) would never look
-//!   in `PATH`: that limit is lifted in its memory, so it searches as an ordinary program does.
+//!   in `PATH`: that limit is lifted in its memory, so it searches as an ordinary program does. Once it is loaded, the DLL
+//!   makes the program's header what it was ([`put_back`]), before any of the program's code runs: Steam's DRM wrapper
+//!   refuses to start a changed exe (Skyrim 1.5.97: "Application load error 3:0000065432").
 //! - **A queued call**, for programs of .NET Framework: Windows doesn't read their import table, and .NET refuses one
 //!   that was changed. The program's first thread is given a call of `LoadLibraryW` to do before anything of its own.
 //!   The function's address is this program's, which holds for every program of the same kind (Windows' own DLLs are at
@@ -32,7 +34,7 @@ use windows::Win32::System::Memory::{
     VirtualAllocEx, VirtualProtectEx, MEM_COMMIT, MEM_RESERVE, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
 use windows::Win32::System::Threading::{
-    GetProcessId, GetThreadId, IsWow64Process, QueueUserAPC, WaitForSingleObject, CREATE_NO_WINDOW,
+    GetCurrentProcess, GetProcessId, GetThreadId, IsWow64Process, QueueUserAPC, WaitForSingleObject, CREATE_NO_WINDOW,
     PROCESS_BASIC_INFORMATION,
 };
 
@@ -176,6 +178,52 @@ impl Image {
     }
 }
 
+/// Where a program's directories have its imports, and its bound imports.
+const IMPORTS: usize = 8;
+const BOUND_IMPORTS: usize = 11 * 8;
+/// What lies before the new import table, for [`put_back`]: this mark, then both directory entries as they were.
+const MARK: [u8; 8] = *b"StromaIm";
+const KEPT: usize = MARK.len() + 2 * 8;
+
+/// Makes the header of the program this runs in what it was before [`put_in`] added the DLL to its imports: Windows has
+/// loaded them by the time the DLL starts, and doesn't look again. Nothing happens in a program that wasn't changed.
+///
+/// # Errors
+/// The header can't be read or written.
+pub fn put_back() -> io::Result<()> {
+    // SAFETY: a handle to this process, which needs no closing. Its header is read where Windows mapped it; written are
+    // the two entries inside it that `add_import` wrote, its page made writable and put back as it was. A place that
+    // can't be read or written fails the call.
+    unsafe {
+        let process = GetCurrentProcess();
+        let Image { base, directories, size, .. } = Image::of(process)?;
+        let mut table = [0u8; 4];
+        read(process, directories + IMPORTS, &mut table)?;
+        let table = u32::from_le_bytes(table) as usize;
+        let mut kept = [0u8; KEPT];
+        if table < size + KEPT || read(process, base + table - KEPT, &mut kept).is_err() || kept[..8] != MARK {
+            return Ok(()); // (its own table: ours lies after the image)
+        }
+        set_entries(process, directories, &kept[8..16], &kept[16..])
+    }
+}
+
+/// Writes the directory entries of the program's `imports` and `bound` imports.
+///
+/// # Safety
+/// `directories` is where the data directories of `process`'s program are, and nothing reads them meanwhile.
+unsafe fn set_entries(process: HANDLE, directories: usize, imports: &[u8], bound: &[u8]) -> io::Result<()> {
+    let header = directories as *const c_void;
+    let mut was = PAGE_PROTECTION_FLAGS::default();
+    // SAFETY: the header's page is made writable for the two entries and put back as it was; `was` is a local.
+    unsafe {
+        VirtualProtectEx(process, header, 128, PAGE_READWRITE, &raw mut was).map_err(io::Error::other)?;
+        write(process, directories + IMPORTS, imports)?;
+        write(process, directories + BOUND_IMPORTS, bound)?;
+        VirtualProtectEx(process, header, 128, was, &raw mut was).map_err(io::Error::other)
+    }
+}
+
 /// An import descriptor's size (`IMAGE_IMPORT_DESCRIPTOR`).
 const DESCRIPTOR: usize = 20;
 
@@ -192,7 +240,8 @@ unsafe fn add_import(process: HANDLE, image: &Image) -> io::Result<()> {
         unsafe { read(process, at, &mut b)? };
         Ok(u32::from_le_bytes(b))
     };
-    let (import_rva, import_size) = (read_u32(directories + 8)? as usize, read_u32(directories + 12)? as usize);
+    let (import_rva, import_size) =
+        (read_u32(directories + IMPORTS)? as usize, read_u32(directories + IMPORTS + 4)? as usize);
 
     // The game's own descriptors, up to the empty one that ends them.
     let mut old = Vec::new();
@@ -208,10 +257,10 @@ unsafe fn add_import(process: HANDLE, image: &Image) -> io::Result<()> {
         }
     }
 
-    // The block: descriptors (ours, the game's, the end), our name thunks (lookup and address tables, each a thunk
+    // The block: the entries as they are now (`put_back`), descriptors (ours, the game's, the end), our name thunks (lookup and address tables, each a thunk
     // and the zero that ends it), the export's hint and name, the DLL's name.
     let descriptors = (old.len() + 2) * DESCRIPTOR;
-    let lookup = descriptors.next_multiple_of(8);
+    let lookup = (KEPT + descriptors).next_multiple_of(8);
     let address = lookup + 16;
     let hint_name = address + 16;
     let dll_name = hint_name + (2 + EXPORT.len() + 1).next_multiple_of(2);
@@ -220,12 +269,18 @@ unsafe fn add_import(process: HANDLE, image: &Image) -> io::Result<()> {
     let block_at = unsafe { allocate_near(process, base, size_of_image, size)? };
     let rva = |offset: usize| u32::try_from(block_at - base + offset).map_err(|_| io::Error::other("too far"));
     let mut block = vec![0u8; size];
+    block[..8].copy_from_slice(&MARK);
+    // SAFETY: into the block, eight bytes each; only the other process's memory is read.
+    unsafe {
+        read(process, directories + IMPORTS, &mut block[8..16])?;
+        read(process, directories + BOUND_IMPORTS, &mut block[16..KEPT])?;
+    }
     let ours = [rva(lookup)?, 0, 0, rva(dll_name)?, rva(address)?];
     for (k, v) in ours.iter().enumerate() {
-        block[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        block[KEPT + k * 4..KEPT + k * 4 + 4].copy_from_slice(&v.to_le_bytes());
     }
     for (k, d) in old.iter().enumerate() {
-        block[(k + 1) * DESCRIPTOR..(k + 2) * DESCRIPTOR].copy_from_slice(d);
+        block[KEPT + (k + 1) * DESCRIPTOR..KEPT + (k + 2) * DESCRIPTOR].copy_from_slice(d);
     }
     let thunk = u64::from(rva(hint_name)?).to_le_bytes();
     let thunk = &thunk[..machine.pointer()]; // (little-endian: a 32-bit thunk is the first four bytes)
@@ -238,18 +293,10 @@ unsafe fn add_import(process: HANDLE, image: &Image) -> io::Result<()> {
 
     // The header's import directory points at the new table; bound imports (dated promises about the old one) go.
     let mut entry = [0u8; 8];
-    entry[..4].copy_from_slice(&rva(0)?.to_le_bytes());
+    entry[..4].copy_from_slice(&rva(KEPT)?.to_le_bytes());
     entry[4..].copy_from_slice(&u32::try_from(descriptors).unwrap_or(0).to_le_bytes());
-    let header = directories as *const c_void;
-    let mut was = PAGE_PROTECTION_FLAGS::default();
-    // SAFETY: the header's page is made writable for the two entries (inside the optional header's directories) and
-    // put back as it was; the process is paused, so nothing reads the header meanwhile. `was` is a local.
-    unsafe {
-        VirtualProtectEx(process, header, 128, PAGE_READWRITE, &raw mut was).map_err(io::Error::other)?;
-        write(process, directories + 8, &entry)?;
-        write(process, directories + 11 * 8, &[0u8; 8])?;
-        VirtualProtectEx(process, header, 128, was, &raw mut was).map_err(io::Error::other)?;
-    }
+    // SAFETY: the directories of the caller's program; it is paused, so nothing reads them meanwhile.
+    unsafe { set_entries(process, directories, &entry, &[0u8; 8])? };
 
     // A limit on where its imports load from would keep the DLL (found through `PATH`) out: lifted (module notes).
     let (config_rva, config_size) = (read_u32(directories + 10 * 8)? as usize, read_u32(directories + 10 * 8 + 4)?);
@@ -261,6 +308,7 @@ unsafe fn add_import(process: HANDLE, image: &Image) -> io::Result<()> {
         unsafe { read(process, flags, &mut now)? };
         if read_u32(base + config_rva)? as usize >= dependent_load_flags + 2 && now != [0, 0] {
             let at = flags as *const c_void;
+            let mut was = PAGE_PROTECTION_FLAGS::default();
             // SAFETY: the two bytes are inside the image's load configuration (its size checked above); their page is
             // made writable for the write and put back as it was, while the process is paused. `was` is a local.
             unsafe {

@@ -228,7 +228,7 @@ A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) 
 launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
-**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, hid, dbghelp, wtsapi32 (Hogwarts Legacy's, whose exe imports none of the others at its start; The Witcher's `System\dbghelp.dll`).
+**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refused a changed exe, when the import-table launch still left it changed, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, hid, dbghelp, wtsapi32 (Hogwarts Legacy's, whose exe imports none of the others at its start; The Witcher's `System\dbghelp.dll`).
 
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
   plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`; a game file's `folder-dll`, Cyberpunk 2077's
@@ -404,7 +404,8 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    run in CI without a game. **Done 2026-12-14**: `stroma_vfs::launch` starts the game paused, puts `StromaVFS.dll`
    first in a copy of its import table (placed within 4 GB after the image; bound imports cleared), the DLL's folder
    first in its `PATH`, and the index and game folder in `STROMA_VFS_INDEX` / `STROMA_VFS_GAME`; nothing on disk
-   changes. The DLL (crate `stroma-vfs-hook`, MinHook compiled in) hooks ntdll's `NtCreateFile`, `NtOpenFile`,
+   changes. As it starts, the DLL gives the exe's header its own import entries back (`inject::put_back`, 2026-12-28):
+   Windows is done with them, and Steam's DRM wrapper then finds the exe as it is (Skyrim 1.5.97, a real run). The DLL (crate `stroma-vfs-hook`, MinHook compiled in) hooks ntdll's `NtCreateFile`, `NtOpenFile`,
    `NtQueryAttributesFile` and `NtQueryFullAttributesFile` (and `NtQueryInformationByName` since 2026-12-28: how
    Python's `os.path.exists` asks on Windows 11 24H2) and hands the original the winning mod file's name when the index
    has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,

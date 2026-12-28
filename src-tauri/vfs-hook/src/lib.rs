@@ -99,6 +99,8 @@ pub extern "C" fn StromaVFS() {}
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
     if reason == DLL_PROCESS_ATTACH {
+        // (left changed, only a program that checks itself minds, and that one says so)
+        let _ = stroma_vfs::inject::put_back();
         let mut path = [0u16; 1024];
         // SAFETY: `module` is this DLL, as Windows passes it; the buffer is a local.
         let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut path) } as usize;

@@ -20,7 +20,7 @@
 //! lines follow, their way prefixed `child.`, `childenv.` or `childof.`. `module:<name>` says whether a
 //! DLL of that name is loaded (an ASI mod); `import:<path>` whether the function the probe imports from version.dll is
 //! the one of the DLL at the path; `entry:` whether the code at the exe's entry point is as in its file (a protected
-//! exe checks it). Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
+//! exe checks it), `header:` whether its header's directories are. Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
 //! opened file by (`std::fs::canonicalize`: `GetFinalPathNameByHandleW`), relative to the folder when inside it.
 //! A program started from a mod's folder as if from the game's (#56): `where:self` prints its own path
 //! (`GetModuleFileNameW`), `where:self-ansi` the same by `GetModuleFileNameA`, `where:cut` that call's answer with a
@@ -230,6 +230,9 @@ fn main() {
                         .map_err(std::io::Error::other)
                 }
                 "import" => imports_from(&full).map_err(std::io::Error::other),
+                "header" => directories_unchanged()
+                    .then_some(())
+                    .ok_or_else(|| std::io::Error::other("the header's directories changed")),
                 "entry" => entry_unchanged()
                     .then_some(())
                     .ok_or_else(|| std::io::Error::other("the entry point's code changed")),
@@ -442,6 +445,20 @@ fn create_file(wide: &[u16]) -> String {
         let _ = CloseHandle(file);
         text
     }
+}
+
+/// Whether this exe's data directories (where its imports are, among others) are as its file has them.
+fn directories_unchanged() -> bool {
+    const SIZE: usize = 16 * 8;
+    let Ok(exe) = std::env::current_exe().and_then(std::fs::read) else { return false };
+    let nt = u32::from_le_bytes(exe[0x3C..0x40].try_into().unwrap_or_default()) as usize;
+    let at = nt + 24 + if cfg!(target_pointer_width = "64") { 112 } else { 96 };
+    // SAFETY: this process's exe as Windows mapped it, its header first, at the same offsets as in its file.
+    let mapped = unsafe {
+        let Ok(base) = windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR::null()) else { return false };
+        std::slice::from_raw_parts((base.0 as *const u8).add(at), SIZE)
+    };
+    exe.get(at..at + SIZE) == Some(mapped)
 }
 
 /// Whether the first 32 bytes at this exe's entry point are as its file has them.
