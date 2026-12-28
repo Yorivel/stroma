@@ -91,9 +91,13 @@ fn lines(text: &str) -> Vec<Line> {
     all
 }
 
-/// Whether two lines say the same, letters' case, spaces and ways to write a number aside.
+/// Whether two lines say the same: letters' case, spaces, ways to write a number, and a note after the value aside.
 fn same(one: &str, other: &str) -> bool {
-    let value = |line: &str| line.split_once('=').map_or("", |(_, value)| value).trim().to_lowercase();
+    let value = |line: &str| {
+        let value = line.split_once('=').map_or("", |(_, value)| value);
+        let note = [" #", " ;", " //", "\t#", "\t;", "\t//"].iter().filter_map(|sign| value.find(sign)).min();
+        value[..note.unwrap_or(value.len())].trim().to_lowercase()
+    };
     let (one, other) = (value(one), value(other));
     one == other
         || one.parse::<f64>().ok().zip(other.parse::<f64>().ok()).is_some_and(|(a, b)| a.to_bits() == b.to_bits())
@@ -272,7 +276,7 @@ mod tests {
 
     #[test]
     fn what_differs_is_a_clash_and_only_that() {
-        let texts = ["[S]\nr.A=1\nr.B=1.0\nr.C=0\n", "[S]\nr.A=2\nr.B=1\n", "[S]\nr.A=3\n"];
+        let texts = ["[S]\nr.A=1\nr.B=1.0\nr.C=0\n", "[S]\nr.A=2\nr.B=1 # saves memory\n", "[S]\nr.A=3\n"];
         let found = with(PATH, &texts, |files| clashes(files).found);
         let told: Vec<_> = found
             .iter()

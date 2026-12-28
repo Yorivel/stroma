@@ -54,3 +54,6 @@
   - [Skyrim's Archives](games/skyrim/archives.md)
   - [Skyrim's Tools](games/skyrim/tools.md)
   - [Skyrim Problems](games/skyrim/problems.md)
+- [Hogwarts Legacy](games/hogwarts-legacy/README.md)
+  - [Mods from the Game's Menu](games/hogwarts-legacy/in-game-mods.md)
+  - [Hogwarts Legacy Problems](games/hogwarts-legacy/problems.md)

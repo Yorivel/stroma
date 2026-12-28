@@ -22,6 +22,8 @@ the following open-source work:
   `%APPDATA%\Stroma\Tools\Names\`, to name the files inside the game's archives. https://github.com/rfuzzo/red4lib
 - **MinHook** (© Tsuda Kageyu, BSD-2-Clause), compiled into `StromaVFS.dll` through the **minhook** crate (MIT):
   hooking the game's file calls. https://github.com/TsudaKageyu/minhook
+- **Simple Icons** (CC0-1.0): the shape of CurseForge's sign, which says where a mod in a game's folder is from. CurseForge's name
+  and logo are its owner's trademarks; Stroma is not affiliated with it. https://simpleicons.org
 - **Log File Highlighter** (`emilast/vscode-logfile-highlighter`, MIT, © Emil Åström), the grammar VS Code ships for
   its `log` language (`extensions/log/syntaxes/log.tmLanguage.json`): `src/lib/logsyntax.ts` is a port of its patterns.
 

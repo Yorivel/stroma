@@ -5,6 +5,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hogwarts Legacy** starts with mods (#114). Stroma puts packed mods, script mods for UE4SS and blueprint mods where they belong, and gives each profile its own saves and settings if you want
+- The order of your mod list decides which Hogwarts Legacy mod wins, not the names of their files (#114). The Conflicts view shows what several mods have in different versions. Two mods with the same inner number, of which the game would load only one, both work
+- Hogwarts Legacy's script mods are on when they are on in the list (#114), without `mods.txt` or `enabled.txt`, and go where your version of UE4SS looks for them. A mod that needs UE4SS says so when it isn't there
+- Hogwarts Legacy mods that are an `Engine.ini` or `Input.ini` work without copying anything over your own (#114). Several are put together, and the Conflicts view shows the settings they disagree about
+- The mods you installed from Hogwarts Legacy's own menu, or put into its folder by hand, show at the top of the mod list with where they are from (#114). They count in the conflicts, and you see when the game knows of a newer version. Each can be moved to Stroma, and back
+
+### Changed
+
+- A mod shown from somewhere else, such as with **Show Conflicts**, is in the middle of the view with its conflicts below it, not at the edge
+
 ## [0.62.0] - 2026-12-28
 
 ### Added

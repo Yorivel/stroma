@@ -57,6 +57,7 @@ Each game has a guide of its own: how to start, what its mods need, and what to 
 | [The Witcher: Enhanced Edition](games/the-witcher/README.md) | Yes              | Yes                  |
 | [The Witcher 3: Wild Hunt](games/the-witcher-3/README.md)    | Yes              | Yes                  |
 | [Skyrim Special Edition](games/skyrim/README.md)             | Yes              | Yes                  |
+| [Hogwarts Legacy](games/hogwarts-legacy/README.md)           | Yes              | Yes                  |
 | Any other Steam game                                         | Not yet          | Yes                  |
 
 ## Requirements

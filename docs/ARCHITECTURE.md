@@ -104,6 +104,15 @@ script goes in also where its lines lost, as other scripts call it, and lists of
 finds annotations for classes that are nowhere (`Own::unfit`); after a run, `ModOrder::off` reads which mods the game switched off itself. Lines that mods want in the game's settings (`settings.rs`, `Making::settings`) are put there by the core at a launch
 (`mod_settings.rs`): each once, only where the file has nothing for it, with a copy of the file kept.
 
+`plugins/hogwarts/` (crate `stroma-hogwarts`) has Unreal Engine's packed files. The game takes an asset from the file whose name wins,
+so mods that have one in common get names with numbers for the game, in the order of the mod list, and a container with another's id
+one of its own (`packs.rs`; what is in them: `containers.rs`). Script mods go to the UE4SS that is there (`lua.rs`). The settings that
+mods bring (`Engine.ini`) are put together into the engine's own layer for them, in a small `.pak` (`settings.rs`). The mods in the
+game's folder, from its own menu or put there by hand, are told by `Own::there` (`there.rs`): the list shows them, `library/from_game.rs`
+moves them to Stroma and back.
+
+`STROMA_STEAM` names another Steam folder than the installed one, for tests with a made-up game (`tools/live/gamefolder.py`).
+
 A game's **Launch Options in Steam** (`steam_options.rs`): what its mods need when Steam starts it, set only on the user's word.
 Steam is closed, the one value in its `localconfig.vdf` changed (`vdf::set` keeps every other byte), and Steam started again.
 `GamePlugin::store_arguments` and `Making::arguments` say what is needed, `User\Steam Options.toml` what Stroma added.

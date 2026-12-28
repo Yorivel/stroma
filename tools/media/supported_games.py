@@ -21,17 +21,18 @@ GAMES = [
     ("The Witcher", 20900, "68%", ["Also from Steam", "Files find their place", "Textures and models", "Saves for each profile"]),
     ("The Witcher 3", 292030, "32%", ["Also from Steam", "Merges scripts itself", "Merges tables, menus", "Updates old scripts"]),
     ("Skyrim SE", 489830, "30%", ["SKSE, also from Steam", "Plugins per profile", "Conflicts in .bsa", "LOOT, SSEEdit and more"]),
+    ("Hogwarts Legacy", 990080, "20%", ["Also from Steam", "Your order decides", "UE4SS script mods", "The game's own mods"]),
 ]
 OTHER = [("check", "Install, organise"), ("check", "Downloads, updates"), ("add", "Starts: game by game"), ("comment-discussion", "Ask on GitHub")]
 
 STYLE = """
 @font-face { font-family: codicon; src: url(data:font/ttf;base64,FONT) }
 * { box-sizing: border-box; margin: 0; padding: 0 }
-body { width: 1600px; height: 650px; background: #1f1f1f; color: #ccc; font: 16px 'Segoe UI'; padding: 40px;
+body { width: 1840px; height: 650px; background: #1f1f1f; color: #ccc; font: 16px 'Segoe UI'; padding: 40px;
   border-bottom: 8px solid #0078d4; overflow: hidden }
 h1 { font-size: 38px; font-weight: 600; color: #fff; line-height: 50px }
 p { font-size: 18px; color: #9d9d9d; margin: 4px 0 24px }
-main { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px }
+main { display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px }
 section { background: #252526; border: 1px solid #3c3c3c; border-radius: 6px; overflow: hidden; height: 444px }
 .cover { height: 246px; background: #2d2d2d center / cover; display: grid; place-items: center; color: #6e7681 }
 .cover i { font-size: 120px }
@@ -54,14 +55,14 @@ def main():
         cards += f'<section><div class="cover" style="{cover}"></div><h2>{name}</h2><ul>{items}</ul></section>'
     items = "".join(f"<li>{icon(sign)}{line}</li>" for sign, line in OTHER)
     pad = f'<div class="cover">{icon("game").replace("<i ", "<i style=color:inherit ")}</div>'
-    cards += f"<section>{pad}<h2>Any other Steam game</h2><ul>{items}</ul></section>"
+    cards += f"<section>{pad}<h2>Other Steam games</h2><ul>{items}</ul></section>"
     style = STYLE.replace("FONT", in_text(ICONS / "codicon.ttf"))
     page = f"""<!doctype html><meta charset=utf8><style>{style}</style><h1>Supported games</h1>
 <p>Stroma launches these games with their mods. Every Steam game can have its mods installed and organised.</p><main>{cards}</main>"""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         (Path(tmp) / "page.html").write_text(page, "utf8")
         subprocess.run(
-            [EDGE, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp}/edge", "--window-size=1600,650",
+            [EDGE, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp}/edge", "--window-size=1840,650",
              "--hide-scrollbars", f"--screenshot={OUT}", (Path(tmp) / "page.html").as_uri()],
             check=True, capture_output=True, timeout=60,
         )  # fmt: skip

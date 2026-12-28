@@ -20,7 +20,7 @@ Click a mod in the list. The others light up:
 
 For the files themselves, open the **Conflicts** view, or right-click the mod and choose **Show Conflicts**.
 
-For Crimson Desert and The Witcher 3, Stroma joins what several mods change in one file. The Conflicts view then shows only the places where they contradict each other.
+For Crimson Desert and The Witcher 3, Stroma joins what several mods change in one file, and for Hogwarts Legacy the `Engine.ini` of several mods. The Conflicts view then shows only the places where they contradict each other.
 
 ## Change Who Wins
 
