@@ -15,6 +15,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The Nexus Mods tab doesn't read a game's whole mod list every day any more (#108). It asks Nexus Mods for the page you look at, so new mods show at once, and opening the tab for a game as large as Skyrim takes a second instead of minutes
 - With that, a few things in the tab are different: a search looks at a mod's name and author, not its description. **Last Downloaded** is an order of the Download History only. Adult mods that your account hides aren't counted any more
 - Where Stroma asks for your Personal API Key it says that the key is only for the test versions, and where it is kept (#134). Once Nexus Mods has registered Stroma, you sign in on their site instead
+- A release has one program to download, **StromaSetup.exe** (#119). GitHub builds it from the public code, and anybody can check that (#27): `gh attestation verify StromaSetup.exe --repo Yorivel/stroma`
 
 ### Fixed
 

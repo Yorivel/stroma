@@ -156,10 +156,11 @@ def fetch(version: str, out: Path) -> None:
         sys.exit(f'No finished run of release.yml for v{version}: gh run list --workflow release.yml')
     with tempfile.TemporaryDirectory() as folder:
         said('gh', 'run', 'download', str(runs[0]['databaseId']), '--repo', REPO, '--name', 'stroma', '--dir', folder)
+        built = Path(folder) / version  # (the workflow's dist/<version>/)
         for name in BUILT:
-            attested(Path(folder) / name, f'refs/tags/v{version}', commit)
+            attested(built / name, f'refs/tags/v{version}', commit)
         for name in BUILT:
-            shutil.copy2(Path(folder) / name, out / name)
+            shutil.copy2(built / name, out / name)
 
 
 def build(version: str, out: Path, skip_build: bool) -> None:
