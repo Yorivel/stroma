@@ -3,10 +3,11 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-28, 18:50)
+## Where things stand (2026-12-28, 20:30)
 
-- **Next: 0.65.0**, as 0.64.0 can write into the real game folder (see below). On `main` and unreleased: the VFS fixes of today, Skyrim's crash logs, saves and plugins, a tool's result made into a mod. Before it: code review, then the live runs of a release.
-- **0.64.0 is released and installed** (`main`, tag v0.64.0): Skyrim's launch checks, LOOT's messages, the import from Mod Organizer 2 with saves, settings, programs and a report. TESTED before with the release's own files, hidden: the update from 0.63.0, Crimson Desert, Cyberpunk 2077, The Witcher (it ran; its picture stays black on a hidden desktop), an import and its tool.
+- **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
+- **Next: #116.** Skyrim 1.6.1170, a longer session, then "find the culprit" and "this output is outdated".
+- The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
