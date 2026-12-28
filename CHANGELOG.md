@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-28
+
 ### Added
 
 - **The Witcher 3: Wild Hunt** starts with mods (#113). Stroma puts mods' folders where they belong, tells the game their order from your list, and gives each profile its own saves and settings if you want
