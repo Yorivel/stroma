@@ -126,7 +126,8 @@ check they still hold with what we know now; change them here when they don't.
   decision, 2026-12-12), as VS Code's GitHub sign-in falls back to a personal access token: a modal, Nexus's API Access
   page in the browser, an input box. The key is checked with Nexus, kept in Windows' credential store with the tokens,
   never shown or logged. Nexus's API Acceptable Use Policy tolerates personal keys only for apps in testing or for
-  personal use, so the key path is removed before Stroma is public-facing; with a client id, sign-in uses OAuth.
+  personal use, and Stroma's 0.x versions are test versions, public as they are. They say so where the key is asked for, in the README and in the
+  guide (#134). The key path goes before the official release; with a client id, sign-in uses OAuth.
   Nexus registers apps after reviewing their code with the base framework in place (support ticket, 2026-11-18), so
   the framework is built ahead (`src-tauri/src/nexus/`); a build without the client id Nexus issues can't sign in and
   says so (#32). Stroma becomes the handler for nxm links only when the user turns it on (setup task, Settings,

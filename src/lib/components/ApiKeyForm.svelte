@@ -7,7 +7,7 @@
    *
    * The input is VS Code's input box (app.css .monaco-inputbox, 26 px); its error message as VS Code's input box
    * shows one (inputBox.css .monaco-inputbox-message: 12 px, 17 px lines, 0.4em padding, the validation colours, joined
-   * to the box). Enter signs in.
+   * to the box). Enter signs in. Under it, that the key is only for the test versions, and where it is kept (#134).
    */
   import { onMount } from 'svelte';
 
@@ -64,6 +64,10 @@
   </div>
   {#if busy}<div class="checking" role="status">Checking the key...</div>{/if}
   {#if error}<div class="message" role="alert">{error}</div>{/if}
+  <p class="about">
+    The key is only for this test version, until Nexus Mods has registered Stroma. It is kept in Windows' credential
+    store and sent only to Nexus Mods.
+  </p>
   <a
     class="again"
     href="https://www.nexusmods.com/users/myaccount?tab=api"
@@ -100,6 +104,12 @@
   }
   .checking {
     margin-top: 4px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--fg-description);
+  }
+  .about {
+    margin: 8px 0 0;
     font-size: 12px;
     line-height: 17px;
     color: var(--fg-description);
