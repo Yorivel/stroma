@@ -38,6 +38,14 @@ Many mods have keys of their own, and ask you to paste lines into `input.setting
 - Your file as it was stays beside it, as `input.settings.before-mods.bak`
 - Does a mod only show the lines on its page? Then add them yourself, or choose the keys in the game under **Settings**, **Key Bindings**
 
+## Settings and Menus of the Game
+
+Some mods change the game's own files in `bin\config`, like `visuals.ini` or `graphics.xml`. Stroma puts them together when you launch the game:
+
+- What each mod changes goes in, also when several mods have the same file
+- Do two mods give one setting different values? The mod further down the list counts, and **Conflicts** shows both values
+- Nothing is changed in the game's folder
+
 {% content-ref url="scripts.md" %}
 [Scripts & Load Order](scripts.md)
 {% endcontent-ref %}

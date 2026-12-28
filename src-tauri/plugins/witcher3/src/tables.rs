@@ -130,7 +130,7 @@ fn ready<'a>(game: &Path, files: &'a [ModFile<'a>], folders: &[Folder]) -> Resul
 }
 
 /// `text` in the encoding of `other`.
-fn as_in(other: &[u8], text: &str) -> Vec<u8> {
+pub(crate) fn as_in(other: &[u8], text: &str) -> Vec<u8> {
     match other {
         [0xFF, 0xFE, ..] => [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
         [0xEF, 0xBB, 0xBF, ..] => [&[0xEF, 0xBB, 0xBF], text.as_bytes()].concat(),
@@ -143,7 +143,7 @@ fn as_in(other: &[u8], text: &str) -> Vec<u8> {
 }
 
 /// Whether each element of the XML `text` ends where it has to, and has no attribute twice.
-fn is_sound(text: &str) -> bool {
+pub(crate) fn is_sound(text: &str) -> bool {
     let (mut open, mut rest) = (Vec::new(), text);
     while let Some(at) = rest.find('<') {
         rest = &rest[at..];

@@ -40,6 +40,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         }),
         packed: Some(packs::contests),
         shares: Some(|path| lua::is_merged(path) || settings::is_merged(path)),
+        ordered: Some(settings::is_merged),
         clashes: Some(|_, files, _| {
             let mut all = settings::clashes(files);
             all.unread.extend(packs::unread(files));

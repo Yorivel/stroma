@@ -14,9 +14,28 @@ pub fn text_of(bytes: &[u8]) -> String {
     }
 }
 
+/// Whether two lines of settings (`name = value`) give the same value: letters' case, spaces, ways to write a number, and a note after the value aside.
+#[must_use]
+pub fn same_value(one: &str, other: &str) -> bool {
+    let value = |line: &str| {
+        let value = line.split_once('=').map_or("", |(_, value)| value);
+        let note = [" #", " ;", " //", "\t#", "\t;", "\t//"].iter().filter_map(|sign| value.find(sign)).min();
+        value[..note.unwrap_or(value.len())].trim().to_lowercase()
+    };
+    let (one, other) = (value(one), value(other));
+    one == other
+        || one.parse::<f64>().ok().zip(other.parse::<f64>().ok()).is_some_and(|(a, b)| a.to_bits() == b.to_bits())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_value_can_be_written_in_ways() {
+        assert!(same_value("a = 1.0", "A=1 ; as before") && same_value("a=TRUE", "a=true"));
+        assert!(!same_value("a=1", "a=2") && !same_value("a=x;y", "a=x"));
+    }
 
     #[test]
     fn a_text_is_read_in_the_encodings_there_are() {

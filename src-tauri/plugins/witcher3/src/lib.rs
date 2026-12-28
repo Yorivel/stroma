@@ -5,6 +5,7 @@
 //! - [`scripts`]: the scripts several mods change, made into one ([`merge`]), and those made for an earlier version of the
 //!   game brought to this one ([`versions`]);
 //! - [`menus`]: the mods' keys in the game's own lists of keys;
+//! - [`loose`]: what mods change in the game's settings and menus that lie loose in its folder;
 //! - [`bundles`]: the packed files that several mods have;
 //! - [`tables`]: the packed XML and CSV files that several mods change, made into one.
 
@@ -19,6 +20,7 @@ pub mod caches;
 #[cfg(test)]
 mod cases;
 pub mod functions;
+pub mod loose;
 pub mod menus;
 pub mod merge;
 pub mod natives;
@@ -43,7 +45,8 @@ pub fn plugin() -> std::result::Result<Described, String> {
         place: Some(place),
         whole: None,
         there: None,
-        shares: Some(menus::is_merged),
+        shares: Some(|path| menus::is_merged(path) || loose::is_merged(path)),
+        ordered: Some(loose::is_merged),
         clashes: Some(clashes),
         unfit: Some(unfit),
         packed: Some(|game, files| bundles::contests(files, &tables::merged(game, files))),
@@ -61,6 +64,7 @@ fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Resu
     let merged = tables::make(game, files, &folders, &mut making) || merged;
     progress(0.8, "Adding the mods' keys")?;
     menus::make(game, files, &mut making)?;
+    loose::make(game, files, &mut making)?;
     let (wanted, whole) = settings::wanted(files);
     making.settings = wanted;
     making.told.extend(whole);
@@ -70,13 +74,16 @@ fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Resu
     Ok(making)
 }
 
-/// Where the mods' scripts and packed tables contradict each other.
+/// Where the mods' scripts, tables, settings and menus contradict each other.
 fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = scripts::clashes(game, files, kept);
     match tables::clashes(game, files) {
         Ok(found) => all.found.extend(found),
         Err(e) => all.unread.push(e.to_string()),
     }
+    let loose = loose::clashes(game, files);
+    all.found.extend(loose.found);
+    all.unread.extend(loose.unread);
     all
 }
 

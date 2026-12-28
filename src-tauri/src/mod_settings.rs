@@ -1,11 +1,12 @@
 //! Lines that mods want in a game's settings files ([`stroma_game_api::Setting`]): added before a launch to the ones the game
 //! will use, the profile's own or the shared ones. Only what the file doesn't say yet, and each only once: what the user changes
-//! or takes out stays so ([`Added`]). The file as it was before the first time is kept beside it.
+//! or takes out stays so ([`Added`]), and where a mod wants another value than the user's, that is told once. The file as it was before the first time is kept beside it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use stroma_game_api::text::same_value;
 use stroma_game_api::{GamePlugin, Setting};
 
 use crate::error::{io, Result};
@@ -49,8 +50,8 @@ fn section(line: &str) -> Option<&str> {
     Some(line.trim_start_matches('\u{feff}').trim().strip_prefix('[')?.split_once(']')?.0.trim())
 }
 
-/// The lines of `wanted` that `text` has nothing of and that weren't added `before`.
-fn missing<'a>(text: &str, wanted: &[&'a Setting], before: &BTreeSet<String>) -> Vec<&'a Setting> {
+/// The lines of `text` by their sections, whose names are in lower case.
+fn by_section(text: &str) -> BTreeMap<String, Vec<&str>> {
     let mut there: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut now = String::new();
     for line in text.lines() {
@@ -59,11 +60,49 @@ fn missing<'a>(text: &str, wanted: &[&'a Setting], before: &BTreeSet<String>) ->
             None => there.entry(now.clone()).or_default().push(line),
         }
     }
+    there
+}
+
+/// The lines of `wanted` that `text` has nothing of and that weren't added `before`.
+fn missing<'a>(text: &str, wanted: &[&'a Setting], before: &BTreeSet<String>) -> Vec<&'a Setting> {
+    let there = by_section(text);
     let is_there = |setting: &Setting| {
         let lines = there.get(&setting.section.to_lowercase());
         lines.is_some_and(|lines| lines.iter().any(|line| says(line, &setting.known_by)))
     };
     wanted.iter().filter(|setting| !is_there(setting) && !before.contains(&name_of(setting))).copied().collect()
+}
+
+/// The lines of `wanted` that give a setting another value than `text` does, each with the user's line; not those known
+/// `before`. (A key is known by what it does, and may be any: it is none of these.)
+fn other_values<'a, 'b>(
+    text: &'b str,
+    wanted: &[&'a Setting],
+    before: &BTreeSet<String>,
+) -> Vec<(&'a Setting, &'b str)> {
+    let there = by_section(text);
+    let its = |setting: &Setting| {
+        let name = setting.known_by.strip_suffix('=')?;
+        let is_its = |line: &&&str| line.split_once('=').is_some_and(|(own, _)| own.trim().eq_ignore_ascii_case(name));
+        there.get(&setting.section.to_lowercase())?.iter().find(is_its).copied()
+    };
+    let new = wanted.iter().filter(|setting| !before.contains(&name_of(setting)));
+    new.filter_map(|setting| Some((*setting, its(setting)?)))
+        .filter(|(setting, line)| !same_value(&setting.line, line))
+        .collect()
+}
+
+/// What the user is told of these in the file `name`.
+fn told_of(name: &str, others: &[(&Setting, &str)]) -> String {
+    let mods: BTreeSet<&str> = others.iter().map(|(setting, _)| setting.from.as_str()).collect();
+    let mods: Vec<&str> = mods.into_iter().collect();
+    let value = |line: &str| line.split_once('=').map_or_default(|(_, value)| value.trim().to_owned());
+    let one = |(setting, line): &(&Setting, &str)| {
+        format!("{} {} (yours: {})", setting.known_by.trim_end_matches('='), value(&setting.line), value(line))
+    };
+    let first: Vec<String> = others.iter().take(3).map(one).collect();
+    let more = if others.len() > 3 { format!(" and {} more", others.len() - 3) } else { String::new() };
+    format!("{} would set this in {name} otherwise: {}{more}. Yours stays.", mods.join(", "), first.join(", "))
 }
 
 /// `text` with the lines of `new`, each at the end of its section.
@@ -116,7 +155,7 @@ pub fn add(setup: &GameSetup, plugin: &dyn GamePlugin, profile: &Path, wanted: &
     }
     let records = [setup.generated_dir().join(FILE), profile.join(Kind::Settings.dir()).join(FILE)];
     let mut added = records.each_ref().map(|record| Added::read_or_default(record));
-    let (mut mods, mut changed) = (BTreeSet::new(), Vec::new());
+    let (mut mods, mut changed, mut others) = (BTreeSet::new(), Vec::new(), Vec::new());
     for (file, wanted) in each {
         for shared in real(file) {
             let its = own.iter().find(|pair| pair.real == shared).map(|pair| pair.own.clone());
@@ -134,12 +173,16 @@ pub fn add(setup: &GameSetup, plugin: &dyn GamePlugin, profile: &Path, wanted: &
             };
             let before = files.entry(known).or_default();
             let new = missing(&text, &wanted, before);
+            let name = path.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
+            let other = other_values(&text, &wanted, before);
+            if !other.is_empty() {
+                others.push(told_of(&name, &other));
+            }
             // (also those that are there already: taken out later, they stay out)
             before.extend(wanted.iter().map(|setting| name_of(setting)));
             if new.is_empty() {
                 continue;
             }
-            let name = path.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
             let kept = path.with_file_name(format!("{name}.{BEFORE}"));
             if !kept.exists() {
                 write_atomic(&kept, &bytes)?;
@@ -163,7 +206,7 @@ pub fn add(setup: &GameSetup, plugin: &dyn GamePlugin, profile: &Path, wanted: &
             changed.join(" and ")
         )
     });
-    Ok(told.into_iter().collect())
+    Ok(told.into_iter().chain(others).collect())
 }
 
 fn name_of(setting: &Setting) -> String {
@@ -207,6 +250,25 @@ mod tests {
         assert_eq!(missing(&made, &wanted, &BTreeSet::new()), Vec::<&Setting>::new());
         let before = all.iter().map(name_of).collect();
         assert_eq!(missing(text, &wanted, &before), Vec::<&Setting>::new(), "taken out by the user, it stays out");
+    }
+
+    #[test]
+    fn another_value_than_the_users_is_told_once() {
+        let text = "[Fog]\r\nFar = 1.0\r\nNear=2\r\nIK_A=(Action=Row)\r\n";
+        let all = [
+            setting("fog", "Far=1", "Far="),
+            setting("Fog", "Near=5", "Near="),
+            setting("Fog", "Tint=5", "Tint="),
+            setting("Fog", "IK_B=(Action=Row)", "Action=Row"),
+        ];
+        let wanted: Vec<&Setting> = all.iter().collect();
+        let others = other_values(text, &wanted, &BTreeSet::new());
+        assert_eq!(others, [(&all[1], "Near=2")]);
+        assert_eq!(
+            told_of("a.settings", &others),
+            "HUD would set this in a.settings otherwise: Near 5 (yours: 2). Yours stays."
+        );
+        assert!(other_values(text, &wanted, &all.iter().map(name_of).collect()).is_empty());
     }
 
     #[cfg(windows)]

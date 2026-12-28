@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use stroma_game_api::order::arrange;
-use stroma_game_api::text::text_of;
+use stroma_game_api::text::{same_value, text_of};
 use stroma_game_api::{is_under, Clash, ClashSide, Clashes, Content, Made, Making, ModCopy, ModFile, Settled, Unfit};
 
 use crate::containers;
@@ -92,18 +92,6 @@ fn lines(text: &str) -> Vec<Line> {
     all
 }
 
-/// Whether two lines say the same: letters' case, spaces, ways to write a number, and a note after the value aside.
-fn same(one: &str, other: &str) -> bool {
-    let value = |line: &str| {
-        let value = line.split_once('=').map_or("", |(_, value)| value);
-        let note = [" #", " ;", " //", "\t#", "\t;", "\t//"].iter().filter_map(|sign| value.find(sign)).min();
-        value[..note.unwrap_or(value.len())].trim().to_lowercase()
-    };
-    let (one, other) = (value(one), value(other));
-    one == other
-        || one.parse::<f64>().ok().zip(other.parse::<f64>().ok()).is_some_and(|(a, b)| a.to_bits() == b.to_bits())
-}
-
 /// A line and the mod that says it, by its place among them.
 type Said = (usize, Line);
 
@@ -125,7 +113,7 @@ fn together(files: &[Vec<Line>]) -> (Vec<Said>, Vec<(Said, Said)>) {
     }
     let clashes = lost.into_iter().filter(|(_, line)| !line.is_part).filter_map(|(at, line)| {
         let won = all.iter().rfind(|(_, won)| !won.is_part && won.about == line.about)?;
-        (!same(&line.text, &won.1.text)).then(|| ((at, line), won.clone()))
+        (!same_value(&line.text, &won.1.text)).then(|| ((at, line), won.clone()))
     });
     let clashes = clashes.collect();
     (all, clashes)

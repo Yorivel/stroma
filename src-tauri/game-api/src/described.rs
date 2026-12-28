@@ -366,6 +366,8 @@ pub struct Own {
     pub whole: Option<fn(&Path) -> bool>,
     /// [`GamePlugin::shares`].
     pub shares: Option<fn(&str) -> bool>,
+    /// [`GamePlugin::ordered`].
+    pub ordered: Option<fn(&str) -> bool>,
     /// [`GamePlugin::clashes`].
     pub clashes: Option<Clashing>,
     /// [`GamePlugin::unfit`], beside a script extender's.
@@ -1009,6 +1011,10 @@ impl GamePlugin for Described {
         is_leftover(path)
             || !path.contains('\\') && is_document(path)
             || self.own.shares.is_some_and(|shares| shares(path))
+    }
+
+    fn ordered(&self, path: &str) -> bool {
+        self.own.ordered.is_some_and(|ordered| ordered(path))
     }
 
     fn clashes(&self, game: &Path, files: &[ModFile], kept: &Path) -> Clashes {

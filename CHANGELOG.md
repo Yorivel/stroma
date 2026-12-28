@@ -13,6 +13,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The Witcher 3: when two mods newly change the same lines of a script, one message at the start says which mods, in how many places and who wins, with **Show Conflicts** (#123). Each is told once. **Conflicts** also says how many other changes of the losing mod are used
 
+- The Witcher 3: the game's settings and menus that lie loose in `bin\config` (`visuals.ini`, `rendering.ini`, `graphics.xml`) are put together from all mods that change them (#124); before, one mod's file counted whole. A mod's file for an earlier version takes nothing out any more. Where two mods give one setting different values, the lower mod's counts, and **Conflicts** names the setting with both values
+- When a mod wants another value for a menu setting than the one you have, Stroma says so once (#124). Yours stays
+
 ### Changed
 
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu
@@ -29,6 +32,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- A launch no longer stops over a file that isn't Stroma's when it is the DLL of another copy of Stroma, installed and portable for example, that has the same game
 - The Witcher 3: some merged scripts came out wrong without a word (#123). Two mods that change one number no longer give a third one, a line stays under the `if` it was written for, and a change isn't lost in what another mod made a comment
 - The Witcher 3: two mods that each add a function or a variable of the same name show in **Conflicts**; before, one of them was dropped silently (#123). When a mod calls a function in a way that no longer fits, or two mods add the same call, Stroma tells you at the start
 - After a start Stroma asked Nexus Mods up to five times for the same lists of yours (tracked, endorsed, content settings), as every part that needs them asked for itself (#134). Each is asked for once now
