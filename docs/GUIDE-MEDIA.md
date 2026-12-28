@@ -46,4 +46,4 @@ Rules for all of them:
 `assets/readme-top.png`, at the top of the README, is that banner with the warning as a card behind it, made from
 `assets/readme-top.html`: put `banner.png` beside it for the moment (not committed), open it in a headless Edge with
 `--window-size=1600,1010 --default-background-color=00000000 --screenshot=<file>`. When the warning changes, change the
-text under the picture in the README too; when Stroma no longer needs it, the README shows `banner.png` again.
+picture's `alt` text in the README too; when Stroma no longer needs it, the README shows `banner.png` again.

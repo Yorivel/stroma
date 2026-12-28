@@ -1,30 +1,6 @@
 <div align="center">
 
-<img src="assets/readme-top.png" alt="Warning: Stroma is under heavy development, not fully tested yet and not ready to be your main mod manager. Below it, the banner: Stroma Mod Manager, mods layered over the game, never copied into it">
-
-</div>
-
-<details>
-<summary><b>Why Stroma isn't ready to be your main mod manager</b></summary>
-<br>
-
-**Stroma is under heavy development and not fully tested yet. Please don't use it as your main mod manager.**
-
-- **It isn't tried enough yet.** Long sessions, very large mod lists and many combinations of mods and tools are still being
-  tested, and some games have had far less testing than others.
-- **Faults can still touch your files.** Up to 0.64, for example, some modding tools could write into the real game folder
-  through Stroma. That is fixed, but there can be more like it.
-- **It changes quickly.** New versions come often, sometimes several a day. Each can bring new faults or change how something
-  works.
-- **The Nexus Mods sign-in is temporary.** The Personal API Key is only there while Stroma is being tested. Once Nexus Mods has
-  registered Stroma, you sign in on their site in your browser instead.
-
-Want to try it anyway? Keep the mod manager you have, back up your mods and saves first, and
-[report what goes wrong](https://github.com/Yorivel/stroma/issues).
-
-</details>
-
-<div align="center">
+<img src="assets/readme-top.png" alt="Warning: Stroma is not ready to be your main mod manager. It is under heavy development and not fully tested yet. It isn't tried enough yet: large mod lists, long sessions and some games have had little testing. Faults can still touch your files: keep the manager you have, and back up your mods and saves first. It changes quickly: new versions come often, and each can bring new faults. The Nexus Mods sign-in is temporary: the Personal API Key is only there while Stroma is being tested. Below the warning, the banner: Stroma Mod Manager, mods layered over the game, never copied into it">
 
 **A mod manager for PC games that looks and works like VS Code.**<br>
 Your mods stay in their own folders and are layered over the game while it runs, so its own files are never replaced.
