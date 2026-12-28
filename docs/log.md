@@ -42,7 +42,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   name that is a keyword now), one that needs the Script Extender, one into which its author merged others.
 - `/code-review`: 14 findings, all fixed, most with a test. What mattered most: changes outside functions were lost where functions were put together whole; a bundle another program held open counted as empty; a mod's lines were put back into
   a settings file that the user had taken them out of; the user's own entries in `mods.settings` were dropped.
-- FOUND before the release: the guide said mods play at a start from Steam, but the game had no folder DLL. It has one now (`powrprof.dll`).
+- FOUND before the release: the guide said mods play at a start from Steam, but the game had no folder DLL. It has one now (`powrprof.dll`). TESTED, hidden:
+  the exe started without Stroma plays the list of 141 mods, and nothing stays in the game's folder afterwards (`game.py --outside`).
+- TESTED: 26 other mods from Nexus Mods at once, on Stroma's merges alone; the save and the inventory load. Before that two mods took the whole list down: one needs the Script Extender, one is a patch for a mod that wasn't there. The game
+  only says so at the end, about others. Stroma names both before the start now (`natives.rs`, `scripts::unfit`).
 - The picture of the supported games is made by `tools/media/supported_games.py`.
 
 ## 2026-12-27, the review before the release
