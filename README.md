@@ -20,7 +20,7 @@
 **A mod manager for PC games that looks and works like VS Code.**<br>
 Your mods stay in their own folders and are layered over the game while it runs, so its own files are never replaced.
 
-[![Download for Windows 11](assets/button-download.svg)](https://github.com/Yorivel/stroma/releases/latest) &nbsp;
+[![Download for Windows 11](assets/button-download.svg)](https://github.com/Yorivel/stroma/releases/latest/download/StromaSetup.exe) &nbsp;
 [![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
 
 [Guide](guide/README.md) &nbsp;·&nbsp;
@@ -72,7 +72,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 ## Get started
 
-1. Download `StromaSetup.exe` from the [latest release](https://github.com/Yorivel/stroma/releases/latest) and run it. You need 64-bit Windows 11 and a game installed through Steam.
+1. Download [StromaSetup.exe](https://github.com/Yorivel/stroma/releases/latest/download/StromaSetup.exe) and run it. You need 64-bit Windows 11 and a game installed through Steam.
 2. Add your game on Home.
 3. Get a mod, or bring your setup from Mod Organizer 2 or Vortex, and press **Launch**.
 

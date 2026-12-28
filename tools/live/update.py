@@ -22,8 +22,9 @@ PORT = 8766
 def serve(new) -> None:
     """The release's files as GitHub gives them."""
     manifest = json.loads((new / 'latest.json').read_text(encoding='utf-8'))
-    manifest['url'] = f'http://127.0.0.1:{PORT}/Stroma.exe'
-    files = {'/latest.json': json.dumps(manifest).encode(), '/Stroma.exe': (new / 'Stroma.exe').read_bytes()}
+    name = manifest['url'].rsplit('/', 1)[-1]
+    manifest['url'] = f'http://127.0.0.1:{PORT}/{name}'
+    files = {'/latest.json': json.dumps(manifest).encode(), f'/{name}': (new / name).read_bytes()}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
