@@ -117,6 +117,8 @@ struct GameEnded {
     tool: Option<String>,
     /// It played its mods, and they never came in.
     without_mods: bool,
+    /// The log its crash left, and which mods that names.
+    crash: Option<crate::crash::Crash>,
     /// It ended right after its start, with an error: which, in words.
     failed: Option<String>,
     /// The files it wrote to Game Output, or into the mod `output_mod` (game paths).
@@ -652,7 +654,10 @@ fn ended(
             log::info!("{}: written: {path}", managed.name);
         }
     }
+    let crash = over.as_ref().filter(|over| tool.is_none() && over.since > SystemTime::UNIX_EPOCH);
+    let crash = crash.and_then(|over| crate::crash::of_run(&managed, over.profile.as_deref()?, over.since));
     let ended = GameEnded {
+        crash,
         game: game.to_owned(),
         profile: over.as_ref().and_then(|over| over.profile.clone()),
         ended,

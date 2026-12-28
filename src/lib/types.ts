@@ -215,6 +215,15 @@ export interface RunningGame {
   tool: string | null;
 }
 
+/** The log that a crash of the game left (core: crash::Crash). */
+export interface Crash {
+  path: string;
+  /** The mod's file it crashed in. */
+  inside: { file: string; ofMod: string } | null;
+  /** Those that were at work then, the nearest first. */
+  near: { file: string; ofMod: string }[];
+}
+
 /** What the `game-ended` event carries (core: running::GameEnded). */
 export interface GameEnded {
   game: string;
@@ -228,6 +237,8 @@ export interface GameEnded {
   tool: string | null;
   /** It played its mods, and they never came in. */
   withoutMods: boolean;
+  /** The log its crash left. */
+  crash: Crash | null;
   /** It ended right after its start, with an error: which. */
   failed: string | null;
   /** The files it wrote to Game Output, or into the mod `outputMod`. */

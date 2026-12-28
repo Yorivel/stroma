@@ -22,6 +22,7 @@ mod backup;
 mod clock;
 mod commands;
 mod conflicts;
+mod crash;
 mod desktop;
 mod error;
 mod files;

@@ -126,6 +126,8 @@ format = "skse64"
 plugins = 'Data\SKSE\Plugins'
 page = 30379
 library-page = 32444
+# (Crash Logger's place, as it comes)
+crash-logs = '%DOCUMENTS%\My Games\Skyrim Special Edition\SKSE'
 
 # Programs people run for it, set up when their archive is installed as a mod. Without a place they stay in their own folder.
 [[tool]]

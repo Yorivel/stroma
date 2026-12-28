@@ -99,6 +99,7 @@
 //! plugins = 'Data\SKSE\Plugins'           # where its plugins are
 //! page = 30379                            # its page on Nexus Mods: a file for each version of the game
 //! library-page = 32444                    # Address Library's: a file for all versions up to the newest it names
+//! crash-logs = '%DOCUMENTS%\My Games\A Game\SKSE' # where Crash Logger writes down the game's crashes
 //! ```
 //!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
@@ -111,9 +112,9 @@ use serde::Deserialize;
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, skse::Extender, subfolders,
-    Clashes, FolderDll, Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, NewerHeader,
-    Official, PageFile, Part, Parts, PartsKind, PluginFiles, PluginSaves, Prepared, ProfileFolders, Progress, Result,
-    SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    Clashes, CrashLogs, FolderDll, Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs,
+    NewerHeader, Official, PageFile, Part, Parts, PartsKind, PluginFiles, PluginSaves, Prepared, ProfileFolders,
+    Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -144,6 +145,7 @@ struct ScriptExtenderTable {
     plugins: String,
     page: Option<u64>,
     library_page: Option<u64>,
+    crash_logs: Option<String>,
 }
 
 /// The script extenders whose rules are known.
@@ -338,6 +340,7 @@ pub struct Described {
     plugin_files: Option<PluginFiles>,
     needs: Option<Needs>,
     script_extender: Option<(ScriptExtender, Extender)>,
+    crash_logs: Option<CrashLogs>,
     tools: Vec<KnownTool>,
     own: Own,
 }
@@ -473,6 +476,17 @@ fn save_form(table: &ProfileFoldersTable) -> std::result::Result<Option<SaveForm
         }
         _ => Err("a save is one of save-files or save-folder, not both".into()),
     }
+}
+
+fn needs(table: RequirementsTable) -> Needs {
+    let RequirementsTable { by_stroma, elsewhere, by_file } = table;
+    Needs { by_stroma, elsewhere: elsewhere.into_iter().collect(), by_file: by_file.into_iter().collect() }
+}
+
+fn crash_logs(table: &ScriptExtenderTable) -> Option<std::result::Result<CrashLogs, String>> {
+    let folder = table.crash_logs.clone()?;
+    let logs = || CrashLogs { folder: keep(folder.clone()), plugins: keep(table.plugins.clone()) };
+    Some(check_profile_path(&folder).map(|()| logs()))
 }
 
 fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
@@ -622,11 +636,8 @@ impl Described {
             profile_folders: folders,
             official: file.official.map(official).transpose()?,
             plugin_files: file.plugin_files.map(plugin_files).transpose()?,
-            needs: file.requirements.map(|r| Needs {
-                by_stroma: r.by_stroma,
-                elsewhere: r.elsewhere.into_iter().collect(),
-                by_file: r.by_file.into_iter().collect(),
-            }),
+            needs: file.requirements.map(needs),
+            crash_logs: file.script_extender.as_ref().and_then(crash_logs).transpose()?,
             script_extender: file
                 .script_extender
                 .map(|s| (s.format, Extender { plugins: s.plugins, page: s.page, library_page: s.library_page })),
@@ -1090,6 +1101,10 @@ impl GamePlugin for Described {
 
     fn plugin_files(&self) -> Option<&PluginFiles> {
         self.plugin_files.as_ref()
+    }
+
+    fn crash_logs(&self) -> Option<CrashLogs> {
+        self.crash_logs
     }
 
     fn judges_versions(&self) -> bool {

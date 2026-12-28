@@ -258,6 +258,11 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// Where a mod writes down a crash of the game. None by default.
+    fn crash_logs(&self) -> Option<CrashLogs> {
+        None
+    }
+
     /// The game's own list of its mods, whose order counts for it whatever a mod manager's list says. None by default.
     fn mod_order(&self) -> Option<ModOrder> {
         None
@@ -359,6 +364,15 @@ pub struct PluginFiles {
 pub enum PluginSaves {
     /// Skyrim Special Edition's `.ess`.
     Skyrim,
+}
+
+/// The logs of a game's crashes ([`GamePlugin::crash_logs`]), in the form of Skyrim's Crash Logger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrashLogs {
+    /// Their folder on this PC, by a path as [`ProfileFolders`] has them.
+    pub folder: &'static str,
+    /// Where the program files are that they name, in the game's folder.
+    pub plugins: &'static str,
 }
 
 /// A header of [`PluginFiles`] that came with an update of the game.

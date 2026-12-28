@@ -5,6 +5,7 @@
    * Every action is a command (lib/commands.ts), defined once below: the menus, the command palette and the keyboard
    * all take it from there.
    */
+  import { crashText } from '#lib/crash.ts';
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
   import { listen } from '@tauri-apps/api/event';
@@ -2743,12 +2744,20 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made, madeWithout }: GameEnded,
+    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made, madeWithout, crash }: GameEnded,
     name: string,
     here: boolean,
   ) {
     const showOutput = { label: 'Show Output', run: () => void openView('output') };
-    if (failed) {
+    if (crash) {
+      const { message, hint, mods } = crashText(name, crash);
+      const target = { game, profile: profile ?? '' };
+      const log = { game, profile, files: [{ kind: 'settings', path: crash.path }], action: 'reveal' };
+      notify('error', message, hint, [
+        ...(mods.length ? [showInstalled(target, mods)] : []),
+        { label: 'Show Crash Log', run: () => void call('save_action', log) },
+      ]);
+    } else if (failed) {
       const index = tool && here ? tools.list.tools.findIndex((t) => t.name === tool) : -1;
       const show = { label: 'Show Tool', run: () => void showGameSide('tools').then(() => tools.view?.reveal(index)) };
       notify('error', `${name} ended right away: ${failed}.`, '', [...(index < 0 ? [] : [show]), showOutput]);

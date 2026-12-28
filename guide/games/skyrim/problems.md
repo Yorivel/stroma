@@ -19,6 +19,14 @@ description: What to do when a mod or the game misbehaves
 | A plugin can't be dragged higher            | Master files load before the others. The label at the pointer says so                                                                       |
 | Characters stand with their arms spread out | The animations aren't built. Run Nemesis or Pandora again, and turn on its output mod                                                       |
 
+## When It Crashes
+
+Install [Crash Logger](https://www.nexusmods.com/skyrimspecialedition/mods/59818) like any other mod. When the game crashes, it writes a log, and Stroma reads it for you:
+
+- **"crashed in Example.dll, a file of the mod 'Example'":** start with that mod. Look for an update, or turn it off and see whether that ends it
+- **"names 'A', 'B'":** they were at work at that moment, but it may be something else
+- **"names none of your mods":** press **Show Crash Log**. The file is what others need to help you
+
 {% content-ref url="plugins.md" %}
 [Plugins](plugins.md)
 {% endcontent-ref %}
