@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use self::programs::{OtherProgram, OtherPrograms};
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, FolderName};
-use crate::library::check::Judge;
+use crate::library::check::{Judge, Kind as TroubleKind};
 use crate::library::load_order::{Entry, LoadOrder, PluginEntry};
 use crate::library::mod_info::ModInfo;
 use crate::library::GameSetup;
@@ -397,7 +397,8 @@ fn copy_saves(profile: &OtherProfile, into: &Target, copied: &mut dyn FnMut(u64)
 fn copy_mod(m: &OtherMod, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
     let known = ModInfo { imported_from: Some(m.dir.display().to_string()), ..m.info.clone() };
     let staged = into.game.stage_folder(&m.dir, known, into.judge, into.stop, copied)?;
-    let fix = staged.look().trouble.is_some();
+    // (an empty one is there for a tool to write into)
+    let fix = staged.look().trouble.as_ref().is_some_and(|t| t.kind != TroubleKind::Empty);
     let _turn = (into.turn)();
     let name = into.game.free_mod_name(&files::to_folder_name(&m.name, "Mod"))?;
     into.game.finish(staged, &name, false)?;
@@ -840,7 +841,7 @@ mod tests {
         setup.game_folder = Some(folder);
         let own = tmp.path().join("Plugins.txt");
         let done = import_skyrim(&setup, &game, &["Main"], &own);
-        assert_eq!((done.failed.len(), done.tools_left), (0, vec!["Lost".to_owned()]));
+        assert_eq!((done.failed.len(), done.to_fix.len(), done.tools_left), (0, 0, vec!["Lost".to_owned()]));
         assert_eq!(done.tools, ["Edit", "BodySlide x64", "Grass"]);
         let tools = crate::library::tools::tools(&game).unwrap();
         assert_eq!(tools[0].arguments.replace('/', "\\"), r#"-sse -D:"%GAME%\Data""#);
