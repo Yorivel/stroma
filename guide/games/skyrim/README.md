@@ -15,10 +15,8 @@ description: SKSE, plugins and the usual tools
 
 ## Your First Mods
 
-1. Install **SKSE64** from Nexus Mods like any other mod. Take the version made for your version of the game
-2. Install **Address Library for SKSE Plugins**. Many SKSE mods need it
-3. Install a mod you like. Stroma asks before it installs one that needs others, and can bring those along
-4. Press **Launch**
+1. Install a mod you like. Stroma asks before it installs one that needs others, and can bring those along: **SKSE64**, for many of them, and **Address Library for SKSE Plugins**
+2. Press **Launch**. Is SKSE or the Address Library missing, or made for another version of the game? Stroma says so first, with a button that installs the right one
 
 As long as SKSE is on in your list, the game starts through it. You don't copy anything into the game's folder.
 

@@ -415,13 +415,13 @@ pub async fn download_updates(
         .into_iter()
         .filter_map(|(key, mod_id, mods)| {
             let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
-            let update_of = |file| match by_version.as_ref().filter(|by| by.covers(mod_id)) {
+            let newer_than = |file| match by_version.as_ref().filter(|by| by.covers(mod_id)) {
                 Some(by_version) => by_version.update(mod_id, page, file),
                 None => update_for(page, file),
             };
             // (one per page: a mod of it that has an update, before one that hasn't or whose updates are ignored)
             let (update, (installed_file, mod_name)) =
-                mods.into_iter().map(|m| (update_of(m.0), m)).min_by_key(|(update, (_, name))| {
+                mods.into_iter().map(|m| (newer_than(m.0), m)).min_by_key(|(update, (_, name))| {
                     !matches!(update, Update::Available { .. }) || updates_of(name) == Some(Updates::Ignore)
                 })?;
             let file = match &update {

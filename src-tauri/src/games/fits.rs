@@ -145,7 +145,7 @@ pub fn find(
             Entry::Mod { name, enabled, .. } => {
                 (managed.page_of(name, &setup.mod_info(name)) == Some(page)).then(|| (name.to_string(), *enabled))
             }
-            _ => None,
+            Entry::Separator { .. } => None,
         });
         misfit.fix = Some(fix(page, misfit.of.as_deref(), of_page.collect()));
     }
