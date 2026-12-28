@@ -113,14 +113,14 @@ fn programs_of_net_framework_and_what_they_start_see_the_mods_files() {
     let root = tmp.path();
     let game = root.join("Game");
     files(&game, &[("data\\vanilla.txt", "vanilla")]);
-    files(&root.join("Mod"), &[("data\\new.txt", "new")]);
+    files(&root.join("Mod"), &[("data\\new.txt", "new"), ("tools\\say.bat", "@echo batch>>%2")]);
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
     let platforms = [("x64", 64), ("x86", 32), ("anycpu", 64)];
     let programs = platforms.map(|(platform, _)| framework(&root.join("Tool"), platform));
-    // (each kind starts each kind: .NET's, then ordinary ones)
-    let children = [&programs[..], &probes()].concat();
+    // (each kind starts each kind: .NET's, then ordinary ones, then a batch file only the mod has)
+    let children = [&programs[..], &probes(), &[game.join("tools\\say.bat")]].concat();
     for ((platform, bits), exe) in platforms.into_iter().zip(&programs) {
         let seen = root.join(format!("{platform}.txt"));
         let (log, output) = (root.join("Access.log"), root.join("Game Output"));
@@ -136,7 +136,7 @@ fn programs_of_net_framework_and_what_they_start_see_the_mods_files() {
             [game.as_os_str(), seen.as_os_str()].into_iter().chain(children.iter().map(|c| c.as_os_str())).collect();
         let program = stroma_vfs::launch::launch(exe, &args, root, &[], &vfs).expect("(it starts)");
         assert_eq!(program.wait().expect("(it ends)"), 0, "{platform} runs to its end");
-        let expected: String = [bits, 64, 32, 64].map(|bits| format!("{bits} new 2\n")).concat();
+        let expected: String = [bits, 64, 32, 64].map(|bits| format!("{bits} new 2\n")).concat() + "batch\r\n";
         assert_eq!(std::fs::read_to_string(&seen).expect("(it wrote)"), expected, "{platform}, then what it started");
         for place in [5, 6] {
             let lines = std::fs::read_to_string(root.join(format!("{platform}.txt.{place}"))).expect("(it wrote)");
@@ -1000,6 +1000,70 @@ fn a_program_the_game_starts_sees_the_mods_files_too() {
     assert_eq!(of(&tool, &console), "from the mod");
     assert_eq!(of(&tool, &steam), "vanilla");
     assert_eq!(of(&tool, &copy(r"Mods\Tool 2\other.exe", false)), "vanilla");
+}
+
+#[test]
+fn programs_only_the_mods_have_start_by_their_place_in_the_game() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    // (one of the game's own programs a mod replaces: this file isn't one, so it can't be the one that runs)
+    files(&game, &[("data\\vanilla.txt", "vanilla"), ("bin\\replaced.exe", "not a program")]);
+    let probe = |at: PathBuf| {
+        std::fs::create_dir_all(at.parent().expect("(in a folder)")).expect("(a temp folder)");
+        std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &at).expect("(a copy)");
+        at
+    };
+    for place in ["Mod\\tools\\my probe.exe", "Mod\\bin\\replaced.exe", "Tool\\tool.exe"] {
+        probe(root.join(place));
+    }
+    files(
+        &root.join("Mod"),
+        &[("data\\new.txt", "new"), ("tools\\run.bat", "@\".\\my probe.exe\" %1 %2 where:cwd\r\n")],
+    );
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+
+    // (a program with its path given, from one of the game's and from a tool elsewhere)
+    for parent in [probe(game.join("bin\\game.exe")), root.join("Tool\\tool.exe")] {
+        for place in ["tools\\my probe.exe", "bin\\replaced.exe"] {
+            let child = game.join(place);
+            let vars = [("PROBE_CHILD", child.to_str().expect("(a temp path)"))];
+            let paths = ["childof:where:self", "childof:data\\new.txt", "childof:env:STROMA_VFS_SELF"];
+            let seen = probe_with(&parent, None, &game, &game, &paths, Some(&index_path), &vars);
+            let at = |way: &str, what: &str| seen.get(&(way.to_owned(), what.to_owned())).cloned().unwrap_or_default();
+            assert_eq!(at("childof.where", "self"), place, "{}", parent.display());
+            assert_eq!(at("childof.std", "data\\new.txt"), "new", "{place}");
+            assert_eq!(at("childof.env", "STROMA_VFS_SELF"), "unset", "{place}");
+        }
+    }
+
+    // (found by a command prompt in the mod's folder, by name and through a batch file, and started in that folder)
+    let system = PathBuf::from(std::env::var_os("SystemRoot").expect("(Windows)")).join("System32");
+    let (log, output) = (root.join("Access.log"), root.join("Game Output"));
+    let vfs = stroma_vfs::launch::Vfs {
+        dll_dir: dll_dir(),
+        index: &index_path,
+        game: &game,
+        log: &log,
+        output: &output,
+        asi_exe: None,
+    };
+    std::fs::write(
+        root.join("prompt.bat"),
+        "@cd /d %1\\tools\r\n@\".\\my probe.exe\" %2 %1 where:cwd where:self\r\n@call .\\run.bat %3 %1\r\n",
+    )
+    .expect("(written)");
+    let (first, second) = (root.join("first.txt"), root.join("second.txt"));
+    let batch = root.join("prompt.bat");
+    let args = [OsStr::new("/c"), batch.as_os_str(), game.as_os_str(), first.as_os_str(), second.as_os_str()];
+    let prompt = stroma_vfs::launch::launch(&system.join("cmd.exe"), &args, root, &[], &vfs).expect("(it starts)");
+    prompt.wait().expect("(it ends)");
+    let first = std::fs::read_to_string(first).expect("(the program started by name wrote it)");
+    assert!(first.contains("where\tcwd\ttools\n") && first.contains("where\tself\ttools\\my probe.exe\n"), "{first}");
+    let second = std::fs::read_to_string(second).expect("(the one the batch file started wrote it)");
+    assert!(second.contains("where\tcwd\ttools\n"), "{second}");
 }
 
 #[test]

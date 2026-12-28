@@ -462,6 +462,13 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    other way round) gets the DLL of its kind (2026-12-28; before, it ran without the VFS). One the DLL can't go into runs
    without it, and the session log says so (`loader-failed`).
 
+   **Programs only the mods have** (`place.rs`, 2026-12-28), started by their place in the game's folder: Windows opens a
+   program itself, past the hooks, so it found none there (or the game's own, where a mod replaces it). Its search for the
+   program does go through the hooks and ends in `NtCreateUserProcess`: that call is refused for such a place, and the mod's own file
+   started instead as if from there (`STROMA_VFS_SELF`, as Stroma starts a tool of a mod's). A batch file goes to the command
+   prompt. The same for a folder to start in that only the mods have (`STROMA_VFS_DIR`). Such a program finds the DLLs it
+   imports beside its own file, not those another mod puts at its place.
+
    **Programs of .NET Framework** (2026-12-28; Papyrus' compiler, Script Merger, FNIS): Windows doesn't read their import
    table, and .NET refuses a changed one (`BadImageFormatException`, tried on x64, x86 and "any CPU" programs). They get a queued
    call instead (`QueueUserAPC` of `LoadLibraryW` with the DLL's full path on the paused first thread), which runs once Windows

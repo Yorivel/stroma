@@ -362,6 +362,8 @@ pub fn environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>, v
         vars.into_iter().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
     let mut path = vfs.dll_dir.as_os_str().to_owned();
     match vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
+        // (a program that has it already passes its own on)
+        Some((_, value)) if std::env::split_paths(&*value).next().is_some_and(|first| first == vfs.dll_dir) => {}
         Some((_, value)) => {
             path.push(";");
             path.push(&*value);

@@ -38,6 +38,7 @@ mod listing;
 mod maps;
 mod names;
 mod output;
+mod place;
 mod rename;
 mod short;
 
@@ -168,7 +169,7 @@ fn start() {
         return;
     }
     let own = own_place();
-    if let Some((place, _)) = &own {
+    if let Some(place) = &own.0 {
         names::set_own_path(place);
     }
     dll_dir_on_path();
@@ -187,9 +188,10 @@ fn start() {
         if let Ok(kernelbase) = GetModuleHandleW(w!("kernelbase.dll")) {
             let detour = child::create_process_internal_w as *mut c_void;
             hook_in(kernelbase, s!("CreateProcessInternalW"), detour, &child::CREATE_PROCESS_INTERNAL_W);
+            hook(s!("NtCreateUserProcess"), place::nt_create_user_process as *mut _, &place::NT_CREATE_USER_PROCESS);
             let detour = names::get_final_path_name_by_handle_w as *mut c_void;
             hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
-            if own.is_some() {
+            if own.0.is_some() {
                 let (wide, ansi) = (names::get_module_file_name_w as *mut _, names::get_module_file_name_a as *mut _);
                 hook_in(kernelbase, s!("GetModuleFileNameW"), wide, &names::GET_MODULE_FILE_NAME_W);
                 hook_in(kernelbase, s!("GetModuleFileNameA"), ansi, &names::GET_MODULE_FILE_NAME_A);
@@ -222,7 +224,7 @@ fn start() {
         let _ = minhook::MinHook::enable_all_hooks();
     }
     // (through the hooks: the folder may be there only through the mods)
-    if let Some(dir) = own.and_then(|(_, dir)| dir) {
+    if let Some(dir) = own.1 {
         let _ = std::env::set_current_dir(dir);
     }
 }
@@ -261,15 +263,15 @@ fn dll_dir_on_path() {
     }
 }
 
-/// A program started from a mod's folder as if from its place in the game's (#56): that place and the folder it
-/// starts in, taken out of the environment (the programs it starts are themselves).
-fn own_place() -> Option<(String, Option<String>)> {
+/// The place in the game's folder of a program started from a mod's (#56), and the folder in the game's that a program
+/// starts in when that is there only through the mods: taken out of the environment (the programs it starts are themselves).
+fn own_place() -> (Option<String>, Option<String>) {
     use stroma_vfs::launch::{DIR_VAR, SELF_VAR};
     let place = std::env::var(SELF_VAR).ok().filter(|p| !p.is_empty());
     let dir = std::env::var(DIR_VAR).ok().filter(|d| !d.is_empty());
     std::env::remove_var(SELF_VAR);
     std::env::remove_var(DIR_VAR);
-    Some((place?, dir))
+    (place, dir)
 }
 
 // --- ntdll's structures, as far as the hooks read them
