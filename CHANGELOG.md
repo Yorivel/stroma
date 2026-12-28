@@ -19,6 +19,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Cyberpunk 2077 could start without its mods though Stroma had them ready: Windows sometimes used its own DLL instead of Stroma's in the game's folder. Stroma's has another name now (`hid.dll` instead of `powrprof.dll`), also for The Witcher 3, and the old one is taken out by itself
 - Loaders like UE4SS, which put off their own start until the game runs, start when they are a mod in Stroma. Before, they were loaded and did nothing
 
 ## [0.62.0] - 2026-12-28

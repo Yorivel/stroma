@@ -14,7 +14,8 @@ nexus-mods-id = 3333
 arguments = ["--launcher-skip", "-skipStartScreen"]
 # Started outside Stroma (Steam, REDlauncher, a shortcut) the game plays its mods too: Stroma's folder DLL goes in as
 # this DLL, which the exe imports and no mod loader takes (RED4ext is winmm.dll, Cyber Engine Tweaks version.dll).
-folder-dll = 'bin\x64\powrprof.dll'
+# (not powrprof.dll: Windows' own one can be there first, by an API set's name, and then the game takes that)
+folder-dll = 'bin\x64\hid.dll'
 # REDmods need an argument (src\redmod.rs): REDlauncher, which Steam starts first, is skipped then.
 from-store = ["--launcher-skip"]
 

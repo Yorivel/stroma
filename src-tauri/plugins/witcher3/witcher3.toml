@@ -13,7 +13,7 @@ nexus-mods-id = 952
 # Started outside Stroma (Steam, a shortcut) the game plays its mods too: Stroma's folder DLL goes in as this DLL, which the
 # exe imports and no mod takes (mods use dinput8.dll, dsound.dll, dxgi.dll, version.dll).
 [start]
-folder-dll = 'bin\x64_dx12\powrprof.dll'
+folder-dll = 'bin\x64_dx12\hid.dll'
 
 # The game's folders that mods add to: Mods (each mod's own folder), dlc (new items and quests), bin (menus, ASI plugins,
 # ReShade) and content. A mod with a file in none of them needs fixing.

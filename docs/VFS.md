@@ -227,13 +227,16 @@ A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) 
 launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
-**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, powrprof, dbghelp, wtsapi32 (Hogwarts Legacy's, whose exe imports none of the others at its start; The Witcher's `System\dbghelp.dll`).
+**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, hid, dbghelp, wtsapi32 (Hogwarts Legacy's, whose exe imports none of the others at its start; The Witcher's `System\dbghelp.dll`).
 
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
   plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`; a game file's `folder-dll`, Cyberpunk 2077's
-  `bin\x64\powrprof.dll`, added 2026-12-20). It is built once per name (`stroma_game_api::FOLDER_DLLS`; the exports
+  `bin\x64\hid.dll`). It is built once per name (`stroma_game_api::FOLDER_DLLS`; the exports
   are in `vfs-proxy\exports\`): not one Windows always loads from System32 (`KnownDLLs`), and none a mod loader takes
-  (winmm, version, dxgi, winhttp, xinput). Each function jumps on to System32's DLL of that name; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
+  (winmm, version, dxgi, winhttp, xinput), nor one behind an API set that other DLLs use. Until 2026-12-28 Cyberpunk 2077
+  had `powrprof.dll`: `dxgi.dll` asks for `api-ms-win-power-setting-l1-1-0.dll`, which Windows takes from System32's
+  `powrprof.dll` straight away. Its loader works on several DLLs at once, so when that came first the name was taken, the
+  one in the folder was passed over, and the game ran without mods (four of five hidden starts). Each function jumps on to System32's DLL of that name; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
   VFS's variables. It does nothing when the note says `vanilla` (Play Vanilla), when `StromaVFS.dll` is loaded
   already, or without a note.
 - **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's

@@ -40,8 +40,8 @@ const FOLDER_DLL: [[&[u8]; 2]; FOLDER_DLLS.len()] = [
         include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.pdh.x86.dll")),
     ],
     [
-        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.dll")),
-        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.x86.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.hid.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.hid.x86.dll")),
     ],
     [
         include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dbghelp.dll")),
@@ -659,7 +659,7 @@ mod tests {
     #[test]
     fn each_folder_dll_passes_on_its_own_system_dlls_functions() {
         let has = |bytes: &[u8], name: &[u8]| bytes.windows(name.len()).any(|w| w == name);
-        let functions = [b"PdhCloseQuery\0".as_slice(), b"PowerGetActiveScheme\0", b"SymInitialize\0"];
+        let functions = [b"PdhCloseQuery\0".as_slice(), b"HidD_GetHidGuid\0", b"SymInitialize\0"];
         for (i, function) in functions.into_iter().enumerate() {
             for (kind, build) in FOLDER_DLL[i].iter().enumerate() {
                 assert!(has(build, function), "{} ({kind})", FOLDER_DLLS[i]);
@@ -672,9 +672,9 @@ mod tests {
             };
             assert_eq!([machine(FOLDER_DLL[i][0]), machine(FOLDER_DLL[i][1])], [0x8664, 0x14C], "{}", FOLDER_DLLS[i]);
         }
-        let as_powrprof = FolderDll { path: r"bin\x64\PowrProf.dll", ..DLL_AT };
-        assert_eq!(built_as(as_powrprof, Machine::X64), Some(FOLDER_DLL[1][0]));
-        assert_eq!(built_as(as_powrprof, Machine::X86), Some(FOLDER_DLL[1][1]));
+        let as_hid = FolderDll { path: r"bin\x64\Hid.dll", ..DLL_AT };
+        assert_eq!(built_as(as_hid, Machine::X64), Some(FOLDER_DLL[1][0]));
+        assert_eq!(built_as(as_hid, Machine::X86), Some(FOLDER_DLL[1][1]));
         assert_eq!(built_as(FolderDll { path: r"bin\x64\winmm.dll", ..DLL_AT }, Machine::X64), None);
     }
 
@@ -819,7 +819,7 @@ mod tests {
     #[test]
     fn one_under_an_earlier_name_is_replaced() {
         let (_dir, data, setup, game) = setup();
-        let old = FolderDll { path: r"bin64\powrprof.dll", ..DLL_AT }; // (under another name)
+        let old = FolderDll { path: r"bin64\hid.dll", ..DLL_AT }; // (under another name)
         bring_up_to_date(&data, &setup, DLL_AT);
         assert!(!game.join(DLL_AT.path).exists(), "a game without one gets none");
         install(&data, &setup, &game, old, Plays::Default).expect("installs");

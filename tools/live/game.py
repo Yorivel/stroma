@@ -50,7 +50,13 @@ def put_back(output: Path, backup: Path, before: dict[str, str]) -> None:
     for path in changes['new']:
         Path(path).unlink()
     for path in changes['gone'] + changes['changed']:
-        shutil.copy2(backup / Path(path).relative_to(output), path)
+        Path(path).unlink(missing_ok=True)  # (a link to the newest log: written through, the old text would be in the new one)
+        shutil.copy2(backup / Path(path).relative_to(output), path, follow_symlinks=False)
+    for kept in (f for f in backup.rglob('*') if f.is_symlink()):
+        link = output / kept.relative_to(backup)
+        if not link.is_symlink() or os.readlink(link) != os.readlink(kept):
+            link.unlink(missing_ok=True)
+            shutil.copy2(kept, link, follow_symlinks=False)
     for folder in sorted((f for f in output.rglob('*') if f.is_dir()), reverse=True):
         if not any(folder.iterdir()) and not (backup / folder.relative_to(output)).exists():
             folder.rmdir()
@@ -169,6 +175,9 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
         time.sleep(1)
     ran = process.is_running()
     print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
+    if ran and 'stromavfs.dll' not in seen:
+        print('NOTHING OF STROMA IN IT: the game ran without mods')
+        return False
     return ran
 
 
@@ -225,7 +234,7 @@ def main() -> int:
         if (profiles / PROFILE).exists():
             sys.exit(f'{profiles / PROFILE} is there already: a run was cut short')
         shutil.copytree(profiles, backup / 'Profiles')
-        shutil.copytree(output, backup / 'Game Output')
+        shutil.copytree(output, backup / 'Game Output', symlinks=True)
         kept = {folder: fingerprint(folder) for folder in filter(None, (profiles, args.saves))}
         written = fingerprint(output)
         unfinished.touch()

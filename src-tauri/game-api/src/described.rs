@@ -13,7 +13,7 @@
 //! [start]                                 # Stroma starts the exe itself ([`Start::Exe`])
 //! arguments = ["--launcher-skip"]
 //! through = ['skse64_loader.exe']         # a script extender's loader: started in the exe's place when a mod brings it
-//! folder-dll = 'bin\x64\powrprof.dll'      # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
+//! folder-dll = 'bin\x64\hid.dll'           # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
 //!                                         # so a start outside Stroma plays the mods ([`FolderDll`], [`FOLDER_DLLS`])
 //! from-store = ["--launcher-skip"]        # what gets the store's start past its launcher, when the mods need arguments
 //!
@@ -1107,7 +1107,7 @@ mod tests {
         assert_eq!(game.start(), Start::Exe { arguments: &[], through: &[r"bin\loader.exe"] });
         for (start, says) in [
             (r"through = ['..\loader.exe']", "isn't a path in the game's folder"),
-            ("through = ['loader.exe']\nfolder-dll = 'bin\\powrprof.dll'", "started through a loader"),
+            ("through = ['loader.exe']\nfolder-dll = 'bin\\hid.dll'", "started through a loader"),
         ] {
             let e = with(start).unwrap_err();
             assert!(e.contains(says), "{start}: {e}");

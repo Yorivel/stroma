@@ -1,6 +1,6 @@
 //! `StromaFolder.dll`: a game's folder DLL (docs/VFS.md, "The folder DLL"; `stroma_vfs::folder`). Stroma copies it into
 //! the game's folder as a system DLL the game imports (Crimson Desert's `bin64\pdh.dll`, Cyberpunk 2077's
-//! `bin\x64\powrprof.dll`; one build per name), so the game loads it as one of its own imports, before its code runs,
+//! `bin\x64\hid.dll`; one build per name), so the game loads it as one of its own imports, before its code runs,
 //! however it is started.
 //!
 //! - Every function of that DLL goes on to the real one in System32 ([`SYSTEM_DLL`]): a stub per export (`build.rs`,

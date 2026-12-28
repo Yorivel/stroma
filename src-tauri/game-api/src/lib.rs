@@ -444,8 +444,10 @@ pub enum Use {
 
 /// The system DLLs Stroma's folder DLL is built as (one build each, Stroma's `build.rs`): a [`FolderDll`]'s file name
 /// is one of them. Not a DLL Windows always loads from System32 (its `KnownDLLs`), and none a mod loader goes by
-/// (`winmm.dll`, `version.dll`, `dxgi.dll`, `winhttp.dll`, `xinput*.dll`...).
-pub const FOLDER_DLLS: [&str; 4] = ["pdh.dll", "powrprof.dll", "dbghelp.dll", "wtsapi32.dll"];
+/// (`winmm.dll`, `version.dll`, `dxgi.dll`, `winhttp.dll`, `xinput*.dll`...). Nor one behind an API set that other DLLs
+/// use (`powrprof.dll`: `dxgi.dll` asks for `api-ms-win-power-setting-l1-1-0.dll`, which is always the one in System32;
+/// loaded before the game's own import is looked up, it has the name already, and the one in the folder is passed over).
+pub const FOLDER_DLLS: [&str; 4] = ["pdh.dll", "hid.dll", "dbghelp.dll", "wtsapi32.dll"];
 
 /// Where a game takes Stroma's folder DLL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
