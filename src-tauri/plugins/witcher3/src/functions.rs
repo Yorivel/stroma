@@ -107,6 +107,25 @@ pub fn annotated(text: &str) -> BTreeSet<String> {
     text.lines().filter_map(class).collect()
 }
 
+/// The functions outside of all classes that `text` changes by annotations (`@wrapMethod function Name(...)`), in lower case.
+pub fn wrapped(text: &str) -> BTreeSet<String> {
+    let mut code = Code::default();
+    let (mut is_next, mut all) = (false, BTreeSet::new());
+    for line in text.lines().map(|line| code.of(line)) {
+        let its = line.trim();
+        let after = ["@wrapMethod", "@replaceMethod"].iter().find_map(|what| its.strip_prefix(what));
+        let after = after.map(|rest| rest.trim_start().strip_prefix("()").unwrap_or(rest));
+        is_next |= after.is_some_and(|rest| !rest.trim_start().starts_with('('));
+        if let Some(name) = head(after.unwrap_or(its)).filter(|_| is_next) {
+            all.insert(name.to_lowercase());
+            is_next = false;
+        } else if !its.is_empty() && after.is_none() {
+            is_next = false;
+        }
+    }
+    all
+}
+
 /// The script's functions, in order.
 pub fn functions(text: &str) -> Vec<Function> {
     let (mut code, mut within, mut all) = (Code::default(), String::new(), Vec::new());
@@ -330,6 +349,14 @@ mod tests {
         let text = "import class CNone extends CThing;\nclass A {}\nclass B\n{\n\tfunction In()\n\t{\n\t}\n}\nfunction G()\n{\n}\n";
         let found: Vec<_> = functions(text).into_iter().map(|function| function.key).collect();
         assert_eq!(found, [("B".to_owned(), "In".to_owned()), (String::new(), "G".to_owned())]);
+    }
+
+    #[test]
+    fn annotations_name_functions_outside_of_classes() {
+        let text =
+            "@wrapMethod\nfunction One( a : int )\n{\n}\n@wrapMethod() function Two() {}\n@wrapMethod(CR4Player)\n\
+                    function Of() {}\n// @wrapMethod\nfunction Own() {}\n@replaceMethod\n\n\tfunction Three() {}\n";
+        assert_eq!(wrapped(text), ["one", "three", "two"].map(str::to_owned).into());
     }
 
     #[test]

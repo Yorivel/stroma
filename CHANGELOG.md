@@ -12,7 +12,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Script mods made for an earlier version of The Witcher 3 get what has changed since (#113): not only those from before the last update, but also those for 4.04 and for the classic 1.32. Many work without an update of their own. Stroma says where a mod and the game's updates changed the same lines
 - Lines that a The Witcher 3 mod wants pasted into `input.settings` or `dx12user.settings` are added at the launch, where you have nothing for them yet (#113). A copy of the file as it was stays beside it
 - The keys and menu entries of several The Witcher 3 mods are put into the game's lists together (#113)
-- The mod list and the launch say which The Witcher 3 mods change something in the scripts that the game no longer has (#113). The game switches those off without a reason
+- The mod list and the launch say which The Witcher 3 mods change something in the scripts that neither the game nor another mod has (#113): mods made for an earlier version, or a patch for a mod you don't have. The game switches those off without a reason
 - A The Witcher 3 mod whose scripts need the Script Extender or another program that isn't there is told before the start (#113). In the game, one such mod switches off others too
 - The tables in The Witcher 3 mods' bundles (`.xml` and `.csv`: items, effects, weather) are merged too (#113), so several mods can change one. Where two change the same line, the lower one wins, and the Conflicts view shows it
 - The Conflicts view shows which of The Witcher 3's packed files several mods bring in different versions (#113): models and the like, textures and the interface's pictures, and texts, with what each says

@@ -213,45 +213,73 @@ impl Contested {
     }
 }
 
-/// The classes of the game's `scripts`; None: one can't be read. Kept, as the mod list asks after each change.
-fn classes_of(scripts: &[(String, PathBuf)]) -> Option<Arc<HashSet<String>>> {
-    static KEPT: Mutex<Option<(u64, Arc<HashSet<String>>)>> = Mutex::new(None);
-    let stamp = versions::stamp(scripts);
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, classes)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
-        return Some(classes.clone());
-    }
-    let mut classes = HashSet::new();
-    for (_, path) in scripts {
-        classes.extend(functions::classes(&read(path).ok()?));
-    }
-    let classes = Arc::new(classes);
-    *kept = Some((stamp, classes.clone()));
-    Some(classes)
+/// The names a script can be known to miss: classes, and functions outside of them (in lower case).
+#[derive(Debug, Default)]
+struct Names {
+    classes: HashSet<String>,
+    functions: HashSet<String>,
 }
 
-/// The mods' scripts that change a class by annotations which is nowhere, neither in the game nor in a mod ([`GamePlugin::unfit`]):
-/// the game switches such a mod's scripts off at its start, and says no more than its name.
+impl Names {
+    fn add(&mut self, text: &str) {
+        self.classes.extend(functions::classes(text));
+        // (one that only changes another's looks like it, but doesn't have it)
+        let wrapped = functions::wrapped(text);
+        let outside = functions::functions(text).into_iter().filter(|function| function.key.0.is_empty());
+        self.functions.extend(outside.map(|its| its.key.1.to_lowercase()).filter(|name| !wrapped.contains(name)));
+    }
+}
+
+/// The names in the game's `scripts`; None: one can't be read. Kept, as the mod list asks after each change.
+fn names_of(scripts: &[(String, PathBuf)]) -> Option<Arc<Names>> {
+    static KEPT: Mutex<Option<(u64, Arc<Names>)>> = Mutex::new(None);
+    let stamp = versions::stamp(scripts);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, names)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
+        return Some(names.clone());
+    }
+    let mut names = Names::default();
+    for (_, path) in scripts {
+        names.add(&read(path).ok()?);
+    }
+    let names = Arc::new(names);
+    *kept = Some((stamp, names.clone()));
+    Some(names)
+}
+
+/// The mods' scripts that change by annotations what is nowhere, neither in the game nor in a mod ([`GamePlugin::unfit`]):
+/// a class, or a function outside of classes. The game switches such a mod's scripts off at its start, and says no more than its
+/// name.
 ///
 /// [`GamePlugin::unfit`]: stroma_game_api::GamePlugin::unfit
 pub fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
     let scripts = files.iter().filter(|file| file.path.to_ascii_lowercase().ends_with(".ws"));
     let copies = scripts.filter_map(|file| Some((file.path, file.copies.last()?)));
     let texts: Vec<_> = copies.filter_map(|(path, copy)| Some((path, copy.order, read(&copy.source).ok()?))).collect();
-    let mut wanted: Vec<_> =
-        texts.iter().map(|(path, order, text)| (*path, *order, functions::annotated(text))).collect();
-    wanted.retain(|(.., classes)| !classes.is_empty());
+    let mut wanted: Vec<_> = texts
+        .iter()
+        .map(|(path, order, text)| (*path, *order, functions::annotated(text), functions::wrapped(text)))
+        .collect();
+    wanted.retain(|(.., classes, wrapped)| !classes.is_empty() || !wrapped.is_empty());
     let Some(own) = versions::scripts(&game.join(OWN)).ok().filter(|own| !wanted.is_empty() && !own.is_empty()) else {
         return Vec::new();
     };
-    let Some(own) = classes_of(&own) else { return Vec::new() }; // (what can't be read may have it)
-    let theirs: HashSet<String> = texts.iter().flat_map(|(.., text)| functions::classes(text)).collect();
-    let lost = |(path, order, classes): (&str, usize, BTreeSet<String>)| {
-        let lost: Vec<String> =
-            classes.into_iter().filter(|class| !own.contains(class) && !theirs.contains(class)).collect();
+    let Some(own) = names_of(&own) else { return Vec::new() }; // (what can't be read may have it)
+    let mut theirs = Names::default();
+    for (.., text) in &texts {
+        theirs.add(text);
+    }
+    let lost = |(path, order, classes, wrapped): (&str, usize, BTreeSet<String>, BTreeSet<String>)| {
+        let classes =
+            classes.into_iter().filter(|class| !own.classes.contains(class) && !theirs.classes.contains(class));
+        let is_there = |name: &String| own.functions.contains(name) || theirs.functions.contains(name);
+        let functions = wrapped.into_iter().filter(|name| !is_there(name));
+        let lost: Vec<String> = classes.chain(functions).collect();
+        let (shown, more) = lost.split_at(lost.len().min(3));
+        let more = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
         let why = format!(
-            "changes {}, which the game doesn't have, so the game won't use the mod's scripts",
-            lost.join(", ")
+            "changes {}{more}, which neither the game nor another mod has, so the game won't use the mod's scripts",
+            shown.join(", ")
         );
         let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
         (!lost.is_empty()).then_some(Unfit { order: Some(order), file, why, needed: String::new() })
@@ -333,6 +361,13 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].order, found[0].file.as_str()), (Some(1), "lost.ws"));
         assert!(found[0].why.starts_with("changes CGone, which"));
+        // (a patch for a mod that isn't there)
+        let patch = write("patch.ws", "@wrapMethod\nfunction swx1()\n{\n}\n");
+        let its_mod = write("its.ws", "function SWX1()\n{\n}\n");
+        let patched = [file(paths[0], patch, 0), file(paths[1], its_mod, 1)];
+        let alone = unfit(dir.path(), "", &patched[..1]);
+        assert!(alone[0].why.starts_with("changes swx1, which neither the game nor"), "{alone:?}");
+        assert_eq!(unfit(dir.path(), "", &patched), []);
         // (a game whose scripts aren't there tells nothing)
         assert_eq!(unfit(&dir.path().join("none"), "", &files), []);
     }
