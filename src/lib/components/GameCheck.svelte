@@ -533,6 +533,9 @@
   .outcome {
     flex: 0 1 auto;
     max-width: 45%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
   .misfits .link {
     color: var(--fg-link);
