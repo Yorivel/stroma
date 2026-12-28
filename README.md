@@ -25,6 +25,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 [Guide](guide/README.md) &nbsp;·&nbsp;
 [What's new](CHANGELOG.md) &nbsp;·&nbsp;
+[All versions](guide/help/versions.md) &nbsp;·&nbsp;
 [Report a bug or an idea](https://github.com/Yorivel/stroma/issues/new/choose)
 
 [![Checks](https://github.com/Yorivel/stroma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/ci.yml)

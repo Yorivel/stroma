@@ -33,6 +33,7 @@
   - [Known Issues](help/known-issues.md)
   - [Report a Problem](help/report.md)
   - [Changelog](help/changelog.md)
+  - [All Versions](help/versions.md)
 
 ## Game Guides
 

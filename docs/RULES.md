@@ -165,7 +165,8 @@ acted on.
 ## Releasing
 
 1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,
-   `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+   `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `python tools/release/releases.py --history` puts it on the guide's
+   page of all versions. Collect small fixes into one release instead of publishing each.
 2. Commit, push, and push the tag `v<x.y.z>`. GitHub builds Stroma.exe and StromaSetup.exe from it and attests them
    (`.github/workflows/release.yml`); it publishes nothing. `gh run watch` waits for it.
 3. With the tag checked out: `python tools/release/release.py --github` takes these files, checks that GitHub built them from
@@ -175,9 +176,15 @@ acted on.
    is built into Stroma, which refuses anything it didn't sign.
 4. `python tools/live/update.py <the release before> <x.y.z>`: the published Stroma updates itself to these files on test
    data, and nothing is lost.
-5. Publish three files, from `dist/<x.y.z>/`: `gh release create v<x.y.z> StromaSetup.exe stroma-update-<x.y.z>.bin latest.json
---verify-tag --title "Stroma <x.y.z>" --notes-file release-notes.md`. `StromaSetup.exe` and `latest.json` have to keep
-   their names: the download links and every installed Stroma go to them.
+5. Publish three files, from `dist/<x.y.z>/`:
+
+   ```
+   gh release create v<x.y.z> StromaSetup.exe stroma-update-<x.y.z>.bin latest.json --verify-tag --title "Stroma <x.y.z>" --notes-file release-notes.md
+   ```
+
+   `StromaSetup.exe` and `latest.json` have to keep their names: the download links and every installed Stroma go to them.
+
+6. `python tools/release/releases.py --fold` puts the notes of the release before into a dropdown.
 
 Without `--github` the script builds on your PC, for tests.
 
