@@ -4258,7 +4258,7 @@ dependencies = [
 
 [[package]]
 name = "stroma"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
