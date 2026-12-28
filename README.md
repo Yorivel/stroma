@@ -1,6 +1,17 @@
 > [!WARNING]
-> **Stroma is under heavy development and not fully tested yet. Please don't use it as your main mod manager.** Try it beside
-> the one you have, and keep a backup of your mods and saves. New versions come often, and things still change.
+> **Stroma is under heavy development and not fully tested yet. Please don't use it as your main mod manager.**
+>
+> - **It isn't tried enough yet.** Long sessions, very large mod lists and many combinations of mods and tools are still being
+>   tested, and some games have had far less testing than others.
+> - **Faults can still touch your files.** Up to 0.64, for example, some modding tools could write into the real game folder
+>   through Stroma. That is fixed, but there can be more like it.
+> - **It changes quickly.** New versions come often, sometimes several a day. Each can bring new faults or change how something
+>   works.
+> - **The Nexus Mods sign-in is temporary.** The Personal API Key is only there while Stroma is being tested. Once Nexus Mods has
+>   registered Stroma, you sign in on their site in your browser instead.
+>
+> Want to try it anyway? Keep the mod manager you have, back up your mods and saves first, and
+> [report what goes wrong](https://github.com/Yorivel/stroma/issues).
 
 <div align="center">
 
@@ -25,10 +36,6 @@ Your mods stay in their own folders and are layered over the game while it runs,
 </div>
 
 ![A profile's mod list, with separators, conflicts and updates](guide/.gitbook/assets/mod-list.png)
-
-> [!NOTE]
-> Signing in to Nexus Mods with a Personal API Key is only there while Stroma is being tested. Once Nexus Mods has registered
-> Stroma, you sign in on their site in your browser instead.
 
 ## Why Stroma
 
