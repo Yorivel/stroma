@@ -10,6 +10,11 @@ exe = 'Phoenix\Binaries\Win64\HogwartsLegacy.exe'
 nexus-mods = "hogwartslegacy"
 nexus-mods-id = 5113
 
+# Started outside Stroma (Steam, a shortcut) the game plays its mods too: Stroma's folder DLL goes in as this DLL, which the
+# exe imports and no mod loader takes (UE4SS is dwmapi.dll or xinput1_3.dll, ReShade dxgi.dll).
+[start]
+folder-dll = 'Phoenix\Binaries\Win64\wtsapi32.dll'
+
 # The game's folders that mods add to: Phoenix (the game itself; its packed files are in Content\Paks, programs' plugins and
 # UE4SS beside the exe) and Engine. A mod with a file in neither needs fixing.
 [mods]

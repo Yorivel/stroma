@@ -207,6 +207,9 @@ imports.
   `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
   the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
   A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so.
+- **A start that is put off** (2026-12-28): UE4SS (`dwmapi.dll`) queues its start for the main thread (`QueueUserAPC`), which Windows
+  runs as the last thing before the exe's code. A mod's copy is loaded a moment later, so `deliver_queued` runs what is queued
+  after them. Before that UE4SS was loaded and never did anything. Proven in Hogwarts Legacy, with UE4SS only as a mod.
 - **The Steam overlay first** (`launch::OVERLAY_VAR`, `asi.rs`'s `load_overlay`): in a game Steam starts, its overlay is
   in before these DLLs; in one Stroma starts, the game's own `steam_api64.dll` brought it long after them. Cyberpunk 2077
   with ReShade then crashed in Direct3D 12 at every start (2026-12-21, 14 of 14; from Steam 0 of 3), so Stroma names the
@@ -224,7 +227,7 @@ A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) 
 launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
-**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, powrprof, dbghelp (The Witcher's `System\dbghelp.dll`).
+**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, powrprof, dbghelp, wtsapi32 (Hogwarts Legacy's, whose exe imports none of the others at its start; The Witcher's `System\dbghelp.dll`).
 
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
   plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`; a game file's `folder-dll`, Cyberpunk 2077's

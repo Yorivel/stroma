@@ -17,6 +17,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 - A mod shown from somewhere else, such as with **Show Conflicts**, is in the middle of the view with its conflicts below it, not at the edge
 
+### Fixed
+
+- Loaders like UE4SS, which put off their own start until the game runs, start when they are a mod in Stroma. Before, they were loaded and did nothing
+
 ## [0.62.0] - 2026-12-28
 
 ### Added

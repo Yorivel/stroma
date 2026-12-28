@@ -1,7 +1,7 @@
 //! Turns `exports\<system DLL>.exports` (`<system DLL>.x86.exports` for the 32-bit build: Windows' 32-bit DLLs export
 //! other functions) into the DLL's exports: a jump stub per export (through the table `REAL`, filled from the system's
 //! DLL as it loads) and the linker's `.def` file naming them, at the system DLL's ordinals. Which system DLL it is built
-//! as: `STROMA_FOLDER_DLL` (`pdh`, the default, `powrprof` or `dbghelp`; `stroma_embed::variant` builds each, for
+//! as: `STROMA_FOLDER_DLL` (`pdh`, the default, `powrprof`, `dbghelp` or `wtsapi32`; `stroma_embed::variant` builds each, for
 //! 64-bit and 32-bit games, `stroma_game_api::FOLDER_DLLS` names them). It gives the DLL its file properties too.
 
 use std::fmt::Write as _;

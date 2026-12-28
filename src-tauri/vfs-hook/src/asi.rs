@@ -22,7 +22,7 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
 use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{GetCurrentProcess, SleepEx};
 
 /// A function taking one pointer and returning nothing (all of [`FIRST_CALLS`] but `IsProcessorFeaturePresent`).
 type Pointer = extern "system" fn(*mut c_void);
@@ -100,6 +100,9 @@ fn first_call() {
         let before = proxies.dlls.len() + usize::from(loader.is_some());
         let all = before + asi_mods.len();
         proxies.load(&|done, name| stroma_vfs::access::step(done, all, &format!("Loading {name}")));
+        if !proxies.dlls.is_empty() {
+            deliver_queued();
+        }
         if let Some(loader) = loader {
             say(&stroma_vfs::access::step(proxies.dlls.len(), all, "Mounting the mods' files"));
             load_loader(Path::new(&loader));
@@ -109,6 +112,14 @@ fn first_call() {
         }
         say(&stroma_vfs::access::step(all, all, ""));
     });
+}
+
+/// Runs what the DLLs just loaded queued for this thread. A DLL that comes in with the exe's imports can put off its own start
+/// until all of them are ready by queueing a call (`QueueUserAPC`), which Windows makes right before the exe's code runs; UE4SS does.
+/// These came later than that, so their calls would wait forever.
+fn deliver_queued() {
+    // SAFETY: nothing is waited for; what runs is what Windows would have run in this thread a moment ago.
+    unsafe { SleepEx(0, true) };
 }
 
 /// The function [`FIRST_CALLS`]' entry `i` held.
@@ -342,4 +353,23 @@ fn load(path: &Path, step: &dyn Fn(&str) -> String) -> Option<HMODULE> {
     let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok();
     say(&stroma_vfs::access::asi(&name, loaded.is_some()));
     loaded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Threading::{GetCurrentThread, QueueUserAPC};
+
+    #[test]
+    fn a_call_that_a_dll_queued_as_it_loaded_is_made() {
+        static CALLED: OnceLock<usize> = OnceLock::new();
+        unsafe extern "system" fn start(with: usize) {
+            let _ = CALLED.set(with);
+        }
+        // SAFETY: a function of the test's own, for its own thread.
+        assert_ne!(unsafe { QueueUserAPC(Some(start), GetCurrentThread(), 7) }, 0);
+        assert_eq!(CALLED.get(), None, "it waits");
+        deliver_queued();
+        assert_eq!(CALLED.get(), Some(&7));
+    }
 }

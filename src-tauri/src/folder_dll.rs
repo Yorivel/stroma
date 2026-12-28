@@ -47,6 +47,10 @@ const FOLDER_DLL: [[&[u8]; 2]; FOLDER_DLLS.len()] = [
         include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dbghelp.dll")),
         include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dbghelp.x86.dll")),
     ],
+    [
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.wtsapi32.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.wtsapi32.x86.dll")),
+    ],
 ];
 /// The record in `Generated\`.
 pub(crate) const RECORD: &str = "Folder DLL.toml";
