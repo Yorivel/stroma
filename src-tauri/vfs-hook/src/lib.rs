@@ -4,7 +4,8 @@
 //! code. On load it reads the compiled index (`STROMA_VFS_INDEX`) and the game's folder (`STROMA_VFS_GAME`) and hooks
 //! ntdll's file calls with `MinHook`: `NtCreateFile` and `NtOpenFile` (every Win32 way of opening a file ends there:
 //! `CreateFileW`, the C runtime's `fopen`, Rust's `std::fs`), `NtQueryAttributesFile` and
-//! `NtQueryFullAttributesFile` (`GetFileAttributes(Ex)W`). A full path inside the game's folder that a mod provides is
+//! `NtQueryFullAttributesFile` (`GetFileAttributes(Ex)W`), and `NtQueryInformationByName` (`GetFileInformationByName`,
+//! which Python's `os.path.exists` uses on new versions of Windows). A full path inside the game's folder that a mod provides is
 //! opened at the mod's file instead (a folder only mods have, at the first mod's folder); everything else goes through
 //! untouched. Folders a mod adds to are listed from the index (milestone 3, [`listing`]): `NtQueryDirectoryFile(Ex)`,
 //! with `NtClose` to forget their handles. The first open of each mod's file is written to the access log
@@ -201,24 +202,17 @@ fn start() {
             nt_query_full_attributes_file as *mut c_void,
             &NT_QUERY_FULL_ATTRIBUTES_FILE,
         );
+        hook(
+            s!("NtQueryInformationByName"),
+            nt_query_information_by_name as *mut c_void,
+            &NT_QUERY_INFORMATION_BY_NAME,
+        );
         hook(s!("NtQueryDirectoryFile"), nt_query_directory_file as *mut c_void, &NT_QUERY_DIRECTORY_FILE);
         hook(s!("NtQueryDirectoryFileEx"), nt_query_directory_file_ex as *mut c_void, &NT_QUERY_DIRECTORY_FILE_EX);
         hook(s!("NtClose"), nt_close as *mut c_void, &NT_CLOSE);
-        hook(s!("NtReadFile"), nt_read_file as *mut c_void, &NT_READ_FILE);
-        hook(s!("NtWriteFile"), nt_write_file as *mut c_void, &NT_WRITE_FILE);
-        hook(s!("NtQueryInformationFile"), nt_query_information_file as *mut c_void, &NT_QUERY_INFORMATION_FILE);
-        hook(s!("NtSetInformationFile"), nt_set_information_file as *mut c_void, &NT_SET_INFORMATION_FILE);
-        hook(s!("NtFlushBuffersFile"), nt_flush_buffers_file as *mut c_void, &NT_FLUSH_BUFFERS_FILE);
-        hook(s!("NtLockFile"), nt_lock_file as *mut c_void, &NT_LOCK_FILE);
-        hook(s!("NtUnlockFile"), nt_unlock_file as *mut c_void, &NT_UNLOCK_FILE);
-        hook(
-            s!("NtQueryVolumeInformationFile"),
-            nt_query_volume_information_file as *mut c_void,
-            &NT_QUERY_VOLUME_INFORMATION_FILE,
-        );
-        hook(s!("NtDeviceIoControlFile"), nt_device_io_control_file as *mut c_void, &NT_DEVICE_IO_CONTROL_FILE);
-        hook(s!("NtFsControlFile"), nt_fs_control_file as *mut c_void, &NT_FS_CONTROL_FILE);
-        hook(s!("NtCreateSection"), nt_create_section as *mut c_void, &NT_CREATE_SECTION);
+        for (name, detour, original) in on_handles() {
+            hook(name, detour, original);
+        }
         if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
             let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
         }
@@ -230,6 +224,27 @@ fn start() {
     if let Some(dir) = own.and_then(|(_, dir)| dir) {
         let _ = std::env::set_current_dir(dir);
     }
+}
+
+/// The hooks of the calls on an open file: each function of ntdll's, its detour and where its trampoline goes.
+fn on_handles() -> [(windows::core::PCSTR, *mut c_void, &'static OnceLock<usize>); 11] {
+    [
+        (s!("NtReadFile"), nt_read_file as *mut c_void, &NT_READ_FILE),
+        (s!("NtWriteFile"), nt_write_file as *mut c_void, &NT_WRITE_FILE),
+        (s!("NtQueryInformationFile"), nt_query_information_file as *mut c_void, &NT_QUERY_INFORMATION_FILE),
+        (s!("NtSetInformationFile"), nt_set_information_file as *mut c_void, &NT_SET_INFORMATION_FILE),
+        (s!("NtFlushBuffersFile"), nt_flush_buffers_file as *mut c_void, &NT_FLUSH_BUFFERS_FILE),
+        (s!("NtLockFile"), nt_lock_file as *mut c_void, &NT_LOCK_FILE),
+        (s!("NtUnlockFile"), nt_unlock_file as *mut c_void, &NT_UNLOCK_FILE),
+        (
+            s!("NtQueryVolumeInformationFile"),
+            nt_query_volume_information_file as *mut c_void,
+            &NT_QUERY_VOLUME_INFORMATION_FILE,
+        ),
+        (s!("NtDeviceIoControlFile"), nt_device_io_control_file as *mut c_void, &NT_DEVICE_IO_CONTROL_FILE),
+        (s!("NtFsControlFile"), nt_fs_control_file as *mut c_void, &NT_FS_CONTROL_FILE),
+        (s!("NtCreateSection"), nt_create_section as *mut c_void, &NT_CREATE_SECTION),
+    ]
 }
 
 /// The DLL's folder first in `PATH`: a program the game starts finds the DLL its import table names, also when the
@@ -410,6 +425,7 @@ static NT_CREATE_FILE: OnceLock<usize> = OnceLock::new();
 static NT_OPEN_FILE: OnceLock<usize> = OnceLock::new();
 static NT_QUERY_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
 pub(crate) static NT_QUERY_FULL_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
+static NT_QUERY_INFORMATION_BY_NAME: OnceLock<usize> = OnceLock::new();
 static NT_QUERY_DIRECTORY_FILE: OnceLock<usize> = OnceLock::new();
 static NT_QUERY_DIRECTORY_FILE_EX: OnceLock<usize> = OnceLock::new();
 static NT_CLOSE: OnceLock<usize> = OnceLock::new();
@@ -430,6 +446,8 @@ type NtCreateFile = unsafe extern "system" fn(
 type NtOpenFile =
     unsafe extern "system" fn(*mut c_void, u32, *const ObjectAttributes, *mut c_void, u32, u32) -> NTSTATUS;
 pub(crate) type NtQueryAttributes = unsafe extern "system" fn(*const ObjectAttributes, *mut c_void) -> NTSTATUS;
+type NtQueryInformationByName =
+    unsafe extern "system" fn(*const ObjectAttributes, *mut c_void, *mut c_void, u32, u32) -> NTSTATUS;
 type NtQueryDirectoryFile = unsafe extern "system" fn(
     HANDLE,
     HANDLE,
@@ -804,6 +822,25 @@ unsafe extern "system" fn nt_query_full_attributes_file(
     let attributes = chosen(redirected.as_deref(), attributes);
     // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     unsafe { original::<NtQueryAttributes>(&NT_QUERY_FULL_ATTRIBUTES_FILE)(attributes, info) }
+}
+
+unsafe extern "system" fn nt_query_information_by_name(
+    attributes: *const ObjectAttributes,
+    status: *mut c_void,
+    info: *mut c_void,
+    length: u32,
+    class: u32,
+) -> NTSTATUS {
+    // SAFETY: the caller's attributes to ntdll, as `resolve` asks.
+    let (inside, redirected) = unsafe { resolve(attributes) };
+    if let Some(gone) = gone(inside.as_deref()) {
+        return gone;
+    }
+    let attributes = chosen(redirected.as_deref(), attributes);
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
+    unsafe {
+        original::<NtQueryInformationByName>(&NT_QUERY_INFORMATION_BY_NAME)(attributes, status, info, length, class)
+    }
 }
 
 /// A listing query answered from the index when it is a tracked folder's (and asks no APC; those go through).

@@ -151,6 +151,10 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     }
     assert_eq!(seen[&("attributes".into(), "DATA\\NEW.TXT".into())], "found");
     assert_eq!(seen[&("attributesex".into(), "data\\replaced.txt".into())], "12");
+    for (path, size) in [("data\\vanilla.txt", "7"), ("data\\replaced.txt", "12"), ("DATA\\NEW.TXT", "3")] {
+        // (older versions of Windows don't have it)
+        assert!([size, "(no such call)"].contains(&&*seen[&("byname".into(), path.into())]), "{path}");
+    }
     let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its access log)");
     let opened = |layer, path: &str| Event::Opened { layer, path: path.into() };
     assert_eq!(

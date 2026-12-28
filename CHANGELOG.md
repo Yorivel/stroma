@@ -16,6 +16,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Programs that a tool starts see your mods too (#116). DynDOLOD couldn't finish before: the program it uses for the distant objects saw the game without them
+- Tools written in Python see your mods' files on newer versions of Windows 11 (#116). They could open a file, but asking whether it exists said no
 - Skyrim: LOOT set up by Stroma stopped with "the game was not recognised" the first time it ever ran on a PC (#116). If you see that, close LOOT and start it again, or take `--game-path` out of its arguments
 
 ## [0.64.0] - 2026-12-28

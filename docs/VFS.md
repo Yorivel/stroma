@@ -405,8 +405,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    first in a copy of its import table (placed within 4 GB after the image; bound imports cleared), the DLL's folder
    first in its `PATH`, and the index and game folder in `STROMA_VFS_INDEX` / `STROMA_VFS_GAME`; nothing on disk
    changes. The DLL (crate `stroma-vfs-hook`, MinHook compiled in) hooks ntdll's `NtCreateFile`, `NtOpenFile`,
-   `NtQueryAttributesFile` and `NtQueryFullAttributesFile` and hands the original the winning mod file's name when
-   the index has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,
+   `NtQueryAttributesFile` and `NtQueryFullAttributesFile` (and `NtQueryInformationByName` since 2026-12-28: how
+   Python's `os.path.exists` asks on Windows 11 24H2) and hands the original the winning mod file's name when the index
+   has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,
    GetFileAttributesExW) plainly and through the VFS. (Stroma's launch still used the session method then.)
 3. Directory listings from the index, batched. **Done 2026-12-14**: an open of a folder a mod adds to is remembered by
    its handle (forgotten at `NtClose`); `NtQueryDirectoryFile(Ex)` on it is answered from the merged listing (`.` and

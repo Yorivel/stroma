@@ -3,7 +3,8 @@
 //!
 //! `vfs-probe <out file> <folder> <path>...`: the lines go into the out file. Each path inside the folder is read with
 //! `CreateFileW` + `ReadFile`, with Rust's `std::fs` (also `CreateFileW` underneath, other flags), its attributes asked
-//! with `GetFileAttributesW` and its size with `GetFileAttributesExW`. A path with a wildcard is listed instead
+//! with `GetFileAttributesW` and its size with `GetFileAttributesExW` and `GetFileInformationByName` (`byname`; Windows 11
+//! 24H2, `(no such call)` before; Python's `os.path.exists`). A path with a wildcard is listed instead
 //! (milestone 3): with `FindFirstFileW` (`find`: each entry `name/` or `name:size`, `|` between) and, when it ends in
 //! `\*`, with `std::fs::read_dir` on its folder (`readdir`: names only). `write:<path>` writes `written!` to the path
 //! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole), `relwrite:<path>` writes it by its name relative to the
@@ -270,8 +271,34 @@ fn main() {
                 .map_or_else(|_| "(none)".to_owned(), |()| data.nFileSizeLow.to_string());
             let _ = writeln!(lines, "attributesex\t{path}\t{size}");
         }
+        let _ = writeln!(lines, "byname\t{path}\t{}", size_by_name(&wide));
     }
     std::fs::write(out, lines).expect("(the out file can be written)");
+}
+
+/// The size that `GetFileInformationByName` tells, which asks without opening the file.
+fn size_by_name(wide: &[u16]) -> String {
+    use windows::core::{s, w};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    type GetFileInformationByName = unsafe extern "system" fn(PCWSTR, i32, *mut std::ffi::c_void, u32) -> i32;
+    /// Where `FILE_STAT_INFORMATION` has the file's end: after its id, four times and the size on the disk.
+    const END: usize = 6;
+    let mut stat = [0u64; 9];
+    // SAFETY: the function's own signature; `wide` is NUL-terminated; `stat` is as large as `FILE_STAT_INFORMATION`, its
+    // size passed; 0 asks for that one (`FileStatByNameInfo`).
+    let found = unsafe {
+        let Ok(kernelbase) = GetModuleHandleW(w!("kernelbase.dll")) else { return "(none)".into() };
+        let Some(ask) = GetProcAddress(kernelbase, s!("GetFileInformationByName")) else {
+            return "(no such call)".into();
+        };
+        let ask: GetFileInformationByName = std::mem::transmute(ask);
+        ask(PCWSTR(wide.as_ptr()), 0, stat.as_mut_ptr().cast(), 72)
+    };
+    if found == 0 {
+        "(none)".into()
+    } else {
+        stat[END].to_string()
+    }
 }
 
 /// The entries `FindFirstFileW` / `FindNextFileW` give for the pattern, or "(none)".
