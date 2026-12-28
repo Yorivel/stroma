@@ -698,6 +698,8 @@ mod tests {
         let roads = game.mod_info(&FolderName::new("My Roads").unwrap());
         assert_eq!((roads.nexus_id, roads.version.as_deref()), (Some(107), Some("1.2")));
         assert!(!game.mods_dir().join(r"My Roads\__folder_managed_by_vortex").exists());
+        let gone: Vec<_> = setup.profiles.iter().map(|p| (&*p.name, p.gone.len())).collect();
+        assert_eq!(gone, [("Default", 1), ("Default (2)", 0)], "on, but its files are gone");
         assert!(base.join("state.v2").is_dir() && vortex::read_all(&base).is_ok(), "its own is left alone");
     }
 

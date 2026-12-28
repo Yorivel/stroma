@@ -26,7 +26,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 ## 2026-12-28, the import's report (#116)
 
 - One message at the end instead of up to six, and a tab with what needs a look, what didn't come along and what did; kept in the game's `Generated\Import.toml`, so it opens again later and after a restart. Mods listed there without their files were left out in silence before; now they are named.
-- TESTED in the real window, hidden, with a made-up instance: the message, the tab, its links to a mod, a profile, the mod list, the command, a restart. NOT tried: Vortex's side in the window (its missing files have no test of their own), and a stopped import.
+- TESTED in the real window, hidden, with a made-up instance: the message, the tab, its links to a mod, a profile, the mod list, the command, a restart. NOT tried: Vortex's side in the window, and a stopped import.
 
 ## 2026-12-28, Skyrim at size (#116)
 
