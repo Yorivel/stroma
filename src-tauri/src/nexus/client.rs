@@ -270,6 +270,7 @@ impl Client {
                 ));
             }
         }
+        log::debug!("Nexus Mods is asked: {action}");
         let response = request.send().await.map_err(|e| Error::nexus(action, without_url(&e)))?;
         self.note_limits(&response);
         let status = response.status();

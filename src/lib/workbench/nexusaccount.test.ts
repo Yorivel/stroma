@@ -20,7 +20,7 @@ const labels = (entries: MenuEntry[]): string[] =>
 
 function host(answers: Record<string, unknown> = {}, onboarding = false) {
   const [calls, log, cancels] = [[] as [string, unknown][], [] as string[], [] as (() => void)[]];
-  invoke.mockImplementation(async (command: string) => answers[command] ?? null);
+  invoke.mockClear().mockImplementation(async (command: string) => answers[command] ?? null);
   const h: NexusAccountHost = {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
@@ -43,6 +43,28 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
 }
 
 describe('NexusAccount', () => {
+  it('asks once for the content settings, however many wait for them, and again for another account', async () => {
+    const nexus = new NexusAccount(host({ nexus_adult: { shown: true, blurred: false } }).h);
+    const asked = () => invoke.mock.calls.filter(([command]) => command === 'nexus_adult').length;
+    nexus.account = signedIn;
+    const before = asked();
+    await Promise.all([nexus.readAdult(), nexus.readAdult()]);
+    expect([asked() - before, nexus.adult.shown]).toEqual([1, true]);
+    const reading = nexus.readAdult();
+    nexus.account = { ...signedIn, account: { ...signedIn.account!, name: 'Ben' } };
+    await Promise.all([reading, nexus.readAdult()]);
+    expect([asked() - before, nexus.adult.shown]).toEqual([3, true]);
+  });
+
+  it('knows who is signed in, the same when the account is only read again', () => {
+    const nexus = new NexusAccount(host().h);
+    expect(nexus.who).toBeUndefined();
+    nexus.account = signedOut;
+    expect(nexus.who).toBeNull();
+    nexus.account = signedIn;
+    expect(nexus.who).toBe('Ana');
+  });
+
   it('shows adult content only as the account signed in has it, and hides it when Nexus cannot say', async () => {
     const nexus = new NexusAccount(host({ nexus_adult: { shown: true, blurred: true } }).h);
     await nexus.readAdult();

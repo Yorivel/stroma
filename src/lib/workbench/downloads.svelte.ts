@@ -862,7 +862,7 @@ export class Downloads {
   }
 
   /** The account's tracked and endorsed mods asked of Nexus again (two requests of its allowance): the Nexus Mods
-   *  tab's Rescan. */
+   *  tab's Refresh. */
   refreshLists() {
     const game = this.#host.current?.game.id;
     if (!game) return;

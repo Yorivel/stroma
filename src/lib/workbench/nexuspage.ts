@@ -1,23 +1,23 @@
 /*
  * Choose Nexus Page...: a mod Stroma couldn't match with Nexus Mods (a folder put into Mods by hand, a list from another
  * manager) is given its page, and which of the page's files it is, which updates go by. Two picks one after the other,
- * as VS Code's multi-step input (quickInput's steps): the page, by a search of the catalogue or a pasted link, then the
+ * as VS Code's multi-step input (quickInput's steps): the page, by a search on Nexus Mods or a pasted link, then the
  * file.
  */
 import { shortDate } from '#lib/format.ts';
-import type { Loaded } from '#lib/loaded.ts';
-import type { Catalogue, Entry, GameView, ModFile, NexusCard, PickItem } from '#lib/types.ts';
+import { NEXUS_PAGE } from '#lib/pages.ts';
+import type { Entry, GameView, ModFile, PickItem } from '#lib/types.ts';
+import { tooShort, wordsOf } from './browse.svelte';
 import { targetOf, type Target, type Workbench } from './context';
+import { cardsOf, type NexusLists, type Question } from './nexuslists.svelte';
 
 export interface NexusPageHost extends Workbench {
   /** The open game's name on Nexus Mods. */
   readonly nexusDomain: string | null;
-  /** Its catalogue, as far as it is scanned; undefined: not read. */
-  readonly catalogue: Catalogue | undefined;
-  /** How reading that went; null: not asked for yet. */
-  readonly reading: Loaded<unknown> | null;
-  /** Reads the catalogue, and scans it when it is stale. */
-  readCards(): Promise<void>;
+  /** The mods as Nexus Mods answers, a list for each search. */
+  readonly lists: NexusLists;
+  /** Whether the account shows adult content. */
+  readonly adultShown: boolean;
   /** A page's files (null: they couldn't be read). */
   filesOf(modId: number): Promise<ModFile[] | null>;
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<GameView | null>;
@@ -27,6 +27,8 @@ export interface NexusPageHost extends Workbench {
 
 /** How many mods the search shows. */
 const SHOWN = 50;
+/** Nexus Mods is asked once the typing stops for this long (ms). */
+const PAUSE = 300;
 
 /** The page a pasted link or number names; null: it is neither, or another game's link. */
 export function pageIn(typed: string, domain: string): number | null {
@@ -35,52 +37,61 @@ export function pageIn(typed: string, domain: string): number | null {
   return /^\s*\d+\s*$/.test(typed) ? Number(typed) || null : null;
 }
 
-/** The mods whose name or author has every word of `typed`, the most endorsed first. */
-export function search(cards: NexusCard[], typed: string): NexusCard[] {
-  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = cards.filter((c) => {
-    const text = `${c.name} ${c.author ?? ''}`.toLowerCase();
-    return words.every((w) => text.includes(w));
-  });
-  return found.sort((a, b) => b.endorsements - a.endorsements).slice(0, SHOWN);
-}
-
-const isReading = ({ catalogue, reading }: NexusPageHost) => reading?.state === 'reading' || !!catalogue?.scanning;
-
-/** What the search says while it finds nothing: only a catalogue read to its end has no such mod. */
-function noMatches(host: NexusPageHost): string {
-  const { catalogue, reading } = host;
-  const link = 'Paste the link of its page';
-  if (isReading(host)) {
-    const [at, of] = catalogue?.scanning ?? [0, 0];
-    return `No matching mods yet: still reading the list${of ? ` (${at} of ${of})` : ''}. ${link}, or wait`;
-  }
-  const why = reading?.state === 'failed' ? reading.why : catalogue?.failed;
-  if (why) return `The list of mods couldn't be read to its end. ${link}`;
-  return catalogue?.cards.length ? `No matching mods. ${link}` : `The list of mods isn't read yet. ${link}`;
+/** What Nexus Mods is asked for `typed`: the page of that number or link, else the mods with its words, the most endorsed
+ *  first. */
+function questionFor(host: NexusPageHost, typed: string, domain: string): Question {
+  const id = pageIn(typed, domain);
+  if (id !== null) return { only: [id], sort: 'endorsements' };
+  return { search: wordsOf(typed).join(' '), hideAdult: !host.adultShown, sort: 'endorsements' };
 }
 
 export async function choosePage(host: NexusPageHost, mod: Entry): Promise<void> {
   const { nexusDomain: domain } = host;
   const target = targetOf(host.current);
   if (!domain || !target) return;
-  const cards = () => host.catalogue?.cards ?? [];
-  if (!cards().length) void host.readCards();
-  const nameOf = (id: number) => cards().find((c) => c.modId === id);
+  const { game } = target;
+  const keyOf = (question: Question) => `page|${JSON.stringify(question)}`;
+  const listFor = (typed: string) => host.lists.of(game, keyOf(questionFor(host, typed, domain)));
+  /** Asks for the mods of what is typed. */
+  const look = (typed: string) => {
+    const question = questionFor(host, typed, domain);
+    if (!tooShort(typed) || question.only) host.lists.need(game, keyOf(question), () => question, 0, NEXUS_PAGE, true);
+  };
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  /** What is typed now, as the list below goes by it. */
+  let now = mod.name;
+  look(now);
+  const isReading = () => {
+    const list = listFor(now);
+    return !tooShort(now) && (!list || list.reading.length > 0);
+  };
   host.ask({
     title: `Nexus Page of ${mod.name} (1/2)`,
     placeholder: "Search by name, or paste the page's link",
     value: mod.name,
-    noMatches: () => noMatches(host),
-    busy: () => isReading(host),
+    ontype: (typed) => {
+      clearTimeout(typing);
+      typing = setTimeout(() => look(typed), PAUSE);
+    },
+    noMatches: () => {
+      const link = 'Paste the link of its page';
+      if (tooShort(now)) return `Type at least two letters of a word. ${link}`;
+      if (listFor(now)?.failed) return `Nexus Mods couldn't be asked: ${listFor(now)!.failed}. ${link}`;
+      return isReading() ? 'Looking on Nexus Mods...' : `No matching mods. ${link}`;
+    },
+    busy: isReading,
     find: (typed): PickItem[] => {
+      now = typed;
       const id = pageIn(typed, domain);
-      const found = id === null ? search(cards(), typed) : [nameOf(id)];
+      const found = cardsOf(listFor(typed), 0, SHOWN);
+      // (a page that isn't listed, or isn't read yet, can be picked by its number)
+      if (id !== null && !found.length)
+        return [{ id: `${id}`, label: `Mod ${id}`, description: `${id}`, checked: id === mod.nexusId }];
       return found.map((c) => ({
-        id: `${c?.modId ?? id}`,
-        label: c?.name ?? `Mod ${id}`,
-        description: [c?.author, `${c?.modId ?? id}`].filter(Boolean).join(', '),
-        checked: (c?.modId ?? id) === mod.nexusId,
+        id: `${c.modId}`,
+        label: c.name,
+        description: [c.author, `${c.modId}`].filter(Boolean).join(', '),
+        checked: c.modId === mod.nexusId,
       }));
     },
     onpick: (page) => void chooseFile(host, mod, target, { id: Number(page.id), name: page.label }),

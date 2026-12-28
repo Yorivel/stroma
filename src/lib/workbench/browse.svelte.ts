@@ -1,36 +1,42 @@
 /*
- * The Nexus Mods tab (#87): a game's mods on Nexus Mods as a grid of cards, from its catalogue (the core's
- * nexus::browse: every page of the game with what the account did with it, scanned when the tab opens and the last
- * scan is a day old). One source shows at a time (All Mods, Updates, Tracked, Endorsed, Download History), filters
- * narrow it, and the order and search apply on top; each game's choices are remembered in State.toml. Installed
- * mods, updates, tracking and endorsing come from the Downloads area, so the tab, the Downloads view and the mod list
- * always agree.
+ * The Nexus Mods tab (#87): a game's mods on Nexus Mods as a grid of cards. One source shows at a time (All Mods,
+ * Updates, Tracked, Endorsed, Download History), filters narrow it, and the order and search apply on top; each game's
+ * choices are remembered in State.toml. Nexus Mods finds and sorts the mods, a page at a time as the user looks
+ * (nexuslists.svelte.ts); the Download History is Stroma's own (downloadhistory.svelte.ts, #108). Installed mods, updates,
+ * tracking and endorsing come from the Downloads area, so the tab, the Downloads view and the mod list always agree.
  */
 import { pictured } from '#lib/adult.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { byName } from '#lib/format.ts';
-import { PAGE_SIZE, PAGE_SIZES } from '#lib/pages.ts';
-import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+import { NEXUS_PAGE, PAGE_SIZE, PAGE_SIZES, pageOf, paged, type Paged } from '#lib/pages.ts';
+import { READING, there, type Loaded } from '#lib/loaded.ts';
 import type {
   AdultContent,
   BrowseOnly,
   BrowseShow,
   BrowseSort,
-  Catalogue,
   Download,
+  HistoryStep,
   NexusBrowseState,
   NexusCard,
-  ScanStep,
+  NexusCards,
   Tab,
 } from '#lib/types.ts';
 import type { Workbench } from './context';
+import { DownloadHistories } from './downloadhistory.svelte';
 import type { Downloads } from './downloads.svelte';
+import { cardsOf, NexusLists, type Question } from './nexuslists.svelte';
 
 /** What the tab needs of the workbench besides the shared context. */
 export interface BrowseHost extends Workbench {
   readonly downloads: Downloads;
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
+  /** Someone is signed in to Nexus Mods. */
+  readonly signedIn: boolean;
+  /** Whether someone is, is known: Stroma has just started otherwise. */
+  readonly accountKnown: boolean;
+  signIn(): void;
   openTab(tab: Tab, preview?: boolean): void;
   /** Shows the right card's mod details (the Downloads view's page of `downloads.open`). */
   showDetails(): void;
@@ -77,12 +83,12 @@ export interface BrowseChoice {
 }
 const DEFAULT: BrowseChoice = { show: 'all', only: [], sort: 'endorsements', hidden: [], places: {} };
 
-/** A card as the tab shows it: the catalogue's page with what the game's mods say of it. */
+/** A card as the tab shows it: the page with what the game's mods say of it. */
 export interface BrowseCard extends NexusCard {
   /** The installed mods from the page. */
   installed: string[];
   update: boolean;
-  /** Installed, but Nexus Mods no longer lists the page (after a whole scan). */
+  /** Nexus Mods no longer lists the page. */
   gone: boolean;
 }
 
@@ -94,6 +100,18 @@ export interface BrowseFacts {
   endorsed: Set<number> | null;
   /** The pages the game's mods list as required. */
   required: Set<number>;
+  /** Pages Nexus Mods no longer lists, as far as Stroma has seen. */
+  gone: Set<number>;
+}
+
+/** What the tab shows of a list. */
+export interface BrowseView {
+  cards: BrowseCard[];
+  /** How many mods the list has; null: not known (yet). */
+  total: number | null;
+  /** The page that shows. */
+  at: Paged;
+  read: Loaded<unknown>;
 }
 
 /** The choice as State.toml has it, with unknown names as their defaults. */
@@ -116,20 +134,21 @@ export function toggled(only: BrowseOnly[], filter: BrowseOnly): BrowseOnly[] {
   return [...only.filter((o) => o !== other), filter];
 }
 
-/** The catalogue's cards with the game's facts, and installed pages Nexus Mods no longer lists (`whole`: the last
- *  scan read every page, so a page missing from it is gone). */
-export function withFacts(cards: NexusCard[], facts: BrowseFacts, whole: boolean, named: (id: number) => string) {
-  const known = new Set(cards.map((c) => c.modId));
-  const shown: BrowseCard[] = cards.map((c) => ({
+/** The cards with the game's facts. */
+export const withFacts = (cards: NexusCard[], facts: BrowseFacts): BrowseCard[] =>
+  cards.map((c) => ({
     ...c,
     installed: facts.installed.get(c.modId) ?? [],
     update: facts.updates.has(c.modId),
-    gone: false,
+    gone: facts.gone.has(c.modId),
   }));
-  if (!whole) return shown;
-  for (const [modId, installed] of facts.installed)
-    if (!known.has(modId))
-      shown.push({
+
+/** The installed mods whose page is gone: Nexus Mods doesn't find them, so they are shown from what Stroma knows. */
+export const goneCards = (facts: BrowseFacts, named: (id: number) => string): BrowseCard[] =>
+  withFacts(
+    [...facts.installed.keys()]
+      .filter((id) => facts.gone.has(id))
+      .map((modId) => ({
         modId,
         name: named(modId),
         summary: null,
@@ -144,28 +163,79 @@ export function withFacts(cards: NexusCard[], facts: BrowseFacts, whole: boolean
         tracked: false,
         endorsed: false,
         adult: false,
-        installed,
-        update: facts.updates.has(modId),
-        gone: true,
-      });
-  return shown;
+      })),
+    facts,
+  );
+
+/** The order asked of Nexus Mods: it doesn't know the day of a download, which only the Download History has. */
+export const orderOf = ({ show, sort }: Pick<BrowseChoice, 'show' | 'sort'>): BrowseSort =>
+  sort === 'downloaded' && show !== 'history' ? DEFAULT.sort : sort;
+
+/** The orders the source that shows can have. */
+export const sortsOf = (show: BrowseShow) => SORTS.filter((s) => s.id !== 'downloaded' || show === 'history');
+
+/** The words of a search Nexus Mods takes: none of one letter. */
+export const wordsOf = (search: string) => search.split(/\s+/).filter((w) => [...w].length > 1);
+
+/**
+ * What Nexus Mods is asked for `choice` and `search`; null: the account's list isn't known. `key` names the list: what is
+ * left out of it (the hidden mods, the installed ones under Not Installed) isn't in it, so that hiding or installing one
+ * takes its card away without asking again.
+ */
+export function questionOf(
+  choice: BrowseChoice,
+  facts: BrowseFacts,
+  search: string,
+  showHidden: boolean,
+  adult: AdultContent,
+): { key: string; question: Question } | null {
+  const sets: Set<number>[] = [];
+  if (choice.show === 'updates') sets.push(facts.updates);
+  if (choice.show === 'tracked' || choice.show === 'endorsed') {
+    const list = facts[choice.show];
+    if (!list) return null;
+    sets.push(list);
+  }
+  const installed = new Set(facts.installed.keys());
+  if (choice.only.includes('installed')) sets.push(installed);
+  if (choice.only.includes('hasUpdate')) sets.push(facts.updates);
+  if (choice.only.includes('required')) sets.push(facts.required);
+  const only = sets.length
+    ? [...sets[0]].filter((id) => sets.every((s) => s.has(id))).sort((a, b) => a - b)
+    : undefined;
+  const without = [
+    ...(showHidden ? [] : choice.hidden),
+    ...(choice.only.includes('notInstalled') ? facts.installed.keys() : []),
+  ];
+  const asked = {
+    search: wordsOf(search).join(' ').toLowerCase(),
+    only,
+    // (what is installed shows in any case, in the lists it can be found in)
+    ...(!adult.shown && { hideAdult: true, adultToo: only?.filter((id) => installed.has(id)) ?? [] }),
+    sort: orderOf(choice) as Question['sort'],
+  };
+  return {
+    key: JSON.stringify([asked, showHidden, choice.only.includes('notInstalled')]),
+    question: { ...asked, without: [...new Set(without)] },
+  };
 }
+
+/** Whether Nexus Mods can't look for `search`: it has words, but none of two letters. */
+export const tooShort = (search: string) => !!search.trim() && !wordsOf(search).length;
 
 /** Whether a page shows, as the account has adult content on Nexus Mods; what is installed always does (it is the
  *  user's own by then, and its update has to be found). */
 export const allowed = (card: NexusCard, adult: AdultContent, installed: Pick<Set<number>, 'has'>) =>
   !card.adult || adult.shown || installed.has(card.modId);
 
-/** The cards the tab shows for `choice` and `search` (hidden ones too with `showHidden`). */
-export function rows(
+/** Those of `cards` that `choice` still has (hidden ones too with `showHidden`), in the order they are in. */
+export function narrowed(
   cards: BrowseCard[],
   choice: BrowseChoice,
   facts: BrowseFacts,
-  search: string,
   showHidden: boolean,
 ): BrowseCard[] {
   const hidden = new Set(choice.hidden);
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const inSource = (c: BrowseCard) => {
     switch (choice.show) {
       case 'updates':
@@ -190,12 +260,23 @@ export function rows(
             ? c.update
             : facts.required.has(c.modId),
     );
+  return cards.filter((c) => (showHidden || !hidden.has(c.modId)) && inSource(c) && passes(c));
+}
+
+/** The cards of a list Stroma has whole (the Download History) for `choice` and `search`. */
+export function rows(
+  cards: BrowseCard[],
+  choice: BrowseChoice,
+  facts: BrowseFacts,
+  search: string,
+  showHidden: boolean,
+): BrowseCard[] {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const found = (c: BrowseCard) => {
     const text = `${c.name} ${c.author ?? ''} ${c.summary ?? ''}`.toLowerCase();
     return words.every((w) => text.includes(w));
   };
-  const shown = cards.filter((c) => (showHidden || !hidden.has(c.modId)) && inSource(c) && passes(c) && found(c));
-  return shown.sort(order(choice.sort));
+  return narrowed(cards, choice, facts, showHidden).filter(found).sort(order(choice.sort));
 }
 
 /** How `sort` orders cards: most first, newest first (no date last), names A to Z. */
@@ -225,10 +306,13 @@ export const tabId = (game: string) => `nexus:${game}`;
 export class NexusBrowse {
   /** Each open tab's game, by tab id. */
   tabs = $state<Record<string, string>>({});
-  /** Each game's catalogue as read (raw: replaced whole). */
-  catalogues = $state.raw<Record<string, Catalogue>>({});
-  /** How the reading of each game's catalogue stands. */
-  reads = $state<Record<string, Loaded<unknown>>>({});
+  /** The lists as Nexus Mods answered (Choose Nexus Page asks them too). */
+  lists = new NexusLists((game, query) => invoke<NexusCards>('nexus_mods', { game, query }));
+  histories: DownloadHistories;
+  /** The games whose tab was filled: what the account shows and tracks is known. */
+  #filled = $state<Record<string, boolean>>({});
+  /** With no limit on a page: how many mods of the list that shows are wanted, by game. */
+  #wanted = $state<Record<string, { key: string; to: number }>>({});
   /** Each game's choices (from State.toml, then as changed). */
   choices = $state<Record<string, BrowseChoice>>({});
   /** The selected card's page id, by game. */
@@ -241,12 +325,13 @@ export class NexusBrowse {
   perPage = $state(PAGE_SIZE);
   /** Show the hidden mods too (the tab's Show Hidden), by game. */
   showHidden = $state<Record<string, boolean>>({});
-  /** The domain of each game a scan step is for (steps name the domain). */
+  /** The game of each domain (the history's steps name the domain). */
   #domains: Record<string, string> = {};
   #host: BrowseHost;
 
   constructor(host: BrowseHost) {
     this.#host = host;
+    this.histories = new DownloadHistories(host);
   }
 
   /** The choices from State.toml. */
@@ -269,8 +354,9 @@ export class NexusBrowse {
     this.tabs = Object.fromEntries(
       Object.entries(this.tabs).map(([tab, game]) => (game === old ? [tabId(id), id] : [tab, game])),
     );
-    this.catalogues = keys(this.catalogues);
-    this.reads = keys(this.reads);
+    this.histories.gameMoved(old, id);
+    this.lists.forget(old);
+    this.#filled = keys(this.#filled);
     this.choices = keys(this.choices);
     this.searches = keys(this.searches);
     this.#found = keys(this.#found);
@@ -308,7 +394,7 @@ export class NexusBrowse {
     else this.choose(game, { places: { ...places, [show]: first } });
   }
 
-  /** Opens the open game's tab: its catalogue at once, then a scan when it is stale. */
+  /** Opens the open game's tab. */
   async open() {
     const host = this.#host;
     const game = host.current?.game;
@@ -324,14 +410,29 @@ export class NexusBrowse {
     return { id, label: `Nexus Mods: ${game.name}`, icon: 'globe' };
   }
 
-  /** Reads what the tab of the open game shows. */
+  /** Reads what the tab of the open game's lists go by: the account's settings and lists, and the updates. */
   async #fill(domain: string, game: string) {
-    const downloads = this.#host.downloads;
-    void this.#host.readAdult();
+    const host = this.#host;
+    const { downloads } = host;
+    this.#domains[domain] = game;
+    if (!host.accountKnown) return; // (`accountChanged` comes with it)
     if (downloads.game !== game) void downloads.load(); // (updates and installed pages come from there)
     if (downloads.tracked === null) void downloads.loadTracked(game, false);
     if (downloads.endorsed === null) void downloads.loadEndorsed(game);
-    await this.ready(domain, game);
+    void this.histories.load(game);
+    // (known before the first list is asked for: another answer would ask for it a second time)
+    await host.readAdult();
+    this.#filled[game] = true;
+  }
+
+  /** Someone else signed in, or out: what the open tabs show is read again. */
+  accountChanged() {
+    this.histories.forget();
+    this.lists.forget();
+    const { current, nexusDomain } = this.#host;
+    const game = current?.game.id;
+    this.#filled = {};
+    if (game && nexusDomain && Object.values(this.tabs).includes(game)) void this.#fill(nexusDomain, game);
   }
 
   /** The tab of a game that was open when Stroma was closed, from its id: read when it first shows (`shown`). Null: no
@@ -345,58 +446,66 @@ export class NexusBrowse {
   shown(id: string) {
     const { current, nexusDomain } = this.#host;
     const game = this.tabs[id];
-    if (game && nexusDomain && current?.game.id === game && !this.reads[game]) void this.#fill(nexusDomain, game);
+    if (game && nexusDomain && current?.game.id === game && !this.#filled[game]) void this.#fill(nexusDomain, game);
   }
 
-  /** Reads a game's catalogue, then scans it when it is stale. */
-  async ready(domain: string, game: string) {
-    this.#domains[domain] = game;
-    await this.read(game);
-    await this.scan(game, false);
+  /** What Nexus Mods is asked for what the tab of `game` shows; null: nothing (the history, a list that isn't known). */
+  #question(game: string, search: string) {
+    const choice = this.choice(game);
+    if (choice.show === 'history') return null;
+    return questionOf(choice, this.facts(), search, !!this.showHidden[game], this.#host.adult);
   }
 
-  /** Reads a game's catalogue as last scanned. */
-  async read(game: string) {
-    if (!this.catalogues[game]) this.reads[game] = READING;
-    const read = await load(
-      `catalogue of ${game}`,
-      () => invoke<Catalogue | null>('nexus_catalogue', { game }),
-      () => void this.read(game).then(() => this.scan(game, false)),
-    );
-    this.reads[game] = read;
-    const found = valueOf(read);
-    if (found) this.catalogues = { ...this.catalogues, [game]: found };
-  }
-
-  /** Scans a game's catalogue when it is stale, or `again` (Rescan). */
-  async scan(game: string, again: boolean) {
-    if (again) {
-      this.#host.downloads.refreshLists();
-      void this.#host.readAdult();
+  /** The mods of a list of `total` that show: the page the tab was left at. */
+  #range(game: string, search: string, key: string, total: number | null): Paged {
+    const size = this.perPage;
+    const page = pageOf(this.firstOf(game, search), size);
+    if (size) {
+      const from = (page - 1) * size;
+      return total === null ? { page, pages: page, from, to: from + size } : paged(total, size, page);
     }
-    const started = await this.#host.call<boolean>('nexus_scan', { game, again });
-    const catalogue = this.catalogues[game];
-    if (started && catalogue && !catalogue.scanning)
-      this.catalogues = { ...this.catalogues, [game]: { ...catalogue, scanning: [0, 0], failed: null } };
+    const wanted = this.#wanted[game]?.key === key ? this.#wanted[game].to : NEXUS_PAGE;
+    return { page: 1, pages: 1, from: 0, to: Math.min(wanted, total ?? wanted) };
   }
 
-  /** A scan's step (the core's `nexus-scan` event): its pages in, how far it is; at its end the catalogue again. */
-  step(step: ScanStep) {
+  /** Reads what the tab of `game` shows, as far as it isn't there; `again`: also what just failed. */
+  look(game: string, search: string, again = false) {
+    if (!this.#filled[game] || this.#host.current?.game.id !== game || tooShort(search)) return;
+    const asked = this.#question(game, search);
+    if (!asked) return;
+    const { key, question } = asked;
+    const { from, to } = this.#range(game, search, key, this.lists.of(game, key)?.total ?? null);
+    this.lists.need(game, key, () => question, from, to, again);
+  }
+
+  /** Cards came into view: the next ones are read near the end of a list without pages, and those of the history as they
+   *  are now. */
+  cardsShown(game: string, search: string, cards: BrowseCard[]) {
+    if (this.choice(game).show === 'history')
+      return void this.histories.freshen(
+        game,
+        cards.map((c) => c.modId),
+      );
+    if (this.perPage) return;
+    const { cards: all, at, total } = this.view(game, search);
+    const key = this.#question(game, search)?.key;
+    if (key && total !== null && at.to < total && cards.at(-1)?.modId === all.at(-1)?.modId)
+      this.#wanted[game] = { key, to: at.to + NEXUS_PAGE };
+  }
+
+  /** Reads what the tab of `game` shows again: the round arrow. */
+  refresh(game: string) {
+    this.#host.downloads.refreshLists();
+    void this.#host.readAdult();
+    this.lists.forget(game);
+    this.histories.refresh(game);
+    void this.histories.load(game);
+  }
+
+  /** Something new in a download history (the core's `nexus-history` event). */
+  step(step: HistoryStep) {
     const game = this.#domains[step.domain];
-    const catalogue = game ? this.catalogues[game] : undefined;
-    if (!game || !catalogue) return;
-    if (step.ended) {
-      void this.read(game).then(() => {
-        if (step.failed) this.#host.notify('warning', `The Nexus Mods scan stopped: ${step.failed}`);
-      });
-      return;
-    }
-    const byId = new Map(catalogue.cards.map((c) => [c.modId, c]));
-    for (const card of step.cards) byId.set(card.modId, card);
-    this.catalogues = {
-      ...this.catalogues,
-      [game]: { ...catalogue, cards: [...byId.values()], scanning: [step.next, step.total] },
-    };
+    if (game) this.histories.step(game, step);
   }
 
   /** The facts the open game's cards are checked against. */
@@ -415,47 +524,70 @@ export class NexusBrowse {
       const id = byName.get(u.modName);
       if (id !== undefined && u.update.kind === 'available') updates.add(id);
     }
+    // (the pages read for the mod list say so)
+    const gone = this.histories.gone(current?.game.id ?? '');
+    for (const { modId, status } of Object.values(downloads.pages))
+      if (status && status !== 'published') gone.add(modId);
     return {
       installed,
       updates,
+      gone,
       tracked: downloads.tracked ? downloads.trackedIds : null,
       endorsed: downloads.endorsed,
       required,
     };
   }
 
-  /** The cards the tab of `game` shows. */
-  rows(game: string, search: string): BrowseCard[] {
-    const catalogue = this.catalogues[game];
-    if (!catalogue || this.#host.current?.game.id !== game) return [];
+  /** What the tab of `game` shows. */
+  view(game: string, search: string): BrowseView {
+    const nothing = { cards: [], total: null, at: paged(0, this.perPage, 1) };
+    if (this.#host.current?.game.id !== game || !this.#filled[game]) return { ...nothing, read: READING };
     const facts = this.facts();
-    const whole = catalogue.scanned !== null && !catalogue.scanning;
-    const pages = this.#host.downloads.pages;
+    const choice = this.choice(game);
+    const showHidden = !!this.showHidden[game];
     const { adult } = this.#host;
-    const cards = withFacts(
-      catalogue.cards.filter((c) => allowed(c, adult, facts.installed)),
-      facts,
-      whole,
-      (id) => facts.installed.get(id)?.[0] ?? pages[id]?.name ?? `Mod ${id}`,
-    );
-    return rows(cards, this.choice(game), facts, search, !!this.showHidden[game]);
+    if (choice.show === 'history') {
+      const read = this.histories.reads[game] ?? READING;
+      if (!this.histories.of(game)) return { ...nothing, read };
+      const kept = this.histories.cards(game).filter((c) => allowed(c, adult, facts.installed));
+      const all = rows(withFacts(kept, facts), choice, facts, search, showHidden);
+      const at = paged(all.length, this.perPage, pageOf(this.firstOf(game, search), this.perPage));
+      return { cards: all.slice(at.from, at.to), total: all.length, at, read };
+    }
+    const asked = this.#question(game, search);
+    if (!asked || tooShort(search)) return { ...nothing, total: 0, read: there(null) };
+    const list = this.lists.of(game, asked.key);
+    const at = this.#range(game, search, asked.key, list?.total ?? null);
+    const found = withFacts(cardsOf(list, at.from, at.to), facts);
+    const cards = narrowed(found, choice, facts, showHidden);
+    let total = list?.total ?? null;
+    if (total !== null) {
+      total -= found.length - cards.length;
+      // (at the end of the installed ones: those Nexus Mods can't find any more)
+      if (choice.show === 'all' && choice.only.join() === 'installed' && !search && at.to >= list!.total!) {
+        const { pages } = this.#host.downloads;
+        const gone = goneCards(facts, (id) => pages[id]?.name ?? facts.installed.get(id)?.[0] ?? `Mod ${id}`);
+        cards.push(...gone);
+        total += gone.length;
+      }
+    }
+    const read: Loaded<unknown> = list?.failed
+      ? { state: 'failed', why: list.failed, retry: () => this.look(game, search, true) }
+      : !list || list.total === null || list.reading.length
+        ? READING
+        : there(null);
+    return { cards, total, at, read };
   }
 
-  /** How many of the game's mods don't show because the account hides adult content. */
-  adultHidden(game: string): number {
-    const { adult, current } = this.#host;
-    if (adult.shown || current?.game.id !== game) return 0;
-    const { installed } = this.facts();
-    return this.catalogues[game]?.cards.filter((c) => !allowed(c, adult, installed)).length ?? 0;
-  }
+  /** Whether the lists leave adult mods out, as the account does on Nexus Mods. */
+  adultHidden = $derived.by(() => !this.#host.adult.shown);
 
-  /** The catalogue without the pages that don't show (Choose Nexus Page...). */
-  catalogueShown(game: string): Catalogue | undefined {
-    const catalogue = this.catalogues[game];
-    if (!catalogue || !this.adultHidden(game)) return catalogue;
-    const { installed } = this.facts();
-    return { ...catalogue, cards: catalogue.cards.filter((c) => allowed(c, this.#host.adult, installed)) };
-  }
+  /** The account's part of the tab needs a sign-in. */
+  signedIn = $derived.by(() => this.#host.signedIn);
+  signIn = () => this.#host.signIn();
+
+  /** The name a card of `game` has, wherever it was seen. */
+  cardName = (game: string, modId: number) => this.lists.name(game, modId) ?? this.histories.name(game, modId);
 
   /** A card's picture: none for an adult mod whose pictures the account doesn't show. */
   picture(card: NexusCard): string | null {

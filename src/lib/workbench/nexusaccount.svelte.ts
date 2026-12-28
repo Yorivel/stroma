@@ -58,10 +58,14 @@ export class NexusAccount {
   /** Whether adult mods and collections show: as the account has it on Nexus Mods (behind its age check), hidden until
    *  Nexus says. */
   adult = $state.raw<AdultContent>(ADULT_HIDDEN);
+  /** Who is signed in (null: no one, undefined: not known yet). Stays the same when the account is only read again. */
+  who = $derived(this.account ? (this.account.account?.name ?? null) : undefined);
   /** Each reading counts up: an older answer coming late (another account's) is dropped. */
   #adultAsked = 0;
   /** Whose choice `adult` is. */
-  #adultOf: string | undefined;
+  #adultOf: string | null | undefined;
+  /** The reading under way: whoever asks meanwhile waits for it. */
+  #adultRead: Promise<void> | null = null;
   #host: NexusAccountHost;
 
   constructor(host: NexusAccountHost) {
@@ -126,9 +130,17 @@ export class NexusAccount {
   }
 
   /** Reads what the account shows of adult content (it is changed on the site); not known: hidden. */
-  async readAdult() {
+  readAdult(): Promise<void> {
+    if (this.#adultRead && this.#adultOf === this.who) return this.#adultRead;
+    const read = this.#readAdult().finally(() => {
+      if (this.#adultRead === read) this.#adultRead = null;
+    });
+    return (this.#adultRead = read);
+  }
+
+  async #readAdult() {
     const asked = ++this.#adultAsked;
-    const name = this.account?.account?.name;
+    const name = this.who;
     if (name !== this.#adultOf) this.adult = ADULT_HIDDEN; // (another account: hidden until it is known)
     this.#adultOf = name;
     if (!name) return;

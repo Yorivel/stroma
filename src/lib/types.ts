@@ -1508,7 +1508,7 @@ export interface DownloadUpdate {
   file: ModFile | null;
 }
 
-/** A mod page in the Nexus Mods tab's catalogue (#87; core: nexus::browse::Card), with what the account did with it. */
+/** A mod page as a card of the Nexus Mods tab (#87; core: nexus::browse::Card), with what the account did with it. */
 export interface NexusCard {
   modId: number;
   name: string;
@@ -1528,23 +1528,48 @@ export interface NexusCard {
   adult: boolean;
 }
 
-/** A game's catalogue as last scanned (core: commands::CatalogueView). */
-export interface Catalogue {
-  cards: NexusCard[];
-  /** When the last whole scan ended (seconds since 1970); null: never. */
-  scanned: number | null;
-  /** Why the last scan stopped short. */
-  failed: string | null;
-  /** A scan under way: its next page and how many there are. */
-  scanning: [number, number] | null;
+/** Which of a game's mods Nexus Mods is asked for (core: nexus::browse::Query). */
+export interface NexusQuery {
+  /** Words the name or the author has. */
+  search?: string;
+  /** Only these mods; none: all. */
+  only?: number[] | null;
+  /** Not these. */
+  without?: number[];
+  /** No adult mods, but for `adultToo`. */
+  hideAdult?: boolean;
+  adultToo?: number[];
+  sort: Exclude<BrowseSort, 'downloaded'>;
+  /** The first one asked for, counted from 0: `NEXUS_PAGE` come at most (lib/pages.ts). */
+  offset: number;
 }
 
-/** A scan's step (the core's `nexus-scan` event). */
-export interface ScanStep {
+/** What it answered: the mods, and how many there are in all. */
+export interface NexusCards {
+  cards: NexusCard[];
+  total: number;
+}
+
+/** An account's download history of a game, as Stroma keeps it (#108; core: commands::HistoryView). */
+export interface DownloadHistory {
+  /** The account's number. */
+  account: string;
+  cards: NexusCard[];
+  /** When the downloads from before were looked up (seconds since 1970); null: not yet. */
+  read: number | null;
+  /** Looking them up was stopped: how far it was, of how many mods. */
+  stopped: [number, number] | null;
+  /** It is under way: the same. */
+  reading: [number, number] | null;
+}
+
+/** Something new in a history (the core's `nexus-history` event): a step of the read, or a download. */
+export interface HistoryStep {
+  account: string;
   domain: string;
   cards: NexusCard[];
-  next: number;
-  total: number;
+  /** null: no step of the read. */
+  reading: [number, number] | null;
   ended: boolean;
   failed: string | null;
 }

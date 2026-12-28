@@ -1,9 +1,9 @@
 <script lang="ts">
   /*
    * The Nexus Mods tab (#87, lib/workbench/browse.svelte.ts): a game's mods on Nexus Mods as cards. At the top Home's
-   * header: what shows as the heading, with how many mods and how fresh the catalogue is (scanning, scanned when, or
-   * that the last scan failed); the search; Show (one source at a time), Filter (they combine; hidden mods too) and
-   * Sort, each a button with its menu; Rescan. Then the grid, a page of the mods at a time, and the bar to turn them. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
+   * header: what shows as the heading, with how many mods; the search; Show (one source at a time), Filter (they combine;
+   * hidden mods too) and Sort, each a button with its menu; Refresh. The Download History has a line for looking up what
+   * was downloaded before (#108), and "..." to do that again. Then the grid, a page of the mods at a time, and the bar to turn them. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show Mod), Details, and its menu (also its right-click menu).
    */
@@ -11,7 +11,8 @@
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import WorkButton from './WorkButton.svelte';
-  import { READING } from '#lib/loaded.ts';
+  import CardProgress from './CardProgress.svelte';
+  import { confirm } from '#lib/tauri.ts';
   import Menu from './Menu.svelte';
   import SearchBox from './SearchBox.svelte';
   import ModGrid from './ModGrid.svelte';
@@ -20,8 +21,17 @@
   import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { menuButton } from '#lib/menubutton.ts';
-  import { paged, pageOf, PAGE_SIZES } from '#lib/pages.ts';
-  import { ONLYS, SHOWS, SORTS, toggled, type BrowseCard, type NexusBrowse } from '#lib/workbench/browse.svelte.ts';
+  import { PAGE_SIZES } from '#lib/pages.ts';
+  import {
+    ONLYS,
+    orderOf,
+    SHOWS,
+    sortsOf,
+    toggled,
+    tooShort,
+    type BrowseCard,
+    type NexusBrowse,
+  } from '#lib/workbench/browse.svelte.ts';
   import type { BrowseShow, MenuEntry, QuickRequest } from '#lib/types.ts';
 
   /** What each choice of Show says when it has no mods. */
@@ -30,7 +40,7 @@
     updates: 'All mods are up to date.',
     tracked: "You don't track any mods of this game.",
     endorsed: "You haven't endorsed any mods of this game.",
-    history: 'Nothing downloaded for this game yet.',
+    history: "You haven't downloaded any mods of this game.",
   };
 
   let {
@@ -62,14 +72,14 @@
     return () => clearTimeout(timer);
   });
   const choice = $derived(browse.choice(game));
-  const catalogue = $derived(browse.catalogues[game]);
-  const cards = $derived(browse.rows(game, searched));
-  const hidden = $derived(new Set(choice.hidden));
-  const adultHidden = $derived(browse.adultHidden(game));
+  const view = $derived(browse.view(game, searched));
   /** The page that shows, and its cards. */
-  const at = $derived(paged(cards.length, browse.perPage, pageOf(browse.firstOf(game, searched), browse.perPage)));
-  const onPage = $derived(cards.slice(at.from, at.to));
-
+  const at = $derived(view.at);
+  const cards = $derived(view.cards);
+  // (what is missing of it is asked for: another search, page, filter or order, or the account's lists came)
+  $effect(() => browse.look(game, searched));
+  $effect(() => browse.lists.left);
+  const hidden = $derived(new Set(choice.hidden));
   /** Pages of another size: the first card in view stays there. */
   async function resize(size: number) {
     const first = at.from + (grid?.firstShown() ?? 0);
@@ -90,31 +100,34 @@
     grid?.focusEnd(by < 0);
   }
 
-  /** How fresh the catalogue is, in words. */
-  const freshness = $derived.by(() => {
-    if (!catalogue) return '';
-    const [next, total] = catalogue.scanning ?? [0, 0];
-    if (catalogue.scanning)
-      return total
-        ? `Scanning Nexus Mods... ${Math.ceil(next / 80)} / ${Math.ceil(total / 80)}`
-        : 'Scanning Nexus Mods...';
-    const when = catalogue.scanned === null ? 'Not scanned yet' : `Scanned ${ago(catalogue.scanned)}`;
-    return catalogue.failed ? `${when} · the last scan failed` : when;
-  });
+  /** The account's history, in the Download History. */
+  const history = $derived(browse.histories.of(game));
+  /** What the sources that are the account's have. */
+  const NEEDS: Partial<Record<BrowseShow, string>> = {
+    tracked: 'the mods you track',
+    endorsed: 'the mods you endorsed',
+    history: 'what you downloaded',
+  };
+  const needsAccount = $derived(choice.show in NEEDS);
 
-  /** `seconds` (since 1970) as "just now", "5 minutes ago", "3 days ago". */
-  function ago(seconds: number) {
-    const minutes = Math.floor((Date.now() / 1000 - seconds) / 60);
-    const [n, unit] =
-      minutes < 1
-        ? [0, '']
-        : minutes < 60
-          ? [minutes, 'minute']
-          : minutes < 1440
-            ? [Math.floor(minutes / 60), 'hour']
-            : [Math.floor(minutes / 1440), 'day'];
-    return n ? `${n} ${unit}${n > 1 ? 's' : ''} ago` : 'just now';
+  /** Looks up the downloads made elsewhere again. */
+  async function readAgain() {
+    const sure = await confirm(
+      'Look up your downloads on Nexus Mods again?',
+      "Only mods you downloaded on the website or with another program can be missing. Stroma goes through all of the game's mods once more; for a game as large as Skyrim that takes about 2 minutes.",
+      '&Read Again',
+    );
+    if (sure) await browse.histories.start(game);
   }
+  const historyEntries = (): MenuEntry[] => [
+    history?.reading
+      ? { label: 'Stop Looking Up Earlier Downloads', run: () => browse.histories.stop(game) }
+      : history?.stopped
+        ? { label: 'Go On Looking Up Earlier Downloads', run: () => void browse.histories.start(game) }
+        : history?.read == null
+          ? { label: 'Get My Download History', run: () => void browse.histories.start(game) }
+          : { label: 'Read Again for Downloads Made Elsewhere...', run: () => void readAgain() },
+  ];
 
   // --- The header's menus (Show, Filter, Sort): one open at a time
   let open = $state<{ of: string; entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean }>();
@@ -148,9 +161,9 @@
     { label: 'Clear Filters', disabled: !choice.only.length, run: clearFilters },
   ];
   const sortEntries = (): MenuEntry[] =>
-    SORTS.map(({ id, label }) => ({
+    sortsOf(choice.show).map(({ id, label }) => ({
       label,
-      checked: choice.sort === id,
+      checked: orderOf(choice) === id,
       run: () => browse.choose(game, { sort: id }),
     }));
   const clearFilters = () => browse.choose(game, { only: [] });
@@ -162,10 +175,14 @@
     show: 'Show Mod',
   });
   /** Why there are no cards: what was asked for hides them all, or there are none. */
+  /** The downloads from before were looked up, to the end. */
+  const wholeHistory = $derived(!!history && history.read !== null && !history.reading && !history.stopped);
   const none = $derived.by(() => {
-    if (catalogue?.scanning && !catalogue.cards.length) return 'Reading the mods from Nexus Mods...';
+    if (needsAccount && !browse.signedIn) return `Sign in with Nexus Mods to see ${NEEDS[choice.show]}.`;
+    if (tooShort(searched) && choice.show !== 'history') return 'Type at least two letters of a word.';
     if (searched) return 'No mods match.';
     if (choice.only.length) return 'No mods match the filters.';
+    if (choice.show === 'history' && !wholeHistory) return 'No downloads known yet.';
     return NONE[choice.show];
   });
   const count = new Intl.NumberFormat();
@@ -199,18 +216,16 @@
     <div class="heading">
       <h1>{SHOWS.find((s) => s.id === choice.show)?.label}</h1>
       <span class="detail">
-        {#if catalogue}{count.format(cards.length)}
-          {cards.length === 1 ? 'mod' : 'mods'}{/if}{#if freshness}{' · '}<span
-            class={{ failed: catalogue?.failed && !catalogue.scanning }}
-          >
-            {freshness}
-          </span>{/if}{#if adultHidden}{' · '}<span
-            {@attach hover({
-              text: 'Your Nexus Mods account hides adult content.\nAfter a change on the site, press Rescan.',
-            })}
-          >
-            {count.format(adultHidden)} adult {adultHidden === 1 ? 'mod' : 'mods'} hidden
-          </span>{/if}
+        {#if view.total !== null}{count.format(view.total)}
+          {view.total === 1 ? 'mod' : 'mods'}{#if browse.adultHidden}{' · '}<span
+              {@attach hover({
+                text: browse.signedIn
+                  ? 'Your Nexus Mods account hides adult content.\nAfter a change on the site, press Refresh.'
+                  : 'Sign in with Nexus Mods to see it, if your account shows it.',
+              })}
+            >
+              without adult content
+            </span>{/if}{/if}
       </span>
     </div>
     <div class="tools">
@@ -235,25 +250,68 @@
       {@render tool('sort', 'list-ordered', 'Sort', sortEntries)}
       <button
         class="icon-button"
-        aria-label="Rescan"
-        disabled={!!catalogue?.scanning}
-        {@attach hover({ text: 'Rescan Nexus Mods' })}
-        onclick={() => void browse.scan(game, true)}
+        aria-label="Refresh"
+        {@attach hover({ text: 'Refresh' })}
+        onclick={() => browse.refresh(game)}
       >
         <span class="codicon codicon-refresh"></span>
       </button>
+      {#if choice.show === 'history' && history}
+        <button
+          class="icon-button"
+          aria-label="More Actions..."
+          aria-haspopup="menu"
+          {@attach hover({ text: 'More Actions...' })}
+          {@attach menuButton((b, keyboard) => drop('more', b, keyboard, historyEntries()))}
+        >
+          <span class="codicon codicon-ellipsis"></span>
+        </button>
+      {/if}
     </div>
   </header>
-  {#if !catalogue}
-    <LoadState of={browse.reads[game] ?? READING} what="the mods" />
-  {:else if !cards.length}
-    <p class="view-message">
+  {#if choice.show === 'history' && history && !wholeHistory}
+    <div class="lookup">
+      {#if history.reading}
+        {const [done, of] = $derived(history.reading)}
+        <div class="far">
+          <CardProgress
+            label="Looking up earlier downloads"
+            percent={of ? Math.floor((done / of) * 100) : null}
+            doing={of
+              ? `Looking up earlier downloads: ${count.format(done)} of the game's ${count.format(of)} mods`
+              : 'Looking up earlier downloads...'}
+          />
+        </div>
+        <button class="monaco-button secondary tool" onclick={() => browse.histories.stop(game)}>Stop</button>
+      {:else if history.stopped}
+        <p>
+          Looking up earlier downloads was stopped after {count.format(history.stopped[0])} of the game's
+          {count.format(history.stopped[1])} mods.
+        </p>
+        <button class="monaco-button primary tool" onclick={() => void browse.histories.start(game)}>Go On</button>
+      {:else}
+        <p>
+          Stroma adds every mod you download with it. For what you downloaded before, it can go through the game's mods
+          on Nexus Mods once. That takes a few seconds, for a game as large as Skyrim about 2 minutes.
+        </p>
+        <button class="monaco-button primary tool" onclick={() => void browse.histories.start(game)}>
+          Get My Download History
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if !view.cards.length || view.read.state === 'failed'}
+    <LoadState of={view.read} what="the mods" />
+  {/if}
+  {#if !cards.length}
+    <p class="view-message" hidden={view.read.state !== 'there'}>
       {none}
+      {#if needsAccount && !browse.signedIn}<button class="link" onclick={browse.signIn}>Sign In</button>{/if}
       {#if choice.only.length}<button class="link" onclick={clearFilters}>Clear Filters</button>{/if}
     </p>
   {:else}
     <ModGrid
-      items={onPage}
+      items={cards}
       bind:this={grid}
       onpast={(by) => void turnPast(by)}
       key={(c) => c.modId}
@@ -277,7 +335,7 @@
       }
       {menu}
       onopen={(c) => browse.details(c)}
-      {onshown}
+      onshown={(shown) => (onshown(shown), browse.cardsShown(game, searched, shown))}
       dragged={(c) => browse.dragged(c)}
     >
       {#snippet card(c, selected, active)}
@@ -332,8 +390,8 @@
       {/snippet}
     </ModGrid>
     <!-- (nothing to turn or to choose while all fit the smallest page) -->
-    {#if cards.length > PAGE_SIZES[0]}
-      <Pager {at} total={cards.length} size={browse.perPage} onpage={turn} onsize={(size) => void resize(size)} {ask} />
+    {#if view.total !== null && view.total > PAGE_SIZES[0]}
+      <Pager {at} total={view.total} size={browse.perPage} onpage={turn} onsize={(size) => void resize(size)} {ask} />
     {/if}
   {/if}
 </div>
@@ -384,9 +442,6 @@
   .detail {
     color: var(--fg-description);
   }
-  .failed {
-    color: var(--fg-error);
-  }
   /* (as tall as the buttons beside it) */
   .tools {
     display: flex;
@@ -410,6 +465,28 @@
   .view-message {
     padding: 4px 40px;
   }
+  /* (looking up earlier downloads: under the header, above the cards) */
+  .lookup {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 40px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--section-border);
+    border-radius: var(--radius-s);
+  }
+  .lookup p {
+    flex: 1;
+    margin: 0;
+  }
+  .lookup .far {
+    flex: 1;
+    min-width: 0;
+  }
+  .lookup .tool {
+    flex-shrink: 0;
+  }
   .link {
     color: var(--fg-link);
   }
@@ -426,6 +503,9 @@
     }
     .view-message {
       padding: 4px 16px;
+    }
+    .lookup {
+      margin: 0 16px 12px;
     }
     .nexus-browser :global(.mod-grid .space) {
       margin: 4px 16px 18px;

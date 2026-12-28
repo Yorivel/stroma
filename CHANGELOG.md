@@ -8,10 +8,17 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - Skyrim: Stroma marks what BodySlide, Nemesis, Pandora, TexGen or DynDOLOD made once the mods it was made with are others (#116). The mark names them, and the mod's right-click menu runs the tool again. It counts from the tool's next run on, for what it writes into a mod
+- **Download History** in the Nexus Mods tab is kept by Stroma now (#108). Every mod you download with it goes in at once. For what you downloaded before, press **Get My Download History**: Stroma goes through the game's mods on Nexus Mods once, you can stop and go on later, and it never does that again by itself. What was already read is taken over. If you also download on the website, **Read Again** is in the **...** menu
 
 ### Changed
 
+- The Nexus Mods tab doesn't read a game's whole mod list every day any more (#108). It asks Nexus Mods for the page you look at, so new mods show at once, and opening the tab for a game as large as Skyrim takes a second instead of minutes
+- With that, a few things in the tab are different: a search looks at a mod's name and author, not its description. **Last Downloaded** is an order of the Download History only. Adult mods that your account hides aren't counted any more
 - Where Stroma asks for your Personal API Key it says that the key is only for the test versions, and where it is kept (#134). Once Nexus Mods has registered Stroma, you sign in on their site instead
+
+### Fixed
+
+- After a start Stroma asked Nexus Mods up to five times for the same lists of yours (tracked, endorsed, content settings), as every part that needs them asked for itself (#134). Each is asked for once now
 
 ## [0.65.0] - 2026-12-28
 

@@ -963,8 +963,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - VS Code has no counterpart. Its header is Home's (2026-12-23, the user's pick of six mockups, over the Settings
   editor's header and a contents list): the heading is what shows (All Mods, Updates, Tracked, Endorsed, Download
-  History), with how many mods and how fresh the catalogue is after it; then the search, Show, Filter and Sort (Home's
-  View button: `monaco-button.tool`, its menu under it, left edges aligned) and Rescan. Filter says how many are on;
+  History), with how many mods after it; then the search, Show, Filter and Sort (Home's
+  View button: `monaco-button.tool`, its menu under it, left edges aligned) and Refresh. Filter says how many are on;
   Show Hidden Mods and Clear Filters are in its menu, and Clear Filters after "No mods match." too. In a narrow tab the
   buttons go under the heading.
 - In pages (#100, the user's wish: one endless list is hard to find a way through; VS Code's lists have none, Nexus Mods' website does):
@@ -972,7 +972,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   around the open page (always as many, so the buttons stay under the pointer), Next, "..." asks for a number; its right-click menu
   has the same. Each source of each game keeps its page, also after a restart; a search has its own, clearing it leads back; another
   filter or order starts at the first. Another size keeps the first card in view. Page Down on the last card and Page Up on the
-  first turn the page. No bar while all fit the smallest page. Drawn only where in view as before, so No Limit costs nothing.
+  first turn the page. No bar while all fit the smallest page. With No Limit the next 80 come as the end of the list is reached.
+- Asked from Nexus Mods a page at a time (#108), what was seen in the last 10 minutes not again. The Download History is Stroma's own:
+  a line under the header offers the one look through the game's mods, shows how far it is, and goes when it is done; "..." has it
+  after that. Refresh, not Rescan: nothing is scanned.
 
 ## Settings editor (#21)
 
@@ -1559,7 +1562,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   ticked. As in VS Code, a version that was picked isn't updated by itself: Auto Update goes off. A free account gets
   the page's files on the page.
 - Choose Nexus Page... in a mod's menu (Stroma's own; two picks one after the other as VS Code's multi-step input): the
-  page, by a search of the catalogue or a pasted link, then the file of it that is in, which updates go by. A mod folder
+  page, by a search on Nexus Mods or a pasted link, then the file of it that is in, which updates go by. A mod folder
   that came from Mod Organizer 2 brings its page along (`meta.ini`, `library/meta_ini.rs`).
 - Update All Mods... and Check for Mod Updates (`extensions.contribution.ts:716`, `:777-799`): Mods menu and Command
   Palette, Update All... also above Show > Updates in the Nexus Mods tab. Stroma never updates by itself (#46): a list

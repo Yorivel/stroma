@@ -253,7 +253,7 @@
     PanelAlignment,
     PickItem,
     QuickRequest,
-    ScanStep,
+    HistoryStep,
     Severity,
     SettingInfo,
     SettingsView,
@@ -1716,6 +1716,13 @@
       return nexus.adult;
     },
     readAdult: () => nexus.readAdult(),
+    get signedIn() {
+      return !!nexus.account?.account;
+    },
+    get accountKnown() {
+      return nexus.who !== undefined;
+    },
+    signIn: () => void nexus.signIn(),
   });
   /** Choose Nexus Page... of a mod (lib/workbench/nexuspage.ts). */
   const pageHost: NexusPageHost = {
@@ -1728,15 +1735,10 @@
     get nexusDomain() {
       return nexusDomain;
     },
-    get catalogue() {
-      return current ? browse.catalogueShown(current.game.id) : undefined;
+    get adultShown() {
+      return nexus.adult.shown;
     },
-    get reading() {
-      return current ? (browse.reads[current.game.id] ?? null) : null;
-    },
-    readCards: async () => {
-      if (current && nexusDomain) await browse.ready(nexusDomain, current.game.id);
-    },
+    lists: browse.lists,
     filesOf: async (id) => {
       await downloads.readFiles(id);
       return valueOf(downloads.filesOf(id));
@@ -1744,7 +1746,7 @@
     edit: (command, args, target) => edit(command, args, target),
     changed: (game) => downloads.changed(game),
   };
-  $effect(() => unlisten(listen<ScanStep>('nexus-scan', (e) => browse.step(e.payload))));
+  $effect(() => unlisten(listen<HistoryStep>('nexus-history', (e) => browse.step(e.payload))));
   /** Opens `game`'s Nexus Mods tab, in its `profile` (the open one's when it is the open game). */
   async function browseNexus(game: string, profile: string) {
     if (here?.game.id !== game) {
@@ -1912,7 +1914,7 @@
     showEntries,
     showInstalled,
     showUpdates: () => void showGameSide('downloads'),
-    cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
+    cardName: (game, modId) => browse.cardName(game, modId),
     moveTo: (names, place) => modActions.moveTo(names, place),
     pageOpened: () => {
       if (explained.includes('nexus-page')) return;
@@ -1980,15 +1982,15 @@
 
   // (adult content shows as the account signed in has it on Nexus Mods)
   $effect(() => {
-    void nexus.account?.account?.name;
-    untrack(() => void nexus.readAdult());
+    void nexus.who; // (not the account itself: it is replaced whenever it is read again)
+    untrack(() => (void nexus.readAdult(), browse.accountChanged()));
   });
 
   // (the mod list's marks: read for the game shown once Nexus's name for it is known, and again when someone signs in
   // or out)
   let marksFor = '';
   $effect(() => {
-    const who = nexus.account?.account?.name;
+    const who = nexus.who;
     const game = current?.game.id;
     const marks = `${who}|${game}|${nexusDomain}`;
     untrack(() => {

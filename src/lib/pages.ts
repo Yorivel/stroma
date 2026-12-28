@@ -6,6 +6,8 @@
 /** How many mods a page can have; 0: no limit. */
 export const PAGE_SIZES = [20, 40, 80, 160, 0];
 export const PAGE_SIZE = 80;
+/** How many Nexus Mods answers with at once (core: nexus::browse::PAGE); the sizes above fit it. */
+export const NEXUS_PAGE = 80;
 
 export interface Paged {
   /** The page shown: the one asked for, or the last there is. */

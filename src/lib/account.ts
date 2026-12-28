@@ -26,6 +26,10 @@ const ROWS: { free: string | null; premium: string }[] = [
     premium: 'Track, untrack and endorse mods from their right-click menus, or track every installed mod at once',
   },
   {
+    free: 'The Nexus Mods tab can show which mods you downloaded before, on any PC',
+    premium: 'The Nexus Mods tab can show which mods you downloaded before, on any PC',
+  },
+  {
     free: "Downloads at Nexus Mods' free speed, about 3 MB/s (about 1 MB/s with an ad blocker)",
     premium: 'No download speed cap',
   },

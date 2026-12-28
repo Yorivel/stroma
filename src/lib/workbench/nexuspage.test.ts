@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { choosePage, pageIn, search, type NexusPageHost } from './nexuspage';
-import type { Catalogue, Entry, GameView, ModFile, NexusCard, QuickRequest } from '#lib/types.ts';
+import { choosePage, pageIn, type NexusPageHost } from './nexuspage';
+import { NexusLists } from './nexuslists.svelte';
+import type { Entry, GameView, ModFile, NexusCard, NexusQuery, QuickRequest } from '#lib/types.ts';
+
+vi.mock('#lib/log.ts', () => ({ log: { warn: vi.fn() } }));
 
 const card = (modId: number, name: string, endorsements: number) =>
   ({ modId, name, author: 'Kim', endorsements }) as NexusCard;
@@ -15,45 +18,55 @@ describe('Choose Nexus Page...', () => {
     expect(pageIn('Hair 2', 'cyberpunk2077')).toBeNull();
   });
 
-  it('finds mods by the words of their name or author, the most endorsed first', () => {
-    expect(search(cards, 'hair').map((c) => c.modId)).toEqual([2, 1]);
-    expect(search(cards, 'kim better').map((c) => c.modId)).toEqual([1]);
-  });
-
-  it('says that the mods are still read, or could not be, before it says that none match', async () => {
+  it('asks Nexus Mods once the typing stops, and says how that stands before it says that none match', async () => {
+    vi.useFakeTimers();
     const asked: QuickRequest[] = [];
-    let reads = 0;
+    const queries: NexusQuery[] = [];
+    let answer: () => NexusCard[] = () => [cards[1], cards[0]];
     const host = {
       current: { game: { id: 'Alba', profile: 'P' }, entries: [] } as unknown as GameView,
       ask: (request: QuickRequest) => void asked.push(request),
       nexusDomain: 'alba',
-      catalogue: undefined as Catalogue | undefined,
-      reading: { state: 'reading' } as NexusPageHost['reading'],
-      readCards: async () => void reads++,
+      adultShown: false,
+      lists: new NexusLists(async (_, query) => {
+        queries.push(query);
+        await new Promise((done) => setTimeout(done, 50));
+        const found = answer();
+        return { cards: found, total: found.length };
+      }),
     };
     await choosePage(host as unknown as NexusPageHost, { name: 'hair', nexusId: null } as Entry);
-    const [{ busy, find, noMatches }] = asked;
+    const [{ busy, find, noMatches, ontype }] = asked;
     const says = () => (noMatches as () => string)();
-    expect([reads, busy!(), says()]).toEqual([
-      1,
-      true,
-      'No matching mods yet: still reading the list. Paste the link of its page, or wait',
-    ]);
-    host.reading = { state: 'there', value: null };
-    host.catalogue = { cards: [cards[2]], scanned: null, failed: null, scanning: [3, 120] };
-    expect(find!('hair')).toEqual([]);
-    expect(says()).toContain('still reading the list (3 of 120)');
-    host.catalogue = { ...host.catalogue, cards }; // (what came in meanwhile shows)
+    expect([find!('hair'), busy!(), says()]).toEqual([[], true, 'Looking on Nexus Mods...']);
+    await vi.runAllTimersAsync();
     expect(find!('hair').map((i) => i.label)).toEqual(['Hair Pack', 'Better Hair']);
-    host.catalogue = { ...host.catalogue, scanning: null, failed: 'No connection' };
-    expect([busy!(), says()]).toEqual([
-      false,
-      "The list of mods couldn't be read to its end. Paste the link of its page",
-    ]);
-    host.catalogue = { cards: [], scanned: null, failed: null, scanning: null };
-    expect(says()).toContain("isn't read yet");
-    host.catalogue = { cards, scanned: 1, failed: null, scanning: null };
-    expect(says()).toBe('No matching mods. Paste the link of its page');
+    expect(queries).toMatchObject([{ search: 'hair', hideAdult: true, offset: 0 }]);
+    // (each letter on its way asks nothing)
+    answer = () => [];
+    for (const typed of ['hai', 'ha', 'h', 'ro', 'roa']) ontype!(typed);
+    expect([find!('roa'), busy!()]).toEqual([[], true]);
+    await vi.runAllTimersAsync();
+    expect(queries.map((q) => q.search)).toEqual(['hair', 'roa']);
+    expect([busy!(), says()]).toEqual([false, 'No matching mods. Paste the link of its page']);
+    find!('h');
+    expect([busy!(), says()]).toEqual([false, 'Type at least two letters of a word. Paste the link of its page']);
+    answer = () => {
+      throw 'no connection';
+    };
+    ontype!('roads');
+    await vi.runAllTimersAsync();
+    expect(find!('roads')).toEqual([]);
+    expect(says()).toBe("Nexus Mods couldn't be asked: no connection. Paste the link of its page");
+    // (a pasted link: that page alone, by its number until its name is there)
+    answer = () => [cards[2]];
+    const link = 'https://www.nexusmods.com/alba/mods/3';
+    ontype!(link);
+    expect(find!(link).map((i) => i.label)).toEqual(['Mod 3']);
+    await vi.runAllTimersAsync();
+    expect(find!(link).map((i) => i.label)).toEqual(['Roads']);
+    expect(queries.at(-1)).toMatchObject({ only: [3] });
+    vi.useRealTimers();
   });
 
   it('asks for the page, then its file, and says both to the core', async () => {
@@ -69,9 +82,8 @@ describe('Choose Nexus Page...', () => {
       current: { game: { id: 'Alba', profile: 'P' }, entries: [] } as unknown as GameView,
       ask: (request) => void asked.push(request),
       nexusDomain: 'alba',
-      catalogue: { cards, scanned: 1, failed: null, scanning: null },
-      reading: null,
-      readCards: async () => {},
+      adultShown: true,
+      lists: new NexusLists(async () => ({ cards: [cards[1], cards[0]], total: 2 })),
       filesOf: async () => files,
       edit: async (command, args) => {
         log.push(`${command} ${JSON.stringify(args)}`);
@@ -81,6 +93,7 @@ describe('Choose Nexus Page...', () => {
     };
     const mod = { name: 'hair', version: '1.0', nexusId: null } as Entry;
     await choosePage(host, mod);
+    await vi.waitFor(() => expect(asked[0].find!('hair')).toHaveLength(2));
     const pick = (at: number) => asked[at].onpick!(asked[at].find?.('hair')[0] ?? asked[at].items![1]);
     expect(asked[0].value).toBe('hair');
     pick(0);

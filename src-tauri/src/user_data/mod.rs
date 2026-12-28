@@ -6,7 +6,7 @@
 //! %APPDATA%\Stroma\
 //!   User\       Settings.toml, Keybindings.toml, State.toml, Window.toml; Libraries.toml (the known libraries)
 //!               and Games.toml (where each game is installed on this PC); Verified\ and Builds\ (per Steam game:
-//!               the vanilla check's record, the build last seen)
+//!               the vanilla check's record, the build last seen); Download History\ (per Nexus Mods account and game)
 //!   Logs\  Plugins\  Tools\  Updates\
 //! ```
 //!
@@ -58,7 +58,7 @@ impl UserData {
         self.dir.join("User")
     }
 
-    /// `Cache\`: what Stroma keeps only to be quicker (the Nexus Mods tab's catalogues); deleting it loses nothing.
+    /// `Cache\`: the Nexus Mods tab's lists as Stroma 0.65 and before kept them (`nexus::history` takes them over).
     pub fn cache(&self) -> PathBuf {
         self.dir.join("Cache")
     }

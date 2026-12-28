@@ -73,10 +73,12 @@
   const rowCount = $derived(Math.ceil(items.length / columns));
   const first = $derived(Math.max(0, Math.floor(top / rowHeight) - OVERSCAN));
   const last = $derived(Math.min(rowCount, Math.ceil((top + viewHeight) / rowHeight) + OVERSCAN));
+  const rows = $derived(Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i));
   const drawn = $derived(items.slice(first * columns, last * columns));
 
   $effect(() => {
-    if (drawn.length) onshown?.(drawn);
+    // (not before it is measured: until then it has one column, and its few cards would be read on their own)
+    if (viewHeight && drawn.length) onshown?.(drawn);
   });
 
   $effect(() => {
@@ -175,6 +177,7 @@
     role="grid"
     aria-label={label}
     aria-rowcount={rowCount}
+    aria-colcount={columns}
     aria-activedescendant={drawn.some((i) => `${key(i)}` === model.focused) ? `${id}-${model.focused}` : undefined}
     tabindex="0"
     bind:this={scroller}
@@ -192,28 +195,32 @@
     })}
   >
     <div class="space" bind:this={space} style:height="{Math.max(0, rowCount * rowHeight - gap)}px">
-      {#each drawn as item, i (key(item))}
-        {const index = $derived(first * columns + i)}
-        <!-- svelte-ignore a11y_click_events_have_key_events (the grid takes the keys: arrows, Enter) -->
-        <div
-          id="{id}-{key(item)}"
-          class={['cell', { focused: `${key(item)}` === model.focused }]}
-          role="gridcell"
-          tabindex="-1"
-          aria-selected={model.selection.has(`${key(item)}`)}
-          data-index={index}
-          style:top="{Math.floor(index / columns) * rowHeight}px"
-          style:left="calc({index % columns} * (100% - {(columns - 1) * gap}px) / {columns} + {(index % columns) *
-            gap}px)"
-          style:width="calc((100% - {(columns - 1) * gap}px) / {columns})"
-          style:height="{height}px"
-          onpointerdown={(e) => {
-            if (dragged && !(e.target as Element).closest('button, a')) drag.press(e, () => dragged(item));
-          }}
-          onclick={() => choose(item)}
-          ondblclick={() => onopen?.(item)}
-        >
-          {@render card(item, model.selection.has(`${key(item)}`), `${key(item)}` === model.focused)}
+      {#each rows as row (row)}
+        <div class="contents" role="row" aria-rowindex={row + 1}>
+          {#each items.slice(row * columns, (row + 1) * columns) as item, i (key(item))}
+            {const index = $derived(row * columns + i)}
+            <!-- svelte-ignore a11y_click_events_have_key_events (the grid takes the keys: arrows, Enter) -->
+            <div
+              id="{id}-{key(item)}"
+              class={['cell', { focused: `${key(item)}` === model.focused }]}
+              role="gridcell"
+              tabindex="-1"
+              aria-selected={model.selection.has(`${key(item)}`)}
+              data-index={index}
+              style:top="{Math.floor(index / columns) * rowHeight}px"
+              style:left="calc({index % columns} * (100% - {(columns - 1) * gap}px) / {columns} + {(index % columns) *
+                gap}px)"
+              style:width="calc((100% - {(columns - 1) * gap}px) / {columns})"
+              style:height="{height}px"
+              onpointerdown={(e) => {
+                if (dragged && !(e.target as Element).closest('button, a')) drag.press(e, () => dragged(item));
+              }}
+              onclick={() => choose(item)}
+              ondblclick={() => onopen?.(item)}
+            >
+              {@render card(item, model.selection.has(`${key(item)}`), `${key(item)}` === model.focused)}
+            </div>
+          {/each}
         </div>
       {/each}
     </div>

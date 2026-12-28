@@ -184,6 +184,7 @@ pub fn nexus_links() -> crate::shell::Links {
 /// paused (`cancel_task`).
 #[tauri::command]
 pub async fn download_nxm(
+    app: tauri::AppHandle,
     state: State<'_>,
     nexus: NexusState<'_>,
     game: String,
@@ -202,12 +203,17 @@ pub async fn download_nxm(
     answer(state.stays_put(&managed))?;
     let (dir, _) = managed.downloads_dir(&data);
     let credential = answer(nexus.credential().await)?;
+    // (whose download it is, also when someone else signs in meanwhile)
+    let account = nexus.view().account.and_then(|a| a.id);
     let id = format!("download:{game}:{}", file.file_id); // (one per file: several run at once)
     let task = Cancellable::start(id.clone());
     log::info!("downloading file {} of mod {} for {}", file.file_id, file.mod_id, managed.name);
     match answer(download::file(nexus.client(), &credential, &file, &dir, &task.1, progress_to(progress)).await)? {
         download::Done::Saved(path) => {
             log::info!("downloaded {}", path.display());
+            if let Some(account) = account {
+                super::browse::note_download(app, &data, &account, file.game.clone(), file.mod_id);
+            }
             Ok(Some(path.display().to_string()))
         }
         download::Done::Stopped(part) => {
