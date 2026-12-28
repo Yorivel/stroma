@@ -129,7 +129,8 @@ library-page = 32444
 [[tool]]
 name = "LOOT"
 programs = ["LOOT.exe"]
-arguments = '--game="Skyrim Special Edition" --game-path="%GAME%"'
+# (no --game-path: LOOT finds the game itself, and refuses that argument the first time it ever starts)
+arguments = '--game="Skyrim Special Edition"'
 installed = ['%LOCALAPPDATA%\Programs\LOOT\LOOT.exe', '%PROGRAMFILES%\LOOT\LOOT.exe']
 
 [[tool]]
