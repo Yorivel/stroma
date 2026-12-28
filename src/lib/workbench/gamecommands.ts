@@ -14,6 +14,7 @@ export interface GameCommandsHost {
   launchGame(game: Game): void;
   playVanilla(game: Game): void;
   checkGameFiles(game: Game): void;
+  findFaultyMod(game: Game): void;
   stopWaiting(game: Game): void;
 }
 
@@ -25,6 +26,8 @@ export interface GameCommands {
    *  not everyone keeps the lock on. */
   stopWaiting: TargetCommand<Game>;
   checkFiles: TargetCommand<Game>;
+  /** Starts the game with fewer and fewer mods until the one that causes a problem is left. */
+  findFaulty: TargetCommand<Game>;
 }
 
 export function gameCommands(host: GameCommandsHost): GameCommands {
@@ -45,6 +48,11 @@ export function gameCommands(host: GameCommandsHost): GameCommands {
       label: 'Check Game Files',
       enabled: (game) => !!game.install,
       run: (game) => host.checkGameFiles(game),
+    },
+    findFaulty: {
+      label: 'Find the Faulty Mod...',
+      enabled: canPlay,
+      run: (game) => host.findFaultyMod(game),
     },
   };
 }

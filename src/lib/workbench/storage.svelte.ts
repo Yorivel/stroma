@@ -361,7 +361,7 @@ export class Storage {
     const one = picked.length === 1;
     const game = () => host.games.find((g) => g.id === picked[0]?.id);
     const runs = one && host.running.includes(picked[0].id);
-    const { checkFiles } = host.gameCommands;
+    const { checkFiles, findFaulty } = host.gameCommands;
     const target = game();
     // (they act on one game)
     const plays = one && target ? [...playEntries(host.gameCommands, target), 'separator' as const] : [];
@@ -371,7 +371,7 @@ export class Storage {
       { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
       ...(one ? [this.openFolderEntry(picked[0].id)] : []),
       'separator',
-      ...(one && target ? [entryOf(checkFiles, target)] : []),
+      ...(one && target ? [entryOf(checkFiles, target), entryOf(findFaulty, target)] : []),
       ...(one && game() ? this.outsideEntry(game()!) : []),
       ...(one && game() ? this.foundEntry(game()!) : []),
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },

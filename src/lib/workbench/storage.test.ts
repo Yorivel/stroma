@@ -39,6 +39,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
       launchGame: () => {},
       playVanilla: () => {},
       checkGameFiles: () => {},
+      findFaultyMod: () => {},
       stopWaiting: () => {},
     }),
     showFound: () => {},

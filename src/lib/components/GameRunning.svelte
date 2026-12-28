@@ -35,7 +35,13 @@
   const mods = $derived(run.mounting);
   const mounting = $derived(!!mods && !mods.over);
   const plays = $derived(
-    !run.modded ? 'without mods' : run.profile ? `with the mods of its ${run.profile} profile` : 'with its mods',
+    !run.modded
+      ? 'without mods'
+      : run.search
+        ? 'for the search for the faulty mod'
+        : run.profile
+          ? `with the mods of its ${run.profile} profile`
+          : 'with its mods',
   );
   /** What is known of its mods by now: they are in it, or it was started with them. */
   const stands = $derived(run.modded && !run.arrived ? `was started ${plays}` : `runs ${plays}`);
@@ -86,6 +92,9 @@
               {run.arrived ? `It sees ${name}'s files ${plays}` : `It was started ${plays}`}. Stroma is locked until it
               ends: a running tool takes changes only at its next start, and can fail when a mod it is using is removed
               or updated. {name} starts once it has ended.
+            {:else if run.search}
+              It {stands}. See whether the problem is there, then close it: Stroma asks you next. What you save or
+              change in it isn't kept.
             {:else}
               It {stands}. Stroma is locked until it ends: a running game takes changes only at its next start, and can
               fail when a mod it is using is removed or updated.

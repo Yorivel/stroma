@@ -178,6 +178,26 @@ export interface LaunchSaid {
   anyway: boolean;
   /** Though not all of its mods work with its version. */
   unfit: boolean;
+  /** It is the next start of the search for the faulty mod. */
+  search?: boolean;
+}
+
+/** Where the search for the faulty mod of a profile is (core: commands::FaultSearchView). */
+export interface FaultSearchView {
+  /** How many starts are answered. */
+  answered: number;
+  /** How many are left, at most, the next one among them. */
+  left: number;
+  /** The next one was played: it can be answered. */
+  played: boolean;
+  /** The mods it can still be, in the list's order; at the end the one it is (several that need each other). */
+  suspects: string[];
+  /** The mods the next start leaves out. */
+  out: string[];
+  /** What it came to; null while it goes on. `noMod`: the problem is there without any. */
+  outcome: 'noMod' | 'found' | null;
+  /** The mods that are on aren't those it began with any more: it has to begin again. */
+  changed: boolean;
 }
 
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
@@ -226,6 +246,8 @@ export interface RunningGame {
   arrived: boolean | null;
   /** Not the game but a tool seeing its mods runs (#56): the tool's name. */
   tool: string | null;
+  /** It is a start of the search for the faulty mod. */
+  search: boolean;
 }
 
 /** The log that a crash of the game left (core: crash::Crash). */
@@ -264,6 +286,8 @@ export interface GameEnded {
   order: ToolOrder | null;
   /** What it changed in the game's plugin list. */
   plugins: RunPlugins | null;
+  /** It was a start of the search for the faulty mod. */
+  search: boolean;
 }
 
 /** What a run changed in the plugin list it was given, for the profile it ran with (core: plugin_files::Rewritten). */

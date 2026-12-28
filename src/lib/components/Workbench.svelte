@@ -101,6 +101,7 @@
   import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { FaultSearch } from '#lib/workbench/faultsearch.svelte.ts';
   import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
@@ -179,6 +180,7 @@
     type Sort,
     standings,
   } from '#lib/modcolumns.ts';
+  import FaultSearchCard from '#lib/components/FaultSearch.svelte';
   import GameCheck from '#lib/components/GameCheck.svelte';
   import GameRunning from '#lib/components/GameRunning.svelte';
   import Onboarding from '#lib/components/Onboarding.svelte';
@@ -2738,6 +2740,8 @@
         if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
         else runEnded(payload, payload.tool ? `'${name}'` : name, here);
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
+        const played = payload.search && games.find((g) => g.id === payload.game);
+        if (played) void faultSearch.ended({ ...played, profile: payload.profile ?? played.profile });
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
         if (payload.plugins) void takeOverPlugins(payload.game, name, payload.plugins);
       }),
@@ -2760,7 +2764,20 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made, madeWithout, crash }: GameEnded,
+    {
+      game,
+      profile,
+      tool,
+      failed,
+      withoutMods,
+      loader,
+      output: files,
+      outputMod,
+      made,
+      madeWithout,
+      crash,
+      search,
+    }: GameEnded,
     name: string,
     here: boolean,
   ) {
@@ -2769,10 +2786,14 @@
       const { message, hint, mods } = crashText(name, crash);
       const target = { game, profile: profile ?? '' };
       const log = { game, profile, files: [{ kind: 'settings', path: crash.path }], action: 'reveal' };
-      notify('error', message, hint, [
-        ...(mods.length ? [showInstalled(target, mods)] : []),
-        { label: 'Show Crash Log', run: () => void call('save_action', log) },
-      ]);
+      const played = games.find((g) => g.id === game);
+      const find = {
+        label: 'Find the Faulty Mod',
+        run: () => played && void faultSearch.open({ ...played, profile: profile ?? played.profile }),
+      };
+      // (a search asks about it itself, and its log is in the copies that the next start replaces)
+      const more = [{ label: 'Show Crash Log', run: () => void call('save_action', log) }, ...(played ? [find] : [])];
+      notify('error', message, hint, [...(mods.length ? [showInstalled(target, mods)] : []), ...(search ? [] : more)]);
     } else if (failed) {
       const index = tool && here ? tools.list.tools.findIndex((t) => t.name === tool) : -1;
       const show = { label: 'Show Tool', run: () => void showGameSide('tools').then(() => tools.view?.reveal(index)) };
@@ -2881,6 +2902,14 @@
       );
   }
 
+  /** The search for the faulty mod (its card: FaultSearch.svelte), which starts the game again and again. */
+  const faultSearch = new FaultSearch({
+    call,
+    edit,
+    play: (game) => void launchGame(game, { updated: false, anyway: false, unfit: false, search: true }),
+    showMods: (target, names) => void showMods(target, names),
+  });
+
   /** Puts right what doesn't fit the game's version, in the card that asks about it. */
   async function fixMisfit(misfit: Misfit) {
     if (!gameCheck) return;
@@ -2911,6 +2940,7 @@
     launchGame: (game) => void launchGame(game),
     playVanilla,
     checkGameFiles: (game) => void checkGameFiles(game),
+    findFaultyMod: (game) => void faultSearch.open(game),
   });
   /** Runs `then` with the profile's game open (its tab shown first when another game is), its name typed in the side
    *  bar's Profiles. */
@@ -3153,6 +3183,7 @@
     return [
       ...playEntries(ofGame, game, id === profileTab ? keyOf('launch-game') : undefined),
       entryOf(ofGame.checkFiles, game),
+      entryOf(ofGame.findFaulty, game),
       browseEntry(game, profile),
       ...storage.outsideEntry(game),
       ...storage.foundEntry(game),
@@ -4714,6 +4745,7 @@
       ...vanillaEntries(ofGame, game),
       'separator',
       entryOf(ofGame.checkFiles, game),
+      entryOf(ofGame.findFaulty, game),
       browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
     ];
   };
@@ -5072,6 +5104,13 @@
       label: 'Check Game Files',
       icon: 'verified',
       ...onTarget(ofGame.checkFiles, () => here?.game),
+    },
+    {
+      id: 'find-faulty-mod',
+      label: 'Find the Faulty Mod...',
+      also: 'Bisect Mods',
+      icon: 'search',
+      ...onTarget(ofGame.findFaulty, () => here?.game),
     },
     {
       id: 'new-profile',
@@ -5980,6 +6019,7 @@
       'add-tool',
       '-',
       'check-game-files',
+      'find-faulty-mod',
       ...(here ? storage.outsideEntry(here.game) : []),
     ]),
     menu('Help', [
@@ -6078,6 +6118,16 @@
     onunlock={() => (unlocked = [...unlocked, id])}
     onnever={() => changeSetting('lock-while-running', false)}
     onstopwaiting={() => stopWaiting(id)}
+  />
+{/if}
+{#if faultSearch.game && !gameCheck && !lockedBy && !running.includes(faultSearch.game.id)}
+  <FaultSearchCard
+    search={faultSearch}
+    oncheckfiles={() => {
+      const { game } = faultSearch;
+      faultSearch.close();
+      if (game) void checkGameFiles(game);
+    }}
   />
 {/if}
 {#if gameCheck}

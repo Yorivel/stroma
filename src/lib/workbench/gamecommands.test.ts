@@ -14,6 +14,7 @@ describe("a game's commands", () => {
         launchGame: () => {},
         playVanilla: () => {},
         checkGameFiles: () => {},
+        findFaultyMod: () => {},
         stopWaiting: (game) => void stopped.push(game.id),
       }),
       alba,
