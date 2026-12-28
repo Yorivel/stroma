@@ -25,6 +25,7 @@ the installed Stroma again. Ends with 1 when the game didn't run until the end o
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -100,8 +101,9 @@ def put_answer_back(data: Path, backup: Path, app: int) -> None:
     now, was = (folder / 'User' / 'Verified' / f'{app}.toml' for folder in (data, backup))
     if was.exists():
         shutil.copy2(was, now)
-    else:
-        now.unlink(missing_ok=True)
+    elif now.exists():  # (which files are as Steam installed them stays: else each run reads the whole game again)
+        text = now.read_text(encoding='utf-8')
+        now.write_text(re.sub(r'(?ms)^\[accepted\].*?(?=^\[|\Z)', '', text), encoding='utf-8')
     print('answer about the folder put back')
 
 
@@ -131,11 +133,12 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
     """Launches it and watches it; whether it ran until the end."""
     ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': anyway}}
     stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
+    since = time.time()
     answer = stroma.ask('launch_game', **ask)
-    print('launch:', json.dumps(answer)[:600])
+    print(f'launch ({time.time() - since:.1f} s):', json.dumps(answer)[:600])
     if folder_anyway and answer['kind'] == 'notVanilla' and not answer.get('inTheWay'):  # (else a file is moved out)
         ask['said']['anyway'] = True
-        print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
+        print('launch again:', json.dumps(stroma.ask('launch_game', **ask))[:600])
     ran = watch(name, seconds, acts)
     print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
     end_game(name)

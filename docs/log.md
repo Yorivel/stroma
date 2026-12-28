@@ -3,13 +3,13 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-28, morning)
+## Where things stand (2026-12-28, noon)
 
 - **0.63.0 is released and installed** (`main`, tag v0.63.0): Hogwarts Legacy (#114), and Cyberpunk 2077 no longer starting without its mods now and then. TESTED before, hidden: Hogwarts Legacy, Cyberpunk 2077 (five starts), The Witcher 3 (main menu) and Crimson Desert.
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
-- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. Next: a report at the import's end, hard links, then the proof at size. Live tests in between.
+- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. The proof at size is done (below). Next: a report at the import's end, hard links, the same list in Mod Organizer 2. Live tests in between.
 - **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
   Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -22,6 +22,16 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, Skyrim at size (#116)
+
+- MEASURED with 1,000 made-up mods (83,556 files, 607 plugins) and three real ones: the import from Mod Organizer 2 takes 211 s, the window with its list about 1.2 s, scrolling 8 ms a frame (worst 14), a mod switched on or off 0.3 to 0.7 s,
+  memory 320 MB after the start and up to 600 with every view opened. Reading all mods' files went from 6.5 to 1.5 s: the game's folders are read once, the mods' several at a time. The index stayed the same for six libraries.
+- MEASURED: a launch with 700 of them takes 3.1 s until the game is started; the very first one 10 s, as the game's own files are compared with Steam's record once.
+- OBSERVED: Skyrim 1.7.104 never shows its main menu's entries with too many loose files; here between 56,650 and 56,961 beside the game's own. It is the game: a copy of it with the same files really in its folder, without Stroma, does the same,
+  also with the files in only seven folders. 31,361 are fine. UNKNOWN: whether real files, Engine Fixes or another version of the game move that number, so Stroma says nothing about it.
+- `tools/live/game.py` says how long the launch took and keeps the record of the game's checked files, so a run doesn't read the whole game again.
+- NOT tried: a real list of that size, and playing with one.
 
 ## 2026-12-28, Hogwarts Legacy (#114)
 
