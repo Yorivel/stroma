@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-28
+
 ### Added
 
 - **Hogwarts Legacy** starts with mods (#114). Stroma puts packed mods, script mods for UE4SS and blueprint mods where they belong, and gives each profile its own saves and settings if you want

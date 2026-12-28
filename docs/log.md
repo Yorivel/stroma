@@ -3,12 +3,12 @@
 Where the work is, so that it can be picked up without looking back. Newest first; "Where things stand" is rewritten each time.
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues.
 
-## Where things stand (2026-12-28, night)
+## Where things stand (2026-12-28, morning)
 
-- **0.62.0 is released and installed** (`main`, tag v0.62.0), with The Witcher 3 (#113, closed). TESTED before: 0.61.0 updates to it with nothing lost; Crimson Desert 75 s, hidden; the installed Stroma updated itself (`tools/live/follow.py`).
-- **The user's Witcher 3 list is in their real library:** 141 mods, brought in by the installed Stroma; Mod Organizer 2, the documents and the other games' lists unchanged. TESTED: their save (a copy) loads with it, hidden, with
-  Beardmo's Immersive World Overhaul off for the test. At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and that mod's scripts not fitting the installed version.
-- **Next:** Hogwarts Legacy (#114), then #116; live tests of Skyrim, Cyberpunk and The Witcher in between.
+- **0.63.0** (`main`): Hogwarts Legacy (#114), and Cyberpunk 2077 no longer starting without its mods now and then. TESTED before, hidden: Hogwarts Legacy, Cyberpunk 2077 (five starts), The Witcher 3 (main menu) and Crimson Desert.
+- **Next:** the user's own Hogwarts Legacy mods into their library, then #116; live tests in between.
+- **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
+  Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
@@ -19,6 +19,19 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, Hogwarts Legacy (#114)
+
+- Built: the crate `hogwarts` (packed mods, their order and inner numbers, script mods for either UE4SS, blueprint mods, settings files put together into `UserEngine.ini` and the like in a pack of Stroma's own), the mods in the game's own
+  folder in the mod list with their source (`library/from_game.rs`), moving them to Stroma and back.
+- TESTED in the running game, hidden: two mods' `Engine.ini` and an `Input.ini` reach the game and the user's own files stay as they are; a start outside Stroma plays the mods; UE4SS works as a mod in Stroma, from both kinds of start.
+  Six settings mods from Nexus Mods install where they belong. `tools/live/gamefolder.py` plays the window's part on a made-up game.
+- Learned: the game loads neither pdh, powrprof nor dbghelp from its folder at its start, so its folder DLL is `wtsapi32.dll`. UE4SS puts its start off with a queued call (`QueueUserAPC`), which `vfs-hook/src/asi.rs` now lets run.
+- Known limits: the user's own `Engine.ini` wins over the mods' (in the guide); a loose `DefaultInput.ini` wins over one inside another mod's pack; of several `PhoenixShipData.sqlite` one counts; ReShade and the like in the game's folder
+  aren't listed as mods.
+- `/code-review`: 16 findings, all fixed, with tests where something could be lost. Not tried: moving mods while another program holds one of their files.
+- FOUND by the live tests: Cyberpunk 2077 ran without its mods in most starts, and `game.py` still said GOOD. Windows took its own `powrprof.dll` (docs/VFS.md, The folder DLL). `hid.dll` since; five of five starts have the mods, and
+  the tool looks for Stroma in the game.
 
 ## 2026-12-28, the repository's security checks
 
