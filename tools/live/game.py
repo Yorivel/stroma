@@ -11,6 +11,7 @@
         --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
         --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
+        --outside                         Stroma is closed and the game's exe started without it, as Steam does (only with --data)
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
                                           or `text`: what a window of Windows' own parts says (an error message)
@@ -21,7 +22,9 @@ the installed Stroma again. Ends with 1 when the game didn't run until the end o
 """
 import argparse
 import json
+import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -112,6 +115,23 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
     ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': anyway}}
     stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
     print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
+    ran = watch(name, seconds, acts)
+    print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
+    end_game(name)
+    return ran
+
+
+def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]]) -> bool:
+    """Starts the game's own exe as Steam does, and watches it; whether it ran until the end."""
+    ids = {name: str(app) for name in ('SteamAppId', 'SteamGameId')}
+    subprocess.Popen([exe], cwd=exe.parent, env=os.environ | ids, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ran = watch(exe.name, seconds, acts)
+    end_game(exe.name)
+    return ran
+
+
+def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
+    """Watches the game from its start on; whether it ran for `seconds`."""
     end = time.time() + 30
     while not (found := running(name)):
         if time.time() > end:
@@ -134,8 +154,11 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
         time.sleep(1)
     ran = process.is_running()
     print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
-    print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
-    if ran:
+    return ran
+
+
+def end_game(name: str) -> None:
+    for process in running(name):
         for window in windows(process.pid, untitled=True):
             user32.PostMessageW(window, 0x10, 0, 0)
         try:
@@ -143,7 +166,6 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
         except psutil.TimeoutExpired:
             process.kill()
     time.sleep(6)
-    return ran
 
 
 def main() -> int:
@@ -161,7 +183,10 @@ def main() -> int:
     parser.add_argument('--files', type=Path)
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
+    parser.add_argument('--outside', action='store_true')
     args = parser.parse_args()
+    if args.outside and not args.data:
+        sys.exit('--outside changes which profile the game plays: only with --data')
     on_hidden_desktop(args.seconds + 900)
     acts = sorted((int(at), what) for at, _, what in (act.partition('=') for act in args.at))
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
@@ -204,12 +229,23 @@ def main() -> int:
             if path.is_file() and not to.exists():  # (removed with what the run wrote)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, to)
-        ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data))
+        if args.outside:
+            stroma.ask('switch_profile', game=game['id'], profile=PROFILE)
+            stroma.ask('set_mods_outside', game=game['id'], on=True)
+            time.sleep(20)  # (the default profile's mods are made ready after the answer)
+            print('Stroma:', stroma.close())
+            ran = play_outside(next(Path(game['install']).rglob(args.exe)), game['appId'], args.seconds, acts)
+            stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
+        else:
+            ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data))
     finally:
         if made:
             shutil.rmtree(RUNS / 'Settings', ignore_errors=True)
             if (settings := profiles / PROFILE / 'Settings').exists():
                 shutil.copytree(settings, RUNS / 'Settings')
+            if args.outside:
+                stroma.ask('set_mods_outside', game=game['id'], on=False)
+                stroma.ask('switch_profile', game=game['id'], profile=game['profile'])
             try:
                 stroma.ask('delete_profile', game=game['id'], profile=PROFILE, main=None)
             except Exception as error:  # noqa: BLE001 (no Recycle Bin, or Stroma is gone; it is this run's own)

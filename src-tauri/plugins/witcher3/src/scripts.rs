@@ -359,6 +359,10 @@ mod tests {
         let files: Vec<_> = found.iter().map(|(path, source)| ModFile { path, copies: copy(path, source) }).collect();
         let start = std::time::Instant::now();
         println!("{:#?} in {:?}", unfit(&game, "", &files), start.elapsed());
+        for _ in 0..2 {
+            let start = std::time::Instant::now();
+            println!("{:#?} in {:?}", crate::natives::unfit(&game, &files), start.elapsed());
+        }
     }
 
     /// Each mod in the folder `STROMA_W3_MODS` alone, as the game would get its scripts, in a folder of its own in

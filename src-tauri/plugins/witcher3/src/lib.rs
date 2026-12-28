@@ -11,13 +11,14 @@
 use std::path::Path;
 
 use stroma_game_api::described::{merge_into, Described, Own};
-use stroma_game_api::{io, subfolders, Clashes, Making, ModFile, ModOrder, Progress, Result};
+use stroma_game_api::{io, subfolders, Clashes, Making, ModFile, ModOrder, Progress, Result, Unfit};
 
 pub mod bundles;
 pub mod caches;
 pub mod functions;
 pub mod menus;
 pub mod merge;
+pub mod natives;
 pub mod order;
 pub mod scripts;
 pub mod settings;
@@ -38,7 +39,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         place: Some(place),
         shares: Some(menus::is_merged),
         clashes: Some(clashes),
-        unfit: Some(scripts::unfit),
+        unfit: Some(unfit),
         packed: Some(|game, files| bundles::contests(files, &tables::merged(game, files))),
         order: Some(ModOrder { list: order::LIST, place: order::place, off: order::off, with: order::with }),
     }))
@@ -70,6 +71,13 @@ fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
         Ok(found) => all.found.extend(found),
         Err(e) => all.unread.push(e.to_string()),
     }
+    all
+}
+
+/// The mods whose scripts the game can't use.
+fn unfit(game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
+    let mut all = scripts::unfit(game, version, files);
+    all.extend(natives::unfit(game, files));
     all
 }
 
