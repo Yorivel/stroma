@@ -165,6 +165,34 @@ pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, ind
     run_program(app, state, game, tool).await
 }
 
+/// The folder that what `tool` writes into the game goes into, and which mod's that is (none: Game Output). The tool sees
+/// it as part of the game: so it isn't the mod of its last run when it makes that `anew`.
+fn output_of(
+    setup: &crate::library::GameSetup,
+    tool: &crate::library::tools::Tool,
+    anew: bool,
+) -> Result<(std::path::PathBuf, Option<FolderName>)> {
+    if tool.output.is_empty() || anew {
+        return Ok((setup.output_dir(), None));
+    }
+    let folder = setup.existing_mod(&tool.output).map_err(|_| {
+        Error::refused("Tool", &tool.name, format!("its output mod {} isn't there any more", tool.output))
+    })?;
+    Ok((setup.mods_dir().join(&folder), Some(folder)))
+}
+
+/// Turns off the mod `last`, which a tool made in its last run and makes from the start now, for this run only.
+fn leave_out(order: &mut LoadOrder, last: &str) {
+    for entry in &mut order.entries {
+        if let Entry::Mod { name, enabled: enabled @ true, .. } = entry {
+            if crate::files::same_name(name, last) {
+                *enabled = false;
+                log::info!("{last} is left out while its tool makes it anew");
+            }
+        }
+    }
+}
+
 /// A program among a mod's files as a tool (named after it, seeing the mods): what its Run and Add to Tools use. A tool
 /// mod whose files go into the game starts in its folder there (a mod's files sit as the game sees them), and its
 /// program at its place there too ([`run_program`]: it exists there only through the VFS).
@@ -242,31 +270,18 @@ pub async fn run_program(
         let reason = format!("{busy}: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)");
         return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
-    let mut output_mod = None;
-    let output = if tool.output.is_empty() {
-        managed.setup.output_dir()
-    } else {
-        let folder = answer(managed.setup.existing_mod(&tool.output).map_err(|_| {
-            Error::refused("Tool", &tool.name, format!("its output mod {} isn't there any more", tool.output))
-        }))?;
-        output_mod = Some(folder.clone());
-        managed.setup.mods_dir().join(folder)
-    };
+    let makes = crate::library::tools::makes(plugin.known_tools(), &exe);
+    let anew = makes.as_ref().is_some_and(|(_, anew)| *anew);
+    let (output, output_mod) = answer(output_of(&managed.setup, &tool, anew))?;
     answer(state.hold(&data, &managed))?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
-    let makes = crate::library::tools::makes(plugin.known_tools(), &exe);
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         // (no edit at work: the order as the last one left it, and its files stay until they are listed)
         let turn = alone(&managed.id.to_string());
         managed.save_mod_list()?;
         let (mut order, _) = managed.load_order()?;
-        let is_on = |m: &&FolderName| {
-            order.entries.iter().any(|e| matches!(e, Entry::Mod { name, enabled: true, .. } if name == *m))
-        };
-        let last = output_mod.clone().filter(|m| makes.as_ref().is_some_and(|(_, anew)| *anew) && is_on(&m));
-        if let Some(last) = &last {
-            log::info!("{name}: {last} is left out while {} makes it anew", tool.name);
-            order.set_enabled(last.as_str(), false)?;
+        if anew {
+            leave_out(&mut order, &tool.output);
         }
         let profile_dir = managed.setup.profiles_dir().join(managed.profile());
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
