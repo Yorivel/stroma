@@ -829,7 +829,7 @@ mod tests {
                 ("ModOrganizer.ini", ini.as_str()),
                 ("mods/Body/CalienteTools/BodySlide/BodySlide x64.exe", "x"),
                 ("mods/Body/meshes/a.nif", "x"),
-                ("mods/My Output/meshes/b.nif", "x"),
+                ("mods/My Output/meta.ini", ""),
                 ("profiles/Main/modlist.txt", "+Body\n+My Output\n"),
                 ("profiles/Main/settings.ini", "[custom_overwrites]\nBodySlide%20x64=My Output\n"),
             ],
@@ -846,6 +846,7 @@ mod tests {
         assert_eq!(tools[0].arguments.replace('/', "\\"), r#"-sse -D:"%GAME%\Data""#);
         assert_eq!(tools[1].exe, r"Mods\Body\Data\CalienteTools\BodySlide\BodySlide x64.exe");
         assert_eq!(tools[1].output, "My Output");
+        assert!(game.mods_dir().join(r"My Output\Data").is_dir(), "to write into");
         let output = game.mods_dir().join(r"My Output\Data\Grass").display().to_string();
         assert_eq!(tools[2].arguments.replace('/', "\\"), format!(r#"-o:"{output}""#));
         // (again: nothing twice)

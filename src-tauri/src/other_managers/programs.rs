@@ -81,6 +81,12 @@ impl Moved<'_> {
         }
         text
     }
+
+    /// The folders of the mods that `text` names, where they are now.
+    fn named(&self, text: &str) -> Vec<PathBuf> {
+        let is_named = |id: &str| with_path(text, &self.mods_dir.join(id), "") != text;
+        self.names.iter().filter(|(id, _)| is_named(id)).map(|(_, name)| self.mod_dir(name)).collect()
+    }
 }
 
 /// `path` without the folder `dir` it is in, whatever its slashes and case.
@@ -180,6 +186,8 @@ pub fn bring(
                 tool.start_in = tools::written(into.game, folder, &windows(&dir));
             }
         }
+        // (an empty mod to write into has no such folder yet, and many tools don't make one)
+        files::create_dirs(moved.named(&program.arguments))?;
         let output = program.output.as_ref().and_then(|id| names.iter().find(|(known, _)| same_name(known, id)));
         tool.output = output.map_or_else(String::new, |(_, name)| name.to_string());
         let (base, mut n) = (program.name.clone(), 2);
