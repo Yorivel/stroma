@@ -131,6 +131,15 @@ def running(name: str) -> list[psutil.Process]:
     return [p for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() == name.lower()]
 
 
+def _port_is_free() -> None:
+    """Ends the run when a program has the port already: this one would talk to that one's window, and change its data."""
+    for one in psutil.net_connections('tcp'):
+        if one.status == psutil.CONN_LISTEN and one.laddr.port == PORT:
+            chain = [psutil.Process(one.pid), *psutil.Process(one.pid).parents()] if one.pid else []
+            by = next((p for p in chain if 'webview' not in p.name().lower()), None)
+            sys.exit(f'port {PORT} is taken by {by.exe() if by else "a program"} ({by.pid if by else "?"}): close it first')
+
+
 class Live:
     """A running Stroma. `data`: its user data (without: the user's own)."""
 
@@ -142,6 +151,7 @@ class Live:
         if data:
             env['STROMA_USER_DATA'] = str(data)
             env['WEBVIEW2_USER_DATA_FOLDER'] = str(RUNS / 'webview')
+        _port_is_free()
         self.process = subprocess.Popen([exe], env=env | more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         started(self.process.pid)
         self.page = self.window()
@@ -171,7 +181,8 @@ class Live:
 
     def close(self) -> str:
         """Closes it as its close button does; by force after 10 s."""
-        for process in [p for p in running(self.exe.name) if p.exe().lower() == str(self.exe).lower()]:
+        # (by the file, not its path: a second working copy has this one's `testing` under a path of its own)
+        for process in [p for p in running(self.exe.name) if os.path.samefile(p.exe(), self.exe)]:
             for window in windows(process.pid):
                 user32.PostMessageW(window, 0x10, 0, 0)
             try:
