@@ -29,6 +29,7 @@ import { rulesChanged } from '#lib/rules.ts';
 import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
+import type { GameMods } from './gamemods.ts';
 import type { Installed, Installing } from './installing.svelte';
 import type { Tools } from './tools.svelte';
 
@@ -36,6 +37,8 @@ import type { Tools } from './tools.svelte';
 export interface ModListHost extends Workbench {
   readonly downloads: Downloads;
   readonly installing: Installing;
+  /** The mods of the game's own folder, where some of the list's came from. */
+  readonly gameMods: GameMods;
   /** The Tools view's list: a mod marked as a tool puts its program there (#56). */
   readonly tools: Tools;
   /** The open game runs: what changes its mods' files waits. */
@@ -180,6 +183,7 @@ export class ModListActions {
             { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(selected.filter((e) => !e.isSeparator)) },
             ...(one ? this.#requirementEntries(at) : []),
             ...this.nexusEntries(at, one),
+            ...(one ? host.gameMods.pageEntries(at) : []),
             'separator' as const,
             ...host.conflictEntries(at, one),
             ...(one ? host.logEntries(at) : []),
@@ -196,6 +200,7 @@ export class ModListActions {
       'separator',
       entryOf(this.commands.rename, at, 'F2'),
       ...(one ? host.installing.renameEntries(at) : []),
+      ...(selected.some((e) => e.isSeparator) ? [] : host.gameMods.backEntries(selected)),
       entryOf(this.commands.delete, selected, 'Del'),
     ];
   }

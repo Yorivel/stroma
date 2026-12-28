@@ -35,7 +35,9 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 function covers(rule: Rule, contest: Contest): boolean {
   if (contest.merged) return false;
   const scope = scopeOf(rule);
-  if (contest.inside) return (scope === 'mod' || scope === 'archives') && (contest.decided?.by ?? 'rule') === 'rule';
+  if (contest.decided?.by === 'there') return false;
+  if (contest.inside)
+    return (scope === 'mod' || scope === 'archives') && ['rule', 'list'].includes(contest.decided?.by ?? 'rule');
   if (scope === 'mod') return true;
   const where = ruleWhere(rule).toLowerCase();
   const paths = [contest.path, ...(contest.elsewhere ?? []).map(([, path]) => path)].map((path) => path.toLowerCase());
@@ -158,6 +160,8 @@ function decidedBy({ decided, inside }: Contest): string {
   if (decided?.by === 'rule') return `by a rule (${ruleWhere(decided.rule)})`;
   if (decided?.by === 'plugins') return 'by plugin order';
   if (decided?.by === 'loose') return 'outside an archive';
+  if (decided?.by === 'there') return "in the game's folder";
+  if (decided?.by === 'list') return BY_LIST;
   if (decided?.by === 'merging') return decided.first ? 'merged first' : 'in any order';
   return inside ? "by the archives' order" : BY_LIST;
 }

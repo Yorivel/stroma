@@ -41,6 +41,10 @@
    * game and its mods wrote, is the last row whatever the sorting (while it has files and nothing filters the list): the
    * game gets them over every mod's, so it has a conflicts flag too, but no checkbox, place or group.
    *
+   * The mods in the game's own folder (#114, `there`) are a group above all others, whatever the sorting: every mod of the
+   * list wins over them. They are the game's, or were put there by hand, so they have a sign for where they are from, a locked
+   * checkbox and no place, name or note to change; dragged into the list, or by their menu, they become Stroma's.
+   *
    * A mod with parts (#5: a DMM pack's modules, or variants) is a collapsible item, closed at first, as a folder is:
    * its modules (checkboxes, a required one locked on) or variants (radios) are rows under it, chosen per profile
    * through `onparts`; the row shows how many modules are on or which variant is used, and on hover a ⚙ that opens
@@ -92,11 +96,15 @@
     buildRows,
     groupEnd,
     groupOf,
+    IN_GAME,
+    IN_GAME_FOLD,
+    IN_GAME_KEY,
     keyOf,
     landingAt,
     landingEdge,
     NO_ENTRY,
     placeAt,
+    thereRows,
     withArriving,
     movedTogether,
     revealTop,
@@ -105,7 +113,18 @@
     type Landing,
     type Row,
   } from '#lib/tree.ts';
-  import type { Arriving, Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
+  import type {
+    Arriving,
+    Choice,
+    Entry,
+    GameMod,
+    ListPlace,
+    MenuEntry,
+    ModConflicts,
+    ModWindowTab,
+    Part,
+    UpdateNote,
+  } from '#lib/types.ts';
   import { askText, isOutside, openAsks, unmet, unmetText } from '#lib/types.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -116,6 +135,11 @@
 
   let {
     entries,
+    there,
+    onopenthere,
+    onrevealthere,
+    onmovein,
+    thereMenu,
     ontoggle,
     onmove,
     locked,
@@ -161,6 +185,15 @@
     arriving,
   }: {
     entries: Entry[];
+    /** The mods in the game's own folder, the one that wins last. */
+    there: Entry[];
+    /** Enter or a double click on one of them, and Shift+Alt+R. */
+    onopenthere: (mod: Entry) => void;
+    onrevealthere: (mod: Entry) => void;
+    /** Some of them dropped at a place in the list. */
+    onmovein: (mods: Entry[], place: ListPlace) => void;
+    /** The right-click menu of those selected, or of their heading (`all`). */
+    thereMenu: (mods: Entry[], all: boolean) => MenuEntry[];
     ontoggle: (name: string, enabled: boolean) => void;
     /** Move entries one row up (-1) or down (1). */
     /** Ctrl+Z, or with `redo` Ctrl+Y. */
@@ -291,7 +324,7 @@
   ]);
   /** "Tracked, Not Installed": other mods than the list's show. */
   const showsAvailable = $derived(filters.includes('not-installed'));
-  const listed = $derived(showsAvailable ? (available ?? []) : entries);
+  const listed = $derived(showsAvailable ? (available ?? []) : [...there, ...entries]);
   const passing = $derived(
     new Set(listed.filter((e) => !e.isSeparator && (showsAvailable || passes(e, flagsOf(e), filters)))),
   );
@@ -366,7 +399,7 @@
   }
   /** The profile's mods as the list shows them: in its order, without those a filter or a folded separator hides. */
   export const shownMods = (): Entry[] =>
-    showsAvailable ? [] : rows.flatMap((r) => (r.part || r.entry.isSeparator || r.key === OUTPUT_KEY ? [] : [r.entry]));
+    showsAvailable ? [] : rows.flatMap((r) => (r.part || r.entry.isSeparator || !isListed(r) ? [] : [r.entry]));
   /** Makes mod `name` the active row; the keyboard stays where it is. */
   export const activate = (name: string) => show(name, false);
   /** The active row's mod. */
@@ -389,6 +422,8 @@
     say(moved.length > 1 ? `${moved.length} moved` : at ? `${moved[0].name} moved to ${at}` : `${moved[0].name} moved`);
   }
   function unfoldGroup(name: string) {
+    if (there.some((e) => e.name === name))
+      return void (collapsed[IN_GAME_FOLD] && oncollapsed({ ...collapsed, [IN_GAME_FOLD]: false }));
     const group = groupOf(entries, name);
     if (group && collapsed[group]) oncollapsed({ ...collapsed, [group]: false });
   }
@@ -469,7 +504,8 @@
     const built = buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
     const list = ordered && !filtering && !adding ? withArriving(built, entries, collapsed, arriving) : built;
     if (output && !filtering) list.push({ entry: OUTPUT, key: OUTPUT_KEY, index: -1, depth: 0, group: [] });
-    return list;
+    const isFolded = !filtering && !!collapsed[IN_GAME_FOLD];
+    return [...thereRows(there, isFolded, filtering ? matches : null, compare), ...list];
   });
 
   /** Which row is active, which are selected (lib/list.svelte.ts). Those a folded group or a filter hides stay selected
@@ -477,12 +513,13 @@
   const list = new ListState({
     keys: () => rows.map((r) => r.key),
     labels: () => rows.map((r) => r.entry.name),
-    hidden: () => (showsAvailable ? [] : [...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]),
+    hidden: () => (showsAvailable ? [] : [...there.map(keyOf), ...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]),
     // (a hidden part passes the focus to its mod, a hidden mod to its separator)
     heir(gone) {
       const mod = gone.startsWith('p:') ? entries.find((e) => gone.startsWith(`p:${e.name}/`))?.name : undefined;
       if (mod !== undefined && rows.some((r) => r.key === `m:${mod}`)) return `m:${mod}`;
       const name = mod ?? (gone.startsWith('m:') ? gone.slice(2) : undefined);
+      if (collapsed[IN_GAME_FOLD] && there.some((e) => e.name === name)) return IN_GAME_KEY;
       const group = name === undefined ? null : groupOf(entries, name);
       return group && collapsed[group] ? `s:${group}` : null;
     },
@@ -520,7 +557,9 @@
 
   /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57). */
   const marks = $derived.by(() => {
-    const names = entries.filter((e) => !e.isSeparator && list.selection.has(keyOf(e))).map((e) => e.name);
+    const names = [...there, ...entries]
+      .filter((e) => !e.isSeparator && list.selection.has(keyOf(e)))
+      .map((e) => e.name);
     if (list.selection.has(OUTPUT_KEY)) names.push(OUTPUT.name);
     return standings(conflicts, new Set(names));
   });
@@ -553,6 +592,8 @@
 
   /** The entries selected, in list order. */
   const selectedEntries = () => entries.filter((e) => list.selection.has(keyOf(e)));
+  /** Those of the game's folder. */
+  const selectedThere = () => there.filter((e) => list.selection.has(keyOf(e)));
   /** The row the focus is on, as an entry (a part: its mod). */
   const focusedEntry = () => rowOf(list.focused)?.entry ?? null;
 
@@ -580,7 +621,12 @@
       list.focus(own.key, 'alone');
       return outputMenu();
     }
+    if (own.entry === IN_GAME) {
+      list.focus(own.key, 'alone');
+      return thereMenu(there, true);
+    }
     list.aim(own.key);
+    if (own.entry.there) return thereMenu(selectedThere(), false);
     return menu(own.entry, selectedEntries());
   }
 
@@ -659,18 +705,21 @@
     onrename(entry, name);
   }
 
+  /** What a separator is called among the folded ones. */
+  const foldName = (entry: Entry) => (entry === IN_GAME ? IN_GAME_FOLD : entry.name);
   function fold(entry: Entry, open?: boolean) {
     if (!entry.isSeparator) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
     else if (!filtering)
-      oncollapsed({ ...collapsed, [entry.name]: open === undefined ? !collapsed[entry.name] : !open });
+      oncollapsed({ ...collapsed, [foldName(entry)]: open === undefined ? !collapsed[foldName(entry)] : !open });
   }
 
   /** The row stands for an entry of the load order. */
-  const isListed = (row: Row) => row.entry !== OUTPUT && !row.arriving && !showsAvailable;
+  const isListed = (row: Row) =>
+    row.entry !== OUTPUT && row.entry !== IN_GAME && !row.entry.there && !row.arriving && !showsAvailable;
   /** Whether a row can fold (a separator, a mod with parts) and is folded. */
   const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.entry.parts);
   const folded = (row: Row) =>
-    row.entry.isSeparator ? !filtering && !!collapsed[row.entry.name] : !openParts[row.entry.name];
+    row.entry.isSeparator ? !filtering && !!collapsed[foldName(row.entry)] : !openParts[row.entry.name];
 
   /** Whether a part is used in this profile. */
   function isChosen(entry: Entry, part: Part): boolean {
@@ -721,6 +770,7 @@
   /** Opens a mod's window, or Game Output's. */
   function open(row: Row, tab: ModWindowTab = 'files') {
     if (row.entry === OUTPUT) onopen(null, tab);
+    else if (row.entry.there) onopenthere(row.entry);
     else if (!row.entry.isSeparator && !row.part && isListed(row)) onopen(row.entry, tab);
   }
   function rowDoubleClick(e: MouseEvent, row: Row) {
@@ -773,7 +823,8 @@
     if (entry === OUTPUT || entry.isSeparator) return entry.name;
     const f = flagsOf(entry);
     const says = [
-      f.update !== undefined && updateText(f.update),
+      entry.there && signText(entry.there),
+      f.update !== undefined && (entry.there ? thereUpdate(entry.there) : updateText(f.update)),
       warns(f) && checkText(entry),
       f.conflicts && `conflicts: ${plural(f.conflicts.wins, 'file')} won, ${f.conflicts.loses} lost`,
       f.rules && plural(f.rules.length, 'conflict rule'),
@@ -796,6 +847,15 @@
 
   /** The update flag's hover. */
   const updateText = (version: string) => `Update to ${version || 'the newest file'}`;
+  /** The locked checkbox of a mod in the game's folder. */
+  const thereOn = ({ from, enabled }: GameMod) =>
+    from
+      ? `${enabled ? 'On' : 'Off'} in the game: its own mod browser says so`
+      : 'The game takes it from its folder in every profile. Moved to Stroma, it can be switched off.';
+  /** What the sign of a mod in the game's folder says, and its update flag. */
+  const signText = ({ from }: GameMod) =>
+    from ? `Installed by the game from ${from}` : "Put into the game's folder by hand";
+  const thereUpdate = ({ from }: GameMod) => `${from} has a newer version: the game updates it in its own mod browser`;
   /** The warning flag's hover: every reason it shows, one after the other. */
   const checkText = (entry: Entry) =>
     [
@@ -858,6 +918,8 @@
     if (press === 'f2' && own) void rename(own);
     else if (press === 'delete' && picked) ondelete(picked);
     else if (press === 'delete' && isOutput) ondeleteoutput();
+    else if (press === 'shift+alt+r' && row.entry.there) onrevealthere(row.entry);
+    else if (press === 'space' && row.entry === IN_GAME) fold(row.entry);
     else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
     else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onside(own);
     else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
@@ -875,7 +937,9 @@
   function foldKey(e: KeyboardEvent, row: Row | undefined, at: number): boolean {
     const press = pressOf(e);
     if (press === 'ctrl+left') {
-      if (!filtering) oncollapsed(Object.fromEntries(entries.filter((s) => s.isSeparator).map((s) => [s.name, true])));
+      const all = entries.filter((s) => s.isSeparator).map((s) => s.name);
+      if (!filtering)
+        oncollapsed(Object.fromEntries([...(there.length ? [IN_GAME_FOLD] : []), ...all].map((name) => [name, true])));
       if (row && row.depth > 0) list.focus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key);
       return true;
     }
@@ -902,13 +966,18 @@
       list.selection.has(row.key);
     if (
       adding ||
-      !isListed(row) ||
+      !(isListed(row) || row.entry.there) ||
       row.part ||
       e.button !== 0 ||
       (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
     )
       return;
     drag.press(e, () => {
+      if (row.entry.there) {
+        const mods = list.selection.has(row.key) ? selectedThere() : [row.entry];
+        const label = mods.length === 1 ? row.entry.name : plural(mods.length, 'mod');
+        return { dragged: { kind: 'mods', game, put: (at) => onmovein(mods, at) }, label };
+      }
       const dragged = list.selection.has(row.key) ? selectedEntries() : [row.entry];
       const mods = dragged.every((d) => !d.isSeparator);
       const count = mods ? plural(dragged.length, 'mod') : `${dragged.length} selected`;
@@ -999,7 +1068,8 @@
 </script>
 
 {#snippet label(entry: Entry, found: Match[] | undefined)}
-  <span class="name" {@attach hover({ text: entry.name, whenCut: true })}>
+  {const about = $derived(entry.there?.about)}
+  <span class="name" {@attach hover({ text: about ? `${entry.name}\n${about}` : entry.name, whenCut: !about })}>
     {#if found}
       {const isCurrent = $derived(hitNames[current] === entry.name)}
       {#each pieces(entry.name, found) as piece}
@@ -1110,12 +1180,15 @@
       {#if row.depth > 0}<span class="indent guide"></span>{/if}
       {@render twistie(row)}
       <button
-        class="checkbox monaco-checkbox"
+        class={['checkbox monaco-checkbox', { locked: entry.there }]}
         tabindex="-1"
         role="checkbox"
         aria-checked={entry.enabled}
+        aria-disabled={!!entry.there}
         aria-label={entry.name}
+        {@attach hover({ text: entry.there ? thereOn(entry.there) : '' })}
         onclick={(e) => {
+          if (entry.there) return;
           e.stopPropagation();
           toggleEntry(entry);
         }}
@@ -1129,6 +1202,15 @@
       {@render renameBox(entry)}
     {:else}
       {@render label(entry, hits.get(entry.name))}
+      {#if entry.there}
+        {const text = $derived(signText(entry.there))}
+        <span
+          class={['sign codicon', entry.there.from === 'CurseForge' ? 'curseforge' : 'codicon-folder']}
+          role="img"
+          aria-label={text}
+          {@attach hover({ text })}
+        ></span>
+      {/if}
       {#if entry.tool}
         <span
           class="label-description"
@@ -1180,7 +1262,9 @@
       {const f = $derived(flagsOf(entry))}
       <!-- (each flag keeps its own place, so they line up down the list) -->
       <div class="cell flags">
-        {#if f.update !== undefined}
+        {#if f.update !== undefined && entry.there}
+          {@render flag('cloud-download', 'update', thereUpdate(entry.there))}
+        {:else if f.update !== undefined}
           {const text = $derived(updateText(f.update))}
           {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
         {/if}
@@ -1281,7 +1365,7 @@
         off: part
           ? !isChosen(entry, part)
           : !entry.isSeparator &&
-            isListed(row) &&
+            (isListed(row) || entry.there) &&
             (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
         'drop-target': landing?.into === entry.name && entry.isSeparator,
         'drop-target-before': edge === 'before',
@@ -1292,7 +1376,7 @@
     tabindex="-1"
     aria-hidden={pinned || undefined}
     aria-label={spoken(row)}
-    aria-checked={part || entry.isSeparator || !isListed(row) ? undefined : entry.enabled}
+    aria-checked={part || entry.isSeparator || !(isListed(row) || entry.there) ? undefined : entry.enabled}
     aria-selected={part ? undefined : list.selection.has(row.key)}
     aria-expanded={foldable(row) ? !folded(row) : undefined}
     aria-level={row.depth + 1}
@@ -1321,7 +1405,7 @@
 {/snippet}
 
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
-  {#if shownEntries.length === 0 && !output && !arriving.length}
+  {#if shownEntries.length === 0 && !there.length && !output && !arriving.length}
     <div class="empty" {@attach takesDrops(emptyDrops)} {@attach contextmenu(() => menu(null, []))}>
       <Welcome actions={emptyActions}>
         No mods in this profile yet. Get one from Nexus Mods, install one from its archive (or drop it here), or put mod
@@ -1645,6 +1729,23 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Where a mod in the game's folder is from: CurseForge's sign (simple-icons), or a folder. */
+  .sign {
+    flex: none;
+    margin-left: 6px;
+    font-size: 14px;
+    color: var(--fg-description);
+  }
+  .sign.curseforge {
+    width: 14px;
+    height: 14px;
+    background: currentColor;
+    mask: url('data:image/svg+xml,<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.326 9.2145S23.2261 8.4418 24 6.1882h-7.5066V4.4H0l2.0318 2.3576V9.173s5.1267-.2665 7.1098 1.2372c2.7146 2.516-3.053 5.917-3.053 5.917L5.0995 19.6c1.5465-1.4726 4.494-3.3775 9.8983-3.2857-2.0565.65-4.1245 1.6651-5.7344 3.2857h10.9248l-1.0288-3.2726s-7.918-4.6688-.8336-7.1127z"/></svg>')
+      center / contain no-repeat;
+  }
+  .monaco-list:focus .monaco-list-row.selected .sign {
+    color: inherit;
   }
   .rename-place {
     flex: 1;

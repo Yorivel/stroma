@@ -168,3 +168,17 @@ describe('the Conflicts tab', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
+
+it("lets a rule be for packed files the list decides, never for a mod in the game's folder", () => {
+  const inside = { name: 'x', files: 1 };
+  const states = (by: 'list' | 'there') => {
+    const conflicts = [
+      mod('A', [], [{ path: 'a.pak', inside, mods: ['B'] }]),
+      mod('B', [{ path: 'b.pak', inside, mods: ['A'], decided: { by } }]),
+    ];
+    const page = modPairs(pairsOf(conflicts), 'B', {});
+    return [ruleStates([rule('B', 'A')], conflicts, list('A', 'B'))[0].says, page[1].aside];
+  };
+  expect(states('list')).toEqual(['another rule decides there', undefined]);
+  expect(states('there')[1]).toBe("in the game's folder");
+});

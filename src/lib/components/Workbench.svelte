@@ -58,8 +58,11 @@
     entryRef,
     fileCount,
     folderOf,
+    IN_GAME,
+    IN_GAME_FOLD,
     pathIn,
     shownPath,
+    thereEntries,
     withoutIgnored,
     type ConflictRow,
   } from '#lib/tree.ts';
@@ -108,6 +111,7 @@
   import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { Found } from '#lib/workbench/found.svelte.ts';
+  import { GameMods } from '#lib/workbench/gamemods.ts';
   import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
   import { FileTabs } from '#lib/workbench/filetabs.svelte.ts';
   import FoundTree from '#lib/components/FoundTree.svelte';
@@ -650,7 +654,12 @@
     listState.folded = names.length ? { ...others, [profileTab]: names } : others;
   }
   /** The list's separators. Collapse All / Expand All fold or open them all: the tab's title actions, the menus. */
-  const listSeparators = $derived(current?.entries.filter((e) => e.isSeparator).map((e) => e.name) ?? []);
+  const listSeparators = $derived([
+    ...(current?.there?.length ? [IN_GAME_FOLD] : []),
+    ...(current?.entries.filter((e) => e.isSeparator).map((e) => e.name) ?? []),
+  ]);
+  /** The mods in the game's own folder, as the list has them. */
+  const thereMods = $derived(thereEntries(current?.there));
   const allFolded = $derived(listSeparators.every((name) => listFolded[name]));
   const noneFolded = $derived(!listSeparators.some((name) => listFolded[name]));
   const foldAll = (fold: boolean) => setFolded(fold ? Object.fromEntries(listSeparators.map((n) => [n, true])) : {});
@@ -716,6 +725,11 @@
         endorsed: e.nexusId != null && !!downloads.endorsed?.has(e.nexusId),
       };
     }
+    for (const { name, update } of current?.there ?? [])
+      flags[name] = {
+        ...{ update: update ? '' : undefined, conflicts: conflictCounts[name] },
+        ...{ check: false, broken: false, tracked: false, endorsed: false },
+      };
     flags[OUTPUT] = { check: false, broken: false, conflicts: conflictCounts[OUTPUT], tracked: false, endorsed: false };
     return flags;
   });
@@ -946,6 +960,7 @@
       'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
+      ...gameMods.pageEntries(mod),
       ...(beside
         ? [
             { label: 'Open', run: () => openModWindow(mod) },
@@ -962,6 +977,7 @@
         run: () =>
           beside && !listShown ? askName(mod) : void showInModList(mod.name).then(() => modList?.rename(mod)),
       },
+      ...gameMods.backEntries([mod]),
     ];
   }
   /** Asks for a mod's new name where its row isn't there to type it in. */
@@ -1047,7 +1063,9 @@
         }))
       : [];
     if (!here) return gamePicks(first);
-    const mods: PickItem[] = [];
+    const mods: PickItem[] = (here.there ?? []).map(({ name }) => ({
+      ...{ id: name, label: name, description: IN_GAME.name, icon: 'layers' },
+    }));
     for (const e of here.entries) {
       if (e.isSeparator) group = e.name;
       else mods.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
@@ -1131,7 +1149,7 @@
     const goTo = others
       .filter((name) => name !== OUTPUT)
       .map((name) => ({ label: `Show '${name}'`, run: () => showMod(name) }));
-    const below = mod !== OUTPUT && losesTo !== undefined && losesTo !== OUTPUT;
+    const below = mod !== OUTPUT && losesTo !== undefined && losesTo !== OUTPUT && ![mod, losesTo].some(gameMods.has);
     return [
       ...(goTo.length > 3 ? [{ label: 'Show Other Mod', run: () => {}, submenu: goTo }] : goTo),
       ...(below
@@ -1143,6 +1161,7 @@
             },
           ]
         : []),
+      ...gameMods.moveEntries([mod, ...others]),
       ...(loadAfter
         ? [
             {
@@ -1244,8 +1263,9 @@
     if (picked.length > 1) return conflictsMenu(row, each);
     if (!pair) return row.rule || !row.path ? null : conflictMenu(row);
     const { winner, loser, folder } = pair;
+    const there = [winner, loser].some(gameMods.has); // (the mod list and rules don't decide there)
     const where = folder === undefined ? {} : { folder };
-    const byList = each.some((f) => f.losesTo) && loser !== OUTPUT && winner !== OUTPUT;
+    const byList = each.some((f) => f.losesTo) && loser !== OUTPUT && winner !== OUTPUT && !there;
     const rule = (wins: string, over: string, label: string) => ({
       label,
       run: () => askRule({ winner: wins, loser: over, ...where }),
@@ -1261,8 +1281,9 @@
             },
           ]
         : []),
+      ...gameMods.moveEntries([winner, loser]),
       'separator',
-      ...(winner !== OUTPUT && loser !== OUTPUT && !each.every((f) => f.merged)
+      ...(winner !== OUTPUT && loser !== OUTPUT && !there && !each.every((f) => f.merged)
         ? [
             rule(loser, winner, `Let '${loser}' Always Win Here...`),
             rule(winner, loser, `Keep '${winner}' Winning Here...`),
@@ -1275,7 +1296,7 @@
   }
   /** Whether mod `name` is in the shown mod list. */
   const inList = (name: string) =>
-    !!current?.entries.some((e) => !e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
+    gameMods.has(name) || !!current?.entries.some((e) => !e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
 
   /** The mod a row of the Conflicts tab is about: the one named first, which wins. */
   const winnerOf = ({ rule, others, mod }: ConflictPageRow) =>
@@ -1292,7 +1313,7 @@
       const name = beside === undefined ? winnerOf(row) : [winner, row.mod].find((m) => m !== beside && inList(m));
       const mod = name && modOf(name);
       if (mod && beside !== undefined) void modCard.show(mod);
-      else if (mod) showMod(mod.name);
+      else if (name) showMod(name);
     }
   }
 
@@ -1376,8 +1397,8 @@
   /** Lets mod `name` always win over another: over the first of `over` unless it is changed in the window (`more`: for which
    *  files it opens), and the rules there are with the mod. */
   function ruleEntries(name: string, over: string[], more: Partial<Rule> = {}): MenuEntry[] {
-    if (name === OUTPUT) return [];
-    const losers = over.filter((other) => other !== OUTPUT);
+    if (name === OUTPUT || gameMods.has(name)) return [];
+    const losers = over.filter((other) => other !== OUTPUT && !gameMods.has(other));
     const own = (current?.rules ?? []).filter((r) => aboutMod(r, name));
     const change = own.map((rule) => ({
       label: `'${rule.winner}' over '${rule.loser}', ${ruleWhere(rule)}...`,
@@ -1417,7 +1438,9 @@
   function revealConflict(row: ConflictRow) {
     if (!current) return;
     const game = current.game;
-    if (row.path) void call('reveal_conflict', { game: game.id, profile: game.profile, name: row.mod, path: row.path });
+    if (gameMods.has(row.mod)) gameMods.reveal(row.mod);
+    else if (row.path)
+      void call('reveal_conflict', { game: game.id, profile: game.profile, name: row.mod, path: row.path });
     else if (row.mod !== OUTPUT) void call('reveal_mod', { game: game.id, name: row.mod });
   }
 
@@ -1997,6 +2020,9 @@
     get installing(): Installing {
       return installing;
     },
+    get gameMods(): GameMods {
+      return gameMods;
+    },
     get tools(): Tools {
       return tools;
     },
@@ -2035,6 +2061,31 @@
     modUpdate: (name) => modUpdate(name),
     unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
     openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),
+  });
+
+  // --- The mods in the game's own folder (#114): lib/workbench/gamemods.ts
+  const gameMods: GameMods = new GameMods({
+    call,
+    core,
+    notify,
+    confirm: (message, detail, button) => confirm(message, detail, button),
+    get current() {
+      return current;
+    },
+    get operations(): Operations {
+      return operations;
+    },
+    get running() {
+      return isRunning;
+    },
+    async took({ view, moved }, { game }) {
+      await takeView(view);
+      if (moved.length && current?.game.id === game) await modList?.showNew(moved);
+    },
+    conflictEntries: (mod) =>
+      conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : [],
+    foldEntries: () => foldEntries(),
+    unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
   });
 
   /** A big change to a profile's list has a way back in a notification, which goes with the list's next change. */
@@ -6393,6 +6444,15 @@
             bind:this={modList}
             emptyActions={entries(['browse-nexus', 'install-mod', 'open-mods-folder'])}
             entries={current.entries}
+            there={thereMods}
+            onopenthere={(mod) => gameMods.open(mod)}
+            onrevealthere={(mod) => gameMods.reveal(mod.name)}
+            onmovein={(mods, at) =>
+              void gameMods.moveIn(
+                mods.map((m) => m.name),
+                at,
+              )}
+            thereMenu={(mods, all) => gameMods.menu(mods, all)}
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
             place={`mods|${profileTab}`}
             onnudge={(entries, by) => void modActions.nudge(entries, by)}

@@ -8,6 +8,7 @@ vi.mock('#lib/tauri.ts', () => ({
 import { movedTogether } from '#lib/tree.ts';
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
+import type { GameMods } from './gamemods.ts';
 import type { Installing } from './installing.svelte';
 import type { Tools } from './tools.svelte';
 import type { Entry, GameView, MenuEntry, PickItem, QuickRequest } from '#lib/types.ts';
@@ -40,6 +41,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       renameEntries: () => [],
       asToolFiles: async (name: string) => void log.push(`tool files ${name}`),
     } as unknown as Installing,
+    gameMods: { pageEntries: () => [], backEntries: () => [] } as unknown as GameMods,
     tools: {
       addModTool: async (name: string) => void log.push(`add tool ${name}`),
       removeModTools: async (name: string) => void log.push(`remove tools ${name}`),

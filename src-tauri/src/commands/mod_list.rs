@@ -1106,8 +1106,8 @@ pub struct MoveStep {
     /// Which of how many.
     at: usize,
     of: usize,
-    /// How many of its files are there, and in all.
-    files: [usize; 2],
+    /// How many of its files are there.
+    files: usize,
 }
 
 /// Moves mods between the game's folder and Stroma (`library/from_game.rs`). `names`: as the mod list has them; `back`: into the
@@ -1132,7 +1132,7 @@ pub async fn move_game_mods(
             let folder = super::game_check::installed(&state, g, false)?.folder;
             let told = |name: &str, at: usize, files: usize| {
                 let of = names.len();
-                let _ = progress.send(MoveStep { name: name.to_owned(), at: at + 1, of, files: [files, files] });
+                let _ = progress.send(MoveStep { name: name.to_owned(), at: at + 1, of, files });
             };
             if back {
                 for (at, name) in names.iter().enumerate() {

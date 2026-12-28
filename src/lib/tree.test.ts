@@ -10,6 +10,8 @@ import {
   fileRows,
   groupEnd,
   groupOf,
+  IN_GAME,
+  IN_GAME_KEY,
   indexAt,
   locationRows,
   movedEnd,
@@ -18,12 +20,14 @@ import {
   placeAt,
   revealTop,
   shownRange,
+  thereEntries,
+  thereRows,
   TypeAhead,
   withArriving,
   withoutIgnored,
   type Row,
 } from './tree';
-import type { Entry, LocatedFolder, ModConflicts, Place } from './types';
+import type { Entry, GameMod, LocatedFolder, ModConflicts, Place } from './types';
 
 const mod = (name: string): Entry => ({
   name,
@@ -33,6 +37,10 @@ const mod = (name: string): Entry => ({
   version: null,
   missing: false,
   parts: null,
+});
+const gameMod = (name: string, enabled = true): GameMod => ({
+  ...{ name, enabled, author: null, about: null, page: null, installed: null, from: null, update: false },
+  paths: [`mods\\${name}.pak`],
 });
 const sep = (name: string): Entry => ({ ...mod(name), isSeparator: true, priority: null });
 
@@ -97,6 +105,25 @@ describe('buildRows', () => {
   });
 });
 
+describe("the mods in the game's folder", () => {
+  const there = thereEntries([gameMod('Broom'), gameMod('Alohomora', false)]);
+  it('are a group of their own, outside the load order, which folds, sorts and filters as the others', () => {
+    const rows = thereRows(there, false, null, null);
+    expect(rows.map((r) => [r.key, r.index, r.depth])).toEqual([
+      [IN_GAME_KEY, -1, 0],
+      ['m:Broom', -1, 1],
+      ['m:Alohomora', -1, 1],
+    ]);
+    const [heading, ...others] = thereRows(there, true, null, null);
+    expect([heading.group.length, others.length]).toEqual([2, 0]);
+    const sorted = thereRows(there, false, null, (a, b) => a.name.localeCompare(b.name));
+    expect(sorted.map((r) => r.entry.name).slice(1)).toEqual(['Alohomora', 'Broom']);
+    expect(thereRows(there, false, (e) => e.enabled, null)).toHaveLength(2);
+    expect(thereRows(there, false, () => false, null)).toEqual([]);
+    expect(thereRows([], false, null, null)).toEqual([]);
+  });
+});
+
 describe('dropping', () => {
   // Loose [Core] A B [Extras] C
   const all = buildRows(entries, {}, null);
@@ -119,6 +146,14 @@ describe('dropping', () => {
     expect(land('B', 0.6)).toEqual([4, null, 'below B']);
     expect(land('Loose', 0.1)).toEqual([0, null, 'above Loose']);
     expect(land(null, 0)).toEqual([6, null, 'below C']);
+  });
+
+  it("goes above all others from over the mods in the game's folder", () => {
+    const there = thereRows(thereEntries([gameMod('Broom')]), false, null, null);
+    const rows = [...there, ...all];
+    for (const over of [IN_GAME.name, 'Broom']) expect(land(over, 0.9, { rows })).toEqual([0, null, 'above Loose']);
+    expect(landingEdge(rows, 2, 0)).toBe('before');
+    expect(landingAt([], there, 1, 0.9, { folded: {}, groups: false }).to).toBe(0);
   });
 
   it("goes into a separator's group from its middle", () => {
@@ -470,5 +505,17 @@ describe('a conflict over a name', () => {
     expect([lost.shownAt, won.shownAt]).toEqual([two, undefined]);
     expect(lost.title).toContain(`Pack: ${two}`);
     expect(lost.losesTo).toBe('Pack');
+  });
+});
+
+describe('what decides a lost packed file', () => {
+  const lost = (by: 'list' | 'there') => {
+    const contest = { path: 'a.pak', inside: { name: 'x\\hat', files: 1 }, mods: ['Hats'], decided: { by } };
+    return conflictRows([{ name: 'Its', wins: [], loses: [contest], overridden: false }], {})[2];
+  };
+  it('is the list, which a move changes, or the game where the mod lies in its folder', () => {
+    expect([lost('list').losesTo, lost('there').losesTo]).toEqual(['Hats', undefined]);
+    expect(lost('list').title).toContain('Hats is further down the mod list');
+    expect(lost('there').title).toContain("in the game's own folder");
   });
 });

@@ -402,6 +402,29 @@ export interface Entry {
   requirements?: Requirement[];
   /** What its author asks for of other mods, and the profile doesn't have (core: library/relations.rs). */
   asks?: Ask[];
+  /** Its page on the web, where that isn't on Nexus Mods. */
+  page?: string | null;
+  /** It was moved here from the game's own folder, and can go back there. */
+  fromGame?: boolean;
+  /** It lies in the game's own folder: not Stroma's, and not in the load order. */
+  there?: GameMod;
+}
+
+/** A mod in the game's own folder (core: library/from_game.rs). */
+export interface GameMod {
+  /** No other mod of the game, nor one of Stroma's, has the same name. */
+  name: string;
+  author: string | null;
+  about: string | null;
+  page: string | null;
+  installed: string | null;
+  /** Where the game's own mod browser got it; null: it was put there by hand. */
+  from: string | null;
+  enabled: boolean;
+  /** The game's mod browser has a newer version of it. */
+  update: boolean;
+  /** Its files and folders in the game's folder. */
+  paths: string[];
 }
 
 /** A requirement of a mod's as it stands in a profile (core: commands::RequirementView). */
@@ -725,6 +748,8 @@ export interface GameView {
   game: Game;
   profiles: Profile[];
   entries: Entry[];
+  /** The mods in the game's own folder, the one that wins last. */
+  there?: GameMod[];
   /** Which mod wins where another than the list says (#89). */
   rules?: Rule[];
   /** How many files Game Output holds. */
@@ -734,6 +759,24 @@ export interface GameView {
   canRedo: boolean;
   /** Whether the profile's mod list has changes that aren't saved. */
   unsaved: boolean;
+}
+
+/** How far a move between the game's folder and Stroma is (core: commands::MoveStep): `files` of mod `name`, which is number `at` of
+ *  `of`, are moved. */
+export interface MoveStep {
+  name: string;
+  at: number;
+  of: number;
+  files: number;
+}
+
+/** What it did (core: commands::GameModsMoved). */
+export interface GameModsMoved {
+  view: GameView;
+  /** The mods, by the names they have now. */
+  moved: string[];
+  /** Those that couldn't be, and why. */
+  failed: [name: string, why: string][];
 }
 
 /** A game on the Home page (core: commands::HomeGame). */
@@ -765,10 +808,14 @@ export interface Contest {
   /** The places in a merged file that only one of the mods can have (#103). Missing: it is about the whole file. */
   values?: { at: string; gets: string; instead: string }[];
   /** Losing where neither the mod list's order nor the archives' says who wins: what does. By plugins:
-   *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there (`first`), or this one wherever the two are. */
+   *  `own` would have to load after `winner`, and why it can't. By merging: the mod further up the list wins there (`first`), or this one wherever the two are.
+   *  By the list: packed files whose order is the mod list's. There: this one lies in the game's own folder, and every mod of Stroma's wins
+   *  over it, or the game has its own order among those. */
   decided?:
     | { by: 'plugins'; own: string; winner: string; cannot?: string }
     | { by: 'loose' }
+    | { by: 'list' }
+    | { by: 'there' }
     | { by: 'merging'; first: boolean }
     | { by: 'rule'; rule: Rule };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */

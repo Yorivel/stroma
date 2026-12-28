@@ -5,7 +5,18 @@
  */
 import { bytes, nameLines } from './format';
 import { ruleInWords } from './rules';
-import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place, Arriving, ListPlace } from './types';
+import type {
+  Contest,
+  Entry,
+  FileView,
+  GameMod,
+  LocatedFolder,
+  ModConflicts,
+  Part,
+  Place,
+  Arriving,
+  ListPlace,
+} from './types';
 
 /** A row's height (list.css:34-39). */
 export const ROW_HEIGHT = 22;
@@ -110,7 +121,7 @@ export interface ConflictRow extends TreeRow {
   shownAt?: string;
   /** The mods the file is shared with. */
   others?: string[];
-  /** The mod that wins a loose file, where the mod list's order says who does (no rule). */
+  /** The mod that wins the file, where the mod list's order says who does (no rule). */
   losesTo?: string;
   /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
   loadAfter?: { own: string; winner: string; cannot?: string };
@@ -159,6 +170,8 @@ function whyItLoses({ mods, decided }: Contest): string {
       ? `\n${mods[0]} is merged first there, and what it changes stays`
       : `\nThat is so in whatever order the two mods are`;
   if (decided.by === 'rule') return `\nBy your rule: ${ruleInWords(decided.rule)}`;
+  if (decided.by === 'list') return `\n${mods[0]} is further down the mod list`;
+  if (decided.by === 'there') return "\nIt is in the game's own folder, where the mod list doesn't decide";
   const { own, winner, cannot } = decided;
   return `\n${winner} loads after ${own}${cannot ? `, which can't be changed: ${cannot}` : ''}`;
 }
@@ -199,7 +212,7 @@ export function contestRow(
     onePath: !f.inside && !f.elsewhere,
     merged: !!f.merged,
     others: f.mods,
-    losesTo: loses && !f.inside && !['rule', 'merging'].includes(f.decided?.by ?? '') ? f.mods[0] : undefined,
+    losesTo: loses && byOrder(f) ? f.mods[0] : undefined,
     loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
     conflict: unnamed
       ? undefined
@@ -213,6 +226,10 @@ export function contestRow(
     foldable: !!f.values,
   };
 }
+
+/** Whether the mod list's order says who wins it. */
+const byOrder = ({ inside, decided }: Contest): boolean =>
+  inside ? decided?.by === 'list' : !['rule', 'merging', 'there'].includes(decided?.by ?? '');
 
 const whatIsLeft = ({ values, merged }: Contest): string =>
   values
@@ -475,6 +492,31 @@ export const NO_ENTRY: Entry = {
   parts: null,
 };
 
+/** The heading over the mods in the game's own folder, which are no part of the load order; its row's key; and what it is
+ *  called among the folded separators (no separator of the user's is). */
+export const IN_GAME: Entry = { ...NO_ENTRY, name: "In the Game's Folder", isSeparator: true };
+export const IN_GAME_KEY = 'g:';
+export const IN_GAME_FOLD = ':game';
+
+/** The mods in the game's own folder as entries of the list. */
+export const thereEntries = (there: GameMod[] = []): Entry[] =>
+  there.map((mod) => ({
+    ...NO_ENTRY,
+    ...{ name: mod.name, enabled: mod.enabled, author: mod.author, installed: mod.installed, there: mod },
+  }));
+
+/** Their rows, above the load order's as all of its mods win over them. `matches` and `compare` as for {@link buildRows}. */
+export function thereRows(
+  there: Entry[],
+  isFolded: boolean,
+  matches: ((entry: Entry) => boolean) | null,
+  compare: ((a: Entry, b: Entry) => number) | null,
+): Row[] {
+  if (!there.length) return [];
+  const rows = buildRows([IN_GAME, ...there], { [IN_GAME.name]: isFolded }, matches, {}, compare);
+  return rows.map((row) => ({ ...row, index: -1, key: row.entry === IN_GAME ? IN_GAME_KEY : row.key }));
+}
+
 /** A row's key: separators and mods may share a name (the core keeps each kind's names unique). */
 export const keyOf = (e: Entry): string => (e.isSeparator ? 's:' : 'm:') + e.name;
 
@@ -657,9 +699,10 @@ export function landingAt(
 ): Landing {
   const real = rows.filter((r) => r.index >= 0);
   if (!real.length) return { to: entries.length, into: null, says: 'at the end' };
-  // (a mod on its way, or Game Output, is right under the row before it)
+  // (a mod on its way, or Game Output, is right under the row before it; the mods in the game's folder are above all)
   const row = rows[i]?.index >= 0 ? rows[i] : null;
   const near = row ?? rows.slice(0, i + 1).findLast((r) => r.index >= 0);
+  if (i >= 0 && !near) return { to: real[0].index, into: null, says: `above ${real[0].entry.name}` };
   const at = near ? real.indexOf(near) : real.length - 1;
   const { entry, index, part } = real[at];
   const quarter = row ? Math.min(3, Math.max(0, Math.floor(fraction * 4))) : 3;
