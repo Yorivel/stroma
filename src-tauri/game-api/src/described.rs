@@ -91,6 +91,7 @@
 //! makes = "Checker_Output"                # the folder beside its program that it fills with a finished mod
 //! last = "Checker.esp"                    # the file in it that only a finished run leaves
 //! anew = true                             # the one of its last run is left out while it runs
+//! reads = ['Data\Checks\*.txt']           # the mods' files it works with, `*` any part: with others its work is outdated
 //! ```
 //!
 //! ```toml
@@ -173,6 +174,8 @@ struct ToolTable {
     last: Option<String>,
     #[serde(default)]
     anew: bool,
+    #[serde(default)]
+    reads: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -502,7 +505,7 @@ fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, Str
 
 /// A known tool, its names and paths looked at.
 fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
-    let ToolTable { name, programs, arguments, place, installed, makes, last, anew } = table;
+    let ToolTable { name, programs, arguments, place, installed, makes, last, anew, reads } = table;
     let is_program = |p: &String| inside(p).is_ok() && !p.contains('\\') && p.to_ascii_lowercase().ends_with(".exe");
     if programs.is_empty() || !programs.iter().all(is_program) {
         return Err(format!("the tool \"{name}\" has no program's names, like Checker.exe"));
@@ -517,10 +520,14 @@ fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
     for path in [&makes, &last].into_iter().flatten() {
         inside(path)?;
     }
+    if let Some(path) = reads.iter().find(|path| path.starts_with(['*', '\\']) || path.contains('/')) {
+        return Err(format!("the tool \"{name}\" reads \"{path}\", which is no path in the game's folder"));
+    }
     if (anew || last.is_some()) && makes.is_none() {
         return Err(format!("the tool \"{name}\" has `anew` or `last`, but no folder says what it makes"));
     }
-    Ok(KnownTool { name, programs, arguments, place, installed, makes, last, anew })
+    let reads = reads.iter().map(|path| path.to_lowercase()).collect();
+    Ok(KnownTool { name, programs, arguments, place, installed, makes, last, anew, reads })
 }
 
 /// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
@@ -1175,6 +1182,19 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_reads_the_files_its_patterns_name() {
+        let tool = |reads: &str| KnownTool { reads: vec![reads.to_lowercase()], ..KnownTool::default() };
+        let lists = tool(r"Data\meshes\*\FNIS_*_List.txt");
+        assert!(lists.reads(r"DATA\Meshes\actors\character\animations\A\FNIS_A_List.txt"));
+        assert!(!lists.reads(r"Data\meshes\actors\a\FNIS_A_List.txt.bak"));
+        assert!(!lists.reads(r"Data\meshes\actors\a\a.hkx"));
+        assert!(tool(r"Data\Shapes\*").reads(r"data\shapes\a\b.osd"));
+        assert!(!tool(r"Data\Shapes\*").reads(r"data\other\shapes\b.osd"));
+        assert!(!tool(r"Data\*a.esp").reads(r"Data\.esp"));
+        assert!(!KnownTool::default().reads("a"));
+    }
+
+    #[test]
     fn known_tools_have_a_program_and_places_of_their_own() {
         let tool = "name = 'T'\nprograms = ['T.exe']\ninstalled = ['%GAME%\\T.exe', '%PROGRAMFILES%\\T\\T.exe', '%APPDATA%\\T.exe']";
         let with = |tool: &str| Described::read(&format!("{TEXT}\n[[tool]]\n{tool}"));
@@ -1185,6 +1205,7 @@ mod tests {
             ("%GAME%\\", "%GAME%\\..\\"),
             ("%APPDATA%", "C:"),
             ("name = 'T'", "name = 'T'\nmakes = '..\\x'"),
+            ("name = 'T'", "name = 'T'\nreads = ['*.esp']"),
             ("name = 'T'", "name = 'T'\nanew = true"),
             ("name = 'T'", "name = 'T'\nlast = 'T.esp'"),
         ] {

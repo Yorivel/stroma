@@ -135,6 +135,19 @@ export interface VersionUpdate {
   mods: string[];
 }
 
+/** A mod that a tool made with other mods than there are now (core: library::made_with::Outdated). */
+export interface Outdated {
+  mod: string;
+  /** The tool, by the name it is known by. */
+  tool: string;
+  /** The mods whose files changed since. */
+  changed: string[];
+  /** Those it didn't know. */
+  new: string[];
+  /** Those that are off or gone. */
+  gone: string[];
+}
+
 /** What of the mods doesn't work with the installed version of the game (core: games::fits::Misfits). */
 export interface Misfits {
   /** The game's version. */

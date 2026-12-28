@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use stroma_game_api::{KnownTool, ToolPlace};
 
 use super::check::Judge;
+use super::made_with::MadeWith;
 use super::GameSetup;
 use crate::error::{io, Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
@@ -131,7 +132,7 @@ pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
 }
 
 /// The one of the `known` tools that the program `exe` is.
-fn known_as<'a>(known: &'a [KnownTool], exe: &str) -> Option<&'a KnownTool> {
+pub fn known_as<'a>(known: &'a [KnownTool], exe: &str) -> Option<&'a KnownTool> {
     let file = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
     known.iter().find(|k| k.programs.iter().any(|p| same_name(p, file)))
 }
@@ -228,6 +229,9 @@ pub fn take_made(setup: &GameSetup, tool: &str, made: &Path, name: &FolderName, 
         return Err(Error::refused("Tool", tool, format!("the mod it made is no use to the game. {}", trouble.why)));
     }
     setup.finish(staged, name, false)?;
+    if let Some(made) = MadeWith::take(setup, tool) {
+        setup.edit_mod_info(name, |info| info.made_with = Some(made))?;
+    }
     if let Some(tool) = list.iter_mut().find(|t| same_name(&t.name, tool)).filter(|t| !same_name(&t.output, name)) {
         tool.output = name.to_string();
         save(setup, &list)?;
@@ -476,6 +480,7 @@ mod tests {
             makes: (name == "Sort").then(|| "Sort_Output".into()),
             last: None,
             anew: false,
+            reads: Vec::new(),
         };
         vec![one("Edit", &["Edit64.exe", "Edit.exe"], r#"-x -D:"%GAME%\Data""#), one("Sort", &["Sort.exe"], "")]
     }

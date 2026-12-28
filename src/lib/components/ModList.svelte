@@ -126,6 +126,7 @@
     UpdateNote,
   } from '#lib/types.ts';
   import { askText, isOutside, openAsks, unmet, unmetText } from '#lib/types.ts';
+  import { outdatedText } from '#lib/workbench/outdated.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, nameLines, nameProblem, plural } from '#lib/format.ts';
@@ -867,6 +868,7 @@
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&
         `${flagsOf(entry).unfit!.join('\n')}\nIts page may have a file for your version of the game.`,
+      flagsOf(entry).outdated && outdatedText(flagsOf(entry).outdated!),
       ...unmet(entry).map(unmetText),
       ...openAsks(entry).map(askText),
     ]

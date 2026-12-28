@@ -156,6 +156,8 @@ makes = 'DynDOLOD_Output'
 last = 'DynDOLOD.esp'
 # (with its last plugins there it only adds to them, and what it makes is no whole mod; its guide has both ways)
 anew = true
+# (its guide: "If the load order changes, the LOD patch may become outdated")
+reads = ['Data\*.esp', 'Data\*.esm', 'Data\*.esl', 'Data\DynDOLOD\*', 'Data\meshes\lod\*', 'Data\textures\lod\*']
 
 [[tool]]
 name = "TexGen"
@@ -164,6 +166,8 @@ arguments = '-sse'
 makes = 'TexGen_Output'
 # (its guide: "It should be removed before generating")
 anew = true
+# (the folders its configs take the full textures from)
+reads = ['Data\DynDOLOD\*', 'Data\textures\architecture\*', 'Data\textures\dungeons\*', 'Data\textures\landscape\*', 'Data\textures\dlc0*\architecture\*', 'Data\textures\dlc0*\dungeons\*', 'Data\textures\dlc0*\landscape\*']
 
 [[tool]]
 name = "xLODGen"
@@ -174,6 +178,8 @@ arguments = '-sse'
 name = "BodySlide"
 programs = ["BodySlide x64.exe", "BodySlide.exe"]
 place = "game"
+# (the bodies and outfits it builds, and the presets it builds them with)
+reads = ['Data\CalienteTools\BodySlide\ShapeData\*', 'Data\CalienteTools\BodySlide\SliderSets\*', 'Data\CalienteTools\BodySlide\SliderPresets\*']
 
 [[tool]]
 name = "Outfit Studio"
@@ -184,12 +190,15 @@ place = "game"
 name = "Nemesis"
 programs = ["Nemesis Unlimited Behavior Engine.exe"]
 place = "game"
+# (the patches it puts together, and the lists of added animations, written for FNIS before it)
+reads = ['Data\Nemesis_Engine\mod\*', 'Data\meshes\actors\*\FNIS_*_List.txt']
 
 [[tool]]
 name = "Pandora"
 programs = ["Pandora Behaviour Engine+.exe"]
 place = "inside"
 arguments = '--tesv:"%GAME%"'
+reads = ['Data\Pandora_Engine\mod\*', 'Data\Nemesis_Engine\mod\*', 'Data\meshes\actors\*\FNIS_*_List.txt']
 
 [[tool]]
 name = "Synthesis"

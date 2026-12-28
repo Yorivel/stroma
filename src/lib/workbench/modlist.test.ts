@@ -43,6 +43,10 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     } as unknown as Installing,
     gameMods: { pageEntries: () => [], backEntries: () => [] } as unknown as GameMods,
     tools: {
+      list: { tools: [{ name: 'Builder', output: 'Gamma' }], madeInto: {} },
+      name: () => 'Builder',
+      problem: () => null,
+      run: async (index: number) => void log.push(`run ${index}`),
       addModTool: async (name: string) => void log.push(`add tool ${name}`),
       removeModTools: async (name: string) => void log.push(`remove tools ${name}`),
     } as unknown as Tools,
@@ -77,6 +81,8 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     modUpdate: () => [],
     openRecord: () => {},
     unsavedIn: () => [],
+    isOutdated: (name) => name === 'Gamma',
+    dismissOutdated: (name) => void log.push(`dismiss ${name}`),
   };
   return { h, list };
 }
@@ -469,4 +475,18 @@ describe('ModListActions', () => {
     expect(log[0]).toBe('install D:\\dl\\a1.zip over Alpha');
     expect(log[1]).toBe('set_mod_updates {"name":"Alpha","updates":null}');
   });
+});
+
+it('what a tool made with other mods can be made again, or left as it is', () => {
+  const log: string[] = [];
+  const { h, list } = host(log);
+  const actions = new ModListActions(h);
+  const [alpha, , , gamma] = list;
+  const menu = actions.menu(gamma, [gamma]);
+  for (const label of ['Run Builder Again', 'Dismiss Outdated Note']) {
+    const entry = menu.find((e) => typeof e === 'object' && e.label === label);
+    if (typeof entry === 'object') entry.run();
+  }
+  expect(log).toEqual(['run 0', 'dismiss Gamma']);
+  expect(labels(actions.menu(alpha, [alpha]))).not.toContain('Dismiss Outdated Note');
 });

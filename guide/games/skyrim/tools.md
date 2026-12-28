@@ -25,7 +25,9 @@ BodySlide, Nemesis and Pandora make files that the game needs. Give them a mod o
 2. Pick **New Mod**. Stroma names it after the tool, like **BodySlide Output**
 3. Run the tool. BodySlide asks for your game the first time: press **Choose Game** beside Skyrim Special Edition
 
-Now you can switch the tool's work on and off like any other mod. Run it again when you changed the mods it works with.
+Now you can switch the tool's work on and off like any other mod.
+
+When the mods it was made with change, it gets a warning sign. Hold the mouse over the sign to see which mods those are. To bring it up to date, right-click it and choose **Run BodySlide Again**. If the change doesn't matter to you, choose **Dismiss Outdated Note**. TexGen's and DynDOLOD's mods have this too.
 
 ## Clean Plugins with SSEEdit
 

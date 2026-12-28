@@ -31,6 +31,7 @@ import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
 import type { Installed, Installing } from './installing.svelte';
+import { makerOf } from './outdated';
 import type { Tools } from './tools.svelte';
 
 /** What the mod list's actions need of the workbench besides the shared context. */
@@ -61,6 +62,10 @@ export interface ModListHost extends Workbench {
   openToSide(mod: Entry): void;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
+  /** Whether a tool made the mod with other mods than there are now. */
+  isOutdated(mod: string): boolean;
+  /** Its note goes: what the tool made still does. */
+  dismissOutdated(mod: string): void;
   /** "Show in Game Log": what the game's last run did with a mod; empty when the game has no log. */
   logEntries(mod: Entry): MenuEntry[];
   /** Asks which page of Nexus Mods a mod is from. */
@@ -191,6 +196,7 @@ export class ModListActions {
             'separator' as const,
             ...host.conflictEntries(at, one),
             ...(one ? host.logEntries(at) : []),
+            ...(one ? this.#outdatedEntries(at) : []),
             ...(at.updateNote && one
               ? [{ label: 'Dismiss Update Note', run: () => void host.edit('dismiss_update_note', { name: at.name }) }]
               : []),
@@ -539,6 +545,22 @@ export class ModListActions {
     return kind === 'below'
       ? [{ label: `Move Below ${entry.name}`, run: () => void this.moveBelow(mod.name, entry.name) }]
       : [{ label: `Move Above ${entry.name}`, run: () => void this.move([mod], entry) }];
+  }
+
+  /** The menu entries of a mod that a tool made with other mods than there are now: the tool again, or no more note. */
+  #outdatedEntries({ name }: Entry): MenuEntry[] {
+    const { tools } = this.#host;
+    if (!this.#host.isOutdated(name)) return [];
+    const maker = makerOf(tools.list, name);
+    const again = {
+      label: `Run ${tools.name(maker)} Again`,
+      disabled: !!tools.problem(maker),
+      run: () => void tools.run(maker),
+    };
+    return [
+      ...(maker >= 0 ? [again] : []),
+      { label: 'Dismiss Outdated Note', run: () => this.#host.dismissOutdated(name) },
+    ];
   }
 
   /** A mod's menu entries for its requirements that are switched off, and for what its author asks for: Switch On, or a

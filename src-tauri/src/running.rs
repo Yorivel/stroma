@@ -29,6 +29,7 @@ use crate::files::FolderName;
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
 use crate::library::load_order::Entry;
+use crate::library::made_with::MadeWith;
 use crate::plugin_files::{Given, Rewritten};
 use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
@@ -84,6 +85,10 @@ pub struct Tool {
     pub makes: Option<crate::library::tools::Makes>,
     /// The archives' order file as it was before it started, for a game that has one.
     pub order_file: Option<crate::tool_order::Before>,
+    /// What of the mods it works with, for a tool whose work can be outdated.
+    pub made_with: Option<MadeWith>,
+    /// The folder of its own files in the game, whose changes are no work of its.
+    pub own: Option<String>,
 }
 
 /// What the order a tool wrote would change, for the profile it ran with.
@@ -586,13 +591,15 @@ fn ended(
     data: &UserData,
     game: &str,
     over: Option<Over>,
-    tool: Option<(Tool, String)>,
+    mut tool: Option<(Tool, String)>,
     given: Option<Given>,
 ) {
     stop_following(game);
     // (first: nothing may be made ready for the game with it)
     let output_mod = tool.as_ref().and_then(|(tool, _)| tool.output.clone());
     let makes = tool.as_ref().and_then(|(tool, _)| tool.makes.clone());
+    let made_with = tool.as_mut().and_then(|(tool, _)| tool.made_with.take());
+    let own = tool.as_mut().and_then(|(tool, _)| tool.own.take());
     let (tool, written) = match tool {
         Some((mut tool, profile)) => {
             let list = tool.order_file.take().and_then(|before| {
@@ -657,6 +664,12 @@ fn ended(
             log::info!("{}: written: {path}", managed.name);
         }
     }
+    if let (Some(made_with), Some(tool)) = (&made_with, &tool) {
+        let whole = made > 0 && made_without.is_none();
+        if let Err(e) = note_made_with(&managed, tool, made_with, output_mod.as_ref(), own.as_deref(), &output, whole) {
+            log::warn!("{}: what {tool} worked with isn't noted: {e}", managed.name);
+        }
+    }
     let crash = over.as_ref().filter(|over| tool.is_none() && over.since > SystemTime::UNIX_EPOCH);
     let crash = crash.and_then(|over| crate::crash::of_run(&managed, over.profile.as_deref()?, over.since));
     let ended = GameEnded {
@@ -678,6 +691,32 @@ fn ended(
     };
     if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");
+    }
+}
+
+/// Notes in what `tool` made which mods it worked with: in the mod `into` that it `wrote` files to, or, when its own folder
+/// has a `whole` one now, for the mod which that becomes. Settings it keeps in its `own` folder are nothing it made.
+fn note_made_with(
+    managed: &ManagedGame,
+    tool: &str,
+    made_with: &MadeWith,
+    into: Option<&FolderName>,
+    own: Option<&str>,
+    wrote: &[String],
+    whole: bool,
+) -> Result<()> {
+    if whole {
+        return made_with.wait(&managed.setup, tool);
+    }
+    let is_own = |path: &str| {
+        let own = own.map(|own| format!("{own}\\").to_lowercase());
+        own.is_some_and(|own| path.to_lowercase().starts_with(&own))
+    };
+    match into {
+        Some(into) if wrote.iter().any(|path| !is_own(path)) => {
+            managed.setup.edit_mod_info(into.as_str(), |info| info.made_with = Some(made_with.clone()))
+        }
+        _ => Ok(()),
     }
 }
 

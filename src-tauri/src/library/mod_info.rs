@@ -7,6 +7,7 @@ use crate::files::Document;
 use crate::library::fomod;
 use crate::library::layout::Layout;
 use crate::library::load_order::Choice;
+use crate::library::made_with::MadeWith;
 
 /// The file's name inside a mod's folder.
 pub const FILE: &str = "Mod.toml";
@@ -91,6 +92,9 @@ pub struct ModInfo {
     /// What its Nexus page lists as required (`[[requirement]]` tables), as Nexus last said.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requirement: Vec<Requirement>,
+    /// What of the other mods a tool made it with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_with: Option<MadeWith>,
 }
 
 /// Something a mod's Nexus page lists as required: another page of the game's, a page elsewhere, or a DLC.
@@ -450,6 +454,11 @@ each part's files in its own folder, and the profiles say which parts are used."
              those it doesn't work with (conflicts).",
         ),
         (
+            "made-with",
+            "The tool that made it, and a checksum of what it used of each mod: once one is different, Stroma says that this\n\
+             may be outdated.",
+        ),
+        (
             "layout",
             "How you sorted the files of its archive, for the next version: the folder whose contents go into the game's\n\
              (\"*\": the one folder around everything), what is left out, and what is put elsewhere.",
@@ -624,6 +633,10 @@ mod tests {
                 Moved { from: "d.ini".into(), to: None },
             ],
             fomod: vec![fomod::Answer { step: "Look".into(), group: "Colour".into(), chosen: vec!["Gold".into()] }],
+            made_with: Some(MadeWith {
+                tool: "BodySlide".into(),
+                mods: [("A Body".to_owned(), "1f".to_owned())].into(),
+            }),
             requirement: vec![
                 Requirement { name: "Shared Lib".into(), nexus_id: Some(7), ..Requirement::default() },
                 Requirement { name: "Expansion".into(), dlc: true, ..Requirement::default() },

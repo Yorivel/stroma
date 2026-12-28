@@ -102,6 +102,7 @@
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
+  import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
@@ -226,6 +227,7 @@
     LaunchSaid,
     Misfit,
     Misfits,
+    Outdated,
     ModConflicts,
     Rule,
     RuleFile,
@@ -637,6 +639,8 @@
   let conflictsOf = '';
   /** What of the mods doesn't fit the game's version, as read with them. */
   let misfits = $state.raw<Misfits | null>(null);
+  /** The mods a tool made with other mods than there are now: lib/workbench/outdated.ts */
+  let outdated = $state.raw<Outdated[]>([]);
   const allConflicts = $derived(valueOf(conflictsRead) ?? []);
   /** Those that show: without the ones the user ignores, unless Show Ignored Conflicts is on (#84). */
   const conflicts = $derived(listState['show-ignored-conflicts'] ? allConflicts : withoutIgnored(allConflicts));
@@ -732,6 +736,7 @@
         check: !!e.updateNote || e.missing,
         broken: !!e.trouble || !!e.brokenRecord,
         unfit: unfit[e.name],
+        outdated: outdated.find((o) => o.mod === e.name),
         needs: unmet(e),
         asks: openAsks(e),
         conflicts: conflictCounts[e.name],
@@ -1479,23 +1484,30 @@
     ),
   );
 
+  interface ConflictsFound {
+    mods: ModConflicts[];
+    unread: string[];
+    unfit: Misfits | null;
+    outdated: Outdated[];
+  }
   async function loadConflicts(game: string, profile: string, asked: number) {
     const of = profileTabId(game, profile);
     // (another profile's don't show meanwhile; the same one's stay until the answer)
     if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
-    if (of !== conflictsOf) misfits = null;
+    if (of !== conflictsOf) [misfits, outdated] = [null, []];
     conflictsOf = of;
     const uninstalled = games.find((g) => g.id === game && !g.install);
     if (uninstalled) return void (conflictsRead = notInstalled(uninstalled));
     const found = await load(
       `conflicts of ${game}`,
-      () => invoke<{ mods: ModConflicts[]; unread: string[]; unfit: Misfits | null }>('conflicts', { game, profile }),
+      () => invoke<ConflictsFound>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
     if (asked !== viewsAsked) return;
     if (found.state === 'there') {
       const { mods, unread, unfit } = found.value;
       misfits = unfit;
+      outdated = found.value.outdated;
       const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
       const retry = () => void loadConflicts(game, profile, viewsAsked);
       conflictsRead = { state: 'there', value: mods, missing: why ? { why, retry } : undefined };
@@ -2072,6 +2084,12 @@
 
   // --- The mod list's menu and its actions (#42): lib/workbench/modlist.svelte.ts
   const modActions: ModListActions = new ModListActions({
+    isOutdated: (mod) => outdated.some((o) => o.mod === mod),
+    async dismissOutdated(name) {
+      const target = targetOf(current);
+      if (!target || !(await call<boolean>('dismiss_outdated', { ...target, name }))) return;
+      if (conflictsOf === profileTabId(target.game, target.profile)) outdated = outdated.filter((o) => o.mod !== name);
+    },
     call,
     notify,
     get current() {
@@ -7153,6 +7171,7 @@
             missing={tools.list.missing}
             made={tools.list.made}
             madeEntry={(tool) => tools.madeEntry(tool)}
+            outdated={new Map(outdated.map((o) => [makerOf(tools.list, o.mod), `What it made: ${outdatedText(o)}`]))}
             bind:chosen={tools.chosen}
             canRun={tools.problem}
             onrun={(i) => void tools.run(i)}

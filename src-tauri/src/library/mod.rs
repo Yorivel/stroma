@@ -39,6 +39,7 @@ pub mod from_game;
 pub mod install;
 pub mod layout;
 pub mod load_order;
+pub mod made_with;
 pub mod meta_ini;
 pub mod mod_additions;
 pub mod mod_changes;

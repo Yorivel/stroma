@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Skyrim: Stroma marks what BodySlide, Nemesis, Pandora, TexGen or DynDOLOD made once the mods it was made with are others (#116). The mark names them, and the mod's right-click menu runs the tool again. It counts from the tool's next run on, for what it writes into a mod
+
 ### Changed
 
 - Where Stroma asks for your Personal API Key it says that the key is only for the test versions, and where it is kept (#134). Once Nexus Mods has registered Stroma, you sign in on their site instead

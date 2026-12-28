@@ -1,6 +1,7 @@
 //! Tools (#65, core: `library::tools`).
 
 use super::*;
+use crate::library::made_with::MadeWith;
 
 /// A game's tools for the Tools view: its own program first (the plugin's; None without one), then `Tools.toml`'s.
 #[derive(Debug, Serialize)]
@@ -82,6 +83,23 @@ pub fn take_tool_mod(
         }
         Ok(())
     })
+}
+
+/// The user says that what a tool made still does, though it was made with other mods: the note on the mod `name` goes.
+#[tauri::command]
+pub async fn dismiss_outdated(state: State<'_>, game: String, profile: Option<String>, name: String) -> Answer<bool> {
+    let (managed, folder) = answer(super::game_check::open_at(&state, &game, profile.as_deref()))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
+        let _turn = alone(&managed.id.to_string());
+        let (order, _) = managed.load_order()?;
+        let (index, _) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
+        let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        crate::library::made_with::dismiss(&managed.setup, known, &index, &name)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
 }
 
 /// Writes the game's tools (the Tools view's edits, in their order).
@@ -190,6 +208,25 @@ fn place_in_game(index: &stroma_vfs::Index, exe: &std::path::Path) -> Option<Str
     index.files().find(|p| p.source.as_os_str().eq_ignore_ascii_case(exe.as_os_str())).map(|p| p.path.clone())
 }
 
+/// Starts the program `exe` as it is, without the mods.
+fn start_alone(exe: &std::path::Path, arguments: &[String], start_in: &std::path::Path) -> Result<()> {
+    let started = std::process::Command::new(exe).args(arguments).current_dir(start_in).spawn();
+    started.map(drop).map_err(crate::error::io("start", exe))
+}
+
+/// What of the mods in `index` `tool` works with, for one whose work can be outdated. (One that fills a folder of its own
+/// left the mod of its last run out.)
+fn works_with(
+    setup: &crate::library::GameSetup,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    tool: &crate::library::tools::Tool,
+    index: &stroma_vfs::Index,
+    output: Option<&FolderName>,
+) -> Option<MadeWith> {
+    let known = crate::library::tools::known_as(plugin.known_tools(), &tool.exe).filter(|known| known.notes_mods())?;
+    Some(MadeWith::now(setup, known, index, output.map_or("", FolderName::as_str)))
+}
+
 /// Turns off the mod `last`, which a tool made in its last run and makes from the start now, for this run only.
 fn leave_out(order: &mut LoadOrder, last: &str) {
     for entry in &mut order.entries {
@@ -253,13 +290,7 @@ pub async fn run_program(
     let arguments = crate::library::tools::arguments(&managed.setup, &tool, &steam_app.folder);
     let name = managed.name.to_string();
     if !tool.sees_mods {
-        answer(
-            std::process::Command::new(&exe)
-                .args(&arguments)
-                .current_dir(&start_in)
-                .spawn()
-                .map_err(crate::error::io("start", &exe)),
-        )?;
+        answer(start_alone(&exe, &arguments, &start_in))?;
         log::info!("{name}: tool {} started without the mods ({})", tool.name, exe.display());
         return Ok(Vec::new());
     }
@@ -297,11 +328,13 @@ pub async fn run_program(
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
         drop(turn);
         let profile = managed.profile().to_owned();
-        let place = place_in_game(&ready.index, &exe).map(|path| steam_app.folder.join(path));
+        let in_game = place_in_game(&ready.index, &exe);
+        let own = in_game.as_deref().and_then(|path| path.rsplit_once('\\')).map(|(folder, _)| folder.to_owned());
+        let made_with = works_with(&managed.setup, plugin, &tool, &ready.index, output_mod.as_ref());
+        let place = in_game.map(|path| steam_app.folder.join(path));
         if let Some(place) = &place {
             log::info!("{name}: tool {} runs at its place in the game, {}", tool.name, place.display());
         }
-        // (no start folder: its own, there)
         let start_in = match place.as_deref().and_then(std::path::Path::parent) {
             Some(own) if tool.start_in.trim().is_empty() => own.to_owned(),
             _ => start_in,
@@ -313,6 +346,8 @@ pub async fn run_program(
             output: output_mod,
             makes,
             order_file,
+            made_with,
+            own,
         };
         // (what is left of an earlier run would be taken for this one's)
         let made_before = followed.makes.clone().filter(|made| made.anew);

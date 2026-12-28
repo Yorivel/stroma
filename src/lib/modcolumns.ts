@@ -7,7 +7,7 @@
  * Priority ascending, the list is the load order.
  */
 import { byName } from './format';
-import type { Ask, Contest, Entry, ModConflicts, ModListState, Requirement } from './types';
+import type { Ask, Contest, Entry, ModConflicts, ModListState, Outdated, Requirement } from './types';
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
@@ -105,6 +105,8 @@ export interface Flags {
   broken: boolean;
   /** Its files that don't work with the installed version of the game, each in words (#99). */
   unfit?: string[];
+  /** A tool made it with other mods than there are now (workbench/outdated.ts). */
+  outdated?: Outdated;
   /** What it needs that is switched off (types.ts `unmet`). */
   needs?: Requirement[];
   /** What its author asks for of other mods (types.ts `openAsks`). */
@@ -140,7 +142,8 @@ export function standings(conflicts: ModConflicts[], selected: ReadonlySet<strin
 }
 
 /** Whether it shows the warning flag. */
-export const warns = (f: Flags): boolean => f.broken || f.check || !!f.unfit || !!f.needs?.length || !!f.asks?.length;
+export const warns = (f: Flags): boolean =>
+  f.broken || f.check || !!f.unfit || !!f.outdated || !!f.needs?.length || !!f.asks?.length;
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
@@ -197,6 +200,7 @@ export const FILTERS = [
   { id: 'check', label: 'Check After Game Update' },
   { id: 'broken', label: 'Needs Fixing' },
   { id: 'unfit', label: "Doesn't Fit the Game's Version" },
+  { id: 'outdated', label: 'Outdated Output' },
   { id: 'needs', label: 'Requirements Switched Off' },
   { id: 'conflicts', label: 'Conflicts' },
   { id: 'overridden', label: 'Fully Overridden' },
@@ -237,6 +241,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
     check: flags.check,
     broken: flags.broken || !!flags.asks?.length,
     unfit: !!flags.unfit,
+    outdated: !!flags.outdated,
     needs: !!flags.needs?.length,
     conflicts: !!flags.conflicts,
     overridden: !!flags.conflicts?.overridden,

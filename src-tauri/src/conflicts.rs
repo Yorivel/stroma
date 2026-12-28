@@ -167,6 +167,8 @@ pub struct Found {
     /// What of the mods doesn't work with the installed version of the game: told with the conflicts, as the same look at
     /// all the mods' files finds it.
     pub unfit: Option<crate::games::fits::Misfits>,
+    /// The mods that a tool made with other mods than there are now, found by the same look.
+    pub outdated: Vec<crate::library::made_with::Outdated>,
 }
 
 /// Where the mods' `files` still contradict each other once the game's `plugin` has put them together
@@ -297,7 +299,9 @@ pub fn find(
     }
     say_ignored(&mut found, order, &kept);
     let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
-    Ok(Found { mods: found.into_values().collect(), unread, unfit })
+    let known = plugin.map_or(&[][..], GamePlugin::known_tools);
+    let outdated = crate::library::made_with::outdated(setup, known, order, &index);
+    Ok(Found { mods: found.into_values().collect(), unread, unfit, outdated })
 }
 
 /// Says which conflicts are ignored, and which mods the game gets nothing from (`kept`: whether it gets a file from a mod).

@@ -591,7 +591,7 @@ pub enum ToolPlace {
 }
 
 /// A program many people run for a game (Skyrim's LOOT and xEdit): known by its file, it gets its name and arguments.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KnownTool {
     /// Its name in the Tools view.
     pub name: String,
@@ -609,6 +609,35 @@ pub struct KnownTool {
     pub last: Option<String>,
     /// It makes that mod from the start: the one of its last run is left out while it runs.
     pub anew: bool,
+    /// The files of the mods that what it makes comes from, in lower case, `*` for any part: with others, that is outdated.
+    /// Empty: nobody can tell.
+    pub reads: Vec<String>,
+}
+
+impl KnownTool {
+    /// Whether what it makes is outdated once the mods are others.
+    pub const fn notes_mods(&self) -> bool {
+        !self.reads.is_empty()
+    }
+
+    /// Whether what it makes comes from the file at the game path `path`, among others.
+    pub fn reads(&self, path: &str) -> bool {
+        let path = path.to_lowercase();
+        self.reads.iter().any(|pattern| is_like(&path, pattern))
+    }
+}
+
+/// Whether `text` is as `pattern` says, where `*` is any part of it.
+fn is_like(text: &str, pattern: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else { return text == pattern };
+    let Some(mut text) = text.strip_prefix(start) else { return false };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let end = parts.pop().unwrap_or_default();
+    for part in parts {
+        let Some(at) = text.find(part) else { return false };
+        text = &text[at + part.len()..];
+    }
+    text.ends_with(end)
 }
 
 /// A plugin's in-game loader.

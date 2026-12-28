@@ -22,6 +22,7 @@
     missing,
     made,
     madeEntry,
+    outdated,
     chosen = $bindable(-1),
     canRun,
     onrun,
@@ -47,6 +48,8 @@
     made: string[];
     /** What puts it there. */
     madeEntry: (tool: string) => { label: string; run: () => void };
+    /** The places of those whose work may be outdated, each with why. */
+    outdated: Map<number, string>;
     /** The tool the title's ▷ runs: -1 the game, else its index. */
     chosen?: number;
     /** Why the row can't run now (the game runs, ...), else null. */
@@ -101,11 +104,16 @@
       description: t.exe,
       aside: t.seesMods ? undefined : 'Without Mods',
       dim: missing.includes(t.name),
-      mark: missing.includes(t.name) ? { letter: '!', kind: 'warning', title: "Its program isn't there." } : undefined,
+      mark: markOf(t.name, index),
       title: `${missing.includes(t.name) ? "Its program isn't there: " : ''}${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
       action: { icon: 'play', label: `Run ${t.name}` },
     })),
   ]);
+
+  function markOf(name: string, index: number): TreeRow['mark'] {
+    const title = missing.includes(name) ? "Its program isn't there." : outdated.get(index);
+    return title ? { letter: '!', kind: 'warning', title } : undefined;
+  }
 
   export function focus() {
     tree?.focus();
