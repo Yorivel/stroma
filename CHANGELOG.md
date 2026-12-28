@@ -12,6 +12,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu
+- One name for one thing (#129): mods are **turned on** and **off** everywhere. **Fix Files...** and **Choose Files...** are **Choose Where Its Files Go...**, **Mark as Tool...** is **Use as a Tool**, **Choose Nexus Page...** is **Choose Its Page...**, **Open to the Side** is **Open Beside the List**, **Play Vanilla** is **Play Without Mods**, **Mods Outside Stroma** is **Load Mods When Started Outside Stroma**, **Forget Library...** is **Remove Library from List...**. The Command Palette still finds them by the old names
 - Stroma's questions are cards in its own window now, in the look of its sign-in, and no longer Windows' dialogs (#109). The install dialog and the others look the same. The keys are as before: Enter, Escape, Tab, and **Alt** with a button's letter
 - Where a yes can't be taken back, Enter picks **Cancel** (#109): deleting something for good, overwriting a file that changed meanwhile, and the warning that mods may get an account banned
 - The Nexus Mods tab doesn't read a game's whole mod list every day any more (#108). It asks Nexus Mods for the page you look at, so new mods show at once, and opening the tab for a game as large as Skyrim takes a second instead of minutes

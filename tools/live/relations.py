@@ -132,8 +132,8 @@ def main() -> int:
         check('its mod off: marked', any('Alpha Base' in f for f in flags), flags)
         shown = mods.menu('Alpha Add-on')
         mods.picture('2-menu')
-        check('the menu offers Switch On', 'Switch On Alpha Base' in shown, shown)
-        mods.pick('Switch On Alpha Base')
+        check('the menu offers Turn On', 'Turn On Alpha Base' in shown, shown)
+        mods.pick('Turn On Alpha Base')
         check('and that puts it right', not any('Alpha Base' in f for f in mods.flags('Alpha Add-on')), mods.flags('Alpha Add-on'))
 
         # moved by key, put back by the menu, and undone
@@ -156,7 +156,7 @@ def main() -> int:
         flags = mods.flags('Gamma Rival')
         check('two that don\'t work together are marked', any('Beta First' in f for f in flags), flags)
         shown = mods.menu('Gamma Rival')
-        check('the menu offers Switch Off', 'Switch Off Beta First' in shown and 'Ignore Requirements' in shown, shown)
+        check('the menu offers Turn Off', 'Turn Off Beta First' in shown and 'Ignore Requirements' in shown, shown)
         at = shown.index('Ignore Requirements')
         stroma.page.move(*stroma.page.centre('[role^=menuitem]', at), settle=0.8)
         mods.picture('4-ignore')
@@ -165,7 +165,7 @@ def main() -> int:
         flags = mods.flags('Gamma Rival')
         check('ignored: no mark', not any('Beta First' in f for f in flags), flags)
         shown = mods.menu('Gamma Rival')
-        check('and no Switch Off any more, but still Ignore Requirements', 'Switch Off Beta First' not in shown and 'Ignore Requirements' in shown, shown)
+        check('and no Turn Off any more, but still Ignore Requirements', 'Turn Off Beta First' not in shown and 'Ignore Requirements' in shown, shown)
         stroma.page.keys('escape')
         mods.picture('5-end')
     finally:

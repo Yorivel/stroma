@@ -10,11 +10,11 @@ Games change, and mods made for the old version may not fit the new one. Stroma 
 
 The first start after an update shows a card, "Was Updated". It names the mods that bring plugins, because those break most often.
 
-| Button           | What it does                                                 |
-| ---------------- | ------------------------------------------------------------ |
-| **Play**         | Gets your mods ready for the new version and starts the game |
-| **Play Vanilla** | Starts it without mods, this time                            |
-| **Not Now**      | Nothing. Look for updates first                              |
+| Button                | What it does                                                 |
+| --------------------- | ------------------------------------------------------------ |
+| **Play**              | Gets your mods ready for the new version and starts the game |
+| **Play Without Mods** | Starts it without mods, this time                            |
+| **Not Now**           | Nothing. Look for updates first                              |
 
 ## What to Look At
 

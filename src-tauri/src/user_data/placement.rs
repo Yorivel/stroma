@@ -55,11 +55,11 @@ pub const NOTICES: [NoticeInfo; 13] = [
     NoticeInfo { id: "inside-game", title: "A library inside a game's folder" },
     NoticeInfo { id: "own-folder", title: "A library in a folder of your own" },
     // (the dialogs')
-    NoticeInfo { id: MODS_OUTSIDE_NOTICE, title: "Turning on Mods Outside Stroma" },
+    NoticeInfo { id: MODS_OUTSIDE_NOTICE, title: "Loading mods when started outside Stroma" },
     NoticeInfo { id: "steam-options", title: "A game whose Launch Options in Steam need setting up" },
 ];
 
-/// The warning Turning on Mods Outside Stroma shows (#75): online games.
+/// The warning turning that on shows (#75): online games.
 pub const MODS_OUTSIDE_NOTICE: &str = "mods-outside-stroma";
 
 /// A kind of notice: its stable id and a title naming it in a list.

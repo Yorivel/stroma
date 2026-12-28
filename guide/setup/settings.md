@@ -21,7 +21,7 @@ Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset S
 
 | Setting                             | What it does                                                                       |
 | ----------------------------------- | ---------------------------------------------------------------------------------- |
-| **Mods: Enable New**                | A mod you install is on right away, in the profile you install it in               |
+| **Mods: Turn On New Mods**          | A mod you install is on right away, in the profile you install it in               |
 | **Mods: Check for Updates**         | Stroma looks for your mods' updates once a day, never while a game runs            |
 | **Files: Confirm Permanent Delete** | Stroma asks a second time before it deletes something the Recycle Bin doesn't take |
 | **Games: Lock While Running**       | Stroma locks itself while a game runs                                              |

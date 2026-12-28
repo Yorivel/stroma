@@ -218,7 +218,7 @@ export interface RunningGame {
   phase: 'starting' | 'running';
   /** The profile whose mods it plays, when Stroma knows which. */
   profile: string | null;
-  /** It plays its mods (not Play Vanilla, nor a game started outside Stroma without its DLL). */
+  /** It plays its mods (not Play Without Mods, nor a game started outside Stroma without its DLL). */
   modded: boolean;
   /** How far its mods are in it, once it says. */
   mounting: Mounting | null;
@@ -537,7 +537,7 @@ export interface Needed {
   installed: string | null;
 }
 
-/** What can be done about a requirement: Switch On its mod, Get it from Nexus Mods, Ignore it (or Warn Again), or
+/** What can be done about a requirement: Turn On its mod, Get it from Nexus Mods, Ignore it (or Warn Again), or
  *  open its page elsewhere. */
 export type RequirementAction = 'switch-on' | 'get' | 'ignore' | 'warn' | 'open';
 
@@ -569,7 +569,7 @@ export const unmet = (e: Entry): Requirement[] =>
     : [];
 
 /** A requirement as the warning says it. */
-export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is switched off in this profile`;
+export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is turned off in this profile`;
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {
@@ -1165,6 +1165,8 @@ export interface PickItem {
   label: string;
   /** Dimmer text after the label. */
   description?: string;
+  /** Words it is found by too, after those whose label matches ({@link bestFirst}). */
+  also?: string;
   /** A shortcut ("Ctrl+Shift+P"), shown at the row's right end as keycaps. */
   keybinding?: string;
   /** Shown but not choosable. */

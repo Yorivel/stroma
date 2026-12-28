@@ -80,7 +80,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 [Quick Setup](guide/start/quick-setup.md) goes through it step by step.
 
 > [!WARNING]
-> Online modes can ban modded games. Choose **Play Vanilla** before you play online.
+> Online modes can ban modded games. Choose **Play Without Mods** before you play online.
 
 ## Add a game, or help out
 

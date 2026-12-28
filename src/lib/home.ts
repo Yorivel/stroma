@@ -7,16 +7,18 @@ import { byName } from './format';
 import type { Game, HomeGame, SettingValues } from './types';
 
 /** The View menu's looks: the setting's value, its name and its icon. */
-/** The hover of a game that plays its mods when started outside Stroma (#75): Home's badge, the status bar item. */
-export const OUTSIDE_TIP = 'Mods Outside Stroma: the game plays its mods when started from its store or a shortcut';
+/** Whether a start from the store or a shortcut plays the mods too (#75): its name in menus and to screen readers. */
+export const OUTSIDE = 'Load Mods When Started Outside Stroma';
+/** The hover of a game that does: Home's badge, the status bar item. */
+export const OUTSIDE_TIP = 'Started from its store or a shortcut, the game loads its mods too';
 
 /** What the plug of a game says while it is on. */
 export const outsideTip = (game: Pick<Game, 'steamOptions' | 'throughSteam'>) =>
   game.steamOptions !== 'missing'
     ? OUTSIDE_TIP
     : game.throughSteam
-      ? "Mods Outside Stroma: Steam doesn't have Stroma's line for this game yet"
-      : 'Mods Outside Stroma: started from Steam, some mods are left out until its Launch Options are set up';
+      ? "Started outside Stroma, the game loads its mods once Steam has Stroma's line for it"
+      : 'Started from Steam, the game leaves some mods out until its Launch Options are set up';
 
 export const HOME_VIEWS = [
   ['banners', 'Banners', 'layout-centered'],

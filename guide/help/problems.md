@@ -6,7 +6,7 @@ description: By what you see
 
 ## Three Things to Try First
 
-1. **Play Vanilla.** If the game has the same problem without mods, it isn't the mods
+1. **Play Without Mods.** If the game has the same problem without mods, it isn't the mods
 2. **Check the flags** in the mod list. Rest on one to read what it means
 3. **Look at the game's log.** Open **Output** (`Ctrl+Shift+U`) and pick your game in its list. It says what loaded and what didn't
 

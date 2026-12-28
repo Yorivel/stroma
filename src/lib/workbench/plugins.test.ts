@@ -97,7 +97,7 @@ describe('Plugins', () => {
     const { menu } = area(files);
     expect(menu('Own.esm').map((e) => e.label)).toEqual(['Copy Name']);
     expect(menu('a.esp').find((e) => e.label === 'Move Up')?.disabled).toBe(true);
-    expect(menu('a.esp', 'b.esp').map((e) => e.label)).toContain('Disable All');
+    expect(menu('a.esp', 'b.esp').map((e) => e.label)).toContain('Turn Off All');
     const locked = area(files, { locked: 'Alba is running' });
     expect(
       locked

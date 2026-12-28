@@ -20,7 +20,20 @@ export interface GuidePart {
   about: string;
   /** What it says, in small letters. */
   text: string;
+  /** Words it is found by though it doesn't say them. */
+  also?: string;
 }
+
+/** What things were called in Stroma before, or are called elsewhere, by where the guide has them now. */
+const ALSO: Record<string, string> = {
+  'mods/mod-list.md#on-and-off': 'enable disable switch on off',
+  'mods/fix-files.md': 'fix files choose files',
+  'mods/update.md': 'choose nexus page',
+  'play/launch.md#without-mods': 'play vanilla',
+  'play/outside.md': 'mods outside stroma',
+  'play/tools.md#add-one': 'mark as tool',
+  'setup/storage.md': 'forget library',
+};
 
 /** What GitBook makes of a heading for a link to it (seen in its pages: "id-1.-install-stroma", "ignore-what-doesnt-matter"). */
 export function anchorOf(heading: string): string {
@@ -72,11 +85,13 @@ function fit(part: GuidePart, words: RegExp[]): { sum: number; named: boolean } 
   const places: [string, number][] = part.section
     ? [
         [part.section, 8],
+        [part.also ?? '', 6],
         [part.page, 2],
         [part.text, 1],
       ]
     : [
         [part.page, 9],
+        [part.also ?? '', 6],
         [part.about, 4],
         [part.text, 1],
       ];
@@ -146,7 +161,7 @@ function guide() {
     const files = Object.fromEntries(
       Object.entries(built).map(([path, text]) => [path.replace('/guide/', ''), text.replace(/\r\n/g, '\n')]),
     );
-    own = { files, parts: readGuide(files) };
+    own = { files, parts: readGuide(files).map((part) => ({ ...part, also: ALSO[part.place] })) };
   }
   return own;
 }

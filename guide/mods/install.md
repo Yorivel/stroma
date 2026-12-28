@@ -13,7 +13,7 @@ Stroma takes `.zip`, `.7z` and `.rar` archives. Pick whichever way suits you:
 | A file, and Stroma isn't in front of you | Right-click it in Windows and choose **Install with Stroma**     |
 | A download from earlier                  | Open the **Downloads** view and press **Install**                |
 
-A new mod is switched on in the profile you install it in. In your other profiles it starts off.
+A new mod is turned on in the profile you install it in. In your other profiles it starts off.
 
 ## Put It Where You Want It
 
@@ -49,11 +49,11 @@ It never replaces one of your saves: a slot that is taken means the next free on
 <details>
 <summary>Something isn't right</summary>
 
-| What you see                                   | What to do                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------- |
-| Stroma can't tell how to install the mod       | Sort its files yourself: see [Fix a Mod's Files](fix-files.md)        |
-| Nothing happens after **Mod Manager Download** | Turn on **Nexus Mods Links** in Stroma's settings, under Windows      |
-| The mod is installed but not switched on       | The setting **Mods: Enable New** may be off. Tick the mod in the list |
+| What you see                                   | What to do                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| Stroma can't tell how to install the mod       | Sort its files yourself: see [Fix a Mod's Files](fix-files.md)              |
+| Nothing happens after **Mod Manager Download** | Turn on **Nexus Mods Links** in Stroma's settings, under Windows            |
+| The mod is installed but not turned on         | The setting **Mods: Turn On New Mods** may be off. Tick the mod in the list |
 
 </details>
 

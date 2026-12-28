@@ -4,6 +4,7 @@
  * library, forgetting a library; the menus of a library and of the page's games (the Explorer view's too). Moved out
  * of Workbench.svelte in #66.
  */
+import { OUTSIDE } from '#lib/home.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { entryOf, type TargetCommand } from '#lib/commands.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
@@ -36,11 +37,11 @@ export interface StorageHost extends Workbench {
   refresh(): Promise<void>;
   /** A game goes by another id now (its library is in it): its tabs follow, and the games are read again. */
   moved(old: string, id: string): Promise<void>;
-  /** Launch, Play Vanilla and Check Game Files, as every menu of a game has them. */
+  /** Launch, Play Without Mods and Check Game Files, as every menu of a game has them. */
   readonly gameCommands: GameCommands;
   /** Shows the game's Found Files in the Explorer (Show Found Files), opening the game first. */
   showFound(game: Game): void;
-  /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
+  /** Turning that on for starts outside Stroma asks first (its warning about online games): whether to go on. */
   /** ('steam': on, and set up in Steam as well) */
   confirmOutside(game: Game): Promise<boolean | 'steam' | null>;
   /** Asks before Steam restarts, to put what `game` needs into its Launch Options (`on`) or take it out: shows them as they
@@ -349,10 +350,10 @@ export class Storage {
     },
     { label: 'Import Backup Here...', disabled: !library.connected, run: () => void this.importBackup(library) },
     'separator',
-    { label: 'Forget Library...', run: () => void this.#forget(library) },
+    { label: 'Remove Library from List...', run: () => void this.#forget(library) },
   ];
 
-  /** "Forget Library...": the core asks first; then the page and the games are read again. */
+  /** "Remove Library from List...": the core asks first; then the page and the games are read again. */
   async #forget(library: LibraryView) {
     if (await this.#host.call<boolean>('forget_library', { library: library.id })) await this.#reread();
   }
@@ -439,7 +440,7 @@ export class Storage {
     );
   }
 
-  /** "Mods Outside Stroma" (#75), a toggle in every menu of a game: whether a start outside Stroma plays its mods
+  /** "Load Mods When Started Outside Stroma" (#75), a toggle in every menu of a game: whether a start outside Stroma plays its mods
    *  (none for a game whose plugin has no folder DLL). Off while it runs; the games are read again after. */
   outsideEntry = (game: Game): MenuEntry[] => {
     const host = this.#host;
@@ -447,7 +448,7 @@ export class Storage {
     const on = game.outside === 'on';
     return [
       {
-        label: 'Mods Outside Stroma',
+        label: OUTSIDE,
         checked: on,
         disabled: host.running.includes(game.id),
         run: () => void this.toggleOutside(game),
@@ -507,7 +508,7 @@ export class Storage {
     await host.call('open_steam_launch_options', { game: game.id });
   };
 
-  /** Mods Outside Stroma switched (the menus' toggle, the command palette's); the games read again after. */
+  /** That switched (the menus' toggle, the command palette's); the games read again after. */
   toggleOutside = async (game: Game) => {
     const on = game.outside !== 'on';
     // (Steam has Stroma's line already: nothing to do there, and nothing to ask)
@@ -520,7 +521,7 @@ export class Storage {
     else if (!on && game.steamOptions === 'ours')
       this.#host.notify(
         'info',
-        `Mods Outside Stroma is off for ${game.name}: started outside Stroma, it has no mods.`,
+        `Started outside Stroma, ${game.name} has no mods now.`,
         'What Stroma put into its Launch Options in Steam does nothing now and can stay.',
         { label: 'Take Out of Steam...', run: () => void this.setInSteam(game, false) },
       );

@@ -28,7 +28,7 @@ Stroma asks first:
 
 ## Updates by Themselves, or Never
 
-Right-click a mod:
+Right-click a mod and point at **Nexus Mods**:
 
 - **Auto Update** — new versions install on their own (Premium)
 - **Ignore Updates** — Stroma stops telling you about this mod
@@ -37,10 +37,10 @@ Want to be told about every game's updates? Turn on **Mods: Check for Updates** 
 
 ## Go Back to an Older Version
 
-Is the new version worse? Right-click the mod and choose **Install Another Version...**. The versions you still have come first, then the ones on Nexus Mods.
+Is the new version worse? Right-click the mod, then **Files** and **Install Another Version...**. The versions you still have come first, then the ones on Nexus Mods.
 
 {% hint style="info" %}
-**Stroma doesn't know the mod's page?** Right-click it, choose **Choose Nexus Page...**, and search for it or paste the link. From then on it gets updates like the others.
+**Stroma doesn't know the mod's page?** Right-click it, then **Nexus Mods** and **Choose Its Page...**, and search for it or paste the link. From then on it gets updates like the others.
 {% endhint %}
 
 {% content-ref url="mod-window.md" %}

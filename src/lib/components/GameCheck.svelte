@@ -56,7 +56,7 @@
     onlaunch: () => void;
     /** Play Anyway, though the game's folder isn't as Steam installed it. */
     onanyway: () => void;
-    /** Play Vanilla, as the game was updated, or not all of its mods fit its version. */
+    /** Play Without Mods, as the game was updated, or not all of its mods fit its version. */
     onvanilla: () => void;
     /** A click on a mod that doesn't fit the game's version. */
     onshowmod: (name: string) => void;
@@ -133,7 +133,7 @@
   const fixed = $derived(isPutRight(check.unfit?.files));
 
   const OUTCOMES = {
-    on: 'Switched on',
+    on: 'Turned on',
     installed: 'Installed',
     opened: 'Opened on Nexus Mods: press Play here once it is installed',
   };
@@ -181,10 +181,10 @@
             work={work ?? (outcome === 'working' ? { label: 'Installing...' } : undefined)}
             title={fix.kind === 'get'
               ? `${getLabel} the file for ${name} ${version}${fix.replace ? ` in place of ${fix.replace}` : ''}`
-              : `Switch on ${fix.mod}, which is among your mods`}
+              : `Turn on ${fix.mod}, which is among your mods`}
             onclick={() => void putRight(misfit)}
           >
-            {fix.kind === 'get' ? getLabel : 'Switch On'}
+            {fix.kind === 'get' ? getLabel : 'Turn On'}
           </WorkButton>
         {/if}
       </li>
@@ -392,7 +392,7 @@
     {#if check.phase === 'updated' || check.phase === 'unfit'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}>
-        Play Vanilla
+        Play Without Mods
       </button>
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" disabled={fixing} onclick={onlaunch}>
         {check.unfit && !fixed ? 'Play Anyway' : 'Play'}

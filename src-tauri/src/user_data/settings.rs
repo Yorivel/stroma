@@ -428,8 +428,8 @@ pub const LIST: &[SettingInfo] = &[
     SettingInfo {
         key: "enable-new-mods",
         category: "Mods",
-        title: "Enable New",
-        description: "Enables a mod you install in the profile you install it in. In the others it starts off.",
+        title: "Turn On New Mods",
+        description: "Turns a mod you install on in the profile you install it in. In the others it starts off.",
         kind: Kind::Bool,
         set_by: "",
     },

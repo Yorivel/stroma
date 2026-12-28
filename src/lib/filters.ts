@@ -165,14 +165,24 @@ export function matchesFuzzy(word: string, against: string): Match[] | null {
 }
 
 /** The `items` whose label matches what is typed, an earlier match first (a request that finds its rows itself orders
- *  them as the quick pick does its own). */
-export const bestFirst = <T extends { label: string }>(typed: string, items: T[]): T[] =>
-  items
-    .flatMap(
-      (item) =>
-        matchesFuzzy(typed, item.label)
-          ?.map(({ start }) => ({ item, start }))
-          .slice(0, 1) ?? [],
-    )
-    .sort((a, b) => a.start - b.start)
-    .map((m) => m.item);
+ *  them as the quick pick does its own); then those only their other words (`also`) match. */
+export const bestFirst = <T extends { label: string; also?: string }>(typed: string, items: T[]): T[] => {
+  const by = (list: T[], text: (item: T) => string | undefined) =>
+    list
+      .flatMap(
+        (item) =>
+          matchesFuzzy(typed, text(item) ?? '')
+            ?.map(({ start }) => ({ item, start }))
+            .slice(0, 1) ?? [],
+      )
+      .sort((a, b) => a.start - b.start)
+      .map((m) => m.item);
+  const named = by(items, (item) => item.label);
+  return [
+    ...named,
+    ...by(
+      items.filter((item) => item.also && !named.includes(item)),
+      (item) => item.also,
+    ),
+  ];
+};

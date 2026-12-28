@@ -95,7 +95,7 @@ describe('Storage', () => {
     const lib = library('l', []);
     expect(labels(storage.gameMenu(lib, [game('l/A')])).slice(0, 2)).toEqual([
       ["Launch 'Default'", true],
-      ['Play Vanilla', true],
+      ['Play Without Mods', true],
     ]);
     const two = labels(storage.gameMenu(lib, [game('l/B'), game('l/C')]));
     expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual(['Recount Sizes', 'Back Up...']);
@@ -169,7 +169,7 @@ describe('Storage', () => {
     expect(tried).toEqual(Array(2).fill(['set_mods_outside', { game: 'l/Alba', on: true }]));
   });
 
-  it('ticks Mods Outside Stroma as the game has it, and switches it through the core (#75)', async () => {
+  it('ticks loading mods outside Stroma as the game has it, and switches it through the core (#75)', async () => {
     const calls: unknown[] = [];
     const base = host([], ['l/B']);
     const games = [
@@ -186,7 +186,9 @@ describe('Storage', () => {
     expect([entry(games[0])?.checked, entry(games[0])?.disabled]).toEqual([true, false]);
     expect([entry(games[1])?.checked, entry(games[1])?.disabled]).toEqual([false, true]);
     expect(entry(games[2])).toBeUndefined();
-    expect(labels(storage.gameMenu(library('l', []), [game('l/A')])).map(([l]) => l)).toContain('Mods Outside Stroma');
+    expect(labels(storage.gameMenu(library('l', []), [game('l/A')])).map(([l]) => l)).toContain(
+      'Load Mods When Started Outside Stroma',
+    );
     await storage.toggleOutside(games[0]);
     expect(calls).toEqual([['set_mods_outside', { game: 'l/A', on: false }]]);
   });

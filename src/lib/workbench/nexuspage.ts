@@ -1,5 +1,5 @@
 /*
- * Choose Nexus Page...: a mod Stroma couldn't match with Nexus Mods (a folder put into Mods by hand, a list from another
+ * Choose Its Page...: a mod Stroma couldn't match with Nexus Mods (a folder put into Mods by hand, a list from another
  * manager) is given its page, and which of the page's files it is, which updates go by. Two picks one after the other,
  * as VS Code's multi-step input (quickInput's steps): the page, by a search on Nexus Mods or a pasted link, then the
  * file.

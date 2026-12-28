@@ -52,11 +52,11 @@ describe("the mods in the game's folder", () => {
       '-',
       'Move to Stroma...',
       '-',
-      'Copy',
+      'Copy Name',
       'Reveal in File Explorer',
     ]);
     expect(labels(mods.menu([hat]))[0]).toBe('Move to Stroma...');
-    expect(labels(mods.menu([broom, hat]))).toEqual(['Move 2 Mods to Stroma...', '-', 'Copy']);
+    expect(labels(mods.menu([broom, hat]))).toEqual(['Move 2 Mods to Stroma...', '-', 'Copy Names']);
     expect(labels(mods.menu([broom, hat], true))[0]).toBe('Move All to Stroma...');
     expect(labels(setUp({ running: true }).mods.menu([hat]))[0]).toBe('Move to Stroma... (off)');
   });

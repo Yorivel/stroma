@@ -57,7 +57,7 @@
   const files = $derived(valueOf(read));
 
   const ACTION_LABELS: Record<RequirementAction, string> = {
-    'switch-on': 'Switch On',
+    'switch-on': 'Turn On',
     get: 'Get',
     ignore: 'Ignore',
     warn: 'Warn Again',
@@ -66,7 +66,7 @@
   /** Where a requirement stands, in words. */
   const STATES: Record<Requirement['state'], string> = {
     met: 'Installed',
-    off: 'Switched off in this profile',
+    off: 'Turned off in this profile',
     missing: 'Not installed',
     ignored: 'Ignored',
     included: 'Included in this mod',

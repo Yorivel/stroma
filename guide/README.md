@@ -71,5 +71,5 @@ Each game has a guide of its own: how to start, what its mods need, and what to 
 ## Good to Know
 
 - **Your game's own files are never replaced.** The one thing Stroma may put into a game's folder is a small file of its own (a DLL) that brings the mods in. It stays there only if you want your mods when you start the game from Steam, and you decide that per game.
-- **Online modes can ban modded games.** Before you play online, right-click the game on Home and choose **Play Vanilla**.
+- **Online modes can ban modded games.** Before you play online, right-click the game on Home and choose **Play Without Mods**.
 - **Found a problem?** [Look here first](help/problems.md), or [tell us](help/report.md).

@@ -22,10 +22,10 @@ Stroma locks itself, because taking away a mod the game is using can crash it. T
 
 ## Without Mods
 
-Right-click the game on Home and choose **Play Vanilla**. The game starts as Steam installed it, for this one time. Your list stays as it is.
+Right-click the game on Home and choose **Play Without Mods**. The game starts as Steam installed it, for this one time. Your list stays as it is.
 
 {% hint style="warning" %}
-**Playing online?** Many games ban modded players in their online modes. Use **Play Vanilla** for those.
+**Playing online?** Many games ban modded players in their online modes. Use **Play Without Mods** for those.
 {% endhint %}
 
 <details>

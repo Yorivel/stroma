@@ -77,7 +77,7 @@ export class GameMods {
     const [one] = mods;
     if (all) return [this.#moveEntry(mods, 'Move All to Stroma...'), 'separator', ...this.#host.foldEntries()];
     const copy = {
-      label: 'Copy',
+      label: `Copy Name${mods.length > 1 ? 's' : ''}`,
       keybinding: 'Ctrl+C',
       run: () => void copyText(mods.map((m) => m.name).join('\r\n')),
     };

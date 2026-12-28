@@ -6,7 +6,7 @@ description: When a mod's files aren't where the game looks for them
 
 Most mods go in by themselves. Now and then an author packs one in a way nobody could guess, and Stroma asks you to point the way.
 
-The window opens by itself then. You can also open it any time: right-click a mod and choose **Fix Files...**, or a download and choose **Choose Files...**.
+The window opens by itself then. You can also open it any time: right-click a mod, then **Files** and **Choose Where Its Files Go...**. A download has it right in its menu.
 
 ## Point to the Right Folder
 

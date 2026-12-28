@@ -1,7 +1,7 @@
 /*
  * The Nexus Mods tab's lists as they are asked for (#108): a page at a time, in blocks of what Nexus Mods answers at once.
  * A list is what one question asks (the search, the filters, the order); what was read of it stays for a while, so that
- * turning back or changing tabs asks nothing. Used by the tab (browse.svelte.ts) and by Choose Nexus Page (nexuspage.ts).
+ * turning back or changing tabs asks nothing. Used by the tab (browse.svelte.ts) and by Choose Its Page... (nexuspage.ts).
  */
 import { SvelteMap } from 'svelte/reactivity';
 import { untrack } from 'svelte';

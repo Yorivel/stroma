@@ -9,6 +9,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `follow.py`     | After a release: the installed Stroma updates itself to it with its own button, and shows what it did before     |
 | `game.py`       | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back                  |
 | `dmm.py`        | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                |
+| `menus.py`      | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette           |
 | `relations.py`  | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                    |
 | `gamefolder.py` | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                        |
 | `nexustab.py`   | The Nexus Mods tab: how many requests it makes, the download history, stopped and gone on with                   |

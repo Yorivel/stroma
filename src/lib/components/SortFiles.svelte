@@ -1,7 +1,7 @@
 <script lang="ts">
   /*
    * Sorting a mod's files by hand (#55), when the game would get nothing from an archive as Stroma found it, or as the
-   * user asks ("Fix Files..." on a mod, "Choose Files..." on a download). VS Code's dialog (Dialog.svelte) with the
+   * user asks ("Choose Where Its Files Go..." on a mod or a download). VS Code's dialog (Dialog.svelte) with the
    * archive's whole tree (sortfiles.ts): "Use as Game Folder" makes a folder's contents the mod's, the tick boxes leave
    * files out, dragging puts them into another folder, and archives in it can be unpacked. Each change is laid out by
    * the core at once (one at a time, the last one last) and the line under the tree says what the game gets. With

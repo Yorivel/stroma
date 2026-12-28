@@ -174,12 +174,12 @@ export class Plugins {
     return [
       ...(all ? [] : this.#fixes(plugin)),
       {
-        label: all ? 'Enable All' : 'Enable',
+        label: all ? 'Turn On All' : 'Turn On',
         disabled: !!locked || (!all && plugin.enabled),
         run: () => this.toggle(names, true),
       },
       {
-        label: all ? 'Disable All' : 'Disable',
+        label: all ? 'Turn Off All' : 'Turn Off',
         disabled: !!locked || (!all && !plugin.enabled),
         run: () => this.toggle(names, false),
       },

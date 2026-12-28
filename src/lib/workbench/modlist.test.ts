@@ -5,7 +5,9 @@ vi.mock('#lib/tauri.ts', () => ({
   confirm: async (message: string) => (sure.asked.push(message), sure.answer),
 }));
 
+import { grouped } from '#lib/commands.ts';
 import { movedTogether } from '#lib/tree.ts';
+import { CHOOSE_PLACES } from './texts';
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
@@ -18,6 +20,12 @@ const mod = (name: string, more: Partial<Entry> = {}) =>
 const separator = (name: string) => ({ name, isSeparator: true }) as Entry;
 const labels = (entries: MenuEntry[]): string[] =>
   entries.map((e) => (typeof e === 'object' ? `${e.label}${e.disabled ? ' (off)' : ''}` : '-'));
+/** The entry `label` of a menu. */
+const entryAt = (entries: MenuEntry[], label: string) => {
+  const entry = entries.find((e) => typeof e === 'object' && e.label === label);
+  if (typeof entry !== 'object') throw new Error(`no ${label} in ${labels(entries).join(', ')}`);
+  return entry;
+};
 
 /** The list: Alpha, then separator Group with Beta (off) and Gamma. `answer` answers the quick input. */
 type Ref = { name: string; separator: boolean };
@@ -35,6 +43,8 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       endorsed: null,
       load: async () => {},
       holding: () => undefined,
+      pageEntries: () => [{ label: 'Open Its Page', run: () => {} }],
+      nexusMenu: (...groups: MenuEntry[][]) => ({ label: 'Nexus Mods', run: () => {}, submenu: grouped(...groups) }),
     } as unknown as Downloads,
     installing: {
       optionsEntries: () => [],
@@ -112,29 +122,63 @@ describe('ModListActions', () => {
     const broken = mod('Broken', { brokenRecord: 'Mod.toml has a mistake' });
     expect(labels(actions.menu(broken, [broken])).slice(0, 4)).toEqual([
       'Open',
-      'Open to the Side',
-      'Edit Notes',
+      'Open Beside the List',
       'Open Mod.toml',
+      '-',
     ]);
     const alpha = mod('Alpha');
     expect(labels(actions.menu(alpha, [alpha]))).toEqual([
       'Open',
-      'Open to the Side',
-      'Edit Notes',
+      'Open Beside the List',
       '-',
-      'Disable',
-      'Fix Files...',
-      'Mark as Tool...',
-      '-',
-      'New Mod...',
-      'New Separator...',
-      'filter-mods',
+      'Turn Off',
       'Move To',
       '-',
-      'Choose Nexus Page...',
+      'Edit Notes',
+      'Files',
+      'Nexus Mods',
       '-',
-      'Copy',
+      'New Mod Above...',
+      'New Separator Above...',
+      '-',
+      'Copy Name',
       'Reveal in File Explorer',
+      'Rename...',
+      'Delete',
+    ]);
+    const inside = (of: Entry, label: string) => labels(entryAt(actions.menu(of, [of]), label).submenu!);
+    expect(inside(alpha, 'Files')).toEqual([CHOOSE_PLACES, 'Use as a Tool']);
+    expect(inside(alpha, 'Nexus Mods')).toEqual(['Choose Its Page...']);
+    expect(inside(mod('Paged', { nexusId: 5 }), 'Nexus Mods')).toEqual([
+      'Open Its Page',
+      '-',
+      'Ignore Updates',
+      '-',
+      'Change Its Page...',
+    ]);
+    // (its folder is gone: nothing to do with its files)
+    const gone = mod('Gone', { missing: true });
+    expect(labels(actions.menu(gone, [gone]))).not.toContain('Files');
+    expect(labels(actions.menu(alpha, [alpha, mod('Other')]))).toEqual([
+      'Turn Off All',
+      'Move To',
+      '-',
+      'New Mod Above...',
+      'New Separator Above...',
+      '-',
+      'Copy Names',
+      'Reveal in File Explorer',
+      'Rename...',
+      'Delete',
+    ]);
+    const heading = { ...mod('Group'), isSeparator: true };
+    expect(labels(actions.menu(heading, [heading]))).toEqual([
+      'Turn On All',
+      '-',
+      'New Mod...',
+      'New Separator Above...',
+      '-',
+      'Fold All',
       '-',
       'Rename...',
       'Delete',
@@ -162,12 +206,12 @@ describe('ModListActions', () => {
     ]);
   });
 
-  it("acts on a separator's own mods: Enable All turns on the ones that are off", () => {
+  it("acts on a separator's own mods: Turn On All turns on the ones that are off", () => {
     const log: string[] = [];
     const { h, list } = host(log);
     const actions = new ModListActions(h);
     const menu = actions.menu(list[1], [list[1]]);
-    const enable = menu.find((e) => typeof e === 'object' && e.label === 'Enable All');
+    const enable = menu.find((e) => typeof e === 'object' && e.label === 'Turn On All');
     expect(enable).toBeTruthy();
     (enable as { run: () => void }).run();
     expect(log).toEqual(['set_mod_enabled {"names":["Beta"],"enabled":true}']);
@@ -304,7 +348,7 @@ describe('ModListActions', () => {
     } as Partial<Entry>);
     const actions = new ModListActions(host(log).h);
     const menu = labels(actions.menu(needs, [needs]));
-    expect(menu).toContain('Switch On Beta');
+    expect(menu).toContain('Turn On Beta');
     expect(menu).toContain('Ignore Requirements');
     actions.runRequirement('Needs', needs.requirements![0], 'switch-on');
     actions.runRequirement('Needs', needs.requirements![0], 'ignore');
@@ -362,9 +406,9 @@ describe('ModListActions', () => {
     ] as Entry['asks'];
     const menu = new ModListActions(h).menu({ ...list[0], enabled: true, asks }, [list[0]]);
     const shown = labels(menu);
-    expect(shown).toContain(`Switch On ${other}`);
+    expect(shown).toContain(`Turn On ${other}`);
     expect(shown).toContain(`Move Below ${other}`);
-    expect(shown).not.toContain(`Switch Off ${other}`);
+    expect(shown).not.toContain(`Turn Off ${other}`);
     const ignore = menu.find((e) => typeof e === 'object' && e.label === 'Ignore Requirements') as {
       submenu: { label: string; checked: boolean; run: () => void }[];
     };
@@ -380,25 +424,23 @@ describe('ModListActions', () => {
   });
   it('puts a mod marked as a tool among the tools, and takes it out when unmarked (#56)', async () => {
     const log: string[] = [];
-    const { h, list } = host(log, (request) => request.onpick?.(request.items![0]));
+    const { h, list } = host(log);
     const actions = new ModListActions(h);
     const run = async (label: string) => {
-      const entry = actions.menu(list[0], [list[0]]).find((e) => typeof e === 'object' && e.label === label);
-      (entry as { run: () => void }).run();
+      const files = entryAt(actions.menu(list[0], [list[0]]), 'Files').submenu!;
+      entryAt(entryAt(files, 'Use as a Tool').submenu!, label).run();
       await new Promise((done) => setTimeout(done));
     };
-    await run('Mark as Tool...');
+    await run("Run from the Game's Folder");
     expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"game"}', 'add tool Alpha']);
     log.length = 0;
-    await run('Change Tool Files...');
-    expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"game"}']);
-    log.length = 0;
-    await run('Unmark as Tool');
+    await run("Run from the Game's Folder"); // (it does already)
+    expect(log).toEqual([]);
+    await run('Not a Tool');
     expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":null}', 'remove tools Alpha']);
-    // (Nowhere: its files as its archive has them, before its program is looked for)
+    // (its own folder: its files as its archive has them, before its program is looked for)
     log.length = 0;
-    h.ask = (request) => request.onpick?.(request.items![1]);
-    await run('Mark as Tool...');
+    await run('Run from Its Own Folder');
     expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"own"}', 'tool files Alpha', 'add tool Alpha']);
   });
 
@@ -461,7 +503,7 @@ describe('ModListActions', () => {
       return { installed: [{ name: 'Alpha' }], failed: [] } as never;
     };
     const actions = new ModListActions(h);
-    expect(labels(actions.menu(list[0], list))).toEqual(
+    expect(labels(entryAt(actions.menu(list[0], [list[0]]), 'Files').submenu!)).toEqual(
       expect.arrayContaining(['Reinstall', 'Install Another Version...']),
     );
     actions.versionEntry(list[0])[0].run();

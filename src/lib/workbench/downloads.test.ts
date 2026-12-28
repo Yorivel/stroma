@@ -23,6 +23,7 @@ const sure = vi.hoisted(() => ({ answer: true }));
 vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
+import { CHOOSE_PLACES } from './texts';
 import type { Installing } from './installing.svelte';
 import type { NeededMods } from './needed';
 import type { OperationOptions } from './operations.svelte';
@@ -157,7 +158,7 @@ describe('Downloads', () => {
     const d = new Downloads(host([], log));
     const archive = { file: 'a-1.0.zip', installed: [] } as unknown as Download['archives'][number];
     const menu = d.archiveMenu(archive, { label: 'Install', run: () => {} });
-    expect(labels(menu)).toEqual(['Install', 'Choose Files...', '-', 'Reveal in File Explorer', '-', 'Delete']);
+    expect(labels(menu)).toEqual(['Install', CHOOSE_PLACES, '-', 'Reveal in File Explorer', 'Delete']);
     sure.answer = true;
     const entry = menu.at(-1);
     if (typeof entry === 'object') entry.run();
@@ -317,20 +318,28 @@ describe('Downloads', () => {
     d.learn('lib/Alba', { updates: { a: { key: 'a', modName: 'Alpha', updates: null } as unknown as DownloadUpdate } });
     expect(labels(d.menu(download('a', 1, ['Alpha'])))).toEqual([
       'Reinstall',
-      'Choose Files...',
+      CHOOSE_PLACES,
       '-',
-      'Ignore Updates',
-      '-',
-      'Open on Nexus Mods',
-      'Copy Link',
-      'Untrack',
       'Show Mod',
-      'Reveal in File Explorer',
+      'Nexus Mods',
       '-',
+      'Reveal in File Explorer',
       'Delete',
     ]);
+    const nexus = (of: Download) => {
+      const entry = d.menu(of).find((e) => typeof e === 'object' && e.label === 'Nexus Mods');
+      return labels((entry as { submenu: MenuEntry[] }).submenu);
+    };
+    expect(nexus(download('a', 1, ['Alpha']))).toEqual([
+      'Open Its Page',
+      'Copy Link',
+      'Untrack',
+      '-',
+      'Ignore Updates',
+    ]);
     const notDownloaded = { ...download('b', 2), archives: [] };
-    expect(labels(d.menu(notDownloaded))).toEqual(['Download', '-', 'Open on Nexus Mods', 'Copy Link', 'Track']);
+    expect(labels(d.menu(notDownloaded))).toEqual(['Download', '-', 'Nexus Mods']);
+    expect(nexus(notDownloaded)).toEqual(['Open Its Page', 'Copy Link', 'Track']);
   });
 
   it('updates from the downloaded archive, else gets the file: Premium from here, a free account on its page', async () => {

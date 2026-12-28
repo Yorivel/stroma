@@ -29,11 +29,11 @@ Drag a mod to where you want it. A line shows where it lands. Pick several first
 
 ## A Mod of Your Own
 
-Right-click the list and choose **New Mod...**. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
+Right-click the list and choose **New Mod...**, or a mod and **New Mod Above...**. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
 
 ## Separators
 
-A separator is a heading you can fold. Right-click the list, choose **New Separator...**, and drag mods under it.
+A separator is a heading you can fold. Right-click the list and choose **New Separator...**, or a mod and **New Separator Above...**, and drag mods under it.
 
 <details>
 <summary>Example</summary>
@@ -85,7 +85,7 @@ There are flags for updates and for mods you track or endorsed on Nexus Mods, to
 
 - **`Ctrl+F`** searches this list
 - **`Ctrl+P`** jumps to any mod, and to any file of the game
-- **Filter Mods**, in the Edit menu, shows only some of them: updates, conflicts, switched off, and more
+- **Filter Mods**, in the Edit menu, shows only some of them: updates, conflicts, turned off, and more
 
 {% content-ref url="conflicts.md" %}
 [Conflicts](conflicts.md)

@@ -46,7 +46,7 @@ The game decides by the names of the packed files, which is why many mods come w
 
 Mods against stutter or fog often are just an `Engine.ini` that you should copy over your own. Install them like any other mod:
 
-- Your own `Engine.ini` isn't touched, and with the mod switched off everything is as before
+- Your own `Engine.ini` isn't touched, and with the mod turned off everything is as before
 - Several of them work together. Where two say something else about one setting, the lower one wins, and the **Conflicts** view shows it
 - What you wrote into your own `Engine.ini` counts more than any mod. Did you copy a mod's lines into it earlier? Take them out, or the mod in Stroma changes nothing there
 - `GameUserSettings.ini` is left out: the game's settings menu writes that file itself

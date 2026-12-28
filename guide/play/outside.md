@@ -8,7 +8,7 @@ You can start your game from Steam or from a desktop shortcut and still have you
 
 ## Turn It On or Off
 
-Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it later, click the plug on the game's picture on Home, or right-click the game and use **Mods Outside Stroma**.
+Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it later, click the plug on the game's picture on Home, or right-click the game and tick **Load Mods When Started Outside Stroma**.
 
 | It is   | Started from Steam, the game       |
 | ------- | ---------------------------------- |
@@ -38,7 +38,7 @@ After a game update the notice asks first:
 ## Online Games
 
 {% hint style="warning" %}
-**Online modes can ban modded games.** Turn **Mods Outside Stroma** off, or use **Play Vanilla**, before you play online. Stroma warns you when it knows that a game's anti-cheat bans for mods.
+**Online modes can ban modded games.** Turn this off, or use **Play Without Mods**, before you play online. Stroma warns you when it knows that a game's anti-cheat bans for mods.
 {% endhint %}
 
 <details>
@@ -46,7 +46,7 @@ After a game update the notice asks first:
 
 One small DLL of its own, and a note beside it that says what it is. The game loads it, and it brings your mods in.
 
-- **Mods Outside Stroma** is on → both stay there, except while you use **Play Vanilla**
+- It's on → both stay there, except while you use **Play Without Mods**
 - It's off → both are only there while you play from Stroma
 - You remove the game from Stroma → both are gone
 

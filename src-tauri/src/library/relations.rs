@@ -112,7 +112,7 @@ pub fn left_out(asks: &[Ask]) -> Option<String> {
     let need = asks.iter().find(|ask| ask.kind == AskKind::Needs && !ask.ignored)?;
     let is = match need.with {
         Some(_) if need.left => "is left out too",
-        Some(_) => "is switched off",
+        Some(_) => "is turned off",
         None => "isn't installed",
     };
     Some(format!("It needs '{}', which {is}.", need.with.as_ref().unwrap_or(&need.name)))
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(
             left,
             [
-                ("Add-On".to_owned(), "It needs 'Main', which is switched off.".to_owned()),
+                ("Add-On".to_owned(), "It needs 'Main', which is turned off.".to_owned()),
                 ("Third".to_owned(), "It needs 'Add-On', which is left out too.".to_owned()),
             ]
         );

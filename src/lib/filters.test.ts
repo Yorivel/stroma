@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesFuzzy } from './filters';
+import { bestFirst, matchesFuzzy } from './filters';
 
 /** The label with what matched in brackets; null: no match. */
 const marked = (query: string, label: string): string | null => {
@@ -25,4 +25,15 @@ describe('matchesFuzzy', () => {
     expect(marked('(toml)', 'Open Settings (TOML)')).toBe('Open Settings [(TOML)]');
     expect(marked('.', 'Home')).toBeNull();
   });
+});
+
+it('finds rows by their other words too, after those whose label matches', () => {
+  const rows = [
+    { label: 'Play Without Mods', also: 'Play Vanilla' },
+    { label: 'Vanilla Check' },
+    { label: 'Settings' },
+  ];
+  expect(bestFirst('vanilla', rows).map((r) => r.label)).toEqual(['Vanilla Check', 'Play Without Mods']);
+  expect(bestFirst('play', rows).map((r) => r.label)).toEqual(['Play Without Mods']);
+  expect(bestFirst('', rows)).toHaveLength(3);
 });

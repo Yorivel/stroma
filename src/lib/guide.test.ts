@@ -98,6 +98,13 @@ describe("Stroma's own guide", () => {
     ['premium', 'nexus/downloads.md'],
     ['ban', 'play/outside.md'],
     ['uninstall', 'setup/update-uninstall.md'],
+    // (what these were called before 0.66)
+    ['vanilla', 'play/launch.md'],
+    ['fix files', 'mods/fix-files.md'],
+    ['disable', 'mods/mod-list.md'],
+    ['mark as tool', 'play/tools.md'],
+    ['choose nexus page', 'mods/update.md'],
+    ['forget library', 'setup/storage.md'],
   ])('answers "%s" with %s among the first three', (typed, page) => {
     const first = findInGuide(typed).slice(0, 3);
     expect(first.map((r) => r.id.slice(GUIDE_ROW.length).split('#')[0])).toContain(page);

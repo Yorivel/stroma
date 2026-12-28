@@ -306,7 +306,7 @@ export const tabId = (game: string) => `nexus:${game}`;
 export class NexusBrowse {
   /** Each open tab's game, by tab id. */
   tabs = $state<Record<string, string>>({});
-  /** The lists as Nexus Mods answered (Choose Nexus Page asks them too). */
+  /** The lists as Nexus Mods answered (Choose Its Page... asks them too). */
   lists = new NexusLists((game, query) => invoke<NexusCards>('nexus_mods', { game, query }));
   histories: DownloadHistories;
   /** The games whose tab was filled: what the account shows and tracks is known. */

@@ -35,7 +35,7 @@ export function gameCommands(host: GameCommandsHost): GameCommands {
       enabled: canPlay,
       run: (game) => host.launchGame(game),
     },
-    playVanilla: { label: 'Play Vanilla', enabled: canPlay, run: (game) => host.playVanilla(game) },
+    playVanilla: { label: 'Play Without Mods', enabled: canPlay, run: (game) => host.playVanilla(game) },
     stopWaiting: {
       label: 'Stop Waiting',
       enabled: (game) => host.starting.includes(game.id),
@@ -49,7 +49,7 @@ export function gameCommands(host: GameCommandsHost): GameCommands {
   };
 }
 
-/** What plays a game, for every menu of it: Launch (`key`: its shortcut there), Play Vanilla, and while Steam is starting
+/** What plays a game, for every menu of it: Launch (`key`: its shortcut there), Play Without Mods, and while Steam is starting
  *  it, a way to stop waiting. */
 export const playEntries = (c: GameCommands, game: Game, key?: string): MenuEntry[] => [
   entryOf(c.launch, game, key),

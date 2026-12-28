@@ -135,7 +135,7 @@ describe('Installing', () => {
     expect(h.operations.all).toEqual([]);
   });
 
-  it('offers to enable the new mods that start off, and shows them', async () => {
+  it('offers to turn on the new mods that start off, and shows them', async () => {
     const entry = (name: string, enabled: boolean) => ({ name, enabled, isSeparator: false }) as Entry;
     const done = { ...report(['A', 'B', 'C']), view: { ...view, entries: [entry('A', false), entry('B', true)] } };
     done.installed[2].new = false;
@@ -144,7 +144,7 @@ describe('Installing', () => {
     h.notify = (_severity, _message, _suggestion, actions) => void buttons.push(...[actions ?? []].flat());
     await new Installing(h).install(['a.zip', 'b.zip', 'c.zip']);
     expect(log).toContain('new A, B'); // (C took its old version's place)
-    expect(buttons.map((b) => b.label)).toEqual(["Enable 'A'", 'Show Mod']);
+    expect(buttons.map((b) => b.label)).toEqual(["Turn On 'A'", 'Show Mod']);
     for (const b of buttons) b.run();
     expect(log.slice(-2)).toEqual([
       'Alba|Default set_mod_enabled {"names":["A"],"enabled":true}',

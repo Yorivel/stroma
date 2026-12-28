@@ -1,6 +1,6 @@
 /*
  * Installing mods (#5): archives into the open profile, and the questions an archive waits for: how its files are
- * sorted (#55), a FOMOD installer's steps (#61) and which parts to use; Change Options..., Fix Files... and Choose
+ * sorted (#55), a FOMOD installer's steps (#61) and which parts to use; Change Options... and Choose
  * Parts... on an installed mod. Moved out of Workbench.svelte in #66.
  */
 import { nameLines } from '#lib/format.ts';
@@ -266,7 +266,7 @@ export class Installing {
         : '';
     const one = names.length === 1;
     const enable = {
-      label: off.length === 1 && !one ? `Enable '${off[0]}'` : one ? 'Enable' : 'Enable Them',
+      label: off.length === 1 && !one ? `Turn On '${off[0]}'` : one ? 'Turn On' : 'Turn Them On',
       run: () => void host.edit('set_mod_enabled', { names: off, enabled: true }, target),
     };
     const show = host.showInstalled(target, names);
@@ -323,7 +323,7 @@ export class Installing {
     ];
   }
 
-  /** "Fix Files..." on an installed mod (`name`), "Choose Files..." on a downloaded `archive`: its files to sort. */
+  /** "Choose Where Its Files Go..." on an installed mod (`name`) or a downloaded `archive`: its files to sort. */
   async sortFiles(of: { name: string } | { archive: string }) {
     const host = this.#host;
     const target = targetOf(host.current);
@@ -494,7 +494,7 @@ export class Installing {
     );
     if (placed) await host.takeView(placed.view);
     else await host.refresh();
-    // (a tool that isn't known: its program, or the one picked, joins the tools as Mark as Tool does)
+    // (a tool that isn't known: its program, or the one picked, joins the tools as Use as a Tool does)
     const [mod] = placed?.installed ?? [];
     if (answered.asTool && mod && !placed!.tools.length && host.current?.game.id === target.game)
       await host.tools.addModTool(mod.name);

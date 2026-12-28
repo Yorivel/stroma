@@ -873,15 +873,15 @@ fn said_switched_off(mods: &[String]) -> Option<String> {
         ([], _) => return None,
         ([one], _) => {
             return Some(format!(
-            "it switched {one} off, as the mod's scripts don't work with this version of the game or with the other \
+                "it turned {one} off, as the mod's scripts don't work with this version of the game or with the other \
                  mods. Look for an update of it"
-        ))
+            ))
         }
         ([first @ .., last], 0) => format!("{} and {last}", first.join(", ")),
         (shown, more) => format!("{} and {more} more", shown.join(", ")),
     };
     Some(format!(
-        "it switched {} mods off, as scripts don't work with this version of the game or with each other: {names}. Often one \
+        "it turned {} mods off, as scripts don't work with this version of the game or with each other: {names}. Often one \
          mod made for an earlier version takes the others along. Look for updates, the oldest mod first",
         mods.len()
     ))
@@ -985,9 +985,9 @@ mod tests {
         let said =
             |names: &[&str]| super::said_switched_off(&names.iter().map(|&name| name.to_owned()).collect::<Vec<_>>());
         assert_eq!(said(&[]), None);
-        assert!(said(&["A"]).unwrap().starts_with("it switched 'A' off, as "));
+        assert!(said(&["A"]).unwrap().starts_with("it turned 'A' off, as "));
         assert!(
-            said(&["A", "B", "C"]).unwrap().contains("switched 3 mods off, ")
+            said(&["A", "B", "C"]).unwrap().contains("turned 3 mods off, ")
                 && said(&["A", "B", "C"]).unwrap().contains(": 'A', 'B' and 'C'. ")
         );
         let many = said(&["A", "B", "C", "D", "E", "F", "G"]).unwrap();

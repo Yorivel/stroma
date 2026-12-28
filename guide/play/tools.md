@@ -10,10 +10,10 @@ Save editors, body sliders, load order sorters: some programs only work when the
 
 ## Add One
 
-| The program is              | Do this                                            |
-| --------------------------- | -------------------------------------------------- |
-| Somewhere on your PC        | Press **Add Tool...** and pick its `.exe`          |
-| Part of a mod you installed | Right-click the mod and choose **Mark as Tool...** |
+| The program is              | Do this                                                   |
+| --------------------------- | --------------------------------------------------------- |
+| Somewhere on your PC        | Press **Add Tool...** and pick its `.exe`                 |
+| Part of a mod you installed | Right-click the mod, then **Files** and **Use as a Tool** |
 
 Then press its play button, or right-click it and choose **Run**.
 
@@ -26,7 +26,7 @@ Right-click a tool:
 - **Choose Output Mod...** says where its files go
 
 {% hint style="info" %}
-**Where do its files go?** Into **Game Output**, unless you choose a mod. For a tool that builds files the game needs, pick **New Mod** there: then you can switch its work on and off.
+**Where do its files go?** Into **Game Output**, unless you choose a mod. For a tool that builds files the game needs, pick **New Mod** there: then you can turn its work on and off.
 {% endhint %}
 
 <details>

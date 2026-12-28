@@ -13,7 +13,8 @@ import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
-import { fromBin, TO_BIN } from './texts';
+import { grouped } from '#lib/commands.ts';
+import { CHOOSE_PLACES, fromBin, TO_BIN } from './texts';
 import type {
   AdultContent,
   Arriving,
@@ -955,7 +956,7 @@ export class Downloads {
     const isTracked = this.trackedIds.has(modId);
     const isEndorsed = !!this.endorsed?.has(modId);
     return [
-      { label: 'Open on Nexus Mods', run: () => this.openPage(modId) },
+      { label: 'Open Its Page', run: () => this.openPage(modId) },
       { label: 'Copy Link', run: () => void copyText(url) },
       ...(this.tracked
         ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void this.setTracked(modId, !isTracked) }]
@@ -971,6 +972,12 @@ export class Downloads {
     ];
   }
 
+  /** The Nexus Mods submenu of whatever has a page there, in every menu; empty groups are left out. */
+  nexusMenu = (...groups: MenuEntry[][]): MenuEntry => {
+    const submenu = grouped(...groups);
+    return { label: 'Nexus Mods', disabled: !submenu.length, run: () => {}, submenu };
+  };
+
   /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
    *  page, its installed mod, its archive in File Explorer, and deleting it. */
   menu(d: Download, picked: Download[] = [d]): MenuEntry[] {
@@ -980,44 +987,45 @@ export class Downloads {
     const id = d.modId;
     const checked = this.rowUpdates[d.key];
     const mod = d.installed[0]?.name;
-    return [
-      ...(d.archives.length
+    const onNexus = this.pageEntries(id, d.installed[0]?.version ?? null);
+    const updates = checked ? host.updateEntries(checked.modName, checked.updates) : [];
+    return grouped(
+      d.archives.length
         ? [
             { label: mod ? 'Reinstall' : 'Install', run: () => void host.installing.install([this.archivePath(d)]) },
-            { label: 'Choose Files...', run: () => void host.installing.sortFiles({ archive: this.archivePath(d) }) },
-            'separator' as const,
+            { label: CHOOSE_PLACES, run: () => void host.installing.sortFiles({ archive: this.archivePath(d) }) },
           ]
         : !mod && id !== null
-          ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }, 'separator' as const]
-          : []),
-      ...(checked ? [...host.updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
-      ...this.pageEntries(id, d.installed[0]?.version ?? null),
-      ...(mod ? host.showEntries(mod) : []),
-      ...(d.archives.length
+          ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }]
+          : [],
+      [
+        ...(mod ? host.showEntries(mod) : []),
+        ...(onNexus.length || updates.length ? [this.nexusMenu(onNexus, updates)] : []),
+      ],
+      d.archives.length
         ? [
-            {
-              label: 'Reveal in File Explorer',
-              run: () => this.#reveal(d.archives[0].file),
-            },
-            'separator' as const,
+            { label: 'Reveal in File Explorer', run: () => this.#reveal(d.archives[0].file) },
             { label: 'Delete', keybinding: 'Del', run: () => void this.remove([d]) },
           ]
-        : []),
-    ];
+        : [],
+    );
   }
 
   /** One archive's menu on its mod's page: Update or Install, its files, where it is, and deleting only it. */
-  archiveMenu = (archive: DownloadArchive, first: MenuEntry): MenuEntry[] => [
-    first,
-    {
-      label: 'Choose Files...',
-      run: () => void this.#host.installing.sortFiles({ archive: this.archive(archive.file) }),
-    },
-    'separator',
-    { label: 'Reveal in File Explorer', run: () => this.#reveal(archive.file) },
-    'separator',
-    { label: 'Delete', run: () => void this.#removeArchive(archive) },
-  ];
+  archiveMenu = (archive: DownloadArchive, first: MenuEntry): MenuEntry[] =>
+    grouped(
+      [
+        first,
+        {
+          label: CHOOSE_PLACES,
+          run: () => void this.#host.installing.sortFiles({ archive: this.archive(archive.file) }),
+        },
+      ],
+      [
+        { label: 'Reveal in File Explorer', run: () => this.#reveal(archive.file) },
+        { label: 'Delete', run: () => void this.#removeArchive(archive) },
+      ],
+    );
 
   #reveal = (file: string) => void this.#host.call('reveal_download', { game: this.#host.current?.game.id, file });
 

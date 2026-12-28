@@ -40,6 +40,7 @@
     menubar = false,
     passEscape = false,
     beside,
+    leftward = false,
     element = $bindable(),
     tree = `menu-${Math.random().toString(36).slice(2)}`,
   }: {
@@ -77,6 +78,9 @@
     passEscape?: boolean;
     /** A submenu: the item it opens from (its box, widened by the menu's padding); `x` and `y` aren't used. */
     beside?: { left: number; right: number; top: number; bottom: number };
+    /** The submenu it opens from went to the left: it goes on that way where it fits, and doesn't cover the menus before
+     *  it (Windows' menus; VS Code's cover them). */
+    leftward?: boolean;
     /** Its element (a parent menu keeps presses in its submenu from closing it). */
     element?: HTMLElement;
   } = $props();
@@ -141,6 +145,8 @@
    *  `bottom` classes: a menu placed above grows up from its bottom edge, one placed left of its anchor from its right
    *  edge; measured live 1.150). */
   let origin = $state('left top');
+  /** This submenu opened to the left. */
+  let wentLeft = $state(false);
 
   /** The items the keyboard moves through. */
   const ITEMS = '.action-menu-item:not(:disabled)';
@@ -159,7 +165,9 @@
     // (worked out apart and set once: the effect would follow its own steps, and never end between two pixels)
     let [toLeft, toTop] = [x, y];
     if (beside) {
-      toLeft = beside.right + w <= window.innerWidth ? beside.right : beside.left - w;
+      const [right, before] = [beside.right + w <= window.innerWidth, beside.left - w >= 0];
+      wentLeft = leftward ? before || !right : !right;
+      toLeft = wentLeft ? beside.left - w : beside.right;
       toTop = beside.top + h <= window.innerHeight ? beside.top : beside.bottom - h;
     } else if (alignRight) toLeft = x - w;
     else toLeft = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
@@ -290,6 +298,7 @@
       top: box.top - PADDING,
       bottom: box.bottom + PADDING,
     }}
+    leftward={wentLeft}
     selectFirst={sub.keyboard}
     keep={menu}
     {tree}

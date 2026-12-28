@@ -253,7 +253,7 @@ export class Tools {
     });
   }
 
-  /** Mark as Tool... (#56): the mod's program joins the tools; with several, the one picked. */
+  /** Use as a Tool (#56): the mod's program joins the tools; with several, the one picked. */
   async addModTool(mod: string) {
     const game = this.#host.current?.game.id;
     const files = game && (await this.#host.call<FileView[]>('mod_files', { game, name: mod }));
@@ -337,7 +337,7 @@ export class Tools {
       placeholder: 'Select where what it writes goes',
       items: [
         { id: '', label: 'Game Output', description: 'As the game: Stroma collects it there' },
-        ...(fresh ? [{ id: NEW_MOD, label: `New Mod: ${own}`, description: 'To switch its work on and off' }] : []),
+        ...(fresh ? [{ id: NEW_MOD, label: `New Mod: ${own}`, description: 'To turn its work on and off' }] : []),
         ...mods.map((e) => ({ id: e.name, label: e.name })),
       ],
       active: tool.output ?? '',

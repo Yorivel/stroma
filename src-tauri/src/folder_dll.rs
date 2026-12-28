@@ -98,11 +98,11 @@ to take it out again when the game leaves Stroma. Don't edit it.";
 impl Document for Note {
     const HEADER: &'static str = "Stroma's folder DLL beside this note (a system DLL's name, as pdh.dll, which the game loads) starts the game with
 the mods of its default profile in Stroma, however the game is started, by reading this. Stroma writes it at each
-launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
+launch. For a run without mods: Play Without Mods in Stroma, or remove both files.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("game", "The game's folder."),
         ("index", "The mods, compiled: the default profile's, or a launch's while that runs."),
-        ("vanilla", "Whether the next start runs without mods (Play Vanilla); Stroma puts it back after it."),
+        ("vanilla", "Whether the next start runs without mods (Play Without Mods); Stroma puts it back after it."),
         ("notice", "Stroma's exe, which shows its notice when the game is started outside Stroma."),
         ("output", "Game Output: what the game writes goes there."),
         ("log", "What the game opened from the mods, started afresh at each run."),

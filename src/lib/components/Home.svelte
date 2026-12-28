@@ -24,6 +24,7 @@
     HOME_VIEWS,
     launchProblem,
     movedTo,
+    OUTSIDE,
     outsideTip,
     playedText,
     stepView,
@@ -99,7 +100,7 @@
     onnewprofile: (game: HomeGame) => void;
     /** Open a game at what its card says needs attention. */
     onattention: (game: HomeGame, what: 'updates' | 'notes') => void;
-    /** The plug on a game's art: Mods Outside Stroma switched (#75). */
+    /** The plug on a game's art: whether it loads its mods when started outside Stroma (#75). */
     onoutside: (game: HomeGame) => void;
     /** Add a game (one of the candidates, or pick one). */
     onadd: (candidate?: Candidate) => void;
@@ -353,12 +354,14 @@
         class={['badge', 'plug', { off: !on }]}
         role="switch"
         aria-checked={on}
-        aria-label="Mods Outside Stroma"
+        aria-label={OUTSIDE}
         disabled={isRunning(g)}
         {@attach hover({
           text: isRunning(g)
             ? `${g.game.name} is running`
-            : `${on ? outsideTip(g.game) : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
+            : on
+              ? `${outsideTip(g.game)}. Click to turn this off`
+              : 'Started from its store or a shortcut, the game has no mods. Click to load them then too',
         })}
         onclick={() => onoutside(g)}
       >

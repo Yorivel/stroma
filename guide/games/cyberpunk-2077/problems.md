@@ -13,7 +13,7 @@ description: What to do when a mod or the game misbehaves
 
 ## Known Issues
 
-- Started from Steam right after switching **Mods Outside Stroma** off and on, the game once played without mods. Close it and start it again. [Follow it on GitHub](https://github.com/Yorivel/stroma/issues/83)
+- Started from Steam right after turning **Load Mods When Started Outside Stroma** off and on, the game once played without mods. Close it and start it again. [Follow it on GitHub](https://github.com/Yorivel/stroma/issues/83)
 
 {% content-ref url="../../play/game-update.md" %}
 [After a Game Update](../../play/game-update.md)

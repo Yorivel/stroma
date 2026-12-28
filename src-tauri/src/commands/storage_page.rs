@@ -30,7 +30,7 @@ pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::stor
         .map_err(|e| e.to_string())
 }
 
-/// "Forget Library...": asks first, then this PC no longer lists the library; its files stay.
+/// "Remove Library from List...": asks first, then this PC no longer lists the library; its files stay.
 /// Refused while one of its games is held by this Stroma (open in it). Whether it was forgotten.
 #[tauri::command]
 pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, library: String) -> Answer<bool> {
@@ -44,7 +44,7 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
         return Err(Error::refused("library", dir.display().to_string(), "one of its games is open").to_string());
     }
     let user = Asker::of(&window);
-    let message = format!("Forget the library {}?", dir.display());
+    let message = format!("Remove the library {} from the list?", dir.display());
     // (their DLL would go on loading this library's mods at each start outside Stroma, with nothing left to stop it)
     let games = |found: crate::libraries::Library| -> Vec<ManagedGame> {
         let names = found.games().unwrap_or_default();
@@ -61,7 +61,7 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
         let _ = write!(detail, " Started outside Stroma, these play without mods from then on: {}.", names.join(", "));
     }
     let asked = tauri::async_runtime::spawn_blocking(move || {
-        user.ask(DialogKind::Info, &message, &detail, &["&Forget"], Some(0))
+        user.ask(DialogKind::Info, &message, &detail, &["&Remove"], Some(0))
     })
     .await
     .map_err(|e| e.to_string())?;

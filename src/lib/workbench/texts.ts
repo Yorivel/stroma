@@ -4,6 +4,9 @@
  */
 import { choose, confirm } from '#lib/tauri.ts';
 
+/** What sorts a mod's or a download's files (#55), in every menu. */
+export const CHOOSE_PLACES = 'Choose Where Its Files Go...';
+
 /** The button of every question before files go to the Recycle Bin (fileActions.ts); "Delete" is for what is gone for
  *  good. */
 export const TO_BIN = '&Move to Recycle Bin';

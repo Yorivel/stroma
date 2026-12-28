@@ -28,6 +28,10 @@ export const entryOf = <T>(c: TargetCommand<T>, target: T, keybinding?: string):
   run: () => c.run(target),
 });
 
+/** Groups of menu entries with a line between them; those with nothing in them are left out. */
+export const grouped = (...groups: MenuEntry[][]): MenuEntry[] =>
+  groups.filter((group) => group.length).flatMap((group, i) => (i ? ['separator', ...group] : group));
+
 /** What a command of the table that acts on the open thing (`target`; null: none is open) runs on, and when it can. */
 export const onTarget = <T>(c: TargetCommand<T>, target: () => T | null | undefined) => ({
   enabled: () => {
@@ -48,6 +52,8 @@ export interface Command {
   label: string;
   /** Its name in menus, when it differs (VS Code's menus say "Primary Side Bar" for the palette's toggle). */
   menuLabel?: string;
+  /** Words the palette finds it by besides its name: what it was called before, or is called elsewhere. */
+  also?: string;
   /** Its default shortcuts, as VS Code writes them ("Ctrl+B", "F12", "Ctrl+K Ctrl+S"); the first is the one shown.
    *  Keybindings.toml can change them. */
   keys?: string[];
@@ -97,6 +103,7 @@ export function paletteItems(commands: Command[], bindings: Binding[], recent: s
   const item = (c: Command): PickItem => ({
     id: c.id,
     label: c.label,
+    also: c.also,
     keybinding: shownKey(bindings, c.id),
     button: { icon: 'gear', tooltip: 'Configure Keybinding' },
   });

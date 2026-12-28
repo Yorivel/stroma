@@ -853,7 +853,7 @@
   const thereOn = ({ from, enabled }: GameMod) =>
     from
       ? `${enabled ? 'On' : 'Off'} in the game: its own mod browser says so`
-      : 'The game takes it from its folder in every profile. Moved to Stroma, it can be switched off.';
+      : 'The game takes it from its folder in every profile. Moved to Stroma, it can be turned off.';
   /** What the sign of a mod in the game's folder says, and its update flag. */
   const signText = ({ from }: GameMod) =>
     from ? `Installed by the game from ${from}` : "Put into the game's folder by hand";
@@ -863,7 +863,7 @@
     [
       entry.brokenRecord && `${entry.brokenRecord}.\nOpen Mod.toml in its menu opens it.`,
       entry.trouble &&
-        `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Fix Files... in its menu sorts them.'}`,
+        `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Files > Choose Where Its Files Go... in its menu sorts them.'}`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&

@@ -44,10 +44,10 @@ Right-click it and choose **Remove Game from Stroma...**. Its mods and profiles 
 <details>
 <summary>Something isn't right</summary>
 
-| What you see              | What to do                                                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| A library isn't connected | Its drive is missing. Plug it in, and it's back. **Forget Library...** takes it off the list and deletes nothing |
-| Sizes look wrong          | Right-click the game and choose **Recount Sizes**                                                                |
+| What you see              | What to do                                                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| A library isn't connected | Its drive is missing. Plug it in, and it's back. **Remove Library from List...** takes it off the list and deletes nothing |
+| Sizes look wrong          | Right-click the game and choose **Recount Sizes**                                                                          |
 
 </details>
 

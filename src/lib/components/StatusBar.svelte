@@ -8,6 +8,7 @@
    * Its hovers show above (statusbarPart.ts). Its context menu, as VS Code's: Hide Status Bar, every item ticked
    * while shown, and Hide '<item>' for the item right-clicked.
    */
+  import { OUTSIDE } from '#lib/home.ts';
   import { hover, type HoverOptions } from '#lib/hover.ts';
   import { focusContent } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -64,7 +65,7 @@
     api?: { text: string; tip: string; run: () => void } | null;
     /** The updates item's click: the Downloads view, which lists them. */
     onupdates?: () => void;
-    /** The other items' clicks: Home, the switch of Mods Outside Stroma, Open Profile..., the mod list. */
+    /** The other items' clicks: Home, the switch for starts outside Stroma, Open Profile..., the mod list. */
     ongame: () => void;
     onoutside: () => void;
     onprofile: () => void;
@@ -106,9 +107,9 @@
       ? [
           {
             id: 'outside',
-            name: 'Mods Outside Stroma',
+            name: OUTSIDE,
             icon: 'plug',
-            label: 'Mods Outside Stroma',
+            label: OUTSIDE,
             tip: outside,
             run: onoutside,
           },
@@ -151,7 +152,7 @@
       : [
           {
             id: 'enabled',
-            name: 'Enabled Mods',
+            name: 'Mods Turned On',
             icon: 'check-all',
             text: `${enabled}/${total}`,
             tip: `${enabled} of ${total} mods enabled`,

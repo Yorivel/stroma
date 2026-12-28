@@ -22,7 +22,7 @@ describe("a game's commands", () => {
     entries(running, starting).map((e) => [e.label, !!e.disabled]);
 
   it('offer to stop waiting only while Steam is starting it', () => {
-    const [launch, vanilla] = ["Launch 'Main'", 'Play Vanilla'];
+    const [launch, vanilla] = ["Launch 'Main'", 'Play Without Mods'];
     expect(shown([], [])).toEqual([
       [launch, false],
       [vanilla, false],

@@ -184,6 +184,7 @@
   import Onboarding from '#lib/components/Onboarding.svelte';
   import {
     entryOf,
+    grouped,
     menuEntry,
     onTarget,
     paletteItems,
@@ -957,7 +958,7 @@
     const runs = isRunning ? `${current?.game.name} is running` : undefined;
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
-      { label: mod.enabled ? 'Disable' : 'Enable', run: () => modActions.setEnabled([mod], !mod.enabled) },
+      { label: mod.enabled ? 'Turn Off' : 'Turn On', run: () => modActions.setEnabled([mod], !mod.enabled) },
       ...modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs })),
       { ...entryOf(modActions.commands.delete, [mod]), why: runs },
     ];
@@ -969,43 +970,31 @@
   /** The Manage menu of a mod's window, or of the Mod view (`beside`): the mod list's for this mod, but what is in the window
    *  itself or is about the list. */
   function windowMenu(mod: Entry, beside = false): MenuEntry[] {
-    const nexus = modActions.nexusEntries(mod, true).slice(1);
-    return [
-      ...(mod.parts ? [entryOf(modActions.commands.chooseParts, mod)] : []),
-      ...installing
-        .optionsEntries(mod)
-        .map((e) =>
-          e === 'separator'
-            ? e
-            : { ...e, run: () => void closeMod().then((closed) => void (closed && installing.changeOptions(mod))) },
-        ),
-      {
-        ...modActions.fixFiles(mod),
-        run: () => void closeMod().then((closed) => void (closed && installing.sortFiles({ name: mod.name }))),
-      },
-      ...modActions.versionEntry(mod),
-      'separator',
-      ...nexus,
-      ...(nexus.length ? ['separator' as const] : []),
-      ...gameMods.pageEntries(mod),
-      ...(beside
-        ? [
-            { label: 'Open', run: () => openModWindow(mod) },
-            ...(conflictCounts[mod.name]
-              ? [{ label: 'Show in Conflicts View', run: () => void showConflicts(mod.name) }]
-              : []),
-          ]
-        : [{ label: 'Open to the Side', run: () => void openToSide(mod) }]),
-      { label: listShown ? 'Show in Mod List' : 'Go to Mod List', run: () => void showInModList(mod.name) },
-      entryOf(modActions.commands.reveal, mod),
-      'separator',
-      {
-        ...entryOf(modActions.commands.rename, mod),
-        run: () =>
-          beside && !listShown ? askName(mod) : void showInModList(mod.name).then(() => modList?.rename(mod)),
-      },
-      ...gameMods.backEntries([mod]),
-    ];
+    return grouped(
+      [
+        beside
+          ? { label: 'Open', run: () => openModWindow(mod) }
+          : { label: 'Open Beside the List', run: () => void openToSide(mod) },
+        { label: listShown ? 'Show in Mod List' : 'Go to Mod List', run: () => void showInModList(mod.name) },
+      ],
+      [
+        ...(beside && conflictCounts[mod.name]
+          ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }]
+          : []),
+        ...modActions.filesEntry(mod, closeMod),
+        ...modActions.nexusEntry(mod),
+        ...gameMods.pageEntries(mod),
+      ],
+      [
+        entryOf(modActions.commands.reveal, mod),
+        {
+          ...entryOf(modActions.commands.rename, mod),
+          run: () =>
+            beside && !listShown ? askName(mod) : void showInModList(mod.name).then(() => modList?.rename(mod)),
+        },
+        ...gameMods.backEntries([mod]),
+      ],
+    );
   }
   /** Asks for a mod's new name where its row isn't there to type it in. */
   const askName = (mod: Entry) =>
@@ -1731,7 +1720,7 @@
     },
     signIn: () => void nexus.signIn(),
   });
-  /** Choose Nexus Page... of a mod (lib/workbench/nexuspage.ts). */
+  /** Choose Its Page... of a mod (lib/workbench/nexuspage.ts). */
   const pageHost: NexusPageHost = {
     call,
     notify,
@@ -2907,7 +2896,7 @@
     void launchGame(game, { anyway: false, unfit: false, ...said, ...more, updated: true });
   }
 
-  /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
+  /** Play Without Mods (#44): the game without its mods (its folder DLL starts nothing). */
   const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
   const stopWaiting = (game: string) => void call('stop_waiting', { game });
   /** What can be done with a game and with a profile, the same in every menu (lib/workbench/gamecommands.ts). */
@@ -3474,12 +3463,12 @@
     const toggle = command('mods-outside');
     if (!game) return;
     if (toggle.enabled && !toggle.enabled())
-      return notify('info', `Close ${game.name} first to turn Mods Outside Stroma off.`);
+      return notify('info', `Close ${game.name} first to change what it loads when started outside Stroma.`);
     await storage.toggleOutside(game);
     if (game.steamOptions === 'ours') return; // (said with the way out of Steam)
     const now = games.find((g) => g.id === game.id);
     if (now?.outside === 'on') return;
-    notify('info', `Mods Outside Stroma is off for ${game.name}: started outside Stroma, it has no mods.`, '', {
+    notify('info', `Started outside Stroma, ${game.name} has no mods now.`, '', {
       label: 'Turn On',
       run: () => now && void storage.toggleOutside(now),
     });
@@ -5039,7 +5028,8 @@
     },
     {
       id: 'play-vanilla',
-      label: 'Play Vanilla',
+      label: 'Play Without Mods',
+      also: 'Play Vanilla',
       icon: 'play-circle',
       ...onTarget(ofGame.playVanilla, () => here?.game),
     },
@@ -5051,7 +5041,8 @@
     },
     {
       id: 'mods-outside',
-      label: 'Toggle Mods Outside Stroma',
+      label: 'Toggle Loading Mods When Started Outside Stroma',
+      also: 'Mods Outside Stroma',
       icon: 'plug',
       enabled: () => !!here && !isRunning && here?.game.outside !== 'unsupported',
       run: () => here && void storage.toggleOutside(here.game),
@@ -6186,7 +6177,7 @@
   <Dialog
     title={outsideAsk.adding
       ? `Also play ${name}'s mods when it's started outside Stroma?`
-      : `Turn on Mods Outside Stroma for ${name}?`}
+      : `Load ${name}'s mods when it's started outside Stroma?`}
     width={520}
     buttons={[
       { label: 'Turn On', run: () => answerOutside(true) },
@@ -6201,7 +6192,7 @@
     <div class="dialog-message-detail">
       Started from Steam, a shortcut or a launcher, {name} then plays its main profile's mods, as from Stroma: a small DLL
       of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn this
-      off (the plug on its picture, or its right-click menu) or use Play Vanilla.
+      off (the plug on its picture, or its right-click menu) or use Play Without Mods.
     </div>
   </Dialog>
 {/if}

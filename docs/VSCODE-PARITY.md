@@ -582,8 +582,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Rows drag to reorder, a line showing where. With no tools, a hint under the game's row (VS Code's welcome view).
 - The editor title's Launch is VS Code's run split button (`DropdownWithPrimaryActionViewItem`, `dropdown.css`): ▷
   then a 12 px chevron pulled 3 px in (15 px wide), hovering as one; the chevron opens the same menu.
-- Stroma's own (VS Code has no tool mods): a mod's menu has Mark as Tool... after Fix Files..., asking in the quick
-  pick where its files go (Into the Game / Nowhere); a tool's menu has Change Tool Files... and Unmark as Tool there,
+- Stroma's own (VS Code has no tool mods): a mod's Files submenu has Use as a Tool, a submenu that says and changes
+  where it runs (Run from Its Own Folder: the game gets none of its files / Run from the Game's Folder) and Not a Tool,
   and its row says "Tool" as a dim label description after its name (its hover says where the files go). In a mod's
   window, a program (`.exe`, `.bat`, `.cmd`, not hidden) has Run and Add to Tools first in its menu, as text files have
   Edit; Add to Tools says so in a notification with Show Tools.
@@ -595,7 +595,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
   launch the game), Launch Profile (Run Without Debugging, Ctrl+F5: the profile shown), Tools: Select and Run... (Select and Start
   Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them, with Check Game Files
-  and Mods Outside Stroma after them.
+  and Load Mods When Started Outside Stroma after them.
 
 ## Conflicts view (M4, #9)
 
@@ -666,13 +666,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   mod built on another one that copies it, like Crowd Scanner Expansion with all 25 scripts of Crowd Scanner); the
   mod page says Included in this mod. Checked only for those switched off, so a list costs no extra reads otherwise.
   That left 1 warning on the user's list, a real one. The hover
-  adds a line each ("Needs X, which is switched off in this profile"); every reason the flag stands for is in one
-  hover. The mod's menu: Switch On X, and Ignore Requirements (a submenu, ticked: not warned about; `Mod.toml`
-  `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma
+  adds a line each ("Needs X, which is turned off in this profile"); every reason the flag stands for is in one
+  hover. The mod's menu: Turn On X, and Ignore Requirements (a submenu, ticked: not warned about; `Mod.toml`
+  `ignored-requirements`). The filter Requirements Turned Off finds them. The requirements come with the pages Stroma
   reads anyway (`nexus/pages.rs`, `modRequirements`) and are kept in each `Mod.toml` (`[[requirement]]`); DLCs and
   pages elsewhere are listed on the mod page only, never warned about.
-- What a mod's own files say about other mods (#111, Stroma's own; `library/relations.rs`) is the same warning flag with a line each in the hover, and the same menu entries: Switch On X (an add-on's
-  mod; launches leave the add-on out without it), Move Below X or Move Above X, Switch Off X (they don't work together), and Ignore Requirements. The filter Needs Fixing finds them.
+- What a mod's own files say about other mods (#111, Stroma's own; `library/relations.rs`) is the same warning flag with a line each in the hover, and the same menu entries: Turn On X (an add-on's
+  mod; launches leave the add-on out without it), Move Below X or Move Above X, Turn Off X (they don't work together), and Ignore Requirements. The filter Needs Fixing finds them.
 - What a new mod needs (#90, Stroma's own; VS Code installs an extension's dependencies without asking, but those are few
   and exact, and Nexus pages list alternatives and mods for a single option too): `workbench/needed.ts` asks once before
   a mod comes in, wherever it is installed from (not for updates, a collection's own run, or a mod whose page has one in
@@ -1210,7 +1210,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Entries, VS Code's that apply: editor tab Close (Ctrl+F4), Close Others, Close to the Right, Close All (Ctrl+K
   Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); a
   profile tab adds its game where a file's tab has Copy Path and Reveal in File Explorer (checked live 2026-12-15):
-  Launch '<profile>' (Ctrl+F5 on the open game's), Play Vanilla, Check Game Files, Mods Outside Stroma | the side
+  Launch '<profile>' (Ctrl+F5 on the open game's), Play Without Mods, Check Game Files, Load Mods When Started Outside Stroma | the side
   bar's profile actions on that profile (Set as Main Profile, Duplicate Profile..., Rename Profile..., Delete Profile...; the
   tab is shown first) | Reveal in File Explorer (the game's folder in its library; #42), Open Folder, Open Game Settings
   (TOML). No Remove from Stroma: the tab is a profile, removing the game is Home's and Storage's; status
@@ -1226,6 +1226,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Select All; `textBoxMenus`), a notification (Copy Text, `notificationsList.ts`) and the Output (Copy, Select All,
   Clear Output). Ctrl+C in a list copies the names of its selected rows. Escape on a menu closes an open window with
   it, in all four windows.
+- A command is found in the palette, and a page of the guide, by what it was called before too (`Command.also`,
+  `guide.ts` `ALSO`), after those whose name fits.
 - One definition for each action that several menus offer (`TargetCommand` in `lib/commands.ts`, `workbench/gamecommands.ts`):
   the same words and the same state everywhere, the Command Palette included.
 - An empty view offers what can be done as buttons (`Welcome.svelte`; VS Code's view welcome content, `viewPane.ts`).
@@ -1239,15 +1241,23 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   - Which rows: a right-click on a row outside the selection makes it the selection (focused and selected); on a
     selected row the selection stays and the row takes the focus; the empty area clears both. Shift+F10 opens the
     menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
-  - Mod row: Enable / Disable (Space; "Enable All" for several) | Choose Parts... (a mod with parts) | New
-    Separator... (above it), Move To > Top / Bottom / Mod or Separator... | a mod from a Nexus page, signed in: Open on Nexus Mods, Track /
-    Untrack, Endorse / Abstain from Endorsing (one mod) | Auto Update (Premium), Ignore Updates (checkboxes, one at
-    a time) | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2),
-    Delete (Del). A mod row also marks, before its priority number, a page the account tracks (`eye`) and endorsed
+  - Mod row (#129; the user, 2026-12-28, on pictures: 24 entries in one list were too many): Open (Enter), Open Beside the
+    List (Ctrl+Enter) | Update to X, Turn On / Turn Off (Space; "Turn Off All" for several), Move To | what it needs now
+    (Turn On X, Move Below X, Ignore Requirements, Run X Again, Dismiss ...), never inside a submenu | Show Conflicts, Always
+    Win Over..., Show in Game Log, Edit Notes, **Files**, **Nexus Mods** | New Mod Above..., New Separator Above... | Copy
+    Name (Ctrl+C), Reveal in File Explorer (Shift+Alt+R), Rename... (F2), Delete (Del). Files: Choose Where Its Files Go...,
+    Choose Parts..., Change Options..., Reinstall, Install Another Version..., Use as a Tool. Nexus Mods: Open Its Page, Copy
+    Link, Track / Untrack, Endorse / Abstain from Endorsing (signed in) | Auto Update (Premium), Ignore Updates
+    (checkboxes, one at a time) | Change Its Page.... The Mod view's, a mod's window's and a download's menus take both
+    submenus from the same code (`ModListActions.filesEntry`, `nexusEntry`, `Downloads.nexusMenu`).
+    Differs on purpose: VS Code says Enable / Disable and Open to the Side; Stroma turns things on and off
+    everywhere, and says what the side is of. Do Not Disturb and the update setting keep VS Code's words.
+    A mod row also marks, before its priority number, a page the account tracks (`eye`) and endorsed
     (`thumbsup`), 14 px in `descriptionForeground`, hover text "Tracked on Nexus Mods" / "Endorsed on Nexus Mods"
-    (Stroma's own, as the Extensions list's row marks its state at the row end). Separator row: Enable All / Disable All (its mods) | New Separator... | Rename... (F2), Delete (Del; its
-    mods stay). Empty area (also the empty list's text): Install Mod from File..., New Separator... | Reveal in File
-    Explorer (the Mods folder).
+    (Stroma's own, as the Extensions list's row marks its state at the row end). Separator row: Turn On All / Turn Off
+    All (its mods) | New Mod... (first under it), New Separator Above... | Fold All, Unfold All | Rename... (F2), Delete (Del;
+    its mods stay). Empty area (also the empty list's text): Install Mod from File..., Clean Up Unused Mods... | New
+    Mod..., New Separator... | Filter Mods... | Fold All, Unfold All | Reveal in File Explorer (the Mods folder).
   - Rename in place, the Explorer's (explorerViewer.ts renderInputBox): the box runs from the name to the row's end
     (22 px, input 20 px at +1, input.background, 4 px corners, 1 px focusBorder outline), the whole name selected.
     A problem turns its border inputValidation.errorBorder (no outline) and shows under it, 1 px over its edge: 12 px
@@ -1267,10 +1277,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   - Delete asks as the Explorer asks on Windows (fileActions.ts): "Are you sure you want to delete 'X'?" / "the
     following N mods?" with the list, "You can restore from the Recycle Bin.", &Move to Recycle Bin. Separators go
     without asking (only a heading).
-  - Downloads row (its Manage menu): Install / Reinstall | Auto Update (Premium), Ignore Updates (an installed
-    download whose file is known: VS Code's extension menu, `0_update` group after the install group; 1.146 has only
-    Auto Update, Ignore Updates is Stroma's, decided with the user on #46) | Open on Nexus Mods, Reveal in File
-    Explorer | Delete (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods
+  - Downloads row (its Manage menu): Install / Reinstall, Choose Where Its Files Go... | Show Mod, Nexus Mods (as a mod's;
+    Auto Update and Ignore Updates in it for an installed download whose file is known: VS Code's extension menu,
+    `0_update`; it has only Auto Update, Ignore Updates is Stroma's, decided with the user on #46) | Reveal in File
+    Explorer, Delete (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods
     stay). Ignored: the row has no Update button but `codicon-sync-ignored` (hover "Updates ignored"). Auto Update
     installs a found update without asking, in place of the mod (Mod.toml `updates`, kept by the update); a game with
     such a mod reads its updates when it shows (Nexus's files: no API requests).
@@ -1533,7 +1543,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   version (11 px) where VS Code puts the install count, the summary dimmed (`descriptionForeground`, normal line
   height), a 26 px footer with the author (11 px semi-bold, dimmed; "· n files" for a page with several) and the
   action: Install (the prominent 11 px button, 18 px, 2 px down) or, once installed, the Manage gear (22 px). The
-  gear's menu is also the row's right-click menu: Install / Reinstall, Open on Nexus Mods. Up / Down / Home / End
+  gear's menu is also the row's right-click menu: Install / Reinstall, Nexus Mods. Up / Down / Home / End
   move, one Tab stop per list. Sorted by name.
 - A download is the archives of one Nexus page (an archive Nexus doesn't name is one of its own; `library/
 downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win but for the file's own name and
@@ -1563,11 +1573,11 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   with where it stands in the open profile (the warning colour for those not installed or switched off), the
   author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden
   desktop.
-- Reinstall and Install Another Version... in a mod's menu (`extensionsActions.ts:1462`, `:1665-1700`, Install Specific
+- Reinstall and Install Another Version... in a mod's Files menu (`extensionsActions.ts:1462`, `:1665-1700`, Install Specific
   Version...): a pick of the mod's archives, then its page's files, those of the same file first, the installed one
   ticked. As in VS Code, a version that was picked isn't updated by itself: Auto Update goes off. A free account gets
   the page's files on the page.
-- Choose Nexus Page... in a mod's menu (Stroma's own; two picks one after the other as VS Code's multi-step input): the
+- Choose Its Page... (Change Its Page... once it has one) in a mod's Nexus Mods menu (Stroma's own; two picks one after the other as VS Code's multi-step input): the
   page, by a search on Nexus Mods or a pasted link, then the file of it that is in, which updates go by. A mod folder
   that came from Mod Organizer 2 brings its page along (`meta.ini`, `library/meta_ini.rs`).
 - Update All Mods... and Check for Mod Updates (`extensions.contribution.ts:716`, `:777-799`): Mods menu and Command
