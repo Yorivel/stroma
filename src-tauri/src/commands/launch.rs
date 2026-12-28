@@ -137,7 +137,7 @@ fn check_update(
         return Ok(None);
     };
     log::info!("{}: updated since its mods were last played: {} -> {}", managed.name, update.from, update.to);
-    let unfit = fits::find(&managed.setup, order, &steam_app.folder, plugin)?;
+    let unfit = fits::find(managed, order, &steam_app.folder, plugin)?;
     Ok(Some(Launch::Updated { update, unfit }))
 }
 
@@ -150,7 +150,7 @@ fn check_mods(
     plugin: &dyn stroma_game_api::GamePlugin,
     said: Said,
 ) -> Result<std::result::Result<(), Launch>> {
-    let Some(unfit) = fits::find(&managed.setup, order, folder, plugin)? else { return Ok(Ok(())) };
+    let Some(unfit) = fits::find(managed, order, folder, plugin)? else { return Ok(Ok(())) };
     if !fits::accept(&managed.setup, &unfit, said.unfit)? {
         return Ok(Err(Launch::Unfit { unfit }));
     }

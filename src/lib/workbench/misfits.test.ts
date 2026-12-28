@@ -1,0 +1,51 @@
+import { expect, it, vi } from 'vitest';
+
+vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke: async () => ({}) }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, warn: () => {} } }));
+
+import { putMisfitRight, type MisfitsHost } from './misfits';
+import type { Place } from './downloads.svelte';
+import type { Misfit } from '#lib/types.ts';
+
+const target = { game: 'Skyrim', profile: 'Main' };
+const missing = (fix: Misfit['fix']): Misfit => ({ mod: null, file: 'SKSE', why: "isn't among the mods", fix });
+const get = (replace: string | null = null) => missing({ kind: 'get', page: 1, replace });
+
+function setup({ premium = true, file = { fileId: 7 } as object | null, installs = true, open = true } = {}) {
+  const log: string[] = [];
+  const host: MisfitsHost = {
+    premium,
+    call: async <T>() => ({ 1: file }) as T,
+    edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
+    placeOf: () => (open ? ({ target } as Place) : null),
+    getFile: async (modId, fileId, { replace, asked }) => {
+      log.push(`get ${modId} ${fileId} for ${replace} ${asked}`);
+      return premium && installs ? { installed: [{ name: 'SKSE64', new: true }], failed: [] } : null;
+    },
+  };
+  return { host, log };
+}
+
+it('switches on a mod that is there already', async () => {
+  const { host, log } = setup();
+  expect(await putMisfitRight(host, target, missing({ kind: 'switchOn', mod: 'SKSE64' }))).toBe('on');
+  expect(log).toEqual(['set_mod_enabled {"names":["SKSE64"],"enabled":true}']);
+});
+
+it("installs the file for the game's version, in place of the wrong one", async () => {
+  const { host, log } = setup();
+  expect(await putMisfitRight(host, target, get('Old SKSE'))).toBe('installed');
+  expect(log).toEqual(['get 1 7 for Old SKSE true']);
+});
+
+it('says how it ended: a page opened, no file for this version yet, or not done', async () => {
+  const free = setup({ premium: false });
+  expect(await putMisfitRight(free.host, target, get())).toBe('opened');
+  expect(free.log).toEqual(['get 1 7 for undefined true']);
+  const none = setup({ file: null });
+  expect(await putMisfitRight(none.host, target, get())).toBe('none');
+  expect(none.log).toEqual([]);
+  expect(await putMisfitRight(setup({ installs: false }).host, target, get())).toBeUndefined();
+  expect(await putMisfitRight(setup({ open: false }).host, target, get())).toBeUndefined();
+  expect(await putMisfitRight(none.host, target, missing(null))).toBeUndefined();
+});

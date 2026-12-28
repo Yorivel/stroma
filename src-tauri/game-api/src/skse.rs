@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::{ModCopy, ModFile, Unfit};
+use crate::{ModCopy, ModFile, PageFile, Unfit};
 
 /// A version of the game: 1.7.104.
 type Version = (u32, u32, u32);
@@ -40,61 +40,102 @@ const KNOWS_NEW_LAYOUT: u32 = 4;
 const NO_LAYOUT: u32 = 1;
 const READS_NEW_LIBRARY: u32 = 2;
 
-/// The mods' `files` that don't work with `version` of the game in `game`; SKSE's plugins lie in its folder `plugins`.
-pub(crate) fn unfit(game: &Path, version: &str, files: &[ModFile], plugins: &str) -> Vec<Unfit> {
-    let Some(now) = parse(version, '.') else { return Vec::new() };
-    // (its plugins are judged beside a wrong SKSE too: the right one won't load them either)
-    let (is_there, extender) = match extender(game, now, files) {
-        Ok(()) => (true, None),
-        Err(wrong) => (wrong.is_some(), wrong),
-    };
-    let in_plugins = |path: &str| {
-        let (folder, name) = path.rsplit_once('\\')?;
-        folder.eq_ignore_ascii_case(plugins).then(|| name.to_ascii_lowercase())
-    };
-    let mut unfit = Vec::new();
-    let mut need_library = Vec::new();
-    let mut need_extender = Vec::new();
-    // (Address Library's files among the mods: the version each is for)
-    let mut libraries: BTreeMap<Version, &ModCopy> = BTreeMap::new();
-    for file in files {
-        let (Some(name), Some(copy)) = (in_plugins(file.path), file.copies.last()) else { continue };
-        if let Some(of) = library_version(&name) {
-            libraries.insert(of, copy);
-        } else if name.rsplit('.').next() == Some("dll") {
-            let shown = file.path.rsplit('\\').next().unwrap_or(file.path);
-            let Some(plugin) = Plugin::read(&copy.source) else { continue };
-            need_extender.push(shown);
-            match plugin.fits(now) {
-                Fit::Not(why) => {
-                    unfit.push(Unfit { order: Some(copy.order), file: shown.to_owned(), why, needed: String::new() });
+/// SKSE, as a game's file describes it (`[script-extender]`).
+#[derive(Debug)]
+pub(crate) struct Extender {
+    /// The folder its plugins are in.
+    pub plugins: String,
+    /// Its page on Nexus Mods, and Address Library's.
+    pub page: Option<u64>,
+    pub library_page: Option<u64>,
+}
+
+impl Extender {
+    /// Which of a page's `files` is for `version` ([`GamePlugin::file_for`](crate::GamePlugin::file_for)). SKSE's each name
+    /// the one version they are for. Address Library's main file has those of all versions up to the one it names.
+    pub fn file_for(&self, page: u64, version: &str, files: &[PageFile]) -> Option<usize> {
+        let now = parse(version, '.')?;
+        if self.page == Some(page) {
+            files.iter().position(|file| versions_in(file).any(|of| of == now))
+        } else if self.library_page == Some(page) {
+            files.iter().position(|file| file.main && versions_in(file).max().is_none_or(|newest| newest >= now))
+        } else {
+            None
+        }
+    }
+
+    /// The mods' `files` that don't work with `version` of the game in `game`.
+    pub fn unfit(&self, game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
+        let plugins = &self.plugins;
+        let Some(now) = parse(version, '.') else { return Vec::new() };
+        // (its plugins are judged beside a wrong SKSE too: the right one won't load them either)
+        let (is_there, extender) = match extender(game, now, files) {
+            Ok(()) => (true, None),
+            Err(wrong) => (wrong.is_some(), wrong.map(|w| Unfit { page: self.page, ..w })),
+        };
+        let in_plugins = |path: &str| {
+            let (folder, name) = path.rsplit_once('\\')?;
+            folder.eq_ignore_ascii_case(plugins).then(|| name.to_ascii_lowercase())
+        };
+        let mut unfit = Vec::new();
+        let mut need_library = Vec::new();
+        let mut need_extender = Vec::new();
+        // (Address Library's files among the mods: the version each is for)
+        let mut libraries: BTreeMap<Version, &ModCopy> = BTreeMap::new();
+        for file in files {
+            let (Some(name), Some(copy)) = (in_plugins(file.path), file.copies.last()) else { continue };
+            if let Some(of) = library_version(&name) {
+                libraries.insert(of, copy);
+            } else if name.rsplit('.').next() == Some("dll") {
+                let shown = file.path.rsplit('\\').next().unwrap_or(file.path);
+                let Some(plugin) = Plugin::read(&copy.source) else { continue };
+                need_extender.push(shown);
+                match plugin.fits(now) {
+                    Fit::Not(why) => {
+                        unfit.push(Unfit { order: Some(copy.order), file: shown.to_owned(), why, ..Unfit::default() });
+                    }
+                    Fit::ByLibrary => need_library.push(shown),
+                    Fit::Yes => {}
                 }
-                Fit::ByLibrary => need_library.push(shown),
-                Fit::Yes => {}
             }
         }
-    }
-    let library = library_file(now);
-    if !libraries.contains_key(&now) && !game.join(plugins).join(&library).is_file() {
-        // (an older plugin doesn't say that it needs it; that the mod is there does)
-        let needed = needed_by(&need_library);
-        let shown = shown(now);
-        if let Some((_, copy)) = libraries.last_key_value() {
-            let why = format!("has no file for {shown} ({library})");
-            unfit.insert(0, Unfit { order: Some(copy.order), file: "Address Library".into(), why, needed });
-        } else if !need_library.is_empty() {
-            unfit.insert(0, missing("Address Library", needed));
+        let library = library_file(now);
+        if !libraries.contains_key(&now) && !game.join(plugins).join(&library).is_file() {
+            // (an older plugin doesn't say that it needs it; that the mod is there does)
+            let needed = needed_by(&need_library);
+            let shown = shown(now);
+            if let Some((_, copy)) = libraries.last_key_value() {
+                let why = format!("has no file for {shown} ({library})");
+                unfit.insert(
+                    0,
+                    Unfit {
+                        order: Some(copy.order),
+                        file: "Address Library".into(),
+                        why,
+                        needed,
+                        page: self.library_page,
+                    },
+                );
+            } else if !need_library.is_empty() {
+                unfit.insert(0, missing("Address Library", needed, self.library_page));
+            }
         }
+        if !is_there && !need_extender.is_empty() {
+            unfit.insert(0, missing("SKSE", needed_by(&need_extender), self.page));
+        }
+        extender.into_iter().chain(unfit).collect()
     }
-    if !is_there && !need_extender.is_empty() {
-        unfit.insert(0, missing("SKSE", needed_by(&need_extender)));
-    }
-    extender.into_iter().chain(unfit).collect()
+}
+
+/// The game's versions that a page's file names (all are 1.something).
+fn versions_in<'a>(file: &PageFile<'a>) -> impl Iterator<Item = Version> + use<'a> {
+    let parts = |text: &'a str| text.split(|c: char| !c.is_ascii_digit() && c != '.');
+    parts(file.name).chain(parts(file.about)).filter_map(|n| parse(n.trim_matches('.'), '.')).filter(|of| of.0 == 1)
 }
 
 /// What none of the mods brings, and which of them need it.
-fn missing(what: &str, needed: String) -> Unfit {
-    Unfit { order: None, file: what.to_owned(), why: "isn't among the mods".to_owned(), needed }
+fn missing(what: &str, needed: String, page: Option<u64>) -> Unfit {
+    Unfit { order: None, file: what.to_owned(), why: "isn't among the mods".to_owned(), needed, page }
 }
 
 /// The plugins that need something, in words that go on from what is wrong with it.
@@ -121,7 +162,7 @@ fn extender(game: &Path, now: Version, files: &[ModFile]) -> Result<(), Option<U
         order,
         file,
         why: format!("is SKSE for {}, so none of its plugins load", shown(of)),
-        needed: String::new(),
+        ..Unfit::default()
     }))
 }
 
@@ -352,6 +393,11 @@ mod tests {
     use std::path::PathBuf;
 
     const NOW: Version = (1, 7, 104);
+    const PLUGINS: &str = r"Data\SKSE\Plugins";
+
+    fn known() -> Extender {
+        Extender { plugins: PLUGINS.into(), page: Some(1), library_page: Some(2) }
+    }
 
     /// A DLL's bytes with these exports, and the version data where it has `SKSEPlugin_Version`.
     fn dll(wide: bool, built: u32, names: &[&str], data: &[u8]) -> Vec<u8> {
@@ -482,7 +528,6 @@ mod tests {
 
     #[test]
     fn what_doesnt_fit_is_named_with_its_mod() {
-        const PLUGINS: &str = r"Data\SKSE\Plugins";
         let tmp = tempfile::tempdir().unwrap();
         let game = tmp.path().join("Game");
         std::fs::create_dir(&game).unwrap();
@@ -500,7 +545,8 @@ mod tests {
                 .iter()
                 .map(|(order, path, source)| ModFile { path, copies: vec![copy(*order, source)] })
                 .collect();
-            unfit(&game, "1.7.104.0", &files, PLUGINS)
+            known()
+                .unfit(&game, "1.7.104.0", &files)
                 .into_iter()
                 .map(|u| (u.order, format!("{} {}", u.file, u.why + &u.needed)))
                 .collect()
@@ -535,7 +581,34 @@ mod tests {
         std::fs::create_dir_all(game.join(PLUGINS)).unwrap();
         std::fs::write(game.join(PLUGINS).join("versionlib-1-7-104-0.bin"), "").unwrap();
         assert_eq!(judge(&[a]), []);
-        assert_eq!(unfit(&game, "a version", &[], PLUGINS), []);
+        assert_eq!(known().unfit(&game, "a version", &[]), []);
+    }
+
+    /// The two pages' own files, as they were on 2026-12-28.
+    #[test]
+    fn the_file_for_the_installed_version_is_known() {
+        let file = |name, about, main| PageFile { name, about, main };
+        let (steam, gog) = ("Skyrim Script Extender (SKSE64) Steam", "Skyrim Script Extender (SKSE64) GOG");
+        let files = [
+            file(steam, "Compatible with Skyrim Special Edition 1.7.104 from Steam", true),
+            file(steam, "Compatible with Skyrim Special Edition 1.6.1170 from Steam", false),
+            file(gog, "Compatible with Skyrim Special Edition 1.6.1179 from GOG.com", true),
+            file(steam, "Compatible with Skyrim Special Edition 1.6.1170 from Steam", false),
+            file("Skyrim Script Extender (SKSE64)", "", false),
+        ];
+        let of = |version| known().file_for(1, version, &files);
+        assert_eq!([of("1.7.104.0"), of("1.6.1170.0"), of("1.6.1179")], [Some(0), Some(1), Some(2)], "the newest");
+        assert_eq!([of("1.7.105.0"), of("1.6.117.0"), of("2.3")], [None; 3], "not a near one");
+
+        let files = [
+            file("Offsets 1 7 104 0", "ID to offset. For game version 1.7.104.0 (Steam) specifically.", false),
+            file("Address Library All in One (1.7.104.0) v13", "This is for ALL game versions up to 1.7.104.0.", true),
+            file("Address Library All in One (1.7.99.0) v12", "This is for all game versions up to 1.7.99.0.", false),
+        ];
+        let of = |version| known().file_for(2, version, &files);
+        assert_eq!([of("1.7.104.0"), of("1.6.1170.0"), of("1.5.97.0")], [Some(1); 3]);
+        assert_eq!(of("1.7.105.0"), None, "not out yet");
+        assert_eq!(known().file_for(3, "1.7.104.0", &files), None, "another page");
     }
 
     #[test]

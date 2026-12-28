@@ -303,6 +303,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::record_collection,
         commands::collection_revision,
         commands::nexus_files,
+        commands::fitting_files,
         commands::download_updates,
         commands::choose_downloads_folder,
         commands::reset_downloads_folder,

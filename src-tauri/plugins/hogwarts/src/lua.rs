@@ -144,7 +144,7 @@ pub fn unfit(game: &Path, files: &[ModFile]) -> Vec<Unfit> {
             order: Some(copy.order),
             file: what.unwrap_or(file.path).to_owned(),
             why: "needs UE4SS, which isn't there or is off: without it the game doesn't load the mod".to_owned(),
-            needed: String::new(),
+            ..Unfit::default()
         });
     }
     all

@@ -12,6 +12,7 @@
     disabled = false,
     class: classes,
     tabindex,
+    title,
     onclick,
     children,
   }: {
@@ -20,6 +21,7 @@
     disabled?: boolean;
     class?: ClassValue;
     tabindex?: number;
+    title?: string;
     onclick: (e: MouseEvent) => void;
     children: Snippet;
   } = $props();
@@ -28,6 +30,7 @@
 <button
   class={classes}
   {tabindex}
+  {title}
   {disabled}
   aria-disabled={work && !work.resume ? true : undefined}
   onclick={(e) => (work ? work.resume?.() : onclick(e))}

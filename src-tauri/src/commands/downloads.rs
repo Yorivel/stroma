@@ -1,6 +1,7 @@
 //! Downloads (#10).
 
 use super::*;
+use crate::games::fits::ByVersion;
 use crate::library::install::Unpacker;
 use crate::library::load_order::Place;
 use crate::library::relations;
@@ -330,6 +331,31 @@ pub async fn nexus_files(
     Ok(found)
 }
 
+/// Of the pages `mod_ids`, those whose files go by the game's version (SKSE, #116), each with its file for the installed
+/// one. None: the page has none (yet).
+#[tauri::command]
+pub async fn fitting_files(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_ids: Vec<u64>,
+) -> Answer<BTreeMap<u64, Option<crate::nexus::files::ModFile>>> {
+    let (managed, folder) = answer(super::game_check::open_at(&state, &game, None))?;
+    let Some((by_version, game_id)) = ByVersion::of(managed.plugin(), &folder).zip(managed.nexus_game_id()) else {
+        return Ok(BTreeMap::new());
+    };
+    let ids: Vec<u64> = mod_ids.into_iter().filter(|&id| by_version.covers(id)).collect();
+    let fitting = |files: HashMap<u64, Vec<crate::nexus::files::ModFile>>| -> BTreeMap<_, _> {
+        files.iter().map(|(&id, files)| (id, by_version.file(id, files).cloned())).collect()
+    };
+    let known = fitting(answer(nexus.files(game_id, &ids, false).await)?);
+    if known.values().all(Option::is_some) {
+        return Ok(known);
+    }
+    // (it may have come since the page was read)
+    Ok(fitting(answer(nexus.files(game_id, &ids, true).await)?))
+}
+
 /// An installed download's update, by Nexus's files (`nexus/files.rs`).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -360,6 +386,9 @@ pub async fn download_updates(
         log::warn!("{game}: mods' Nexus files not looked up: {e}");
     }
     let data = answer(state.user_data())?.clone();
+    // (a game that isn't installed has no version to go by)
+    let by_version = super::game_check::open_at(&state, &game, None).ok();
+    let by_version = by_version.and_then(|(managed, folder)| ByVersion::of(managed.plugin(), &folder));
     let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
         answer(ManagedGame::open(&data, &game).and_then(|g| {
             // (each mod's update choice, from its Mod.toml)
@@ -386,9 +415,13 @@ pub async fn download_updates(
         .into_iter()
         .filter_map(|(key, mod_id, mods)| {
             let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
+            let update_of = |file| match by_version.as_ref().filter(|by| by.covers(mod_id)) {
+                Some(by_version) => by_version.update(mod_id, page, file),
+                None => update_for(page, file),
+            };
             // (one per page: a mod of it that has an update, before one that hasn't or whose updates are ignored)
             let (update, (installed_file, mod_name)) =
-                mods.into_iter().map(|m| (update_for(page, m.0), m)).min_by_key(|(update, (_, name))| {
+                mods.into_iter().map(|m| (update_of(m.0), m)).min_by_key(|(update, (_, name))| {
                     !matches!(update, Update::Available { .. }) || updates_of(name) == Some(Updates::Ignore)
                 })?;
             let file = match &update {

@@ -16,11 +16,13 @@
    */
   import { tick } from 'svelte';
   import { bytes, plural } from '#lib/format.ts';
-  import type { CleanUpKind, GameCheckState, Misfits } from '#lib/types.ts';
+  import type { CleanUpKind, GameCheckState, Misfit, Misfits } from '#lib/types.ts';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import { choiceKeys } from '#lib/keys.ts';
   import CardProgress from './CardProgress.svelte';
   import FoundFiles from './FoundFiles.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
+  import WorkButton from './WorkButton.svelte';
 
   let {
     check,
@@ -33,6 +35,9 @@
     onanyway,
     onvanilla,
     onshowmod,
+    onfix,
+    getLabel,
+    doing,
     onclose,
   }: {
     check: GameCheckState;
@@ -54,6 +59,12 @@
     onvanilla: () => void;
     /** A click on a mod that doesn't fit the game's version. */
     onshowmod: (name: string) => void;
+    /** Puts one right (its `outcome` says how that goes): the mod that is off switched on, or the file for this version. */
+    onfix: (misfit: Misfit) => Promise<void>;
+    /** What the button of a file that isn't downloaded yet says. */
+    getLabel: string;
+    /** What runs on a mod now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     onclose: () => void;
   } = $props();
 
@@ -116,26 +127,65 @@
   /** Clean Up has something to do: files ticked, or Steam's own to bring back. */
   const canClean = $derived(picked.length > 0 || !!check.report?.missing.length);
   const cleaned = $derived(check.cleaned);
+  const fixing = $derived(!!check.unfit?.files.some((f) => f.outcome === 'working'));
+  /** Something was put right: the launch looks again, so what is left is asked about. */
+  const fixed = $derived(!!check.unfit?.files.some((f) => f.outcome && !['working', 'none'].includes(f.outcome)));
+
+  const OUTCOMES = {
+    on: 'Switched on',
+    installed: 'Installed',
+    opened: 'Opened on Nexus Mods: press Play here once it is installed',
+  };
+  async function putRight(misfit: Misfit) {
+    await onfix(misfit);
+    await tick();
+    // (its button is gone)
+    if (!card?.contains(document.activeElement)) focusMain();
+  }
 
   // Each step's main button takes the focus (the card's footer, as the onboarding's steps).
+  const focusMain = () =>
+    (
+      card?.querySelector<HTMLElement>('.onboarding-a-btn-primary') ??
+      card?.querySelector<HTMLElement>('.onboarding-a-btn-secondary')
+    )?.focus();
   $effect(() => {
     void check.phase;
-    void tick().then(() =>
-      (
-        card?.querySelector<HTMLElement>('.onboarding-a-btn-primary') ??
-        card?.querySelector<HTMLElement>('.onboarding-a-btn-secondary')
-      )?.focus(),
-    );
+    void tick().then(focusMain);
   });
 </script>
 
 <!-- What doesn't fit the game's version: a mod's name shows it, so its update is a click away. -->
-{#snippet misfits({ files }: Misfits)}
+{#snippet misfits({ files, version }: Misfits)}
   <ul class="found misfits" aria-label="Mods that don't fit the game's version">
-    {#each files as { mod, file, why }, i (`${mod}|${file}`)}
+    {#each files as misfit, i (`${misfit.mod}|${misfit.file}`)}
+      {const { mod, file, why, fix, outcome } = $derived(misfit)}
       <li>
-        {#if mod && mod !== files[i - 1]?.mod}<button class="link" onclick={() => onshowmod(mod)}>{mod}</button>{/if}
-        <span class="says">{file} {why}</span>
+        <div class="told">
+          {#if mod && mod !== files[i - 1]?.mod}<button class="link" onclick={() => onshowmod(mod)}>{mod}</button>{/if}
+          <span class="says">{file} {why}</span>
+          {#if outcome === 'none'}<span class="says" role="status">
+              Its page on Nexus Mods has no file for {version} yet.
+            </span>{/if}
+        </div>
+        {#if outcome && outcome in OUTCOMES}
+          <span class="outcome" role="status">
+            <span class="codicon codicon-check" aria-hidden="true"></span>
+            {OUTCOMES[outcome as keyof typeof OUTCOMES]}
+          </span>
+        {:else if fix && outcome !== 'none'}
+          {const work = $derived(fix.kind === 'get' ? doing({ modId: fix.page }) : undefined)}
+          <WorkButton
+            class="extension-action"
+            work={work ?? (outcome === 'working' ? { label: 'Installing...' } : undefined)}
+            title={fix.kind === 'get'
+              ? `${getLabel} the file for ${name} ${version}${fix.replace ? ` in place of ${fix.replace}` : ''}`
+              : `Switch on ${fix.mod}, which is among your mods`}
+            onclick={() => void putRight(misfit)}
+          >
+            {fix.kind === 'get' ? getLabel : 'Switch On'}
+          </WorkButton>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -195,7 +245,7 @@
             on Nexus Mods often has a file for your version.
           </p>
           {@render misfits(check.unfit)}
-          <p class="hint">If you play anyway, you aren't asked about these again.</p>
+          {#if !fixed}<p class="hint">If you play anyway, you aren't asked about these again.</p>{/if}
         {:else if preparing}
           <h2 class="onboarding-a-signin-title">Preparing {name}'s Mods</h2>
           <p class="onboarding-a-signin-subtitle wrap">
@@ -343,8 +393,8 @@
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}>
         Play Vanilla
       </button>
-      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>
-        {check.unfit ? 'Play Anyway' : 'Play'}
+      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" disabled={fixing} onclick={onlaunch}>
+        {check.unfit && !fixed ? 'Play Anyway' : 'Play'}
       </button>
     {:else if check.phase === 'checking'}
       {#if preparing || !(check.launch && read)}
@@ -470,10 +520,19 @@
   }
   /* (its reasons are read in full: under the mod's name, on as many lines as they take) */
   .misfits li {
+    align-items: center;
+    padding-block: 4px;
+  }
+  .told {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0;
-    padding-block: 4px;
+  }
+  .outcome {
+    flex: 0 1 auto;
+    max-width: 45%;
   }
   .misfits .link {
     color: var(--fg-link);

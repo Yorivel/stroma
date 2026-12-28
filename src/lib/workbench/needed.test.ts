@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const core = vi.hoisted(() => ({ needed: [] as unknown[], fails: false, asked: [] as unknown[] }));
+const core = vi.hoisted(() => ({
+  needed: [] as unknown[],
+  fails: false,
+  asked: [] as unknown[],
+  fitting: {} as object,
+}));
 vi.mock('@tauri-apps/api/core', () => ({
   Channel: class {},
-  invoke: async (_command: string, args: unknown) => {
+  invoke: async (command: string, args: unknown) => {
+    if (command === 'fitting_files') return core.fitting;
     core.asked.push(args);
     if (core.fails) throw 'no connection';
     return core.needed;
@@ -32,7 +38,7 @@ const wanting = { what: "'SkyUI'", modIds: [1] };
 
 /** Alba's Default profile open, mod page 5 in it; each question is answered by `answer` (null: Escape). */
 function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null, { premium = true, fails = '' } = {}) {
-  Object.assign(core, { needed, fails: false, asked: [] });
+  Object.assign(core, { needed, fails: false, asked: [], fitting: {} });
   const [log, questions] = [[] as string[], [] as QuickRequest[]];
   const entries: object[] = [{ name: 'Five', nexusId: 5 }];
   const files = [
@@ -138,6 +144,20 @@ describe('What a new mod needs', () => {
     const { mods, log } = setup([need(3, 'Three'), need(2, 'Two')], ticked, { premium: false });
     expect(await mods.before(into, wanting)).toBe(true);
     expect(log).toEqual(['get 3 undefined before page 1', 'get 2 undefined before page 1']);
+  });
+
+  it("takes the file for the game's version where a page has one for each", async () => {
+    const all = [need(2, 'Two'), need(3, 'Three')];
+    const { mods, log, questions } = setup(all, ticked);
+    core.fitting = { 2: { fileId: 22 }, 3: null };
+    expect(await mods.before(into, wanting)).toBe(true);
+    expect(questions).toHaveLength(1);
+    expect(log[0]).toBe('get 2 22 before page 1');
+    expect(log[1]).toContain('Three: its page has no file for your version of the game yet.');
+    const free = setup([need(2, 'Two')], ticked, { premium: false });
+    core.fitting = { 2: { fileId: 22 } };
+    await free.mods.before(into, wanting);
+    expect(free.log).toEqual(['get 2 22 before page 1']);
   });
 
   it('asks one question at a time', async () => {

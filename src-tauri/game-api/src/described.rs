@@ -92,6 +92,8 @@
 //! [script-extender]                       # tells which of its plugins don't fit the game's version ([`Unfit`])
 //! format = "skse64"                       # whose rules
 //! plugins = 'Data\SKSE\Plugins'           # where its plugins are
+//! page = 30379                            # its page on Nexus Mods: a file for each version of the game
+//! library-page = 32444                    # Address Library's: a file for all versions up to the newest it names
 //! ```
 //!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
@@ -103,10 +105,10 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
-    are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, Clashes, FolderDll,
-    Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, NewerHeader, Official, Part,
-    Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm, Start, ToolPlace, Unfit, Use,
-    FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
+    are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, skse::Extender, subfolders,
+    Clashes, FolderDll, Game, GamePlugin, KnownTool, Listed, Making, ModFile, ModOrder, ModThere, Needs, NewerHeader,
+    Official, PageFile, Part, Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result, SaveForm,
+    Start, ToolPlace, Unfit, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -135,6 +137,8 @@ struct File {
 struct ScriptExtenderTable {
     format: ScriptExtender,
     plugins: String,
+    page: Option<u64>,
+    library_page: Option<u64>,
 }
 
 /// The script extenders whose rules are known.
@@ -318,7 +322,7 @@ pub struct Described {
     official: Option<Official>,
     plugin_files: Option<PluginFiles>,
     needs: Option<Needs>,
-    script_extender: Option<(ScriptExtender, String)>,
+    script_extender: Option<(ScriptExtender, Extender)>,
     tools: Vec<KnownTool>,
     own: Own,
 }
@@ -598,7 +602,9 @@ impl Described {
                 elsewhere: r.elsewhere.into_iter().collect(),
                 by_file: r.by_file.into_iter().collect(),
             }),
-            script_extender: file.script_extender.map(|s| (s.format, s.plugins)),
+            script_extender: file
+                .script_extender
+                .map(|s| (s.format, Extender { plugins: s.plugins, page: s.page, library_page: s.library_page })),
             tools: file.tools.into_iter().map(known_tool).collect::<std::result::Result<_, _>>()?,
             own: Own::default(),
         })
@@ -1067,10 +1073,18 @@ impl GamePlugin for Described {
 
     fn unfit(&self, game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
         let mut unfit = self.own.unfit.map_or_default(|unfit| unfit(game, version, files));
-        if let Some((ScriptExtender::Skse64, plugins)) = &self.script_extender {
-            unfit.extend(crate::skse::unfit(game, version, files, plugins));
+        if let Some((ScriptExtender::Skse64, extender)) = &self.script_extender {
+            unfit.extend(extender.unfit(game, version, files));
         }
         unfit
+    }
+
+    fn pages_by_version(&self) -> Vec<u64> {
+        self.script_extender.iter().flat_map(|(_, extender)| [extender.page, extender.library_page]).flatten().collect()
+    }
+
+    fn file_for(&self, page: u64, version: &str, files: &[PageFile]) -> Option<usize> {
+        self.script_extender.as_ref()?.1.file_for(page, version, files)
     }
 
     fn needs(&self) -> Option<&Needs> {

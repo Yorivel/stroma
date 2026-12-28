@@ -139,8 +139,22 @@ export interface VersionUpdate {
 export interface Misfits {
   /** The game's version. */
   version: string;
-  /** Each file (never empty); `mod`: the mod it is of (null: of none), `why`: what is wrong, going on from its name. */
-  files: { mod: string | null; file: string; why: string }[];
+  /** Each file (never empty). */
+  files: Misfit[];
+}
+
+/** A file that doesn't work with the installed version, or what is missing (core: games::fits::Misfit). */
+export interface Misfit {
+  /** The mod it is of (null: of none). */
+  mod: string | null;
+  file: string;
+  /** What is wrong, going on from its name. */
+  why: string;
+  /** What puts it right: a mod of the profile that is off, or the file for the game's version from this page on Nexus Mods,
+   *  in place of the mod `replace`. */
+  fix: { kind: 'switchOn'; mod: string } | { kind: 'get'; page: number; replace: string | null } | null;
+  /** How that ended (the interface's own): `none`: the page has no file for this version. */
+  outcome?: 'working' | 'on' | 'installed' | 'opened' | 'none';
 }
 
 /** What the user has said to a launch's questions (core: commands::Said). */

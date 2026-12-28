@@ -134,6 +134,19 @@ pub trait GamePlugin: Sync {
         Vec::new()
     }
 
+    /// The mod pages on Nexus Mods (their numbers) whose files go by the game's version: which one is for the installed
+    /// version, [`file_for`](Self::file_for) says. None by default.
+    fn pages_by_version(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// Which of `files`, those of such a `page` from the newest to the oldest, is for `version` of the game (as its exe
+    /// says it). None: none of them, as after an update of the game.
+    fn file_for(&self, page: u64, version: &str, files: &[PageFile]) -> Option<usize> {
+        let _ = (page, version, files);
+        None
+    }
+
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
     /// what it knows of their format and order, with the user's choices ([`ModCopy::over`]) in. `game` is the game's
     /// folder, `files` as [`make`](Self::make) gets them, `plugins` the game's plugins that are on, in their order
@@ -618,8 +631,19 @@ pub struct ModCopy<'a> {
     pub over: &'a [usize],
 }
 
+/// A file of a mod's page on Nexus Mods, as [`GamePlugin::file_for`] gets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageFile<'a> {
+    /// Its name there.
+    pub name: &'a str,
+    /// What its author wrote about it.
+    pub about: &'a str,
+    /// It is a main file of the page now, not an old version.
+    pub main: bool,
+}
+
 /// Something of the mods that doesn't work with the installed version of the game ([`GamePlugin::unfit`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Unfit {
     /// The mod it is of ([`ModCopy::order`]). None: of none of them (it is missing, or lies in the game's folder).
     pub order: Option<usize>,
@@ -629,6 +653,8 @@ pub struct Unfit {
     pub why: String,
     /// What of the other mods it concerns, going on from `why`: it changes with them, while the fault stays the same one.
     pub needed: String,
+    /// The page on Nexus Mods that has the right one ([`GamePlugin::pages_by_version`]).
+    pub page: Option<u64>,
 }
 
 /// What [`GamePlugin::clashes`] found.

@@ -100,6 +100,7 @@
   import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
@@ -218,6 +219,7 @@
     Candidate,
     CollectionsFound,
     LaunchSaid,
+    Misfit,
     Misfits,
     ModConflicts,
     Rule,
@@ -1885,6 +1887,21 @@
     getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
   });
 
+  /** What a mod that doesn't fit the game's version is put right with (a launch's question): lib/workbench/misfits.ts */
+  const misfitsHost: MisfitsHost = {
+    call,
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    edit: (command, args, target) => edit(command, args, target),
+    // (also of a game that isn't open: Home starts it too)
+    placeOf: (target) => {
+      const game = games.find((g) => g.id === target.game);
+      return game?.nexusDomain ? { game, target, domain: game.nexusDomain } : null;
+    },
+    getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
+  };
+
   // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). From the games' list, which learns it
    *  first. */
@@ -2794,6 +2811,14 @@
         '',
         { label: 'Show Output', run: () => void openView('output') },
       );
+  }
+
+  /** Puts right what doesn't fit the game's version, in the card that asks about it. */
+  async function fixMisfit(misfit: Misfit) {
+    if (!gameCheck) return;
+    const { id, profile } = gameCheck.game;
+    misfit.outcome = 'working';
+    misfit.outcome = await putMisfitRight(misfitsHost, { game: id, profile }, misfit);
   }
 
   /** The launch the card asks about goes on: all said before still counts, and `more`. */
@@ -5964,7 +5989,10 @@
       if (gameCheck) void showFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && goOn({ unfit: !!gameCheck.unfit })}
+    onlaunch={() => gameCheck && goOn({ unfit: !!gameCheck.unfit && !gameCheck.unfit.files.some((f) => f.outcome) })}
+    onfix={fixMisfit}
+    getLabel={downloads.getLabel}
+    doing={downloads.doing}
     onshowmod={(name) => {
       const game = gameCheck?.game;
       gameCheck = null;

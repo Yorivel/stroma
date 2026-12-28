@@ -119,7 +119,7 @@ pub fn unfit(game: &Path, files: &[ModFile]) -> Vec<Unfit> {
         };
         let why = format!("{what}. Without it the game switches the mod's scripts off, and often other mods' too");
         let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
-        all.push(Unfit { order: Some(order), file, why, needed: String::new() });
+        all.push(Unfit { order: Some(order), file, why, ..Unfit::default() });
     }
     all
 }

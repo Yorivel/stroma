@@ -116,9 +116,12 @@ elsewhere = { "silverlock.org" = 30379 }
 by-file = { 'skse64_loader.exe' = 30379 }
 
 # SKSE leaves out plugins that aren't made for the installed version of the game: they are told before it starts.
+# On Nexus Mods, SKSE has a file for each version of the game, Address Library one for all of them.
 [script-extender]
 format = "skse64"
 plugins = 'Data\SKSE\Plugins'
+page = 30379
+library-page = 32444
 
 # Programs people run for it, set up when their archive is installed as a mod. Without a place they stay in their own folder.
 [[tool]]

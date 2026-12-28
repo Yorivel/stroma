@@ -10,6 +10,7 @@ import type { GameView, ListPlace, ModFile, Needed, PickItem, QuickRequest } fro
 import { targetOf, type Target, type Workbench } from './context';
 import type { GetOptions, Place } from './downloads.svelte';
 import type { Installed } from './installing.svelte';
+import { fittingFiles } from './misfits';
 import type { Operations } from './operations.svelte';
 import { Turns } from './turns';
 
@@ -19,6 +20,13 @@ export interface NeededHost extends Workbench {
   readonly premium: boolean;
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<unknown>;
   getFile(modId: number, fileId: number | undefined, options: GetOptions): Promise<Installed | null>;
+}
+
+/** A mod to install: the file of its page, or why there is none. */
+interface NeededFile {
+  mod: Needed;
+  fileId?: number;
+  why?: string;
 }
 
 /** The mods that are to be installed. */
@@ -127,16 +135,28 @@ export class NeededMods {
     return true;
   }
 
-  /** The file of each of `mods` to install: its page's main one, asked which where it has several. Null: cancelled. */
-  async #files(into: Place, mods: Needed[]): Promise<{ mod: Needed; fileId?: number }[] | null> {
-    if (!mods.length || !this.#host.premium) return mods.map((mod) => ({ mod }));
+  /** The file of each of `mods` to install: the one for the game's version where the page has one for each, else its main
+   *  one, asked which where it has several. Null: cancelled. */
+  async #files(into: Place, mods: Needed[]): Promise<NeededFile[] | null> {
+    if (!mods.length) return [];
+    const fitting = await fittingFiles(
+      into.game.id,
+      mods.map((n) => n.modId),
+    );
+    if (!this.#host.premium) return mods.map((mod) => ({ mod, fileId: fitting[mod.modId]?.fileId }));
     const read = await this.#host.call<Record<number, ModFile[]>>('nexus_files', {
       game: into.game.id,
       modIds: mods.map((n) => n.modId),
     });
     if (!read) return null; // (told)
-    const files: { mod: Needed; fileId?: number }[] = [];
+    const files: NeededFile[] = [];
     for (const mod of mods) {
+      const fits = fitting[mod.modId];
+      if (fits !== undefined) {
+        const why = 'its page has no file for your version of the game yet';
+        files.push(fits ? { mod, fileId: fits.fileId } : { mod, why });
+        continue;
+      }
       const main = (read[mod.modId] ?? []).filter((f) => f.category === 'MAIN');
       let fileId = main[0]?.fileId;
       if (main.length > 1) {
@@ -160,28 +180,29 @@ export class NeededMods {
   }
 
   /** Installs them one after the other as one task; those that don't come in are named, and the others are installed. */
-  async #install(into: Place, { what, modIds, place }: Wanting, files: { mod: Needed; fileId?: number }[]) {
+  async #install(into: Place, { what, modIds, place }: Wanting, files: NeededFile[]) {
     const host = this.#host;
     // (once what needs them is in the list, they go before it)
     const before = { above: null, group: null, ...place, before: modIds };
     if (!host.premium) {
       // (they come by link, each when it is downloaded there: what needs them is mostly in the list by then)
-      for (const { mod } of files) await host.getFile(mod.modId, undefined, { into, name: mod.name, place: before });
+      for (const { mod, fileId } of files)
+        await host.getFile(mod.modId, fileId, { into, name: mod.name, place: before });
       return;
     }
     const id = `needed:${into.target.game}:${files.map((f) => f.mod.modId).join(',')}`;
     if (host.operations.runs(id)) return;
-    const failed: { mod: Needed; fileId?: number; why: string }[] = [];
+    const failed: (NeededFile & { why: string })[] = [];
     const title = `Installing what ${what} needs`;
     await host.operations.run(
       { id, title, failed: `Couldn't install what ${what} needs`, cancel: () => {} },
       async (tell) => {
-        for (const [i, { mod, fileId }] of files.entries()) {
+        for (const [i, { mod, fileId, why }] of files.entries()) {
           if (host.operations.stopped(id)) break;
           const show = (share: number) => tell(`${mod.name} (${i + 1} of ${files.length})`, (i + share) / files.length);
           show(0);
           if (fileId === undefined) {
-            failed.push({ mod, why: 'its page has no main file' });
+            failed.push({ mod, why: why ?? 'its page has no main file' });
             continue;
           }
           try {

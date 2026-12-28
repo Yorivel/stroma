@@ -334,7 +334,7 @@ pub fn unfit(files: &[ModFile]) -> Vec<Unfit> {
             }
         };
         let file = file.path.rsplit('\\').next().unwrap_or(file.path).to_owned();
-        all.push(Unfit { order: Some(copy.order), file, why, needed: String::new() });
+        all.push(Unfit { order: Some(copy.order), file, why, ..Unfit::default() });
     }
     all
 }

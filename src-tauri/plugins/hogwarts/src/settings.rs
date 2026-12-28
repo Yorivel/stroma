@@ -253,7 +253,7 @@ pub fn unfit(files: &[ModFile]) -> Vec<Unfit> {
         file: REWRITTEN.to_owned(),
         why: "is a copy of what the game's own settings menu writes: set it in the game, Stroma doesn't replace yours"
             .to_owned(),
-        needed: String::new(),
+        ..Unfit::default()
     };
     rewritten.flat_map(|file| &file.copies).map(told).collect()
 }

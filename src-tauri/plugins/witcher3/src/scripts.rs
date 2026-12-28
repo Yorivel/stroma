@@ -284,7 +284,7 @@ pub fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
             shown.join(", ")
         );
         let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
-        (!lost.is_empty()).then_some(Unfit { order: Some(order), file, why, needed: String::new() })
+        (!lost.is_empty()).then_some(Unfit { order: Some(order), file, why, ..Unfit::default() })
     };
     wanted.into_iter().filter_map(lost).collect()
 }
