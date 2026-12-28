@@ -915,6 +915,8 @@ export interface PluginsList {
   maxLight: number;
   /** Which mod that is off has each plugin that is needed and missing. */
   offered: Record<string, string>;
+  /** LOOT has a list of messages for the game's plugins. */
+  advised: boolean;
 }
 
 /** How serious a notification is: its icon, how long it stays, and its buttons. */

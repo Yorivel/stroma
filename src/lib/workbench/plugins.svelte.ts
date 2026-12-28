@@ -22,6 +22,8 @@ export interface PluginsHost extends Workbench {
   copyText(text: string): void;
   /** Whether a mod of that name can be shown there (Game Output can't). */
   isMod(name: string): boolean;
+  /** What opens LOOT's messages at the plugin; undefined: they say nothing of it. */
+  messagesOf(plugin: string): (() => void) | undefined;
   /** The key a press is, as the keybindings write it. */
   pressOf(e: KeyboardEvent): string | null;
   /** Takes the profile's last change back, or makes it again: its plugins' too. */
@@ -162,7 +164,9 @@ export class Plugins {
       run: () => this.#host.copyText(copied.join('\r\n')),
     };
     const names = mine(picked);
-    if (!names.length) return [copy];
+    const messages = picked.length > 1 ? undefined : this.#host.messagesOf(plugin.name);
+    const said: MenuEntry[] = messages ? [{ label: "Show LOOT's Messages", run: messages }] : [];
+    if (!names.length) return [...said, copy];
     const [up, down] = [this.#step(names, -1), this.#step(names, 1)];
     const first = movable(this.list!).find((p) => !names.includes(p.name));
     const all = names.length > 1;
@@ -189,6 +193,7 @@ export class Plugins {
       ...(!all && owner
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.#reveal(plugin) }]
         : []),
+      ...said,
       copy,
     ];
   };

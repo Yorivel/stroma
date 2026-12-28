@@ -37,6 +37,7 @@ function area(files: PluginFile[], more: Partial<PluginsHost> = {}, offered: Rec
     showEntries: (name) => [{ label: 'Show Mod', run: () => void asked.push(name) }],
     copyText: (text) => void asked.push(text),
     isMod: (name) => name !== 'Game Output',
+    messagesOf: () => undefined,
     pressOf: (e) => e.code,
     undo: (redo) => void asked.push(redo ? 'redo' : 'undo'),
     ...more,
@@ -49,6 +50,7 @@ function area(files: PluginFile[], more: Partial<PluginsHost> = {}, offered: Rec
     maxFull: 254,
     maxLight: 4096,
     offered,
+    advised: false,
   };
   plugins.read = there(list);
   const rows = pluginRows(list, 'Alba', {});

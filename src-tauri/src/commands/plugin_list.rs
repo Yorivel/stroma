@@ -47,6 +47,8 @@ pub struct PluginsView {
     max_light: usize,
     /// Which mod that is off has each plugin that is needed and missing.
     offered: std::collections::BTreeMap<String, String>,
+    /// LOOT has a list of messages for the game's plugins.
+    advised: bool,
 }
 
 /// The plugins of `managed` with the mods of `order`, the game installed in `folder`; None when it has none.
@@ -105,6 +107,7 @@ pub async fn plugin_files(state: State<'_>, game: String, profile: Option<String
             max_full: core::MAX_FULL,
             max_light: core::MAX_LIGHT,
             offered,
+            advised: files.is_some_and(|f| f.masterlist.is_some()),
         }))
     })
     .await

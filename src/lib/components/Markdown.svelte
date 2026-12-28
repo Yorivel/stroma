@@ -7,7 +7,7 @@
    * are VS Code's alerts (a coloured line at the left), its page links rows of links.
    */
   import type { Snippet } from 'svelte';
-  import { parse, type Block, type Inline, type Item } from '#lib/markdown.ts';
+  import { parse, plainText, type Block, type Inline, type Item } from '#lib/markdown.ts';
 
   let {
     source = '',
@@ -33,9 +33,6 @@
     /** What comes first on the page. */
     before?: Snippet;
   } = $props();
-
-  const plain = (runs: Inline[]): string =>
-    runs.map((run) => (typeof run.text === 'string' ? run.text : plain(run.text))).join('');
 </script>
 
 {#snippet page(label: string, href: string)}
@@ -70,7 +67,7 @@
 {#snippet draw(blocks: Block[])}
   {#each blocks as block}
     {#if block.kind === 'heading'}
-      <svelte:element this={`h${Math.min(block.level, 6)}`} data-anchor={anchorOf?.(plain(block.text))}>
+      <svelte:element this={`h${Math.min(block.level, 6)}`} data-anchor={anchorOf?.(plainText(block.text))}>
         {@render text(block.text)}
       </svelte:element>
     {:else if block.kind === 'list'}

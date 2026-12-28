@@ -110,6 +110,9 @@
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
   import { profilesOf, type Imported, type ReportLink } from '#lib/importreport.ts';
+  import { LootMessages as LootArea, tabId as lootTabId } from '#lib/workbench/lootmessages.svelte.ts';
+  import type { LootLink } from '#lib/loot.ts';
+  import LootMessages from '#lib/components/LootMessages.svelte';
   import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
   import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
@@ -575,7 +578,9 @@
     const file = fileTabs.tabs[tab]?.file;
     const of = profileOf(tab)?.game ?? collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : undefined);
     return (
-      of ?? games.find((g) => [browseTabId, conflictTabId, importReportTabId].some((idOf) => tab === idOf(g.id)))?.id
+      of ??
+      games.find((g) => [browseTabId, conflictTabId, importReportTabId, lootTabId].some((idOf) => tab === idOf(g.id)))
+        ?.id
     );
   }
   /** The profile that comes along with a tab of another game than the shown one, as the active editor's repository does in
@@ -1552,6 +1557,7 @@
     showEntries: (name, key) => showEntries(name, { key }),
     copyText: (text) => void copyText(text),
     isMod: (name) => name !== OUTPUT,
+    messagesOf: (name) => (loot.byPlugin[name] ? () => showLootMessages(name) : undefined),
     pressOf,
     undo: (redo) => modActions.canUndo(redo) && void modActions.undo(redo),
   });
@@ -1561,6 +1567,38 @@
   async function showPlugins(name: string) {
     const first = plugins.ofMod(name)[0];
     await showGameSide('plugins', () => first && plugins.view?.reveal(first.name));
+  }
+
+  // --- LOOT's messages on them (#116): lib/workbench/lootmessages.svelte.ts
+  const loot = new LootArea();
+  $effect(() => {
+    const list = plugins.list;
+    if (!list?.advised || !(viewShowing('plugins') || loot.tabs[activeTab])) return;
+    untrack(() => {
+      const of = targetOf(current);
+      if (of) void loot.load(of, list);
+    });
+  });
+  /** Opens LOOT's messages on the shown profile's plugins, at `plugin`. */
+  function showLootMessages(plugin: string | null = null) {
+    if (!here) return;
+    loot.to = plugin;
+    openTab(loot.tab(here.game));
+    void tick().then(() => focusContent());
+  }
+  async function checkLoot() {
+    const of = targetOf(current);
+    if (!of || !plugins.list || loot.checking) return;
+    const before = loot.advice?.since;
+    await loot.load(of, plugins.list, true);
+    // (a failed one says so in the tab)
+    if (loot.advice && !loot.advice.failed && loot.advice.since === before)
+      notify('info', "LOOT's list is the newest there is.");
+  }
+  function openLootLink(to: LootLink) {
+    if (to.to === 'plugin') void showPlugin(to.name);
+    else if (to.to === 'mod') showMod(to.name);
+    else void checkLoot();
   }
 
   // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
@@ -3436,12 +3474,14 @@
       if (tab === browseTabId(old)) return browseTabId(id);
       if (tab === conflictTabId(old)) return conflictTabId(id);
       if (tab === importReportTabId(old)) return importReportTabId(id);
+      if (tab === lootTabId(old)) return lootTabId(id);
       const open = collections.tabs[tab];
       if (open?.game === old) return collectionTabId(id, open.card.slug);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
     conflictTabs.moved(old, id);
     importReports.moved(old, id);
+    loot.moved(old, id);
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
     pageNamesOffered = renamed(pageNamesOffered);
@@ -4291,6 +4331,7 @@
           browse.restored(id, games) ??
           conflictTabs.restored(id, games) ??
           importReports.restored(id, games) ??
+          loot.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
       };
@@ -4364,7 +4405,8 @@
       collections.tabs[id]?.game ??
       browse.tabs[id] ??
       conflictTabs.tabs[id] ??
-      importReports.tabs[id];
+      importReports.tabs[id] ??
+      loot.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
   /** Reopen Closed Editor (Ctrl+Shift+T): the last tab closed, at its place. */
@@ -4832,7 +4874,13 @@
         ...of('refresh'),
       ];
     if (view === 'tools') return of('add-tool');
-    if (view === 'plugins') return [...of('undo-mod-list', 'redo-mod-list'), 'separator', ...of('refresh')];
+    if (view === 'plugins')
+      return [
+        ...of('undo-mod-list', 'redo-mod-list'),
+        'separator',
+        ...(plugins.list?.advised ? of('loot-messages') : []),
+        ...of('refresh'),
+      ];
     if (view === 'saves') return [{ label: 'Refresh', run: () => void loadSaves() }];
     if (view === 'conflicts')
       return [
@@ -5472,6 +5520,13 @@
       icon: 'list-ordered',
       enabled: () => !!here && plugins.present, // (a game that has some)
       run: () => void showSide('plugins'),
+    },
+    {
+      id: 'loot-messages',
+      label: "Show LOOT's Messages",
+      icon: 'checklist',
+      enabled: () => !!here && !!plugins.list?.advised,
+      run: () => showLootMessages(),
     },
     {
       id: 'saves-view',
@@ -6673,6 +6728,27 @@
           {:else}
             <LoadState of={listRead?.read ?? READING} what="the conflicts" />
           {/if}
+        {:else if !loading && loot.tabs[activeTab]}
+          {#if current?.game.id !== loot.tabs[activeTab] || !plugins.list}
+            <LoadState of={plugins.read.state === 'there' ? READING : plugins.read} what="the plugins" />
+          {:else if loot.advice}
+            <LootMessages
+              advice={loot.advice}
+              profile={current.game.profile}
+              ownerOf={(name) => {
+                const owner = plugins.list?.plugins.find((p) => p.name === name)?.owner;
+                return owner && modOf(owner) ? owner : null;
+              }}
+              checking={loot.checking}
+              bind:to={loot.to}
+              onopen={openLootLink}
+              onlink={openLink}
+            />
+          {:else if loot.read.state === 'there' || !plugins.list.advised}
+            <p class="view-message">LOOT has no messages for this game.</p>
+          {:else}
+            <LoadState of={loot.read} what="LOOT's messages" />
+          {/if}
         {:else if !loading && importReports.tabs[activeTab]}
           {const game = $derived(games.find((g) => g.id === importReports.tabs[activeTab]))}
           {const report = $derived(importReports.reports[importReports.tabs[activeTab]] ?? READING)}
@@ -6996,6 +7072,9 @@
           onactive={(row) => followMod(row.plugin?.owner ?? undefined)}
           onkey={plugins.key}
           place={`plugins|${profileTab}`}
+          loot={plugins.list?.advised ? loot.read : null}
+          said={loot.byPlugin}
+          onmessages={() => showLootMessages()}
           bind:search={plugins.search}
         />{/if}
       {#if here && c === 'saves'}

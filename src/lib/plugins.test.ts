@@ -47,6 +47,7 @@ const list: PluginsList = {
   maxFull: 254,
   maxLight: 4096,
   offered: {},
+  advised: false,
 };
 const rows = pluginRows(list, 'Skyrim', { [OWN]: true });
 const row = (name: string) => rows.find((r) => r.label === name)!;
@@ -97,6 +98,16 @@ describe('the Plugins view', () => {
     expect(stepPlugins(list, ['c.esp'], 1)).toBeUndefined();
     expect(belowPlugin(list, 'B.esp')).toBe('c.esp');
     expect(belowPlugin(list, 'c.esp')).toBeNull();
+  });
+
+  it('marks what LOOT says needs a look, while the plugin is on', () => {
+    const loot = {
+      'a.esp': [{ kind: 'error' as const, text: 'Needs **b**.' }],
+      'b.esp': [{ kind: 'say' as const, text: 'x' }],
+    };
+    const some = [plugin('a.esp'), plugin('b.esp'), plugin('a.esp', { enabled: false })];
+    const marks = pluginRows({ ...list, plugins: some }, 'Skyrim', {}, '', loot).map((r) => r.mark);
+    expect(marks).toEqual([{ letter: '!', kind: 'warning', title: 'LOOT: Needs b.' }, undefined, undefined]);
   });
 
   it('counts what the game takes', () => {

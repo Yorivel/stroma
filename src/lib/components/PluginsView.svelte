@@ -10,6 +10,7 @@
   import { finds } from '#lib/finds.ts';
   import { Folds } from '#lib/list.svelte.ts';
   import type { Loaded } from '#lib/loaded.ts';
+  import { inShort, type LootAdvice, type LootMessage } from '#lib/loot.ts';
   import { keyOfPlugin, landPlugins, OWN, pluginCount, pluginRows, type PluginRow } from '#lib/plugins.ts';
   import type { MenuEntry, PluginsList } from '#lib/types.ts';
 
@@ -25,6 +26,9 @@
     onactive,
     onkey,
     place,
+    loot,
+    said,
+    onmessages,
     search = $bindable(''),
   }: {
     /** The game's name. */
@@ -47,6 +51,12 @@
     onkey: (e: KeyboardEvent, row: PluginRow, picked: PluginRow[]) => boolean;
     /** The name its place is kept under (lib/place.ts). */
     place: string;
+    /** How the reading of LOOT's messages stands; null: LOOT has none for the game. */
+    loot: Loaded<LootAdvice | null> | null;
+    /** What they say of each plugin, by name. */
+    said: Record<string, LootMessage[]>;
+    /** Opens LOOT's messages. */
+    onmessages: () => void;
     search?: string;
   } = $props();
 
@@ -55,8 +65,13 @@
   const folds = new Folds(() => place);
   // (the game's own are many and nothing can be done to them: folded until the user opens them)
   const folded = $derived({ [OWN]: true, ...folds.now });
-  const rows = $derived(list ? pluginRows(list, game, folded, search) : []);
+  const rows = $derived(list ? pluginRows(list, game, folded, search, said) : []);
   const count = $derived(list && pluginCount(list));
+  const messages = $derived(
+    loot?.state === 'failed'
+      ? "LOOT's messages couldn't be read"
+      : loot?.state === 'there' && loot.value && inShort(loot.value),
+  );
   const none = $derived(!!list && !list.plugins.some((p) => !p.fixed));
   const names = (picked: PluginRow[]) => picked.flatMap((r) => (r.plugin && !r.plugin.fixed ? [r.plugin.name] : []));
 
@@ -83,6 +98,7 @@
       <SearchBox bind:this={box} bind:value={search} label="Search Plugins" ondown={() => tree?.focus()} />
     </div>
     {#if count}<p class={['count', { over: count.over }]} role={count.over ? 'alert' : undefined}>{count.text}</p>{/if}
+    {#if messages}<p class="count"><button class="link" onclick={onmessages}>{messages}</button></p>{/if}
     <Tree
       bind:this={tree}
       {rows}
@@ -139,6 +155,13 @@
     padding: 0 12px 6px 14px;
     color: var(--fg-deemphasized);
     font-size: 12px;
+  }
+  .link {
+    color: var(--fg-link);
+  }
+  .link:hover {
+    color: var(--fg-link-active);
+    text-decoration: underline;
   }
   .count.over {
     color: var(--list-invalid-fg);

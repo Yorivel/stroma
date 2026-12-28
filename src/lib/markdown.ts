@@ -32,6 +32,10 @@ export type Block =
   | { kind: 'fold'; summary: Inline[]; blocks: Block[] }
   | { kind: 'pages'; links: { text: string; href: string }[] };
 
+/** What the runs say, without their looks. */
+export const plainText = (runs: Inline[]): string =>
+  runs.map((run) => (typeof run.text === 'string' ? run.text : plainText(run.text))).join('');
+
 /** `text` split into its runs. Links keep only http(s) addresses (VS Code's release notes allow those only). */
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];

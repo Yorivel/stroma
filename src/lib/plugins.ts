@@ -5,6 +5,7 @@
  */
 import type { TreeLanding, TreeRow } from './tree';
 import { plural } from './format.ts';
+import { toDo, type LootMessage } from './loot.ts';
 import type { PluginFile, PluginsList, PluginTrouble, RunPlugins } from './types';
 
 export interface PluginRow extends TreeRow {
@@ -23,11 +24,12 @@ export const movable = (list: PluginsList) => list.plugins.filter((p) => !p.fixe
 const isError = (trouble: PluginTrouble) => trouble.kind !== 'late' && trouble.kind !== 'oldForm';
 
 /** Everything known of a plugin, for its tooltip. */
-function told(p: PluginFile): string {
+function told(p: PluginFile, loot: string[]): string {
   const kind = [p.master && 'master', p.light && 'light'].filter(Boolean).join(', ');
   return [
     p.name + (kind ? ` (${kind})` : ''),
     ...p.troubles.map((t) => t.text),
+    ...loot.map((message) => `LOOT: ${message}`),
     p.fixed ? 'The game always loads it itself, before the others.' : p.owner ? `Mod: ${p.owner}` : '',
     p.author && p.author !== 'DEFAULT' ? `By ${p.author}` : '',
     p.description,
@@ -48,13 +50,20 @@ export function listChanged(by: string, { moved, on, off }: RunPlugins['changed'
 }
 
 /** The view's rows: the game's own under a heading, then the others. `search`: only those with it in their name or
- *  their mod's; the heading is open then. */
-export function pluginRows(list: PluginsList, game: string, folded: Record<string, boolean>, search = ''): PluginRow[] {
+ *  their mod's; the heading is open then. `loot`: what LOOT's list says of them, by name. */
+export function pluginRows(
+  list: PluginsList,
+  game: string,
+  folded: Record<string, boolean>,
+  search = '',
+  loot: Record<string, LootMessage[]> = {},
+): PluginRow[] {
   const wanted = search.trim().toLowerCase();
   const found = (p: PluginFile) =>
     !wanted || p.name.toLowerCase().includes(wanted) || !!p.owner?.toLowerCase().includes(wanted);
   const row = (p: PluginFile): PluginRow => {
     const tag = [p.master && !/\.es[ml]$/i.test(p.name) && 'Master', p.light && !/\.esl$/i.test(p.name) && 'Light'];
+    const advised = p.enabled ? toDo(loot[p.name]) : [];
     return {
       key: keyOfPlugin(p.name),
       plugin: p,
@@ -64,16 +73,18 @@ export function pluginRows(list: PluginsList, game: string, folded: Record<strin
       description: p.fixed ? undefined : (p.owner ?? "In the game's folder"),
       tag: tag.filter(Boolean).join(', ') || undefined,
       aside: p.number ?? undefined,
-      title: told(p),
+      title: told(p, advised),
       dim: !p.enabled,
       check: p.fixed ? undefined : p.enabled ? 'on' : 'off',
-      mark: p.troubles.length
-        ? {
-            letter: '!',
-            kind: p.troubles.some(isError) ? 'error' : 'warning',
-            title: p.troubles.map((t) => t.text).join(' '),
-          }
-        : undefined,
+      // (what LOOT says is a warning at most: red is for what keeps the game from starting)
+      mark:
+        p.troubles.length || advised.length
+          ? {
+              letter: '!',
+              kind: p.troubles.some(isError) ? 'error' : 'warning',
+              title: [...p.troubles.map((t) => t.text), ...advised.map((message) => `LOOT: ${message}`)].join(' '),
+            }
+          : undefined,
     };
   };
   const own = list.plugins.filter((p) => p.fixed && found(p));
