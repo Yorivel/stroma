@@ -418,7 +418,13 @@ pub fn packed_contests(
     let paths: Vec<(usize, String)> = there
         .iter()
         .enumerate()
-        .flat_map(|(at, one)| one.files(folder).into_iter().map(move |path| (at, path)))
+        .flat_map(|(at, one)| {
+            let files = one.files(folder).unwrap_or_else(|e| {
+                log::warn!("{}, in the game's folder, is left out of the conflicts: {e}", one.name);
+                Vec::new()
+            });
+            files.into_iter().map(move |path| (at, path))
+        })
         .collect();
     let of_mods: HashSet<String> = files.iter().map(|file| file.path.to_lowercase()).collect();
     for (at, path) in paths.iter().filter(|(_, path)| !of_mods.contains(&path.to_lowercase())) {
@@ -492,15 +498,21 @@ fn kept_files(
     for holder in packed.iter().flat_map(|c| c.archives.iter().skip(1)) {
         lost.entry(holder.path.as_str()).or_insert((0, holder.files)).0 += 1;
     }
-    // (what belongs to an archive has its name: Unreal's `.utoc`, `.ucas` and `.pak`)
-    let stem = |path: &str| path.rsplit_once('.').map_or(path, |(stem, _)| stem).to_lowercase();
+    // (an Unreal archive is three files of one name, and is told by its list, the `.utoc`)
+    let parts_of = |path: &str| match path.to_lowercase() {
+        path if path.ends_with(".utoc") => {
+            let stem = &path[..path.len() - ".utoc".len()];
+            [".pak", ".ucas", ".utoc"].map(|end| format!("{stem}{end}")).to_vec()
+        }
+        path => vec![path],
+    };
     let empty: HashSet<String> =
-        lost.iter().filter(|(_, (lost, of))| lost >= of && *of > 0).map(|(path, _)| stem(path)).collect();
+        lost.iter().filter(|(_, (lost, of))| lost >= of && *of > 0).flat_map(|(path, _)| parts_of(path)).collect();
     let mut kept: BTreeMap<String, bool> = BTreeMap::new();
     for file in files.iter().filter(|f| !shared(f.path)) {
         let winner = file.copies.len() - 1;
         for (at, copy) in file.copies.iter().enumerate() {
-            let all_lost = empty.contains(&stem(file.path));
+            let all_lost = empty.contains(&file.path.to_lowercase());
             let keeps = at == winner && !all_lost && !lost_whole(copy.order, file.path);
             *kept.entry(owner(copy.order)).or_default() |= keeps;
         }
@@ -813,6 +825,22 @@ mod tests {
             (&found[1].wins[0].ignored[..], &found[2].loses[0].ignored[..]),
             (&["C".into()][..], &["B".into()][..])
         );
+    }
+
+    #[test]
+    fn a_mod_is_overridden_only_when_nothing_of_it_is_left() {
+        use stroma_game_api::{ModCopy, ModFile};
+        let kept = |list: &str, others: &[&str]| {
+            let paths = others.iter().chain([&list]);
+            let copy = || vec![ModCopy { order: 0, from: "Mod", source: PathBuf::new(), over: &[] }];
+            let files: Vec<ModFile> = paths.map(|path| ModFile { path, copies: copy() }).collect();
+            let holder = |path: &str| Holder { path: path.into(), order: 0, files: 1, by: By::Order };
+            let packed = [Packed { hash: 1, name: None, archives: vec![holder("other"), holder(list)] }];
+            kept_files(&files, &packed, |_| "Mod".to_owned(), |_| false, |_, _| false)["Mod"]
+        };
+        assert!(kept("Mod.bsa", &["Mod.esp"]), "a plugin beside its archive is a file of its own");
+        assert!(!kept("a_P.utoc", &["a_P.pak", "a_P.ucas"]), "three files that are one archive");
+        assert!(kept("a_P.utoc", &["a_P.pak", "b_P.pak"]));
     }
 
     #[test]

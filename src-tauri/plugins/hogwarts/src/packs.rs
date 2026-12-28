@@ -15,6 +15,7 @@
 //! second time among the others, with a number. What lies in the game's own folder loses to all of them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -31,17 +32,38 @@ use crate::place::{LOGIC, MODS, PAKS, PLUGINS};
 type Stamp = (PathBuf, Option<SystemTime>, u64);
 static READ: LazyLock<Mutex<HashMap<Stamp, Arc<Files>>>> = LazyLock::new(Mutex::default);
 
-/// What the packed file at `path` holds; one that can't be read holds nothing.
+/// What the packed file at `path` holds; one that is broken holds nothing, and so does one that can't be read now ([`unread`]).
 fn known(path: &Path) -> Arc<Files> {
+    try_known(path).unwrap_or_default()
+}
+
+/// What the packed file at `path` holds.
+fn try_known(path: &Path) -> std::io::Result<Arc<Files>> {
     let facts = std::fs::metadata(path).ok();
     let changed = facts.as_ref().and_then(|facts| facts.modified().ok());
     let stamp = (path.to_owned(), changed, facts.map_or(0, |facts| facts.len()));
     let there = READ.lock().unwrap_or_else(PoisonError::into_inner).get(&stamp).cloned();
-    there.unwrap_or_else(|| {
-        let read = Arc::new(containers::read(path).unwrap_or_default());
-        READ.lock().unwrap_or_else(PoisonError::into_inner).insert(stamp, Arc::clone(&read));
-        read
-    })
+    if let Some(there) = there {
+        return Ok(there);
+    }
+    let read = match containers::read(path) {
+        // (another program has it for a moment: that says nothing about the file, so it is read again the next time)
+        Err(e) if !matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => return Err(e),
+        read => Arc::new(read.unwrap_or_default()),
+    };
+    READ.lock().unwrap_or_else(PoisonError::into_inner).insert(stamp, Arc::clone(&read));
+    Ok(read)
+}
+
+/// The mods' packed files that can't be read now, and why: what they hold is missing in the conflicts and the order.
+pub fn unread(files: &[ModFile]) -> Vec<String> {
+    let lists = lists(files.iter().map(|file| file.path));
+    let packs = files.iter().filter(|file| place_of(file.path, &lists).is_some());
+    let why = |file: &ModFile| {
+        let from = file.copies.last()?.from;
+        try_known(file.source()).err().map(|e| format!("{from}: {}: can't be read now: {e}", file.path))
+    };
+    packs.filter_map(why).collect()
 }
 
 /// Where a packed mod is: what is further down wins over all before it, whatever their numbers.
@@ -369,6 +391,18 @@ mod tests {
         ] {
             assert_eq!(number(name), is, "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_in_use_is_told_and_read_again_later() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mods = Mods::new(&[(r"Phoenix\Content\Paks\~mods\a_P.utoc", 0, container(1, &[(ROBE, 1)]))]);
+        let taken = std::fs::OpenOptions::new().read(true).share_mode(0).open(&mods.1[0].2).unwrap();
+        let told = unread(&mods.files());
+        assert!(told.len() == 1 && told[0].starts_with(r"Mod: Phoenix\Content\Paks\~mods\a_P.utoc: "), "{told:?}");
+        drop(taken);
+        assert_eq!(unread(&mods.files()), [""; 0]);
+        assert_eq!(known(&mods.1[0].2).len(), 1);
     }
 
     #[test]

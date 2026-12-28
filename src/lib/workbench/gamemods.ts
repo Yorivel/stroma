@@ -17,15 +17,17 @@ export interface GameModsHost extends Pick<Workbench, 'call' | 'notify' | 'curre
   readonly operations: Operations;
   /** The open game runs: its files stay where they are. */
   readonly running: boolean;
+  /** The name of this game while it runs, open or not (a notification's "Move Back" can come later). */
+  runs(game: string): string | undefined;
   /** Says what was moved, instead of what was said of the move before. */
   told(message: string, action?: NoticeAction): void;
-  /** What was asked for shows: the view, and the mods selected in it. */
-  took(moved: GameModsMoved, target: Target): Promise<void>;
+  /** What was asked for shows: the view, and the mods selected in it. `gone`: those no longer in Stroma, by the names they had. */
+  took(moved: GameModsMoved, target: Target, gone: string[]): Promise<void>;
   /** "Show Conflicts" of a mod that has some. */
   conflictEntries(mod: Entry): MenuEntry[];
   foldEntries(): MenuEntry[];
-  /** The open files of these mods with changes not saved, by name. */
-  unsavedIn(mods: string[]): string[];
+  /** The open files of these mods of a game's with changes not saved, by name. */
+  unsavedIn(game: string, mods: string[]): string[];
 }
 
 /** The name of the page a mod's `page` is on. */
@@ -142,10 +144,12 @@ export class GameMods {
   /** Moves mods that came from the game's folder back there, after a question. */
   async moveBack(names: string[], target = targetOf(this.#host.current)): Promise<void> {
     const host = this.#host;
-    if (!target || !names.length || host.running) return;
+    if (!target || !names.length) return;
+    const runs = host.runs(target.game);
+    if (runs) return host.notify('info', `${runs} is running. Its mods can be moved once it is closed.`);
     const several = names.length > 1;
     const [its, it] = several ? ['Their', 'them'] : ['Its', 'it'];
-    const unsaved = host.unsavedIn(names);
+    const unsaved = host.unsavedIn(target.game, names);
     const detail = [
       several && nameLines(names, 'mod'),
       `${its} files go back into the game's folder, and the game has ${it} in every profile, and without Stroma too. ${its} places in the lists and notes go.`,
@@ -174,7 +178,8 @@ export class GameMods {
     );
     if (!done) return;
     const { moved, failed } = done;
-    await host.took(done, target);
+    const stays = new Set(failed.map(([name]) => name));
+    await host.took(done, target, back ? names.filter((name) => !stays.has(name)) : []);
     if (moved.length)
       host.told(
         `Moved ${moved.length > 1 ? plural(moved.length, 'mod') : `'${moved[0]}'`} ${where}.`,

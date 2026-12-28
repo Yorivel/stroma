@@ -44,12 +44,27 @@ pub fn is_a_mod(dir: &Path) -> bool {
     is_script_mod(dir) || file_ending(dir, ".uplugin").is_some()
 }
 
+/// Whether the folder `dir`, called `shared`, is what script mods share, not packed mods that someone gave this name.
+fn is_shared(dir: &Path) -> bool {
+    let has = |end| has_file(dir, end);
+    has(".lua") && !has(".pak") && !has(".utoc")
+}
+
+/// Whether there is a file with this ending in `dir` or a folder in it.
+fn has_file(dir: &Path, end: &str) -> bool {
+    file_ending(dir, end).is_some()
+        || subfolders(dir).is_ok_and(|all| all.iter().any(|name| has_file(&dir.join(name), end)))
+}
+
 /// Whether the folder `dir`, called `Mods`, is UE4SS's.
 fn is_scripts(dir: &Path) -> bool {
     dir.join("mods.txt").is_file()
         || dir.join("mods.json").is_file()
         || subfolders(dir).is_ok_and(|all| {
-            all.iter().any(|name| is_script_mod(&dir.join(name)) || name.eq_ignore_ascii_case("shared"))
+            all.iter().any(|name| {
+                let inside = dir.join(name);
+                is_script_mod(&inside) || name.eq_ignore_ascii_case("shared") && is_shared(&inside)
+            })
         })
 }
 
@@ -66,7 +81,13 @@ pub fn place(root: &Path) -> Result<()> {
             None => root.join(SCRIPTS).join(name_for(root)?),
         };
         let aside = root.join("Stroma moves");
+        // (what else the archive has for the game is in its place already)
+        let is_placed =
+            |name: &str| own.is_none() && ["Phoenix", "Engine"].iter().any(|top| name.eq_ignore_ascii_case(top));
         for entry in std::fs::read_dir(root).map_err(io("read", root))?.flatten() {
+            if is_placed(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
             let to = aside.join(entry.file_name());
             std::fs::create_dir_all(&aside).map_err(io("create", &aside))?;
             std::fs::rename(entry.path(), &to).map_err(io("move", entry.path()))?;
@@ -85,7 +106,7 @@ pub fn place(root: &Path) -> Result<()> {
         let is = |other: &str| name.eq_ignore_ascii_case(other);
         if is("mods") {
             Some(root.join(if is_scripts(dir) { beside(old) } else { MODS.to_owned() }))
-        } else if is_script_mod(dir) || is("shared") {
+        } else if is_script_mod(dir) || is("shared") && is_shared(dir) {
             Some(root.join(beside(old)).join(name))
         } else if file_ending(dir, ".uplugin").is_some() {
             Some(root.join(PLUGINS).join(name))
@@ -147,7 +168,9 @@ fn blueprint_mods(root: &Path) -> Result<()> {
         for list in lists {
             let name = list.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let actor = format!("phoenix/content/mods/{}/modactor.uasset", name.to_lowercase());
-            if !containers::read(&list).is_ok_and(|files| files.contains_key(&actor)) {
+            // (of two versions of one, both stay where the user can choose: `LogicMods` has room for one of that name)
+            let is_there = ["pak", "ucas", "utoc"].iter().any(|end| logic.join(format!("{name}.{end}")).exists());
+            if is_there || !containers::read(&list).is_ok_and(|files| files.contains_key(&actor)) {
                 continue;
             }
             std::fs::create_dir_all(&logic).map_err(io("create", &logic))?;
@@ -235,6 +258,15 @@ mod tests {
             laid_out(&[r"Full\Engine.ini", r"Light\Engine.ini"]),
             [r"Full\Phoenix\Config\Engine.ini", r"Light\Phoenix\Config\Engine.ini"]
         );
+        // (packed mods in a folder that happens to be called as the script mods' own)
+        for from in [r"Shared\a_P.pak", r"mods\shared\a_P.pak"] {
+            let found = laid_out(&[from]);
+            assert!(found[0].to_lowercase().ends_with(r"~mods\shared\a_p.pak"), "{found:?}");
+        }
+        let both = laid_out(&[r"Scripts\main.lua", "Look_P.pak"]);
+        assert_eq!(both[1], r"Phoenix\Content\Paks\~mods\Look_P.pak");
+        let placed = r"Phoenix\Content\Paks\LogicMods\Clock.pak";
+        assert!(laid_out(&[r"Scripts\main.lua", placed]).contains(&placed.to_owned()), "in its place already");
         let unnamed = laid_out(&[r"Scripts\main.lua", "enabled.txt"]);
         assert!(unnamed[1].starts_with(r"Phoenix\Binaries\Win64\ue4ss\Mods\Unnamed_"), "{unnamed:?}");
         assert!(unnamed[0].ends_with(r"\Scripts\main.lua"), "{unnamed:?}");

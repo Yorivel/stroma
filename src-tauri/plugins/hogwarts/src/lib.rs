@@ -33,13 +33,18 @@ pub fn plugin() -> std::result::Result<Described, String> {
             progress(0.1, "Putting the packed files in order")?;
             let mut making = Making::default();
             packs::make(game, files, &mut making);
+            making.notes.extend(packs::unread(files));
             lua::make(game, files, &mut making);
             settings::make(files, &mut making);
             Ok(making)
         }),
         packed: Some(packs::contests),
         shares: Some(|path| lua::is_merged(path) || settings::is_merged(path)),
-        clashes: Some(|_, files, _| settings::clashes(files)),
+        clashes: Some(|_, files, _| {
+            let mut all = settings::clashes(files);
+            all.unread.extend(packs::unread(files));
+            all
+        }),
         unfit: Some(|game, _, files| {
             let mut all = packs::unfit(files);
             all.extend(lua::unfit(game, files));

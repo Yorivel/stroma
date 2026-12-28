@@ -35,7 +35,8 @@ function setUp({ sure = true, running = false, moved = {} as Partial<GameModsMov
     confirm: async (message: string) => (log.push(`? ${message}`), sure),
     operations: { runs: () => false, run: (_: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
     running,
-    took: async () => {},
+    runs: () => (running ? 'Alba' : undefined),
+    took: async (_: unknown, __: unknown, gone: string[]) => void (gone.length && log.push(`gone: ${gone}`)),
     conflictEntries: () => [],
     foldEntries: () => [],
     unsavedIn: () => [],
@@ -77,9 +78,10 @@ describe("the mods in the game's folder", () => {
     ]);
     log.length = 0;
     undo[0]();
-    await vi.waitFor(() => expect(log).toHaveLength(3));
+    await vi.waitFor(() => expect(log).toHaveLength(4));
     expect(log[0]).toBe("? Move 'Hat' back into the game's folder?");
     expect(log[1]).toContain('"back":true');
+    expect(log[2]).toBe('gone: Hat');
   });
 
   it("stay where they are when it isn't sure, while the game runs, or when they are no longer there", async () => {
@@ -89,9 +91,10 @@ describe("the mods in the game's folder", () => {
     const running = setUp({ running: true });
     await running.mods.moveIn(['Hat']);
     await running.mods.moveBack(['Hat']);
+    expect(running.log).toEqual(['info: Alba is running. Its mods can be moved once it is closed.']);
     const gone = setUp();
     await gone.mods.moveIn(['Wand']);
-    expect([running.log, gone.log]).toEqual([[], []]);
+    expect(gone.log).toEqual([]);
   });
 
   it("name what couldn't be moved, the others being moved", async () => {
@@ -101,6 +104,12 @@ describe("the mods in the game's folder", () => {
       "info: Moved 'Hat' to Stroma. | Move Back",
       "error: Couldn't move 'Broom': it is in use.",
     ]);
+  });
+
+  it('stay open in the editor when they stay in Stroma', async () => {
+    const { mods, log } = setUp({ moved: { moved: ['Hat'], failed: [['Broom', 'it is in use']] } });
+    await mods.moveBack(['Broom', 'Hat']);
+    expect(log).toContain('gone: Hat');
   });
 
   it('are offered the way back only when all of them came from there', () => {

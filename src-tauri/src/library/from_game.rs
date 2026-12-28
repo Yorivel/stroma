@@ -3,10 +3,12 @@
 //! the game's or the user's to change. One can be moved into Stroma ([`GameSetup::move_from_game`]) and back
 //! ([`GameSetup::move_to_game`]): its files keep their game paths, so the game finds them in both.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_game_api::{GamePlugin, ModThere};
+use stroma_vfs::shown_name;
 
 use super::mod_info::{self, ModInfo};
 use super::GameSetup;
@@ -55,31 +57,37 @@ pub fn list(plugin: Option<&dyn GamePlugin>, folder: Option<&Path>, taken: &[&st
 
 impl GameMod {
     /// Its files in the game's `folder`, by their game paths.
-    pub fn files(&self, folder: &Path) -> Vec<String> {
-        let inside = |path: &String| -> Vec<String> {
+    pub fn files(&self, folder: &Path) -> Result<Vec<String>> {
+        let mut all = Vec::new();
+        for path in &self.paths {
             let at = folder.join(path);
-            if !at.is_dir() {
-                return vec![path.clone()];
+            if at.is_dir() {
+                let files = files::files_in(&at)?.into_iter();
+                all.extend(files.filter_map(|(file, _)| Some(file.strip_prefix(folder).ok()?.display().to_string())));
+            } else {
+                all.push(path.clone());
             }
-            let files = files::files_in(&at).unwrap_or_default().into_iter();
-            files.filter_map(|(file, _)| Some(file.strip_prefix(folder).ok()?.display().to_string())).collect()
-        };
-        self.paths.iter().flat_map(inside).collect()
+        }
+        if all.is_empty() {
+            return Err(Error::refused("Mod", self.name.clone(), "there are no files in its folder"));
+        }
+        Ok(all)
     }
 }
 
-/// Moves the files at `paths` from one folder to the other; those moved go back when one can't be. `moved` hears of each.
-fn move_all(from: &Path, to: &Path, paths: &[String], moved: &mut dyn FnMut(&str)) -> Result<()> {
-    for (at, path) in paths.iter().enumerate() {
-        if let Err(e) = move_file(&from.join(path), &to.join(path)) {
-            for path in &paths[..at] {
-                if let Err(e) = move_file(&to.join(path), &from.join(path)) {
+/// Moves files from one folder to the other, each from its path there to the one it gets; those moved go back when one can't
+/// be. `moved` hears of each.
+fn move_all(from: &Path, to: &Path, paths: &[(String, String)], moved: &mut dyn FnMut(&str)) -> Result<()> {
+    for (at, (path, new)) in paths.iter().enumerate() {
+        if let Err(e) = move_file(&from.join(path), &to.join(new)) {
+            for (path, new) in &paths[..at] {
+                if let Err(e) = move_file(&to.join(new), &from.join(path)) {
                     log::error!("{path} couldn't go back into {}: {e}", from.display());
                 }
             }
             return Err(e);
         }
-        moved(path);
+        moved(new);
     }
     Ok(())
 }
@@ -88,7 +96,7 @@ impl GameSetup {
     /// Moves `one` out of the game's `folder` into a mod of its own, whose name this gives. Its `Mod.toml` is there first and
     /// says what it is, so nothing is lost where the move is cut short.
     pub fn move_from_game(&self, folder: &Path, one: &GameMod, moved: &mut dyn FnMut(&str)) -> Result<FolderName> {
-        let paths = one.files(folder);
+        let paths: Vec<_> = one.files(folder)?.into_iter().map(|path| (path.clone(), path)).collect();
         let name = self.free_mod_name(&to_folder_name(&one.name, "Mod from the Game"))?;
         let dir = self.mods_dir().join(&name);
         let info = ModInfo {
@@ -120,7 +128,8 @@ impl GameSetup {
         Ok(name)
     }
 
-    /// Moves a mod that came from the game's `folder` back there: its files as they are now. It is none of Stroma's then.
+    /// Moves a mod that came from the game's `folder` back there: its files as they are now, those hidden from the game by their
+    /// own names again, as nothing hides them there. It is none of Stroma's then.
     pub fn move_to_game(&self, folder: &Path, name: &str, moved: &mut dyn FnMut(&str)) -> Result<()> {
         let name = self.existing_mod(name)?;
         let dir = self.mods_dir().join(&name);
@@ -130,13 +139,21 @@ impl GameSetup {
             return Err(refused("it didn't come from the game's folder".to_owned()));
         }
         let own = [Some(mod_info::FILE.to_owned()), info.picture.clone()];
-        let paths: Vec<String> = files::files_in(&dir)?
+        let paths: Vec<(String, String)> = files::files_in(&dir)?
             .into_iter()
             .filter_map(|(file, _)| Some(file.strip_prefix(&dir).ok()?.display().to_string()))
             .filter(|path| !own.iter().flatten().any(|its| same_name(its, path)))
+            .map(|path| {
+                let shown = path.split('\\').map(shown_name).collect::<Vec<_>>().join("\\");
+                (path, shown)
+            })
             .collect();
-        if let Some(there) = paths.iter().find(|path| literal(&folder.join(path)).exists()) {
+        if let Some((_, there)) = paths.iter().find(|(_, path)| literal(&folder.join(path)).exists()) {
             return Err(refused(format!("the game's folder has its own {there} by now")));
+        }
+        let mut names = HashSet::new();
+        if let Some((_, twice)) = paths.iter().find(|(_, path)| !names.insert(path.to_lowercase())) {
+            return Err(refused(format!("it has {twice} twice, once hidden: delete one of them first")));
         }
         move_all(&dir, folder, &paths, moved)?;
         files::delete_for_good(&dir)?;
@@ -212,8 +229,11 @@ mod tests {
         let taken = setup.move_to_game(&game, &robe, &mut |_| {}).unwrap_err().to_string();
         assert!(taken.contains("has its own Mods\\Robe\\a.txt"), "{taken}");
         std::fs::remove_dir_all(game.join("Mods\\Robe")).unwrap();
+        // (one hidden in Stroma has its own name in the game's folder)
+        std::fs::rename(dir.join("Mods\\Robe\\a.txt"), dir.join("Mods\\Robe\\a.txt.stromahidden")).unwrap();
         setup.move_to_game(&game, &robe, &mut |_| {}).unwrap();
         assert!(game.join("Mods\\Robe\\In\\b.txt").is_file() && !dir.exists());
+        assert!(game.join("Mods\\Robe\\a.txt").is_file() && !game.join("Mods\\Robe\\a.txt.stromahidden").exists());
         let left = setup.saved_load_order(profile).unwrap().entries;
         assert!(matches!(&left[..], [Entry::Mod { name, .. }] if name.as_str() == "hat (in the game)"), "{left:?}");
     }
@@ -228,6 +248,9 @@ mod tests {
         let all = list(Some(&Game), Some(&game), &[]);
         assert!(setup.move_from_game(&game, &all[2], &mut |_| {}).is_err());
         assert!(game.join("Paks\\mods\\hat.pak").is_file());
+        // (nothing in its folder: no empty mod)
+        std::fs::create_dir_all(game.join("Mods\\Robe")).unwrap();
+        assert!(setup.move_from_game(&game, &all[0], &mut |_| {}).is_err());
         assert_eq!(setup.mod_names().unwrap(), []);
     }
 }

@@ -2078,19 +2078,21 @@
     get running() {
       return isRunning;
     },
+    runs: (id) => (running.includes(id) ? (games.find((g) => g.id === id)?.name ?? 'The game') : undefined),
     told(message, action) {
       const id = 'game-mods';
       notifications.clear(id);
       notifications.add({ id, severity: 'info', message, suggestion: '', actions: action ? [action] : [] });
     },
-    async took({ view, moved }, { game }) {
+    async took({ view, moved }, { game }, gone) {
+      if (gone.length) followMods('delete_mods', { names: gone }, game);
       await takeView(view);
       if (moved.length && current?.game.id === game) await modList?.showNew(moved);
     },
     conflictEntries: (mod) =>
       conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : [],
     foldEntries: () => foldEntries(),
-    unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
+    unsavedIn: (game, names) => names.flatMap((name) => fileTabs.unsavedIn(game, name)),
   });
 
   /** A big change to a profile's list has a way back in a notification, which goes with the list's next change. */

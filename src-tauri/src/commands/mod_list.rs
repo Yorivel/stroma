@@ -1110,6 +1110,8 @@ pub async fn move_game_mods(
         let (mut moved, mut failed) = (Vec::new(), Vec::new());
         let view = change_files(&state, &game, profile.as_deref(), |g| {
             let folder = super::game_check::installed(&state, g, false)?.folder;
+            // (one that can't be read stops it now, not once files have moved)
+            g.setup.profile_names()?.iter().try_for_each(|profile| g.setup.load_order(profile).map(|_| ()))?;
             let told = |name: &str, at: usize, files: usize| {
                 let of = names.len();
                 let _ = progress.send(MoveStep { name: name.to_owned(), at: at + 1, of, files });
@@ -1151,7 +1153,8 @@ pub async fn move_game_mods(
                 }
             }
             let new: Vec<(&str, bool)> = moved.iter().map(String::as_str).zip(on).collect();
-            take_in(g, &new, place.as_ref())
+            failed.extend(take_in(g, &new, place.as_ref())?);
+            Ok(())
         })?;
         Ok(GameModsMoved { view, moved, failed })
     })
@@ -1170,8 +1173,9 @@ pub struct GameModsMoved {
 }
 
 /// Puts the mods `new`, each on or off, together into the lists of all profiles: at `place` in the shown one's, else above
-/// all others.
-fn take_in(game: &ManagedGame, new: &[(&str, bool)], place: Option<&Place>) -> Result<()> {
+/// all others. The files are in Stroma by then, so a list that can't be written doesn't keep the others: it is in the answer.
+fn take_in(game: &ManagedGame, new: &[(&str, bool)], place: Option<&Place>) -> Result<Option<(String, String)>> {
+    let Some((first_new, _)) = new.first() else { return Ok(None) };
     let names: Vec<&str> = new.iter().map(|(name, _)| *name).collect();
     let put = |order: &mut LoadOrder, place: Option<&Place>| -> Result<()> {
         new.iter().try_for_each(|(name, on)| order.set_enabled(name, *on))?;
@@ -1180,13 +1184,20 @@ fn take_in(game: &ManagedGame, new: &[(&str, bool)], place: Option<&Place>) -> R
         let top = Place { above, group: None, before: Vec::new() };
         order.put_at(&names, place.unwrap_or(&top), |_| None)
     };
+    let mut failed = None;
     for profile in game.setup.profile_names()? {
         let is_shown = profile == *game.profile();
-        let (mut order, _) = game.setup.load_order(&profile)?;
-        put(&mut order, place.filter(|_| is_shown))?;
-        game.setup.save_load_order(&profile, &order)?;
+        let done = game.setup.load_order(&profile).and_then(|(mut order, _)| {
+            put(&mut order, place.filter(|_| is_shown))?;
+            game.setup.save_load_order(&profile, &order)
+        });
+        if let Err(e) = done {
+            log::error!("{profile}: the mods from the game's folder couldn't be put into its list: {e}");
+            let why = format!("its files are in Stroma, but profile {profile} has it at the end and off: {e}");
+            failed.get_or_insert(((*first_new).to_owned(), why));
+        }
     }
-    Ok(())
+    Ok(failed)
 }
 
 /// Shows a mod of the game's own folder in Explorer, selected.

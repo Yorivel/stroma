@@ -84,7 +84,9 @@ pub fn make(game: &Path, files: &[ModFile], making: &mut Making) {
             names.push(name.clone());
         }
     }
-    if lists.len() > 1 || !lists.is_empty() && !own.is_empty() {
+    // (one that lies where the other UE4SS looks isn't read there)
+    let is_elsewhere = all.iter().any(|(file, name)| name.eq_ignore_ascii_case(LIST) && !is_there(file));
+    if lists.len() > 1 || !lists.is_empty() && (is_elsewhere || !own.is_empty()) {
         names.sort_by_key(|name| name.eq_ignore_ascii_case(LAST));
         let mut text = "; Made by Stroma from the lists of the mods that are on.\r\n".to_owned();
         for name in &names {
@@ -100,7 +102,16 @@ pub fn make(game: &Path, files: &[ModFile], making: &mut Making) {
             let path = format!(r"{name}\{inner}");
             all.iter().any(|(_, other)| other.eq_ignore_ascii_case(&path))
         };
-        let says = on.contains_key(&name.to_lowercase()) || has("enabled.txt");
+        // (switched off by its own list, as UE4SS does with some that it brings. What another one says about it, the one in the
+        // game's folder most of all, is from before: here the mod list says whether it is on)
+        let of: BTreeSet<usize> = all
+            .iter()
+            .filter(|(_, path)| path.split_once('\\').is_some_and(|(its, _)| its.eq_ignore_ascii_case(name)))
+            .flat_map(|(file, _)| file.copies.iter().map(|copy| copy.order))
+            .collect();
+        let its_own = lists.iter().filter(|(copy, _)| of.contains(&copy.order)).flat_map(|(_, list)| list);
+        let is_listed = its_own.map(|(listed, _)| listed).any(|listed| listed.eq_ignore_ascii_case(name));
+        let says = on.get(&name.to_lowercase()).is_some_and(|is_on| *is_on) || is_listed || has("enabled.txt");
         if !says && (has(r"Scripts\main.lua") || has(r"dlls\main.dll")) {
             let path = format!(r"{folder}\{name}\enabled.txt");
             making.made.push(Made { path, content: Content::Bytes(Vec::new()), from: Vec::new() });
@@ -193,6 +204,27 @@ mod tests {
         assert!(text.ends_with("on.\r\nA : 1\r\nB : 1\r\nC : 1\r\nKeybinds : 1\r\n"), "{text}");
         assert!(is_merged(list) && !is_merged(r"Phoenix\Binaries\Win64\ue4ss\Mods\A\mods.txt"));
         assert_eq!(made(NEW, &[(list, 0, ours)]).0, [], "one alone stays as it is");
+    }
+
+    #[test]
+    fn a_list_for_the_other_ue4ss_is_read_too() {
+        let (now, _) = made(NEW, &[(r"Phoenix\Binaries\Win64\Mods\mods.txt", 0, "A : 1\n")]);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].0, r"~\ue4ss\Mods\mods.txt");
+        assert!(now[0].1.ends_with("A : 1\r\n"));
+    }
+
+    #[test]
+    fn only_a_mods_own_list_switches_it_off() {
+        let list = r"Phoenix\Binaries\Win64\ue4ss\Mods\mods.txt";
+        let script = r"Phoenix\Binaries\Win64\ue4ss\Mods\Split\Scripts\main.lua";
+        let enabled = |files: &[(&str, usize, &str)]| {
+            let (now, _) = made(NEW, files);
+            now.iter().any(|(path, _)| path == r"~\ue4ss\Mods\Split\enabled.txt")
+        };
+        assert!(!enabled(&[(list, 0, "Split : 0\n"), (script, 0, "")]), "as UE4SS brings some");
+        assert!(enabled(&[(list, 0, "Split : 0\n"), (script, 1, "")]), "another mod's list says nothing about it");
+        assert!(!enabled(&[(list, 0, "Split : 1\n"), (script, 1, "")]), "on by the list already");
     }
 
     #[test]

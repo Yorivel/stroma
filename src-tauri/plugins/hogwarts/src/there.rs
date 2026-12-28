@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value;
+use stroma_game_api::text::text_of;
 use stroma_game_api::{subfolders, ModThere};
 
 use crate::lua::{self, LAST, NEW, OLD, OLD_SCRIPTS};
@@ -15,13 +17,7 @@ use crate::place::{file_ending, is_script_mod, EXE, PLUGINS, SCRIPTS};
 const LISTS: &str = r"Hogwarts Legacy\Mods\UserData";
 const FROM: &str = "CurseForge";
 
-/// What the game's list says, as far as it is of use here.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Library {
-    installed_mods: Vec<Installed>,
-}
-
+/// What the game's list (`installedMods`) says of a mod, as far as it is of use here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Installed {
@@ -77,10 +73,31 @@ struct Plugin {
     marketplace_url: String,
 }
 
-fn json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
-    let text = std::fs::read(path).unwrap_or_default();
-    let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&text);
-    serde_json::from_slice(text).unwrap_or_default()
+/// What the file at `path` says; nothing where it can't be read.
+fn json(path: &Path) -> Value {
+    let mut all = serde_json::from_str(&text_of(&std::fs::read(path).unwrap_or_default())).unwrap_or_default();
+    without_nulls(&mut all);
+    all
+}
+
+/// What a value says, as far as it is of use here.
+fn of<T: for<'a> Deserialize<'a> + Default>(value: Value) -> T {
+    serde_json::from_value(value).unwrap_or_default()
+}
+
+/// Takes out what is there without a value, which is the same as not there.
+fn without_nulls(value: &mut Value) {
+    match value {
+        Value::Object(all) => {
+            all.retain(|_, one| !one.is_null());
+            all.values_mut().for_each(without_nulls);
+        }
+        Value::Array(all) => {
+            all.retain(|one| !one.is_null());
+            all.iter_mut().for_each(without_nulls);
+        }
+        _ => {}
+    }
 }
 
 /// The text, when there is one.
@@ -114,12 +131,18 @@ fn installed(game: &Path, data: &Path) -> Vec<ModThere> {
     let known: HashMap<u64, Installed> = subfolders(&lists)
         .unwrap_or_default()
         .into_iter()
-        .flat_map(|of| json::<Library>(&lists.join(of).join("library.json")).installed_mods)
+        .filter_map(|of| match json(&lists.join(of).join("library.json"))["installedMods"].take() {
+            Value::Array(all) => Some(all),
+            _ => None,
+        })
+        .flatten()
+        // (each by itself: one that is written in another way doesn't take the others along)
+        .map(of::<Installed>)
         .map(|one| (one.details.id, one))
         .collect();
-    let of = |folder: String| {
+    let one_of = |folder: String| {
         let own = dir.join(&folder);
-        let plugin: Plugin = json(&own.join(file_ending(&own, ".uplugin")?));
+        let plugin: Plugin = of(json(&own.join(file_ending(&own, ".uplugin")?)));
         let (about, id) = plugin.description.rsplit_once("&cf_ugcID=").unwrap_or((&plugin.description, ""));
         let listed = id.trim().parse().ok().and_then(|id: u64| known.get(&id));
         let mut one = ModThere {
@@ -145,7 +168,7 @@ fn installed(game: &Path, data: &Path) -> Vec<ModThere> {
         one.page = one.page.filter(|page| page.starts_with("https://"));
         Some(one)
     };
-    folders.into_iter().filter_map(of).collect()
+    folders.into_iter().filter_map(one_of).collect()
 }
 
 /// `2025.07.26-02.42.51` as others write it.
@@ -191,32 +214,32 @@ fn scripts(game: &Path) -> Vec<ModThere> {
         "mods.txt",
         "mods.json",
     ];
-    let Some((dll, folder)) =
-        [(NEW, SCRIPTS), (OLD, OLD_SCRIPTS)].into_iter().find(|(dll, _)| game.join(dll).is_file())
-    else {
-        return Vec::new();
-    };
-    let beside = dll.rsplit_once('\\').map_or(EXE, |(folder, _)| folder);
-    let settings = ["UE4SS-settings.ini", "LICENSE"].map(|name| format!(r"{beside}\{name}"));
-    // (what the exe loads it by)
-    let loaders = ["dwmapi.dll", "xinput1_3.dll"].map(|name| format!(r"{EXE}\{name}"));
-    let mut paths = vec![dll.to_owned()];
-    paths.extend(settings.into_iter().chain(loaders).chain(ITS.map(|name| format!(r"{folder}\{name}"))));
-    paths.retain(|path| game.join(path).exists());
-    let mut all = vec![ModThere { name: "UE4SS".to_owned(), enabled: true, paths, ..ModThere::default() }];
-
-    let list = std::fs::read(game.join(folder).join("mods.txt")).unwrap_or_default();
-    let on: BTreeMap<String, bool> =
-        lua::listed(&list).into_iter().map(|(name, is_on)| (name.to_lowercase(), is_on)).collect();
-    let mut names = subfolders(&game.join(folder)).unwrap_or_default();
-    names.retain(|name| !ITS.iter().any(|its| its.eq_ignore_ascii_case(name)));
-    names.sort_by_key(|name| name.to_lowercase());
-    for name in names {
-        let path = format!(r"{folder}\{name}");
-        if is_script_mod(&game.join(&path)) {
-            let is_on = game.join(&path).join("enabled.txt").is_file();
-            let enabled = is_on || on.get(&name.to_lowercase()).is_some_and(|is_on| *is_on);
-            all.push(ModThere { name, enabled, paths: vec![path], ..ModThere::default() });
+    let mut all = Vec::new();
+    for (dll, folder) in [(NEW, SCRIPTS), (OLD, OLD_SCRIPTS)] {
+        if game.join(dll).is_file() && all.is_empty() {
+            let beside = dll.rsplit_once('\\').map_or(EXE, |(folder, _)| folder);
+            let settings = ["UE4SS-settings.ini", "LICENSE"].map(|name| format!(r"{beside}\{name}"));
+            // (what the exe loads it by)
+            let loaders = ["dwmapi.dll", "xinput1_3.dll"].map(|name| format!(r"{EXE}\{name}"));
+            let mut paths = vec![dll.to_owned()];
+            paths.extend(settings.into_iter().chain(loaders).chain(ITS.map(|name| format!(r"{folder}\{name}"))));
+            paths.retain(|path| game.join(path).exists());
+            all.push(ModThere { name: "UE4SS".to_owned(), enabled: true, paths, ..ModThere::default() });
+        }
+        // (also without it: one that is a mod in Stroma loads them from here)
+        let list = std::fs::read(game.join(folder).join("mods.txt")).unwrap_or_default();
+        let on: BTreeMap<String, bool> =
+            lua::listed(&list).into_iter().map(|(name, is_on)| (name.to_lowercase(), is_on)).collect();
+        let mut names = subfolders(&game.join(folder)).unwrap_or_default();
+        names.retain(|name| !ITS.iter().any(|its| its.eq_ignore_ascii_case(name)));
+        names.sort_by_key(|name| name.to_lowercase());
+        for name in names {
+            let path = format!(r"{folder}\{name}");
+            if is_script_mod(&game.join(&path)) {
+                let is_on = game.join(&path).join("enabled.txt").is_file();
+                let enabled = is_on || on.get(&name.to_lowercase()).is_some_and(|is_on| *is_on);
+                all.push(ModThere { name, enabled, paths: vec![path], ..ModThere::default() });
+            }
         }
     }
     all
@@ -250,7 +273,7 @@ mod tests {
                 (r"Phoenix\Mods\Empty\readme.txt", b""),
             ],
         );
-        let list = br#"{"installedMods": [{"dateInstalled": "2025.07.26-02.42.51", "enabled": false,
+        let list = br#"{"installedMods": [{"details": {"iD": 8, "name": null, "links": 5}}, {"notes": null, "dateInstalled": "2025.07.26-02.42.51", "enabled": false,
             "details": {"iD": 7, "name": "The Robe", "summary": "", "links": {"websiteUrl": "https://robe"},
             "authors": [{"name": "Bob"}]}, "installedFile": {"iD": 1}, "latestUpdatedFile": {"iD": 2}}]}"#;
         put(
@@ -313,6 +336,22 @@ mod tests {
             ]
         );
         assert!(all.iter().all(|one| one.from.is_none()));
+    }
+
+    #[test]
+    fn script_mods_show_without_a_ue4ss_in_the_game() {
+        let game = tempfile::tempdir().unwrap();
+        put(
+            game.path(),
+            &[
+                (r"Phoenix\Binaries\Win64\ue4ss\Mods\mods.txt", b"Mine : 1\n"),
+                (r"Phoenix\Binaries\Win64\ue4ss\Mods\Mine\Scripts\main.lua", b""),
+                (r"Phoenix\Binaries\Win64\Mods\Old\Scripts\main.lua", b""),
+            ],
+        );
+        let all = mods_in(game.path(), Path::new("nowhere"));
+        let names: Vec<_> = all.iter().map(|one| (one.name.as_str(), one.enabled)).collect();
+        assert_eq!(names, [("Mine", true), ("Old", false)]);
     }
 
     /// `STROMA_GAME`: the folder of a real one. Only reads.

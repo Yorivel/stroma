@@ -979,6 +979,8 @@ impl GameSetup {
             notes: old.notes.or_else(|| staged.info.notes.clone()),
             imported_from: old.imported_from.or_else(|| staged.info.imported_from.clone()),
             tool: staged.info.tool.or(old.tool),
+            page: staged.info.page.clone().or(old.page),
+            from_game: if staged.info.from_game.is_empty() { old.from_game } else { staged.info.from_game.clone() },
             ignored_requirements: old.ignored_requirements,
             ignored_relations: old.ignored_relations,
             requirement: old.requirement,

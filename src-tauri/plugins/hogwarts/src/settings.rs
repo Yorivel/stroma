@@ -10,8 +10,9 @@
 
 use std::collections::BTreeMap;
 
+use stroma_game_api::order::arrange;
 use stroma_game_api::text::text_of;
-use stroma_game_api::{is_under, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Settled, Unfit};
+use stroma_game_api::{is_under, Clash, ClashSide, Clashes, Content, Made, Making, ModCopy, ModFile, Settled, Unfit};
 
 use crate::containers;
 use crate::place::MODS;
@@ -130,9 +131,30 @@ fn together(files: &[Vec<Line>]) -> (Vec<Said>, Vec<(Said, Said)>) {
     (all, clashes)
 }
 
-/// The mods' lines in `file`, mod by mod.
-fn read(file: &ModFile) -> std::io::Result<Vec<Vec<Line>>> {
-    file.copies.iter().map(|copy| Ok(lines(&text_of(&std::fs::read(&copy.source)?)))).collect()
+/// A mod's settings file: its game path, and the file.
+type Copy<'a> = (&'a str, &'a ModCopy<'a>);
+
+/// The mods' files of each kind, whichever of its two names they have, the lowest first.
+fn by_kind<'a>(files: &'a [ModFile<'a>]) -> Vec<(&'static str, Vec<Copy<'a>>)> {
+    let of = |kind_: &'static str| {
+        let mut found = files.iter().filter(|file| kind(file.path) == Some(kind_)).peekable();
+        let first = found.next()?;
+        if found.peek().is_none() {
+            return Some((kind_, first.copies.iter().map(|copy| (first.path, copy)).collect()));
+        }
+        // (at two paths: the rules are only in the order of those at one)
+        let all = std::iter::once(first).chain(found);
+        let mut copies: Vec<Copy> = all.flat_map(|file| file.copies.iter().map(|copy| (file.path, copy))).collect();
+        copies.sort_by_key(|(_, copy)| copy.order);
+        let order = arrange(copies.len(), |a, b| copies[a].1.over.contains(&copies[b].1.order));
+        Some((kind_, order.into_iter().map(|at| copies[at]).collect()))
+    };
+    KINDS.into_iter().filter_map(of).collect()
+}
+
+/// The lines of these files, mod by mod.
+fn read(copies: &[Copy]) -> std::io::Result<Vec<Vec<Line>>> {
+    copies.iter().map(|(_, copy)| Ok(lines(&text_of(&std::fs::read(&copy.source)?)))).collect()
 }
 
 /// The text of these lines, section by section.
@@ -162,20 +184,30 @@ fn text(all: &[Said]) -> Vec<u8> {
 /// Packs the settings the mods bring into one file for the game.
 pub fn make(files: &[ModFile], making: &mut Making) {
     let mut packed: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for file in files.iter().filter(|file| is_under(file.path, CONFIG)) {
-        let name = &file.path[CONFIG.len() + 1..];
-        if !name.to_ascii_lowercase().ends_with(".ini") || name.eq_ignore_ascii_case(REWRITTEN) {
-            continue;
-        }
-        let made = match kind(file.path) {
-            Some(kind) => read(file).map(|all| (format!("User{kind}.ini"), text(&together(&all).0))),
-            None => std::fs::read(file.source()).map(|bytes| (name.replace('\\', "/"), bytes)),
-        };
-        match made {
-            Ok((name, bytes)) => {
-                packed.insert(format!("Phoenix/Config/{name}"), bytes);
+    let mut unread = |from: &str, path: &str, e: std::io::Error| {
+        making.notes.push(format!("{from}: {path}: can't be read: {e}"));
+    };
+    for (kind, copies) in by_kind(files) {
+        match read(&copies) {
+            Ok(all) => {
+                packed.insert(format!("Phoenix/Config/User{kind}.ini"), text(&together(&all).0));
             }
-            Err(e) => making.notes.push(format!("{}: {name}: can't be read: {e}", file.copies[0].from)),
+            Err(e) => unread(copies[0].1.from, copies[0].0, e),
+        }
+    }
+    let is_settings = |file: &&ModFile| {
+        is_under(file.path, CONFIG)
+            && file.path.to_ascii_lowercase().ends_with(".ini")
+            && !file.path[CONFIG.len() + 1..].eq_ignore_ascii_case(REWRITTEN)
+    };
+    for file in files.iter().filter(is_settings) {
+        if kind(file.path).is_none() {
+            match std::fs::read(file.source()) {
+                Ok(bytes) => {
+                    packed.insert(file.path.replace('\\', "/"), bytes);
+                }
+                Err(e) => unread(file.copies[file.copies.len() - 1].from, file.path, e),
+            }
         }
         making.unused.extend(file.copies.iter().map(|copy| copy.source.clone()));
     }
@@ -188,17 +220,17 @@ pub fn make(files: &[ModFile], making: &mut Making) {
 /// Where the mods' settings contradict each other.
 pub fn clashes(files: &[ModFile]) -> Clashes {
     let mut all = Clashes::default();
-    for file in files.iter().filter(|file| file.copies.len() > 1 && is_merged(file.path)) {
-        let lines = match read(file) {
+    for (_, copies) in by_kind(files).into_iter().filter(|(_, copies)| copies.len() > 1) {
+        let lines = match read(&copies) {
             Ok(lines) => lines,
             Err(e) => {
-                all.unread.push(format!("{}: {e}", file.path));
+                all.unread.push(format!("{}: {e}", copies[0].0));
                 continue;
             }
         };
-        let side = |at: usize| ClashSide { order: file.copies[at].order, path: file.path.to_owned() };
+        let side = |at: usize| ClashSide { order: copies[at].1.order, path: copies[at].0.to_owned() };
         all.found.extend(together(&lines).1.into_iter().map(|((at, line), (by, won))| Clash {
-            file: file.path.to_owned(),
+            file: copies[0].0.to_owned(),
             at: Some(format!("[{}] {}", line.section, line.text.split('=').next().unwrap_or_default().trim())),
             gets: won.text,
             instead: line.text,
@@ -216,7 +248,7 @@ pub fn unfit(files: &[ModFile]) -> Vec<Unfit> {
         file.path.rsplit('\\').next().is_some_and(|name| name.eq_ignore_ascii_case(REWRITTEN))
             && file.path.get(..8).is_some_and(|start| start.eq_ignore_ascii_case(r"Phoenix\"))
     });
-    let told = |copy: &stroma_game_api::ModCopy| Unfit {
+    let told = |copy: &ModCopy| Unfit {
         order: Some(copy.order),
         file: REWRITTEN.to_owned(),
         why: "is a copy of what the game's own settings menu writes: set it in the game, Stroma doesn't replace yours"
@@ -231,7 +263,6 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use stroma_game_api::ModCopy;
 
     const PATH: &str = r"Phoenix\Config\Engine.ini";
 
@@ -283,6 +314,29 @@ mod tests {
             .map(|c| (c.at.as_deref().unwrap(), &*c.instead, c.lost.order, &*c.gets, c.won.order))
             .collect();
         assert_eq!(told, [("[S] r.A", "r.A=1", 0, "r.A=3", 2), ("[S] r.A", "r.A=2", 1, "r.A=3", 2)]);
+    }
+
+    #[test]
+    fn one_kind_by_two_names_is_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let of = |path, order: usize, over: &'static [usize], text: &str| {
+            let source = tmp.path().join(order.to_string());
+            std::fs::write(&source, text).unwrap();
+            ModFile { path, copies: vec![ModCopy { order, from: "Mod", source, over }] }
+        };
+        let gets = |over| {
+            let files = [
+                of(PATH, 1, &[], "[S]\nr.A=1\nr.B=1\n"),
+                of(r"Phoenix\Config\UserEngine.ini", 0, over, "[S]\nr.A=0\nr.C=0\n"),
+            ];
+            let [(_, copies)] = &by_kind(&files)[..] else { panic!() };
+            let made = String::from_utf8(text(&together(&read(copies).unwrap()).0)).unwrap();
+            let found = clashes(&files).found;
+            assert_eq!(found.len(), 1);
+            (made.contains("r.B=1") && made.contains("r.C=0"), found[0].gets.clone())
+        };
+        assert_eq!(gets(&[]), (true, "r.A=1".to_owned()));
+        assert_eq!(gets(&[1]), (true, "r.A=0".to_owned()), "a rule of the user's");
     }
 
     #[test]
