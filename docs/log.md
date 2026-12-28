@@ -5,8 +5,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-28, morning)
 
-- **0.63.0** (`main`): Hogwarts Legacy (#114), and Cyberpunk 2077 no longer starting without its mods now and then. TESTED before, hidden: Hogwarts Legacy, Cyberpunk 2077 (five starts), The Witcher 3 (main menu) and Crimson Desert.
-- **Next:** the user's own Hogwarts Legacy mods into their library, then #116; live tests in between.
+- **0.63.0 is released and installed** (`main`, tag v0.63.0): Hogwarts Legacy (#114), and Cyberpunk 2077 no longer starting without its mods now and then. TESTED before, hidden: Hogwarts Legacy, Cyberpunk 2077 (five starts), The Witcher 3 (main menu) and Crimson Desert.
+- **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
+  same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
+- **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
+- **Next:** #116; live tests in between.
 - **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
   Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -27,6 +30,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - TESTED in the running game, hidden: two mods' `Engine.ini` and an `Input.ini` reach the game and the user's own files stay as they are; a start outside Stroma plays the mods; UE4SS works as a mod in Stroma, from both kinds of start.
   Six settings mods from Nexus Mods install where they belong. `tools/live/gamefolder.py` plays the window's part on a made-up game.
 - Learned: the game loads neither pdh, powrprof nor dbghelp from its folder at its start, so its folder DLL is `wtsapi32.dll`. UE4SS puts its start off with a queued call (`QueueUserAPC`), which `vfs-hook/src/asi.rs` now lets run.
+- TESTED with the user's list, hidden: the game runs to its first page with all mods; saves and settings unchanged. That page comes with the game's own saves folder too. Not tried: a loaded save.
+- A test pressed its way past the game's licence agreement in a profile's copy: keys are only pressed on pages that were looked at before (`tools/live/README.md`).
 - Known limits: the user's own `Engine.ini` wins over the mods' (in the guide); a loose `DefaultInput.ini` wins over one inside another mod's pack; of several `PhoenixShipData.sqlite` one counts; ReShade and the like in the game's folder
   aren't listed as mods.
 - `/code-review`: 16 findings, all fixed, with tests where something could be lost. Not tried: moving mods while another program holds one of their files.

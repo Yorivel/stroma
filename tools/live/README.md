@@ -37,6 +37,8 @@ else on the PC.
 
 ## On the real setup
 
+- A key goes only to a page that was seen in a picture of an earlier run: the next page can be a licence agreement, an account or a
+  purchase, and those are the user's to answer. Such a page ends the test there.
 - Two runs at once: the second waits for the first (`live.py`), as each ends what was left running.
 - The game opens on the hidden desktop only when Stroma starts it itself (newer than 0.60.0); one Steam starts would be on the user's, and is ended at once.
 - `game.py --at 38=e --at 95=picture --at 97=level` presses keys in the game, pictures its window (`runs/pictures`), says what is written in its message windows (`--at 32=text`) and measures how loud it is.
