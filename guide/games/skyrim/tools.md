@@ -49,7 +49,7 @@ You need [DynDOLOD](https://www.nexusmods.com/skyrimspecialedition/mods/68518) i
 
 DynDOLOD ends with an error and names a plugin to clean? [Clean it](#clean-plugins-with-sseedit), then run DynDOLOD again. Stroma tells you when what it made isn't finished.
 
-When you change your mods, run both again. The button then says **Update**, and the old files make room for the new ones. Missed the message? Right-click the tool: the entry is there until you use it.
+When you change your mods, run both again. They start from scratch, without what they made last time. The button then says **Update**, and the old files make room for the new ones. Missed the message? Right-click the tool: the entry is there until you use it.
 
 {% content-ref url="../../play/tools.md" %}
 [Tools](../../play/tools.md)

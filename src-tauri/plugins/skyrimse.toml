@@ -154,6 +154,8 @@ arguments = '-sse'
 makes = 'DynDOLOD_Output'
 # (its plugins are saved at the very end; what it leaves after an error has none)
 last = 'DynDOLOD.esp'
+# (with its last plugins there it only adds to them, and what it makes is no whole mod; its guide has both ways)
+anew = true
 
 [[tool]]
 name = "TexGen"
