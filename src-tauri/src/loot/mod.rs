@@ -152,12 +152,11 @@ impl Masterlist {
                         && holds(other.condition.as_ref())
                 });
                 messages.extend(clashing.map(|other| other.told("Doesn't go together with", "which is there too")));
-                if !entry.dirty.is_empty() {
+                // (most of the game's own aren't clean either; nobody has to change those)
+                if !entry.dirty.is_empty() && !plugin.fixed {
                     let sum = checksum(&plugin.found.file);
                     let found = entry.dirty.iter().find(|d| Some(d.sum) == sum);
-                    // (the game's own are left as they are by most)
-                    let kind = if plugin.fixed { Kind::Say } else { Kind::Warn };
-                    messages.extend(found.map(|d| Message { kind, text: d.message.clone() }));
+                    messages.extend(found.map(|d| Message { kind: Kind::Warn, text: d.message.clone() }));
                 }
             }
             messages.sort_by_key(|m| m.kind);
@@ -283,7 +282,7 @@ fn dirty(of: &Yaml) -> Option<Dirty> {
     let has = if found.is_empty() { "leftovers of its editor".to_owned() } else { found.join(", ") };
     let tool = text_of(field(of, "util")).map_or_default(|tool| format!(" Found with {tool}."));
     let detail = content(field(of, "detail")).map_or_default(|d| format!(" {d}"));
-    Some(Dirty { sum, message: format!("Has {has} in it.{tool}{detail}") })
+    Some(Dirty { sum, message: format!("Not cleaned: {has}.{tool}{detail}") })
 }
 
 /// When a file was changed last, its size, and its checksum.
@@ -422,7 +421,7 @@ plugins:
         };
         assert_eq!(told(&advice.general), ["Say: Run Nemesis again."]);
         assert_eq!(advice.plugins.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["a.esp", "B.esp"]);
-        let dirty = "Warn: Has 3 records that change nothing, 1 deleted reference in it. Found with \
+        let dirty = "Warn: Not cleaned: 3 records that change nothing, 1 deleted reference. Found with \
                      [xEdit](https://example.org/xedit). A guide.";
         assert_eq!(
             told(&advice.plugins[0].1),

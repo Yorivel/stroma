@@ -19,6 +19,7 @@ describe('the view layout', () => {
       secondary: ['download', 'mod'],
     });
     expect(containerOf(l, 'output')).toBe('output');
+    expect(containerOf(l, 'plugins')).toBe('plugins');
     expect(locationOf(l, 'download')).toBe('secondary');
   });
 

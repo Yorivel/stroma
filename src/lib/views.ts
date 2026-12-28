@@ -56,9 +56,9 @@ export function defaultLayout(): Layout {
   return { order, views };
 }
 
-/** The container holding `view`. */
+/** The container holding `view`; the side bar's own are views themselves ('plugins'). */
 export const containerOf = (layout: Layout, view: string) =>
-  Object.keys(layout.views).find((c) => layout.views[c].includes(view)) ?? '';
+  isBuiltIn(view) ? view : (Object.keys(layout.views).find((c) => layout.views[c].includes(view)) ?? '');
 
 /** Where `container` is. */
 export const locationOf = (layout: Layout, container: string): Location =>
