@@ -178,7 +178,7 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
         time.sleep(1)
     ran = process.is_running()
     print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
-    if ran and 'stromavfs.dll' not in seen:
+    if ran and not {'stromavfs.dll', 'stromavfs.x86.dll'} & set(seen):
         print('NOTHING OF STROMA IN IT: the game ran without mods')
         return False
     return ran
