@@ -5,11 +5,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-28, night)
 
-- **0.61.0 is released and installed** (`main`, tag v0.61.0). TESTED before: the published 0.60.0 updated to it on test data with nothing lost; Crimson Desert 75 s, hidden, with 927 files and 20 plugins. Afterwards the installed Stroma
-  updated itself, and every game and profile shows what it did before (`tools/live/follow.py`). Nothing is left to put back.
-- **The Witcher 3 (#113) is built and reviewed, on its way to 0.62.0.** A real list of 141 mods from Mod Organizer 2 imports on test data (`testing/data/w3data`), and a copied save loads with it, hidden. After the release: the user's
-  list into the real library through the installed Stroma's import.
-- **Next:** that, then Hogwarts Legacy (#114), and live tests of Skyrim, Cyberpunk and The Witcher in between.
+- **0.62.0 is released and installed** (`main`, tag v0.62.0), with The Witcher 3 (#113, closed). TESTED before: 0.61.0 updates to it with nothing lost; Crimson Desert 75 s, hidden; the installed Stroma updated itself (`tools/live/follow.py`).
+- **The user's Witcher 3 list is in their real library:** 141 mods, brought in by the installed Stroma; Mod Organizer 2, the documents and the other games' lists unchanged. TESTED: their save (a copy) loads with it, hidden, with
+  Beardmo's Immersive World Overhaul off for the test. At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and that mod's scripts not fitting the installed version.
+- **Next:** Hogwarts Legacy (#114), then #116; live tests of Skyrim, Cyberpunk and The Witcher in between.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
 - #44's rest needs the real screen, #45 and #10 the user's decision.
@@ -20,6 +19,12 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, the repository's security checks
+
+- On by the user's wish: secret scanning with push protection (a push with a key in it is refused: take it out of the commit), Dependabot's alerts (no pull requests), CodeQL (its first results are being gone through), private vulnerability
+  reports. Their badges on the front page are fixed pictures: one that is turned off takes its badge along.
+- `tools/live/game.py --anyway`: a test plays past the question about files in the game's folder, and the user's own answer stays open.
 
 ## 2026-12-28, The Witcher 3 (#113)
 

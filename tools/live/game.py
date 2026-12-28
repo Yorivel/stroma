@@ -12,6 +12,8 @@
         --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
         --outside                         Stroma is closed and the game's exe started without it, as Steam does (only with --data)
+        --anyway                          plays though the game's folder has files that aren't the game's; the user's own
+                                          answer to that question stays open
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
                                           or `text`: what a window of Windows' own parts says (an error message)
@@ -87,6 +89,16 @@ def installed_again(exe: Path) -> None:
         aside.rename(exe)
 
 
+def put_answer_back(data: Path, backup: Path, app: int) -> None:
+    """What the user said to files in the game's folder that aren't the game's, as it was before the run."""
+    now, was = (folder / 'User' / 'Verified' / f'{app}.toml' for folder in (data, backup))
+    if was.exists():
+        shutil.copy2(was, now)
+    else:
+        now.unlink(missing_ok=True)
+    print('answer about the folder put back')
+
+
 KEYS = {'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'tab': 0x09, 'left': 0x25, 'up': 0x26, 'right': 0x27, 'down': 0x28}
 
 
@@ -110,11 +122,15 @@ def act(process: psutil.Process, at: int, what: str) -> None:
 
 
 def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]],
-         anyway: bool = False) -> bool:
+         anyway: bool = False, folder_anyway: bool = False) -> bool:
     """Launches it and watches it; whether it ran until the end."""
     ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': anyway}}
     stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
-    print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
+    answer = stroma.ask('launch_game', **ask)
+    print('launch:', json.dumps(answer)[:600])
+    if folder_anyway and answer['kind'] == 'notVanilla' and not answer.get('inTheWay'):  # (else a file is moved out)
+        ask['said']['anyway'] = True
+        print('launch:', json.dumps(stroma.ask('launch_game', **ask))[:600])
     ran = watch(name, seconds, acts)
     print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
     end_game(name)
@@ -184,6 +200,7 @@ def main() -> int:
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
     parser.add_argument('--outside', action='store_true')
+    parser.add_argument('--anyway', action='store_true')
     args = parser.parse_args()
     if args.outside and not args.data:
         sys.exit('--outside changes which profile the game plays: only with --data')
@@ -237,7 +254,7 @@ def main() -> int:
             ran = play_outside(next(Path(game['install']).rglob(args.exe)), game['appId'], args.seconds, acts)
             stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
         else:
-            ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data))
+            ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data), args.anyway)
     finally:
         if made:
             shutil.rmtree(RUNS / 'Settings', ignore_errors=True)
@@ -254,6 +271,8 @@ def main() -> int:
             print('Stroma:', stroma.close())
         except Exception as error:  # noqa: BLE001 (it is gone: what comes next matters more)
             print('Stroma could not be closed:', error)
+        if args.anyway and made:
+            put_answer_back(args.data or USER_DATA, backup, game['appId'])
         if made:
             shutil.rmtree(profiles / PROFILE, ignore_errors=True)
             put_back(output, backup / 'Game Output', written)
