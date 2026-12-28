@@ -23,6 +23,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 - After a start Stroma asked Nexus Mods up to five times for the same lists of yours (tracked, endorsed, content settings), as every part that needs them asked for itself (#134). Each is asked for once now
 
+### Fixed
+
+- Skyrim 1.5.97 and older: Stroma took the game for version 1.0.0, so it said that SKSE, Address Library and other mods don't fit, and had no file to offer (#116)
+
 ## [0.65.0] - 2026-12-28
 
 ### Added

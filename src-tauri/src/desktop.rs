@@ -1430,7 +1430,7 @@ mod win32 {
         let data = version_info(exe)?;
         // (VS_FIXEDFILEINFO's halves: its signature, its layout, then the file version, each pair's low one first)
         let fixed = query(&data, r"\", Length::Bytes).filter(|f| f.len() >= 8)?;
-        Some(format!("{}.{}.{}.{}", fixed[5], fixed[4], fixed[7], fixed[6]))
+        Some(filled_in([fixed[5], fixed[4], fixed[7], fixed[6]], || text(&data, "FileVersion")))
     }
 
     /// See [`super::product_version`].
@@ -1438,18 +1438,30 @@ mod win32 {
         let data = version_info(exe)?;
         // (as above, the product's after the file's)
         let fixed = query(&data, r"\", Length::Bytes).filter(|f| f.len() >= 12)?;
-        Some(format!("{}.{}.{}.{}", fixed[9], fixed[8], fixed[11], fixed[10]))
+        Some(filled_in([fixed[9], fixed[8], fixed[11], fixed[10]], || text(&data, "ProductVersion")))
     }
 
     /// See [`super::exe_product_name`].
     pub fn product_name(exe: &std::path::Path) -> Option<String> {
-        let data = version_info(exe)?;
-        // The first language/code page pair the file lists, then that table's ProductName.
-        let pair = query(&data, r"\VarFileInfo\Translation", Length::Bytes).filter(|p| p.len() >= 2)?;
+        text(&version_info(exe)?, "ProductName")
+    }
+
+    /// The text `key` of the version info `data`, in the first language it lists.
+    fn text(data: &[u8], key: &str) -> Option<String> {
+        let pair = query(data, r"\VarFileInfo\Translation", Length::Bytes).filter(|p| p.len() >= 2)?;
         let (lang, codepage) = (pair[0], pair[1]);
-        let text = query(&data, &format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\ProductName"), Length::Chars)?;
-        let name = String::from_utf16_lossy(text).trim_end_matches(char::from(0)).trim().to_owned();
-        (!name.is_empty()).then_some(name)
+        let text = query(data, &format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\{key}"), Length::Chars)?;
+        let text = String::from_utf16_lossy(text).trim_end_matches(char::from(0)).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// The version the `numbers` say, or, where nobody filled them in (1.0.0.0), the one its `text` does: Skyrim's exe up
+    /// to 1.5.97 has its own only there.
+    pub fn filled_in(numbers: [u16; 4], text: impl FnOnce() -> Option<String>) -> String {
+        let is_version =
+            |text: &String| text.split('.').count() == 4 && text.split('.').all(|n| n.parse::<u16>().is_ok());
+        let told = (numbers == [1, 0, 0, 0]).then(text).flatten().filter(is_version);
+        told.unwrap_or_else(|| numbers.map(|n| n.to_string()).join("."))
     }
 
     /// What `VerQueryValueW`'s length counts: bytes for binary values (the translation table), characters for text.
@@ -1701,6 +1713,15 @@ mod win32 {
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn a_version_nobody_filled_in_is_read_from_its_text() {
+        let told = |numbers, text: &str| super::win32::filled_in(numbers, || Some(text.to_owned()));
+        assert_eq!(told([1, 0, 0, 0], "1.5.97.0"), "1.5.97.0");
+        assert_eq!(told([1, 6, 640, 0], "9.9.9.9"), "1.6.640.0", "the numbers count when there are any");
+        assert_eq!(told([1, 0, 0, 0], "final (beta)"), "1.0.0.0");
+        assert_eq!(super::win32::filled_in([1, 0, 0, 0], || None), "1.0.0.0");
+    }
+
     #[test]
     fn an_exe_runs_until_its_process_ends() {
         // (a copy of ping.exe stands in for a game: it runs about two seconds)
