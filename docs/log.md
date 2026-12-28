@@ -9,7 +9,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **The user's Hogwarts Legacy list is in their real library:** the 35 packs put into the game's folder by hand, grouped as in their folders; the 37 from the game's own browser, UE4SS and Sonorus stay with the game. The same mods win the
   same 499 conflicts as before. Mods Outside Stroma is on, as the game had them from Steam. "Move Back to the Game" undoes it; a copy of all is in `testing/backups/hogwarts-real-1228`.
 - **To try by the user:** load a save in Hogwarts Legacy. Since its December update the game first shows its accessibility page and its licence agreement, which only the user can answer.
-- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. The proof at size is done (below). Next: a report at the import's end, hard links, the same list in Mod Organizer 2. Live tests in between.
+- **#116, Skyrim:** on `main`, unreleased: SKSE missing and too many plugins told at a launch, Root Builder's folder; an import from Mod Organizer 2 brings a profile's own saves, `SkyrimCustom.ini`, the mods' archives and the programs (as tools). TESTED on 12-28 with an instance made from real mods (SKSE and the Engine Fixes preloader in `Root`, SkyUI, Address Library): brought in through the window, the real Skyrim 1.7.104 started from it, hidden, through SKSE with Engine Fixes loaded, found the profile's own save (Continue), and a tool brought along saw the mods and wrote into its mod. NOT tried: loading that save (keys don't reach Skyrim on the hidden desktop) and a long-used setup. The proof at size is done (below). An import ends with a report (below). Next: hard links, the same list in Mod Organizer 2. Live tests in between.
 - **The user's Witcher 3 list is in their real library** (141 mods). At the first Play Stroma asks two things, and the answers are the user's: files put into the game's folder by hand in October and November, and the scripts of Beardmo's
   Immersive World Overhaul not fitting the installed version. TW3SE 1.2.2 says once that it doesn't support that version either.
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): the user asks their team first.
@@ -22,6 +22,11 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   if the scan isn't allowed, the download history is rethought (the user).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-28, the import's report (#116)
+
+- One message at the end instead of up to six, and a tab with what needs a look, what didn't come along and what did; kept in the game's `Generated\Import.toml`, so it opens again later and after a restart. Mods listed there without their files were left out in silence before; now they are named.
+- TESTED in the real window, hidden, with a made-up instance: the message, the tab, its links to a mod, a profile, the mod list, the command, a restart. NOT tried: Vortex's side in the window (its missing files have no test of their own), and a stopped import.
 
 ## 2026-12-28, Skyrim at size (#116)
 
