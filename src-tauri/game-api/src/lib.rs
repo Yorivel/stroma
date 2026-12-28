@@ -579,6 +579,10 @@ pub struct KnownTool {
     pub place: ToolPlace,
     /// Where its installer puts it, each path starting at [`GAME_ROOT`], [`PROGRAMS_ROOT`] or one of [`PROFILE_ROOTS`].
     pub installed: Vec<String>,
+    /// The folder beside its program that it fills with a finished mod, for the user to install.
+    pub makes: Option<String>,
+    /// It makes that mod from the start: the one of its last run is left out while it runs.
+    pub anew: bool,
 }
 
 /// A plugin's in-game loader.

@@ -80,6 +80,8 @@ pub struct Tool {
     pub folder: PathBuf,
     /// The mod its output goes into, when not Game Output.
     pub output: Option<FolderName>,
+    /// The folder it fills with a finished mod ([`crate::library::tools::makes`]).
+    pub makes: Option<PathBuf>,
     /// The archives' order file as it was before it started, for a game that has one.
     pub order_file: Option<crate::tool_order::Before>,
 }
@@ -120,6 +122,8 @@ struct GameEnded {
     /// The files it wrote to Game Output, or into the mod `output_mod` (game paths).
     output: Vec<String>,
     output_mod: Option<String>,
+    /// How many files the finished mod has that it made in its own folder: to be put among the mods.
+    made: usize,
     /// The tool wrote an order for the mods' archives that changes who wins (it was taken out again).
     order: Option<ToolOrder>,
     /// What it changed in the game's plugin list (Skyrim's Plugins.txt).
@@ -584,6 +588,7 @@ fn ended(
     stop_following(game);
     // (first: nothing may be made ready for the game with it)
     let output_mod = tool.as_ref().and_then(|(tool, _)| tool.output.clone());
+    let makes = tool.as_ref().and_then(|(tool, _)| tool.makes.clone());
     let (tool, written) = match tool {
         Some((mut tool, profile)) => {
             let list = tool.order_file.take().and_then(|before| {
@@ -626,6 +631,7 @@ fn ended(
     let order = written.and_then(|(tool, profile, list)| tool_order(&managed, &tool, profile, &list));
     // (what the session took out of the game's folder is this run's too, whatever its date)
     let mut output = ended.as_ref().map_or_default(|e| e.output.clone());
+    let mut made = 0;
     if let Some(over) = over.as_ref().filter(|over| over.since > SystemTime::UNIX_EPOCH) {
         let into = output_mod.as_ref().map_or_else(|| managed.setup.output_dir(), |m| managed.setup.mods_dir().join(m));
         match crate::library::mod_files::written_since(&into, over.since) {
@@ -634,6 +640,10 @@ fn ended(
         }
         output.sort_unstable();
         output.dedup();
+        if let Some(makes) = &makes {
+            made = crate::library::mod_files::written_since(makes, over.since).map_or(0, |files| files.len());
+            log::info!("{}: {made} files made in {}", managed.name, makes.display());
+        }
         for path in &output {
             log::info!("{}: written: {path}", managed.name);
         }
@@ -649,6 +659,7 @@ fn ended(
         failed: over.and_then(|over| over.ended).and_then(|(code, after)| failed_at_once(code, after)),
         output,
         output_mod: output_mod.map(|m| m.to_string()),
+        made,
         order,
         plugins,
     };

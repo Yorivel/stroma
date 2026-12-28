@@ -233,6 +233,8 @@ export interface GameEnded {
   /** The files it wrote to Game Output, or into the mod `outputMod`. */
   output: string[];
   outputMod: string | null;
+  /** How many files the finished mod has that a tool made in its own folder. */
+  made: number;
   order: ToolOrder | null;
   /** What it changed in the game's plugin list. */
   plugins: RunPlugins | null;
@@ -1234,6 +1236,8 @@ export interface ToolsList {
   tools: Tool[];
   /** The names of those whose program isn't there. */
   missing: string[];
+  /** The names of those with a finished mod in their own folder, which isn't among the mods yet. */
+  made: string[];
 }
 
 export type MenuEntry =

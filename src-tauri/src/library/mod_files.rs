@@ -50,6 +50,12 @@ pub fn written_since(dir: &Path, since: std::time::SystemTime) -> Result<Vec<Str
     Ok(list(dir, &[])?.into_iter().filter(|f| !f.dir && new(f)).map(|f| f.path).collect())
 }
 
+/// Whether there is a file anywhere in `dir`.
+pub fn has_files(dir: &Path) -> bool {
+    let inside = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    inside.into_iter().any(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { has_files(&e.path()) } else { true })
+}
+
 /// Everything in `dir` but its top-level names in `skip`: folders before what is in them, sorted as Windows sorts.
 pub(super) fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
     let mut found = Vec::new();

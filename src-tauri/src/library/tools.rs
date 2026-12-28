@@ -9,14 +9,17 @@
 //! (#56); one that doesn't runs as it is.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
 use stroma_game_api::{KnownTool, ToolPlace};
 
+use super::check::Judge;
+use super::mod_info::ModInfo;
 use super::GameSetup;
 use crate::error::{Error, Result};
-use crate::files::{self, same_name, Document};
+use crate::files::{self, same_name, Document, FolderName};
 
 /// The tools file's name, in the game's library folder.
 pub const FILE: &str = "Tools.toml";
@@ -129,11 +132,47 @@ pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
     ToolsFile { tools: tools.iter().cloned().map(FileTool::from).collect() }.write(&setup.dir.join(FILE))
 }
 
+/// The one of the `known` tools that the program `exe` is.
+fn known_as<'a>(known: &'a [KnownTool], exe: &str) -> Option<&'a KnownTool> {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    known.iter().find(|k| k.programs.iter().any(|p| same_name(p, file)))
+}
+
+/// The folder that the tool at `exe` fills with a finished mod, and whether it makes that anew each time; None: it is no
+/// `known` tool that does.
+pub fn makes(known: &[KnownTool], exe: &Path) -> Option<(PathBuf, bool)> {
+    let known = known_as(known, &exe.to_string_lossy())?;
+    Some((exe.parent()?.join(known.makes.as_ref()?), known.anew))
+}
+
+/// Puts the finished mod in `made` (see [`makes`]) among the mods as `name`: a new one, or in the place of the one of that
+/// name, which goes to the Recycle Bin. The folder is gone then, and the tool's own files go into that mod from now on.
+/// Whether it is new.
+pub fn take_made(setup: &GameSetup, tool: &str, made: &Path, name: &FolderName, judge: Judge) -> Result<bool> {
+    let new = !setup.has_mod(name);
+    let staged = setup.stage_folder(made, ModInfo::default(), judge, &AtomicBool::new(false), &mut |_| {})?;
+    if let Some(trouble) = &staged.look().trouble {
+        return Err(Error::refused("Tool", tool, format!("the mod it made is no use to the game. {}", trouble.why)));
+    }
+    setup.finish(staged, name, false)?;
+    let mut list = tools(setup)?;
+    if let Some(tool) = list.iter_mut().find(|t| same_name(&t.name, tool)).filter(|t| !same_name(&t.output, name)) {
+        tool.output = name.to_string();
+        save(setup, &list)?;
+    }
+    // (the mod is in: what stays of the folder would be offered again, no more)
+    if let Err(e) = std::fs::remove_dir_all(made) {
+        log::warn!("{} can't be cleared: {e}", made.display());
+    }
+    log::info!("{tool}: what it made is the mod {name} now");
+    Ok(new)
+}
+
 /// The tool the program written as `exe` is: a `known` one with its name and arguments, else named after its file.
 /// Whether it is known.
 pub fn of_program(known: &[KnownTool], exe: String) -> (Tool, bool) {
     let file = exe.rsplit(['\\', '/']).next().unwrap_or(&exe);
-    let found = known.iter().find(|k| k.programs.iter().any(|p| same_name(p, file)));
+    let found = known_as(known, &exe);
     let name = found.map_or_else(|| file.rsplit_once('.').map_or(file, |(stem, _)| stem), |k| &k.name).to_owned();
     let tool = Tool {
         name,
@@ -362,6 +401,8 @@ mod tests {
             arguments: arguments.into(),
             place: ToolPlace::Own,
             installed: vec![format!(r"%GAME%\{}", programs[0])],
+            makes: (name == "Sort").then(|| "Sort_Output".into()),
+            anew: false,
         };
         vec![one("Edit", &["Edit64.exe", "Edit.exe"], r#"-x -D:"%GAME%\Data""#), one("Sort", &["Sort.exe"], "")]
     }
@@ -391,6 +432,31 @@ mod tests {
         let list: Vec<_> = tools(&setup).unwrap().into_iter().map(|t| t.exe).collect();
         assert_eq!(list, [r"C:\Mine\Sort.exe", r"Mods\Tools\Edit.exe", r"Mods\Tools\Sort.exe"]);
         assert_eq!(add_known(&setup, &known(), "Tools").unwrap(), [""; 0], "(there already)");
+    }
+
+    #[test]
+    fn what_a_tool_made_becomes_a_mod_and_the_next_one_takes_its_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        save(&setup, &[tool("Sort", r"Mods\Sort\Sort.exe"), tool("Edit", r"Mods\Sort\Edit.exe")]).unwrap();
+        let exe = setup.mods_dir().join("Sort").join("SORT.exe");
+        assert_eq!(makes(&known(), &exe.with_file_name("Edit.exe")), None);
+        let (made, _) = makes(&known(), &exe).unwrap();
+        assert_eq!(made, setup.mods_dir().join("Sort").join("Sort_Output"));
+        let name = FolderName::new("Sort Output").unwrap();
+        for (file, new) in [("a.txt", true), ("b.txt", false)] {
+            crate::testing::files(&made, &[(file, "x")]);
+            assert_eq!(take_made(&setup, "Sort", &made, &name, Judge::default()).unwrap(), new);
+            let files: Vec<_> = setup.mod_files("Sort Output").unwrap().into_iter().map(|f| f.path).collect();
+            assert_eq!(files, [file], "the last run's are gone");
+            assert!(!made.exists());
+            assert_eq!(tools(&setup).unwrap()[0].output, "Sort Output");
+        }
+        // (nothing the game reads: the mod there stays, and so does the folder)
+        std::fs::create_dir_all(&made).unwrap();
+        assert!(take_made(&setup, "Sort", &made, &name, Judge::default()).is_err());
+        assert_eq!((made.exists(), setup.mod_files("Sort Output").unwrap().len()), (true, 1));
     }
 
     #[test]

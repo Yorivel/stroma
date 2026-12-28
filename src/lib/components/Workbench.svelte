@@ -403,6 +403,7 @@
   /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
   const REPLACING = new Set([
     'install_mods',
+    'take_tool_mod',
     'put_back_found',
     'finish_install',
     'copy_saves',
@@ -2213,6 +2214,7 @@
     delete_mods: (a) => `Deleting ${plural((a.names as string[]).length, 'mod')}`,
     rename_mod: (a) => `Renaming ${a.old}`,
     output_to_mod: (a) => `Moving ${plural((a.paths as string[]).length, 'file')} to ${a.name}`,
+    take_tool_mod: (a) => `Copying what ${a.tool} made into ${a.name}`,
     delete_output: (a) => `Deleting ${plural((a.paths as string[]).length, 'file')}`,
     copy_saves: () => 'Copying saves',
     add_to_mod: (a) => `Copying ${plural((a.paths as string[]).length, 'file')} into ${a.name}`,
@@ -2740,7 +2742,7 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod }: GameEnded,
+    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod, made }: GameEnded,
     name: string,
     here: boolean,
   ) {
@@ -2765,6 +2767,7 @@
         [...(tool || !again ? [] : [launch]), showOutput],
       );
     }
+    if (tool && made) tools.toldMade(game, tool, made);
     if (!files.length) return;
     const place = outputMod ? `the mod '${outputMod}'` : 'Game Output';
     const mod = outputMod && current?.entries.find((e) => !e.isSeparator && e.name === outputMod);
@@ -7130,6 +7133,8 @@
             gameExe={tools.list.gameExe}
             tools={tools.list.tools}
             missing={tools.list.missing}
+            made={tools.list.made}
+            madeEntry={(tool) => tools.madeEntry(tool)}
             bind:chosen={tools.chosen}
             canRun={tools.problem}
             onrun={(i) => void tools.run(i)}

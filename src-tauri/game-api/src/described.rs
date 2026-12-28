@@ -88,6 +88,8 @@
 //! arguments = '--game-path="%GAME%"'
 //! place = "game"                          # where its files go ([`ToolPlace`]); left out: a folder of its own
 //! installed = ['%LOCALAPPDATA%\Programs\Checker\Checker.exe'] # where its installer puts it
+//! makes = "Checker_Output"                # the folder beside its program that it fills with a finished mod
+//! anew = true                             # the one of its last run is left out while it runs
 //! ```
 //!
 //! ```toml
@@ -162,6 +164,10 @@ struct ToolTable {
     place: ToolPlace,
     #[serde(default)]
     installed: Vec<String>,
+    #[serde(default)]
+    makes: Option<String>,
+    #[serde(default)]
+    anew: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -478,7 +484,7 @@ fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, Str
 
 /// A known tool, its names and paths looked at.
 fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
-    let ToolTable { name, programs, arguments, place, installed } = table;
+    let ToolTable { name, programs, arguments, place, installed, makes, anew } = table;
     let is_program = |p: &String| inside(p).is_ok() && !p.contains('\\') && p.to_ascii_lowercase().ends_with(".exe");
     if programs.is_empty() || !programs.iter().all(is_program) {
         return Err(format!("the tool \"{name}\" has no program's names, like Checker.exe"));
@@ -490,7 +496,11 @@ fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
             None => check_profile_path(path)?,
         }
     }
-    Ok(KnownTool { name, programs, arguments, place, installed })
+    makes.as_ref().map_or(Ok(()), inside)?;
+    if anew && makes.is_none() {
+        return Err(format!("the tool \"{name}\" is `anew`, but no folder says what it makes"));
+    }
+    Ok(KnownTool { name, programs, arguments, place, installed, makes, anew })
 }
 
 /// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
@@ -1148,9 +1158,14 @@ mod tests {
         let tool = "name = 'T'\nprograms = ['T.exe']\ninstalled = ['%GAME%\\T.exe', '%PROGRAMFILES%\\T\\T.exe', '%APPDATA%\\T.exe']";
         let with = |tool: &str| Described::read(&format!("{TEXT}\n[[tool]]\n{tool}"));
         assert_eq!(with(tool).unwrap().known_tools()[0].programs, ["T.exe"]);
-        for (from, to) in
-            [("'T.exe']", "'x\\T.exe']"), ("'T.exe']", "]"), ("%GAME%\\", "%GAME%\\..\\"), ("%APPDATA%", "C:")]
-        {
+        for (from, to) in [
+            ("'T.exe']", "'x\\T.exe']"),
+            ("'T.exe']", "]"),
+            ("%GAME%\\", "%GAME%\\..\\"),
+            ("%APPDATA%", "C:"),
+            ("name = 'T'", "name = 'T'\nmakes = '..\\x'"),
+            ("name = 'T'", "name = 'T'\nanew = true"),
+        ] {
             assert!(with(&tool.replacen(from, to, 1)).is_err(), "{to}");
         }
     }

@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 
 import { MOD_PROGRAM, Tools, type ToolsHost } from './tools.svelte';
-import type { Entry, GameView, QuickRequest, RunningGame, Tool } from '#lib/types.ts';
+import type { Entry, GameView, NoticeAction, QuickRequest, RunningGame, Tool } from '#lib/types.ts';
 
 const tool = (name: string, seesMods = true): Tool => ({
   name,
@@ -54,7 +54,7 @@ const running = (tool: string | null): RunningGame => ({
 describe('Tools', () => {
   it('lets a tool that sees the mods wait while its game runs, and others go', () => {
     const tools = new Tools(host([running(null)]));
-    tools.list = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Notepad', false)], missing: [] };
+    tools.list = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Notepad', false)], missing: [], made: [] };
     expect(tools.problem(-1)).toBe('Alba is running');
     expect(tools.problem(0)).toMatch(/^Alba is running: a tool that sees the mods starts once it has ended/);
     expect(tools.problem(1)).toBeNull();
@@ -71,7 +71,7 @@ describe('Tools', () => {
     h.ask = (r) => (request = r);
     h.edit = async (command, args) => (made.push([command, args]), h.current);
     const tools = new Tools(h);
-    tools.list = { gameExe: null, tools: [tool('BodySlide')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('BodySlide')], missing: [], made: [] };
     tools.chooseOutput(0);
     expect(request!.items!.map((i) => i.label)).toEqual(['Game Output', 'New Mod: BodySlide Output']);
     await request!.onpick!(request!.items![1]);
@@ -86,12 +86,45 @@ describe('Tools', () => {
     expect(request!.items!.map((i) => i.label)).toEqual(['Game Output', 'bodyslide output']);
   });
 
+  it("offers a tool's finished mod as a mod of its own, and as the next version of the one that is there", async () => {
+    const h = host();
+    const said: [string, string, string | undefined][] = [];
+    const made: unknown[] = [];
+    let offered: NoticeAction | undefined;
+    h.notify = (_, message, suggestion, action) => {
+      offered = action as NoticeAction;
+      said.push([message, suggestion ?? '', offered?.label]);
+    };
+    h.edit = async (command, args, target) => (made.push([command, args, target?.game]), h.current);
+    core.call = async () => ({ gameExe: null, tools: [tool('TexGen')], missing: [], made: [] });
+    const tools = new Tools(h);
+    tools.list = { gameExe: null, tools: [tool('TexGen')], missing: [], made: ['TexGen'] };
+    tools.toldMade('lib/Alba', 'TexGen', 1);
+    offered!.run();
+    await vi.waitFor(() => expect(said.length).toBe(2));
+    expect(made).toEqual([['take_tool_mod', { tool: 'TexGen', name: 'TexGen Output' }, 'lib/Alba']]);
+    expect(said).toEqual([
+      ['TexGen made 1 file. The game gets them once they are a mod.', '', 'Make a Mod'],
+      ["What TexGen made is the mod 'TexGen Output' now.", '', undefined],
+    ]);
+    h.current!.entries.push({ name: 'LOD', isSeparator: false } as Entry);
+    tools.list = { gameExe: null, tools: [{ ...tool('TexGen'), output: 'lod' }], missing: [], made: [] };
+    tools.toldMade('lib/Alba', 'TexGen', 2);
+    expect(said[2]).toEqual([
+      'TexGen made 2 files. The game gets them once they are a mod.',
+      "They take the place of what is in 'LOD'.",
+      "Update 'LOD'",
+    ]);
+    tools.toldMade('lib/Brin', 'TexGen', 2);
+    expect(said[3][2]).toBeUndefined();
+  });
+
   it('starts a tool once for a double click', async () => {
     const asked: string[] = [];
     const h = host();
     h.call = async <T>(command: string) => (asked.push(command), null as T);
     const tools = new Tools(h);
-    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [], made: [] };
     await Promise.all([tools.run(0), tools.run(0)]);
     expect(asked).toEqual(['run_tool']);
     await tools.run(0);
@@ -101,7 +134,7 @@ describe('Tools', () => {
   it('keeps the chosen tool chosen where it moved, and the game when it is gone', async () => {
     const saved: Tool[][] = [];
     const tools = new Tools(host([], saved));
-    tools.list = { gameExe: null, tools: [tool('A'), tool('B')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('A'), tool('B')], missing: [], made: [] };
     tools.chosen = 1;
     await tools.save([tool('B'), tool('A')]);
     expect(tools.chosen).toBe(0);
@@ -121,19 +154,19 @@ describe('Tools', () => {
     const alba = h.current;
     const tools = new Tools(h);
     core.call = h.call;
-    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [], made: [] };
     await tools.run(0);
     expect(said).toEqual(["Not all of Alba's mods could be used. A is broken."]);
     (h as { current: GameView | null }).current = alba;
     const saving = tools.save([]);
-    tools.list = { gameExe: null, tools: [tool('Of Brin')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('Of Brin')], missing: [], made: [] };
     await saving; // (refused: Alba's old list doesn't come back over Brin's)
     expect(tools.list.tools.map((t) => t.name)).toEqual(['Of Brin']);
   });
 
   it('names the game and tools for the run buttons', () => {
     const tools = new Tools(host());
-    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [], made: [] };
     expect([tools.runLabel(-1), tools.runLabel(0)]).toEqual(['Launch Alba', 'Run Editor']);
   });
   it('adds a mod marked as a tool: its one program, or the one picked; unmarked, its programs go (#56)', async () => {
@@ -146,7 +179,7 @@ describe('Tools', () => {
     const h = host([], saved);
     h.call = async <T>(command: string, args?: Record<string, unknown>) => {
       if (command === 'save_tools') saved.push(args?.tools as Tool[]);
-      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [tool('Editor')], missing: [] } as T;
+      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [tool('Editor')], missing: [], made: [] } as T;
       if (command === 'mod_files') return files as T;
       if (command === 'mod_program') {
         return { ...tool('x'), name: 'Checker', exe: `Mods\\${args?.name}\\${args?.path}` } as T;
@@ -185,7 +218,7 @@ describe('Tools', () => {
     h.call = async <T>(command: string, args?: Record<string, unknown>) => {
       commands.push(command);
       if (command === 'save_tools') saved.push(args?.tools as Tool[]);
-      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [], missing: [] } as T;
+      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [], missing: [], made: [] } as T;
       if (command === 'installed_tools') return there as T;
       if (command === 'pick_tool') return { tool: tool('Mine'), known: false } as T;
       return true as T;
@@ -213,7 +246,7 @@ describe('Tools', () => {
   });
 
   it('lets a save win over a read of the tools begun before it', async () => {
-    const both = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Checker')], missing: [] };
+    const both = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Checker')], missing: [], made: [] };
     let answer: () => void = () => {};
     let reads = 0;
     const h = host();
@@ -237,7 +270,7 @@ describe('Tools', () => {
     const read: unknown[] = [];
     core.call = async (_command, args) => {
       read.push(args?.game);
-      return { gameExe: 'Alba.exe', tools: [tool('LOOT')], missing: [] };
+      return { gameExe: 'Alba.exe', tools: [tool('LOOT')], missing: [], made: [] };
     };
     const tools = new Tools(host());
     await tools.load('lib/Alba', () => true);

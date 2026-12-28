@@ -20,6 +20,8 @@
     gameExe,
     tools,
     missing,
+    made,
+    madeEntry,
     chosen = $bindable(-1),
     canRun,
     onrun,
@@ -41,6 +43,10 @@
     tools: Tool[];
     /** The names of those whose program isn't there. */
     missing: string[];
+    /** The names of those with a finished mod in their own folder, not among the mods yet. */
+    made: string[];
+    /** What puts it there. */
+    madeEntry: (tool: string) => { label: string; run: () => void };
     /** The tool the title's ▷ runs: -1 the game, else its index. */
     chosen?: number;
     /** Why the row can't run now (the game runs, ...), else null. */
@@ -162,8 +168,10 @@
     if (i < 0)
       return [run, 'separator', { label: 'Reveal in File Explorer', disabled: !gameExe, run: () => onreveal(i) }];
     const t = tools[i];
+    const finished = made.includes(t.name) ? madeEntry(t.name) : null;
     return [
       run,
+      ...(finished ? [{ ...finished, label: `${finished.label} from What It Made`, disabled: !!cannot }] : []),
       'separator',
       {
         label: 'Sees the Mods',

@@ -11,6 +11,8 @@ pub struct ToolsView {
     tools: Vec<crate::library::tools::Tool>,
     /// The names of those whose program isn't there.
     missing: Vec<String>,
+    /// The names of those with a finished mod in their own folder, which isn't among the mods yet.
+    made: Vec<String>,
 }
 
 /// The game's tools.
@@ -33,11 +35,49 @@ pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
             base.is_some_and(|base| !core::resolve(&managed.setup, &base, &t.exe).is_file())
         };
         let missing = tools.iter().filter(gone).map(|t| t.name.clone()).collect();
-        Ok(ToolsView { game_exe, tools, missing })
+        let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        let base = folder.cloned().unwrap_or_default();
+        let has_made = |t: &&core::Tool| {
+            core::makes(known, &core::resolve(&managed.setup, &base, &t.exe))
+                .is_some_and(|(made, _)| crate::library::mod_files::has_files(&made))
+        };
+        let made = tools.iter().filter(has_made).map(|t| t.name.clone()).collect();
+        Ok(ToolsView { game_exe, tools, missing, made })
     })
     .await
     .map_err(|e| e.to_string())
     .and_then(answer)
+}
+
+/// Puts the finished mod that `tool` made in its own folder among the mods as `name`: a new one, on, or in the place of
+/// the one of that name.
+#[tauri::command(async)]
+pub fn take_tool_mod(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    tool: String,
+    name: String,
+) -> Answer<GameView> {
+    use crate::library::tools as core;
+    let apps = state.steam_apps(false);
+    change_files(&state, &game, profile.as_deref(), |g| {
+        let judge = judge(&apps, g);
+        let nothing = || Error::refused("Tool", &tool, "there is no finished mod in its folder any more");
+        let found = core::tools(&g.setup)?.into_iter().find(|t| t.name == tool).ok_or_else(nothing)?;
+        let exe = core::resolve(&g.setup, judge.game.unwrap_or(std::path::Path::new("")), &found.exe);
+        let known = g.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        let (made, _) = core::makes(known, &exe)
+            .filter(|(made, _)| crate::library::mod_files::has_files(made))
+            .ok_or_else(nothing)?;
+        let name = FolderName::new(&name)?;
+        if core::take_made(&g.setup, &tool, &made, &name, judge)? {
+            let (mut order, _) = g.load_order()?;
+            order.set_enabled(name.as_str(), true)?;
+            g.save_load_order(&order)?;
+        }
+        Ok(())
+    })
 }
 
 /// Writes the game's tools (the Tools view's edits, in their order).
@@ -214,11 +254,20 @@ pub async fn run_program(
     };
     answer(state.hold(&data, &managed))?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
+    let makes = crate::library::tools::makes(plugin.known_tools(), &exe);
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         // (no edit at work: the order as the last one left it, and its files stay until they are listed)
         let turn = alone(&managed.id.to_string());
         managed.save_mod_list()?;
-        let (order, _) = managed.load_order()?;
+        let (mut order, _) = managed.load_order()?;
+        let is_on = |m: &&FolderName| {
+            order.entries.iter().any(|e| matches!(e, Entry::Mod { name, enabled: true, .. } if name == *m))
+        };
+        let last = output_mod.clone().filter(|m| makes.as_ref().is_some_and(|(_, anew)| *anew) && is_on(&m));
+        if let Some(last) = &last {
+            log::info!("{name}: {last} is left out while {} makes it anew", tool.name);
+            order.set_enabled(last.as_str(), false)?;
+        }
         let profile_dir = managed.setup.profiles_dir().join(managed.profile());
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
         drop(turn);
@@ -238,8 +287,13 @@ pub async fn run_program(
             _ => start_in,
         };
         let order_file = crate::tool_order::Before::note(plugin, &output)?;
-        let followed =
-            crate::running::Tool { name: tool.name, folder: steam_app.folder.clone(), output: output_mod, order_file };
+        let followed = crate::running::Tool {
+            name: tool.name,
+            folder: steam_app.folder.clone(),
+            output: output_mod,
+            makes: makes.map(|(made, _)| made),
+            order_file,
+        };
         launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
             let run = crate::folder_dll::ToolRun {
                 exe: &exe,

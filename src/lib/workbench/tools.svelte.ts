@@ -10,7 +10,7 @@ import { launchProblem } from '#lib/home.ts';
 import type { FileView, Game, GameView, MenuEntry, PickedTool, RunningGame, Tool, ToolsList } from '#lib/types.ts';
 import { baseName } from '#lib/tree.ts';
 import type ToolsView from '#lib/components/ToolsView.svelte';
-import { nameProblem } from '#lib/format.ts';
+import { nameProblem, plural } from '#lib/format.ts';
 import { targetOf, type Target, type Workbench } from './context';
 
 /** What the Tools area needs of the workbench besides the shared context. */
@@ -40,7 +40,7 @@ const NEW_MOD = ':new';
 
 export class Tools {
   /** The open game's exe and tools. */
-  list = $state<ToolsList>({ gameExe: null, tools: [], missing: [] });
+  list = $state<ToolsList>({ gameExe: null, tools: [], missing: [], made: [] });
   /** How the reading of it stands. */
   read = $state.raw<Loaded<unknown>>(READING);
   /** What the ▷ runs: -1 the game, else a tool's index. */
@@ -66,7 +66,7 @@ export class Tools {
     if (game !== this.#game) {
       this.#game = game;
       this.chosen = -1;
-      this.list = { gameExe: null, tools: [], missing: [] };
+      this.list = { gameExe: null, tools: [], missing: [], made: [] };
       this.read = READING;
     } else if (this.read.state === 'failed') this.read = READING;
     const read = await load(
@@ -92,7 +92,8 @@ export class Tools {
     // (one renamed or given another program is looked at again when the list is next read)
     const same = (t: Tool) => before.tools.some((b) => b.name === t.name && b.exe === t.exe);
     const missing = before.missing.filter((name) => tools.some((t) => t.name === name && same(t)));
-    this.list = { ...this.list, tools, missing };
+    const made = before.made.filter((name) => tools.some((t) => t.name === name && same(t)));
+    this.list = { ...this.list, tools, missing, made };
     // (the chosen tool stays chosen where it moved; gone, the game is)
     this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
     this.#saves += 1;
@@ -346,6 +347,42 @@ export class Tools {
       },
     });
   };
+
+  /** The mod that the finished mod of `tool` becomes: the one it writes into, else one named after it; and whether that
+   *  is there, to be replaced. */
+  #madeInto(tool: string) {
+    const own = this.list.tools.find((t) => t.name === tool)?.output || `${tool} Output`;
+    const there = this.#host.current?.entries.find((e) => !e.isSeparator && e.name.toLowerCase() === own.toLowerCase());
+    return { name: there?.name ?? own, there: !!there };
+  }
+
+  /** What puts the finished mod that `tool` of the open game made in its own folder among the mods. */
+  madeEntry(tool: string): { label: string; run: () => void } {
+    const target = targetOf(this.#host.current);
+    const { name, there } = this.#madeInto(tool);
+    return {
+      label: there ? `Update '${name}'` : 'Make a Mod',
+      run: () => void this.#takeMade(tool, name, target),
+    };
+  }
+  async #takeMade(tool: string, name: string, target: Target | null) {
+    const view = await this.#host.edit('take_tool_mod', { tool, name }, target);
+    if (!target) return;
+    await this.load(target.game, () => this.#host.current?.game.id === target.game);
+    if (view) this.#host.notify('info', `What ${tool} made is the mod '${name}' now.`, '', undefined, [name]);
+  }
+
+  /** A tool ended and left a finished mod of `files` files in its own folder, where the game never gets it. */
+  toldMade(game: string, tool: string, files: number) {
+    const here = this.#host.current?.game.id === game;
+    const { name, there } = this.#madeInto(tool);
+    this.#host.notify(
+      'info',
+      `${tool} made ${plural(files, 'file')}. The game gets them once they are a mod.`,
+      here && there ? `They take the place of what is in '${name}'.` : '',
+      here ? this.madeEntry(tool) : undefined,
+    );
+  }
 
   /** Tools: Select and Run...: the game and its tools in the quick pick; the one picked is chosen and runs. */
   selectAndRun() {

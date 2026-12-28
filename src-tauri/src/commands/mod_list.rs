@@ -749,7 +749,7 @@ pub async fn mod_files(
 }
 
 /// [`change_game`] for a change to files the game reads: refused while it runs.
-fn change_files(
+pub(super) fn change_files(
     state: &AppState,
     game: &str,
     profile: Option<&str>,

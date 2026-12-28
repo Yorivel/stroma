@@ -147,11 +147,15 @@ arguments = '-sse -D:"%GAME%\Data"'
 name = "DynDOLOD"
 programs = ["DynDOLODx64.exe", "DynDOLOD.exe"]
 arguments = '-sse'
+makes = 'DynDOLOD_Output'
 
 [[tool]]
 name = "TexGen"
 programs = ["TexGenx64.exe", "TexGen.exe"]
 arguments = '-sse'
+makes = 'TexGen_Output'
+# (its guide: "It should be removed before generating")
+anew = true
 
 [[tool]]
 name = "xLODGen"
