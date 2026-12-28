@@ -10,7 +10,7 @@ use stroma_game_api::GamePlugin;
 use super::{OtherProfile, Setup, Target};
 use crate::error::Result;
 use crate::files::{self, FolderName};
-use crate::library::load_order::LoadOrder;
+use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::rules::{Rule, Scope};
 use crate::session::{self, owner};
 
@@ -24,13 +24,24 @@ pub fn list_of(setup: &Setup, profile: &OtherProfile, into: &Target) -> Option<V
     own.into_iter().chain(shared).find_map(|list| std::fs::read(list).ok())
 }
 
-/// Gives the profile `made` the rules with which its mods win as the game's `list` said.
-pub fn follow_games_order(into: &Target, made: &str, list: Option<&[u8]>) -> Result<()> {
+/// Gives the profile `made` the rules with which its mods win as the game's `list` said, and switches off those that were off
+/// in it: their names.
+pub fn follow_games_order(into: &Target, made: &str, list: Option<&[u8]>) -> Result<Vec<String>> {
     let judge = into.judge;
-    let (Some(plugin), Some(folder), Some(list)) = (judge.plugin, judge.game, list) else { return Ok(()) };
-    let Some(own) = plugin.mod_order() else { return Ok(()) };
+    let (Some(plugin), Some(folder), Some(list)) = (judge.plugin, judge.game, list) else {
+        return Ok(Vec::new());
+    };
+    let Some(own) = plugin.mod_order() else { return Ok(Vec::new()) };
     let made = FolderName::new(made)?;
     let mut order = into.game.saved_load_order(&made)?;
+    let off = off_in(into, &order, &(own.off)(list))?;
+    if !off.is_empty() {
+        log::info!("import: {made}: off in the game's own list: {}", off.join(", "));
+        for name in &off {
+            order.set_enabled(name, false)?;
+        }
+        into.game.save_load_order(&made, &order)?;
+    }
     // (a rule can take others along: looked at again until the two say the same)
     for _ in 0..5 {
         let place = |path: &str| (own.place)(list, path);
@@ -45,7 +56,27 @@ pub fn follow_games_order(into: &Target, made: &str, list: Option<&[u8]>) -> Res
         }
         into.game.save_load_order(&made, &order)?;
     }
-    Ok(())
+    Ok(off)
+}
+
+/// The mods of `order` that are on, though the game didn't use any of their folders: all of them are among those `off`.
+fn off_in(into: &Target, order: &LoadOrder, off: &[String]) -> Result<Vec<String>> {
+    let mut all = Vec::new();
+    for entry in &order.entries {
+        let Entry::Mod { name, enabled: true, .. } = entry else { continue };
+        let dir = into.game.mods_dir().join(name);
+        // (what the list orders lies one folder deep, as `Mods\modName`)
+        let tops: BTreeSet<&str> = off.iter().filter_map(|path| Some(path.split_once('\\')?.0)).collect();
+        let mut folders = Vec::new();
+        for top in tops.into_iter().filter(|top| dir.join(top).is_dir()) {
+            folders.extend(files::subfolders(&dir.join(top))?.iter().map(|folder| format!(r"{top}\{folder}")));
+        }
+        let is_off = |folder: &String| off.iter().any(|path| path.eq_ignore_ascii_case(folder));
+        if !folders.is_empty() && folders.iter().all(is_off) {
+            all.push(name.to_string());
+        }
+    }
+    Ok(all)
 }
 
 /// A mod's name, and its file that others meet.

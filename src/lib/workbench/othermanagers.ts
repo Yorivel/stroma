@@ -43,6 +43,8 @@ export interface ImportDone {
   profiles: string[];
   /** Those of the profiles whose order of plugins couldn't be found. */
   unsorted: string[];
+  /** Mods that were on there, though the game's own list had them off. */
+  off: string[];
   main: string | null;
   stopped: boolean;
   deployed: boolean;
@@ -220,6 +222,18 @@ export class OtherManagers {
         'Your plugins are there, in the order of their mods. Check it in the Plugins view, or let a tool such as LOOT sort them.',
         open[0],
       );
+    if (done.off.length) {
+      const [one] = done.off;
+      const alone = done.off.length === 1;
+      host.notify(
+        'info',
+        alone
+          ? `'${one}' is off in ${game.name}'s new profiles: the game's own list had it off.`
+          : `${plural(done.off.length, 'mod')} are off in ${game.name}'s new profiles: the game's own list had them off.`,
+        `${alone ? '' : `${done.off.slice(0, 5).join(', ')}${done.off.length > 5 ? ` and ${done.off.length - 5} more` : ''}. `}${setup.manager} showed ${alone ? 'it' : 'them'} as on. Switch ${alone ? 'it' : 'them'} on in the mod list to try again.`,
+        open[0],
+      );
+    }
     if (done.deployed)
       host.notify(
         'warning',

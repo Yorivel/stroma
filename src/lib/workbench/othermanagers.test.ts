@@ -36,6 +36,7 @@ const done = {
   toFix: [],
   failed: [],
   unsorted: [],
+  off: [],
   profiles: ['Default'],
   main: 'Default',
   stopped: false,
@@ -123,5 +124,22 @@ describe('Import from Another Mod Manager', () => {
     expect(told.map((t) => t[0])).toEqual(['warning', 'error', 'warning', 'warning']);
     expect(told[1][1]).toContain("'B', and 1 other mod");
     expect(told[3][1]).toContain('twice');
+  });
+
+  it("names the mods that the game's own list had off", async () => {
+    const said = async (off: string[]) => {
+      const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: plan });
+      core.done = { ...done, off };
+      await others.start();
+      quick[0].onpick?.(quick[0].items![0]);
+      await settle();
+      quick[1].onaccept?.(quick[1].items!);
+      await settle();
+      return told[1];
+    };
+    expect((await said(['A']))[1]).toContain("'A' is off in Night City's new profiles");
+    const many = await said(['A', 'B', 'C', 'D', 'E', 'F']);
+    expect(many[1]).toContain('6 mods are off');
+    expect(many[2]).toContain('A, B, C, D, E and 1 more. Mod Organizer 2 showed them as on.');
   });
 });

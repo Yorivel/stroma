@@ -157,6 +157,8 @@ pub struct Imported {
     pub profiles: Vec<String>,
     /// Those of them whose order of plugins wasn't there to bring, though their mods have plugins.
     pub unsorted: Vec<String>,
+    /// The mods that were on there, but off in the game's own list: off in a profile made.
+    pub off: Vec<String>,
     /// The one of them that was in use there.
     pub main: Option<String>,
     /// The user stopped it: the mods copied so far stay, the profiles weren't made.
@@ -253,14 +255,19 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
             done.main = Some(made.clone());
         }
         // (the mods and their order are in: without these the profile is still a whole one)
-        let more = order::follow_games_order(into, &made, order::list_of(setup, profile, into).as_deref())
-            .and_then(|()| bring_settings(profile, into, &made));
+        let more =
+            order::follow_games_order(into, &made, order::list_of(setup, profile, into).as_deref()).and_then(|off| {
+                done.off.extend(off);
+                bring_settings(profile, into, &made)
+            });
         if let Err(e) = more {
             log::warn!("import: {made}: {e}");
             done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
         }
         done.profiles.push(made);
     }
+    done.off.sort();
+    done.off.dedup();
     Ok(done)
 }
 
@@ -549,6 +556,38 @@ mod tests {
         let target = Target { game, judge, plugin_list, stop: &stop, turn: &|| TURN.lock().unwrap() };
         let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_owned()).collect();
         bring_in(setup, &target, &profiles, &mut |_, _| {}).unwrap()
+    }
+
+    #[test]
+    fn what_the_games_own_list_had_off_comes_in_off() {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", "[General]\ngameName=The Witcher 3\nselected_profile=Main\n"),
+                ("mods/One/Mods/modOne/content/a.bundle", "x"),
+                ("mods/Both/Mods/modA/content/b.bundle", "x"),
+                ("mods/Both/Mods/modB/content/c.bundle", "x"),
+                ("mods/Fine/Mods/modFine/content/d.bundle", "x"),
+                ("profiles/Main/modlist.txt", "+Fine\n+Both\n+One\n"),
+                (
+                    "profiles/Main/mods.settings",
+                    "[modOne]\nEnabled=0\nPriority=0\n[modA]\nEnabled=0\nPriority=1\n[modB]\nEnabled=1\nPriority=2\n",
+                ),
+            ],
+        );
+        let setup = mo2::read(&dir).unwrap();
+        let folder = tmp.path().join("The Witcher 3");
+        std::fs::create_dir_all(&folder).unwrap();
+        let judge = Judge { plugin: crate::games::plugin_for(292_030), game: Some(&folder) };
+        let stop = AtomicBool::new(false);
+        let turn = &|| TURN.lock().unwrap();
+        let target = Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn };
+        let done = bring_in(&setup, &target, &["Main".to_owned()], &mut |_, _| {}).unwrap();
+        assert_eq!((done.off, done.failed), (vec!["One".to_owned()], Vec::new()));
+        assert_eq!(order(&game, &done.profiles[0]), ["-One", "+Both", "+Fine"], "one of Both's two was on");
     }
 
     #[test]
