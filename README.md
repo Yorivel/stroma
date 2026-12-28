@@ -32,7 +32,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 ## Games
 
-![The games Stroma starts with mods: Crimson Desert, Cyberpunk 2077, The Witcher and Skyrim Special Edition](guide/.gitbook/assets/supported-games.png)
+![The games Stroma starts with mods: Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 and Skyrim Special Edition](guide/.gitbook/assets/supported-games.png)
 
 **Your game isn't here?** Stroma can already install and organise mods for any Steam game.
 [Ask for it](https://github.com/Yorivel/stroma/issues/new?template=game.yml) to be started with them too, or [add it yourself](#add-a-game-or-help-out).
