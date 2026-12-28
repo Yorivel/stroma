@@ -8,6 +8,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `update.py`     | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost          |
 | `follow.py`     | After a release: the installed Stroma updates itself to it with its own button, and shows what it did before     |
 | `game.py`       | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back                  |
+| `stress.py`     | Many starts of every game, with its mods, with none and ended hard, and a table of how they went                 |
 | `dmm.py`        | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                |
 | `cards.py`      | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods  |
 | `menus.py`      | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette           |

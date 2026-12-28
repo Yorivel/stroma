@@ -9,11 +9,15 @@
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
         --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
+        --own-settings                    and of the settings: what the game writes into them stays in the test
         --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
+        --times 10                        so many starts, one after the other; each is a line in `testing/runs/starts.jsonl`
+        --empty                           the test's profile has no mods on
+        --hard                            the game is ended as if it crashed, and started again as soon as Stroma allows it
         --outside                         Stroma is closed and the game's exe started without it, as Steam does (only with --data)
-        --anyway                          plays though the game's folder has files that aren't the game's; the user's own
-                                          answer to that question stays open
+        --anyway                          plays though the game's folder has files that aren't the game's, or a mod doesn't
+                                          fit the game's version; the user's own answers to those questions stay open
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
                                           or `text`: what a window of Windows' own parts says (an error message)
@@ -31,6 +35,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import psutil
 
@@ -128,47 +133,87 @@ def act(process: psutil.Process, at: int, what: str) -> None:
             print(f'{at} s: {what}')
 
 
+class Run(NamedTuple):
+    """How one start of a game went."""
+    good: bool
+    #: What went wrong, in words; empty when it is good.
+    why: str = ''
+    #: Seconds from the start of its process to its first window.
+    window: float | None = None
+
+
 def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int, str]],
-         anyway: bool = False, folder_anyway: bool = False) -> bool:
-    """Launches it and watches it; whether it ran until the end."""
+         anyway: bool = False, play_anyway: bool = False, hard: bool = False) -> Run:
+    """Launches it and watches it."""
     ask = {'game': game['id'], 'profile': PROFILE, 'said': {'updated': False, 'anyway': anyway, 'unfit': anyway}}
     stroma.page._socket().settimeout(900)  # (the first launch of a game reads all of its files)
     since = time.time()
     answer = stroma.ask('launch_game', **ask)
     print(f'launch ({time.time() - since:.1f} s):', json.dumps(answer)[:600])
-    if folder_anyway and answer['kind'] == 'notVanilla' and not answer.get('inTheWay'):  # (else a file is moved out)
-        ask['said']['anyway'] = True
-        print('launch again:', json.dumps(stroma.ask('launch_game', **ask))[:600])
-    ran = watch(name, seconds, acts)
+    for kind, said in (('notVanilla', 'anyway'), ('unfit', 'unfit')) if play_anyway else ():
+        if answer['kind'] == kind and not answer.get('inTheWay'):  # (else a file is moved out)
+            ask['said'][said] = True
+            answer = stroma.ask('launch_game', **ask)
+            print('launch again:', json.dumps(answer)[:600])
+    if answer['kind'] != 'started':
+        return Run(False, f'Stroma asked: {answer["kind"]}')
+    run = watch(name, seconds, acts)
     print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
-    end_game(name)
-    return ran
+    end_game(name, hard)
+    return run
 
 
-def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]]) -> bool:
-    """Starts the game's own exe as Steam does, and watches it; whether it ran until the end."""
+def play_often(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tuple[int, str]]) -> Run:
+    """Launches it `--times` times; each start is written down, and the first that went wrong is the answer."""
+    way = 'empty' if args.empty else 'mods'
+    core, runs = psutil.Process(stroma.process.pid), []
+    for number in range(1, args.times + 1):
+        since = time.time()
+        try:
+            run = play(stroma, game, args.exe, args.seconds, acts.copy(), bool(args.data), args.anyway, args.hard)
+        except RuntimeError as error:  # (Stroma refused)
+            run = Run(False, str(error))
+        until = time.time() + 60
+        while stroma.ask('running_games') and time.time() < until:
+            time.sleep(0.2)
+        if stroma.ask('running_games') and run.good:
+            run = run._replace(good=False, why='Stroma still calls it running a minute after its end')
+        told = {'game': args.game, 'way': way + ' hard' * args.hard, 'number': number, 'at': time.strftime('%F %T'), **run._asdict(),
+                'took': round(time.time() - since, 1), 'stroma MB': core.memory_info().rss >> 20, 'stroma handles': core.num_handles()}
+        with (RUNS / 'starts.jsonl').open('a', encoding='utf-8') as log:
+            log.write(json.dumps(told) + '\n')
+        print('start:', json.dumps(told), flush=True)
+        runs.append(run)
+    return next((run for run in runs if not run.good), runs[0])
+
+
+def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]]) -> Run:
+    """Starts the game's own exe as Steam does, and watches it."""
     ids = {name: str(app) for name in ('SteamAppId', 'SteamGameId')}
     subprocess.Popen([exe], cwd=exe.parent, env=os.environ | ids, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    ran = watch(exe.name, seconds, acts)
+    run = watch(exe.name, seconds, acts)
     end_game(exe.name)
-    return ran
+    return run
 
 
-def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
-    """Watches the game from its start on; whether it ran for `seconds`."""
+def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> Run:
+    """Watches the game from its start on: it has to run for `seconds`, with Stroma in it."""
     end = time.time() + 30
     while not (found := running(name)):
         if time.time() > end:
             print('the game did not start')
-            return False
+            return Run(False, 'did not start')
         time.sleep(0.3)
-    process, since, seen = found[0], time.time(), set()
+    process, since, seen, window = found[0], time.time(), set(), None
     if process.parent() and process.parent().name().lower() == 'steam.exe':
         process.kill()
         print('Steam started the game, which opens it on the user\'s desktop: ended')
-        return False
-    while time.time() < since + seconds and process.is_running():
+        return Run(False, 'started by Steam')
+    # (many mods can keep a game from its first window for longer than it is watched)
+    while time.time() < since + (seconds if window else max(seconds, 90)) and process.is_running():
         mute(process.pid)
+        if window is None and windows(process.pid, untitled=True):
+            window = round(time.time() - since, 1)
         while acts and time.time() >= since + acts[0][0]:
             act(process, *acts.pop(0))
         try:
@@ -178,13 +223,20 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> bool:
         time.sleep(1)
     ran = process.is_running()
     print('ran until the end' if ran else 'ENDED BY ITSELF', '| Stroma in it:', sorted(n for n in seen if 'stroma' in n))
-    if ran and not {'stromavfs.dll', 'stromavfs.x86.dll'} & set(seen):
+    if not ran:
+        return Run(False, f'ended by itself after {time.time() - since:.0f} s', window)
+    if not {'stromavfs.dll', 'stromavfs.x86.dll'} & seen:
         print('NOTHING OF STROMA IN IT: the game ran without mods')
-        return False
-    return ran
+        return Run(False, 'ran without mods', window)
+    return Run(window is not None, '' if window else 'no window', window)
 
 
-def end_game(name: str) -> None:
+def end_game(name: str, hard: bool = False) -> None:
+    """Closes it by its window, or by force when it doesn't (`hard`: at once, as a crash does)."""
+    if hard:
+        for process in running(name):
+            process.kill()
+        return
     for process in running(name):
         for window in windows(process.pid, untitled=True):
             user32.PostMessageW(window, 0x10, 0, 0)
@@ -206,16 +258,20 @@ def main() -> int:
     parser.add_argument('--off', action='append', default=[])
     parser.add_argument('--saves', type=Path)
     parser.add_argument('--own-saves', action='store_true')
+    parser.add_argument('--own-settings', action='store_true')
     parser.add_argument('--setting', action='append', default=[])
     parser.add_argument('--files', type=Path)
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
     parser.add_argument('--outside', action='store_true')
     parser.add_argument('--anyway', action='store_true')
+    parser.add_argument('--times', type=int, default=1)
+    parser.add_argument('--empty', action='store_true')
+    parser.add_argument('--hard', action='store_true')
     args = parser.parse_args()
     if args.outside and not args.data:
         sys.exit('--outside changes which profile the game plays: only with --data')
-    on_hidden_desktop(args.seconds + 900)
+    on_hidden_desktop(args.times * (args.seconds + 60) + 900)
     acts = sorted((int(at), what) for at, _, what in (act.partition('=') for act in args.at))
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
@@ -240,14 +296,15 @@ def main() -> int:
         shutil.copytree(output, backup / 'Game Output', symlinks=True)
         kept = {folder: fingerprint(folder) for folder in filter(None, (profiles, args.saves))}
         written = fingerprint(output)
+        notes = {note: note.read_bytes() for note in Path(game['install']).rglob('StromaVFS.toml')}
         unfinished.touch()
-        source = args.copy_of or game['profile']
+        source = None if args.empty else args.copy_of or game['profile']
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=source)
         made = True
         for mods, on in ((args.on, True), (args.off, False)):
             if mods:
                 stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=mods, enabled=on)
-        for kind in ['saves'] * args.own_saves + ['settings'] * bool(args.setting):
+        for kind in ['saves'] * args.own_saves + ['settings'] * (args.own_settings or bool(args.setting)):
             if not (profiles / PROFILE / kind.capitalize()).exists():  # (the profile it is a copy of may have its own)
                 stroma.ask('set_own_folders', game=game['id'], profile=PROFILE, name=PROFILE, kind=kind, on=True,
                            start='copy', off=None)
@@ -262,10 +319,10 @@ def main() -> int:
             stroma.ask('set_mods_outside', game=game['id'], on=True)
             time.sleep(20)  # (the default profile's mods are made ready after the answer)
             print('Stroma:', stroma.close())
-            ran = play_outside(next(Path(game['install']).rglob(args.exe)), game['appId'], args.seconds, acts)
+            ran = play_outside(next(Path(game['install']).rglob(args.exe)), game['appId'], args.seconds, acts).good
             stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
         else:
-            ran = play(stroma, game, args.exe, args.seconds, acts, bool(args.data), args.anyway)
+            ran = play_often(stroma, game, args, acts).good
     finally:
         if made:
             shutil.rmtree(RUNS / 'Settings', ignore_errors=True)
@@ -292,6 +349,9 @@ def main() -> int:
             installed_again(args.stroma)
     other = {str(folder): compared(before, fingerprint(folder)) for folder, before in kept.items()}
     good = ran and not any(found for changes in other.values() for found in changes.values())
+    if notes != {note: note.read_bytes() for note in Path(game['install']).rglob('StromaVFS.toml')}:
+        print("STROMA'S NOTE IN THE GAME'S FOLDER IS NOT AS IT WAS")
+        good = False
     print('profiles and saves:', other)
     print('GOOD' if good else 'NOT GOOD')
     return 0 if good else 1
