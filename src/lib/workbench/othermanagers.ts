@@ -1,15 +1,15 @@
 /*
  * Import from Another Mod Manager... (core: other_managers.rs): Mod Organizer 2's instances and Vortex's games found on
  * this PC, or an instance's folder picked; then its profiles, as a multi-select pick that says what is copied and how
- * much; then the copy, as any long work. A game Stroma doesn't have yet is added first. The other manager's own files
+ * much; then the copy, as any long work, and a report of it (importreport.ts). A game Stroma doesn't have yet is added first. The other manager's own files
  * are only read. (VS Code's nearest: importing a profile, File > Preferences > Profiles.)
  */
 import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
+import { inShort, type Imported } from '#lib/importreport.ts';
 import type { Game, NoticeAction, PickItem } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { bytesTold, type Operations } from './operations.svelte';
-import type { Tools } from './tools.svelte';
 
 /** Which setup it is; the core's own, passed back as it came. */
 type SetupRef = { manager: 'mo2' | 'vortex'; dir: string; game: string };
@@ -35,35 +35,18 @@ interface ImportPlan {
   dir: string;
 }
 
-/** What it did (core: commands::ImportDone). */
-export interface ImportDone {
-  mods: string[];
-  already: number;
-  toFix: string[];
-  failed: [string, string][];
-  profiles: string[];
-  /** Those of the profiles whose order of plugins couldn't be found. */
-  unsorted: string[];
-  /** Mods that were on there, though the game's own list had them off. */
-  off: string[];
-  /** The programs there that are among the game's tools now, and those that couldn't be. */
-  tools: string[];
-  toolsLeft: string[];
-  main: string | null;
-  stopped: boolean;
-  deployed: boolean;
-}
-
 export interface OtherManagersHost extends Workbench {
   /** The games Stroma has. */
   readonly games: Game[];
   readonly operations: Operations;
-  readonly tools: Tools;
   /** Adds the game (asking where its mods live), then goes on with it. */
   addGame(appId: number, name: string, then: (game: Game) => void): Promise<void>;
   /** The games, and the open one's profiles and mods, read again. */
   refresh(): Promise<void>;
   openProfile(game: string, profile: string): void;
+  /** An import into the game is done: its report is there, and its tools may be new. */
+  imported(game: Game, report: Imported): void;
+  showReport(game: string): void;
 }
 
 /** A setup in a few words: "Mod Organizer 2 · Night City". */
@@ -176,25 +159,25 @@ export class OtherManagers {
         again,
         cancel: () => void host.call('cancel_task', { id: task(game) }),
       },
-      (tell) =>
-        invoke<ImportDone>('import_setup', { game: game.id, at: setup.at, profiles, progress: bytesTold(tell) }),
+      (tell) => invoke<Imported>('import_setup', { game: game.id, at: setup.at, profiles, progress: bytesTold(tell) }),
     );
     // (what came in before it failed is there too)
     await host.refresh();
     if (done) this.#tell(setup, game, done, again);
   }
 
-  #tell(setup: OtherSetup, game: Game, done: ImportDone, again: () => void) {
+  /** One message; the report has the rest. */
+  #tell(setup: OtherSetup, game: Game, done: Imported, again: () => void) {
     const host = this.#host;
-    const toFix = done.toFix.length
-      ? `${plural(done.toFix.length, 'mod')} ${done.toFix.length === 1 ? 'needs' : 'need'} fixing: Filter Mods > Needs Fixing shows them.`
-      : '';
+    host.imported(game, done);
+    const show: NoticeAction = { label: 'Show Report', run: () => host.showReport(game.id) };
+    const short = inShort(done);
     if (done.stopped)
       return host.notify(
         'info',
         `The import into ${game.name} was stopped. ${done.mods.length ? `${plural(done.mods.length, 'mod')} came in and ${done.mods.length === 1 ? 'is' : 'are'} in the mod list, off.` : 'Nothing came in.'}`,
-        ['Importing again goes on from there.', toFix].filter(Boolean).join(' '),
-        { label: 'Import Again', run: again },
+        ['Importing again goes on from there.', short].filter(Boolean).join(' '),
+        [{ label: 'Import Again', run: again }, ...(short ? [show] : [])],
       );
     const profile = done.main ?? done.profiles[0];
     const open: NoticeAction[] = profile
@@ -203,54 +186,12 @@ export class OtherManagers {
     const profiles = plural(done.profiles.length, 'profile');
     const none = !done.mods.length && !done.failed.length;
     host.notify(
-      done.failed.length ? 'warning' : 'info',
+      done.failed.length || done.deployed || done.unsorted.length ? 'warning' : 'info',
       none
         ? `${profiles} of ${setup.manager} came into ${game.name}. ${done.already ? 'The mods were in already.' : 'There were no mods to copy.'}`
         : `${plural(done.mods.length, 'mod')} and ${profiles} of ${setup.manager} came into ${game.name}.`,
-      toFix,
-      open,
+      short,
+      short ? [show, ...open] : [...open, show],
     );
-    if (done.failed.length) {
-      const [[name, why], ...more] = done.failed;
-      const rest = more.length ? `, and ${plural(more.length, 'other mod')}` : '';
-      host.notify(
-        'error',
-        `Couldn't copy '${name}'${rest} from ${setup.manager}: ${why.replace(/\.?$/, '.')}`,
-        more.length ? 'The log names each one. Importing again copies only what is missing.' : '',
-        { label: 'Import Again', run: again },
-      );
-    }
-    if (done.tools.length) host.tools.added(game.id, done.tools);
-    if (done.toolsLeft.length)
-      host.notify(
-        'info',
-        `${done.toolsLeft.map((t) => `'${t}'`).join(', ')} didn't come along to the Tools view.`,
-        `${done.toolsLeft.length === 1 ? 'Its' : 'Their'} program or arguments are in a folder of ${setup.manager} that Stroma doesn't have. Add ${done.toolsLeft.length === 1 ? 'it' : 'them'} there with a folder of your own.`,
-      );
-    if (done.unsorted.length)
-      host.notify(
-        'warning',
-        `${setup.manager}'s order of plugins for ${done.unsorted.map((p) => `'${p}'`).join(', ')} wasn't found.`,
-        'Your plugins are there, in the order of their mods. Check it in the Plugins view, or let a tool such as LOOT sort them.',
-        open[0],
-      );
-    if (done.off.length) {
-      const [one] = done.off;
-      const alone = done.off.length === 1;
-      host.notify(
-        'info',
-        alone
-          ? `'${one}' is off in ${game.name}'s new profiles: the game's own list had it off.`
-          : `${plural(done.off.length, 'mod')} are off in ${game.name}'s new profiles: the game's own list had them off.`,
-        `${alone ? '' : `${done.off.slice(0, 5).join(', ')}${done.off.length > 5 ? ` and ${done.off.length - 5} more` : ''}. `}${setup.manager} showed ${alone ? 'it' : 'them'} as on. Switch ${alone ? 'it' : 'them'} on in the mod list to try again.`,
-        open[0],
-      );
-    }
-    if (done.deployed)
-      host.notify(
-        'warning',
-        `Vortex's mods are still in ${game.name}'s folder, so the game would get them twice.`,
-        'Purge Mods in Vortex takes them out; your mods in Stroma stay.',
-      );
   }
 }

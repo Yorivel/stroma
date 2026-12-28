@@ -139,7 +139,8 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
         })
         .collect();
     let there: HashSet<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-    let order = in_order(&found.into_iter().filter(|(id, _)| there.contains(id.as_str())).collect::<Vec<_>>());
+    let (found, gone): (Vec<_>, Vec<_>) = found.into_iter().partition(|(id, _)| there.contains(id.as_str()));
+    let order = in_order(&found);
     let all = at(state, &["persistent", "profiles"]).and_then(Value::as_object);
     let of_game = all.into_iter().flatten().filter(|(_, p)| text(p, &["gameId"]).as_deref() == Some(game));
     let active = text(state, &["settings", "profiles", "lastActiveProfile", game]);
@@ -153,6 +154,7 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
             n += 1;
         }
         let on = |m: &str| at(profile, &["modState", m, "enabled"]).and_then(Value::as_bool).unwrap_or(false);
+        let gone = gone.iter().filter(|(id, _)| on(id)).map(|(id, _)| (*id).clone()).collect();
         let lines = order.iter().map(|m| Line::Mod((*m).to_owned(), on(m))).collect();
         if active.as_ref() == Some(id) {
             main = Some(name.clone());
@@ -160,7 +162,15 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
         // (a folder's name, never a way out of it)
         let own = crate::files::FolderName::new(id).ok();
         let plugin_list = own.map(|id| base.join(game).join("profiles").join(id).join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, plugin_list, dir: None, own_settings: false, own_saves: false });
+        profiles.push(OtherProfile {
+            name,
+            lines,
+            gone,
+            plugin_list,
+            dir: None,
+            own_settings: false,
+            own_saves: false,
+        });
     }
     (!mods.is_empty() && !profiles.is_empty()).then(|| Setup {
         at: SetupRef { manager: Manager::Vortex, dir: base.to_owned(), game: game.to_owned() },

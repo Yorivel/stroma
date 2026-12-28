@@ -46,16 +46,6 @@ pub struct PlannedProfile {
     main: bool,
 }
 
-/// An import done, and what is left to do in the other manager.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportDone {
-    #[serde(flatten)]
-    imported: Imported,
-    /// Vortex's mods are in the game's folder still.
-    deployed: bool,
-}
-
 fn shown(setup: Setup, apps: &[SteamApp]) -> OtherSetup {
     let letters = |name: &str| name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let by_folder =
@@ -146,12 +136,12 @@ pub async fn import_setup(
     at: SetupRef,
     profiles: Vec<String>,
     progress: tauri::ipc::Channel<(u64, u64)>,
-) -> Answer<ImportDone> {
+) -> Answer<Imported> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
     let task = Cancellable::start(format!("import-setup:{game}"));
-    tauri::async_runtime::spawn_blocking(move || -> Result<ImportDone> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Imported> {
         let state: State = tauri::Manager::state(&app);
         let _at_work = state.work_on(&managed)?;
         let apps = state.steam_apps(false);
@@ -162,19 +152,31 @@ pub async fn import_setup(
         let own = judge.plugin.and_then(|p| p.plugin_files());
         let plugin_list = own.map_or_default(|files| crate::profile_folders::real(files.list));
         let target = Target { game: &managed.setup, judge, plugin_list, stop: &task.1, turn: &|| alone(&id) };
-        let imported = others::bring_in(&setup, &target, &profiles, &mut progress_to(progress))?;
+        let mut done = others::bring_in(&setup, &target, &profiles, &mut progress_to(progress))?;
         log::info!(
             "import: {} mods copied, {} there already, {} failed, {} profiles",
-            imported.mods.len(),
-            imported.already,
-            imported.failed.len(),
-            imported.profiles.len()
+            done.mods.len(),
+            done.already,
+            done.failed.len(),
+            done.profiles.len()
         );
         managed.keep_index_current(); // (the default profile's may be one of them)
-        let deployed = judge.game.is_some_and(others::vortex::is_deployed);
-        Ok(ImportDone { imported, deployed })
+        done.deployed = judge.game.is_some_and(others::vortex::is_deployed);
+        done.when = crate::clock::now();
+        if let Err(e) = done.write(&Imported::at(&managed.setup)) {
+            log::warn!("the import's report isn't kept: {e}");
+        }
+        Ok(done)
     })
     .await
     .map_err(|e| e.to_string())
     .and_then(answer)
+}
+
+/// What the game's last import brought (its report); none: there was none, or its file was deleted.
+#[tauri::command]
+pub async fn import_report(state: State<'_>, game: String) -> Answer<Option<Imported>> {
+    let data = answer(state.user_data())?;
+    let managed = answer(ManagedGame::open(data, &game))?;
+    answer(Imported::read(&Imported::at(&managed.setup)))
 }

@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const core = vi.hoisted(() => ({ done: {} as Record<string, unknown>, asked: [] as unknown[] }));
+const core = vi.hoisted(() => ({ done: {} as object, asked: [] as unknown[] }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (_command: string, args: unknown) => (core.asked.push(args), core.done),
   Channel: class {},
 }));
 
 import { OtherManagers, type OtherManagersHost } from './othermanagers';
+import type { Imported } from '#lib/importreport.ts';
 import type { Game, NoticeAction, QuickRequest } from '#lib/types.ts';
 
 const game = { id: 'L1/Night City', name: 'Night City', appId: 7 } as Game;
@@ -30,16 +31,22 @@ const plan = {
   free: 1e9,
   dir: 'D:\\StromaLibrary\\Night City',
 };
-const done = {
+const done: Imported = {
+  when: 0,
+  manager: 'Mod Organizer 2',
+  setup: 'Main',
   mods: ['A', 'B', 'C'],
   already: 0,
-  toFix: [],
+  'to-fix': [],
   failed: [],
+  gone: [],
   unsorted: [],
   off: [],
   tools: [],
-  toolsLeft: [],
+  'tools-left': [],
   profiles: ['Default'],
+  'own-saves': [],
+  'own-settings': [],
   main: 'Default',
   stopped: false,
   deployed: false,
@@ -49,7 +56,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
   const quick: QuickRequest[] = [];
   const told: [string, string, string, NoticeAction[]][] = [];
   const added: number[] = [];
-  const tools: string[] = [];
+  const reports: Imported[] = [];
   const host = {
     call: async (command: string) => answers[command] ?? null,
     notify: (severity: string, message: string, more = '', action: NoticeAction | NoticeAction[] = []) =>
@@ -58,12 +65,13 @@ function start(games: Game[], answers: Record<string, unknown>) {
     ask: (request: QuickRequest) => void quick.push(request),
     games,
     operations: { run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
-    tools: { added: (_game: string, names: string[]) => void tools.push(...names) },
+    imported: (_game: Game, report: Imported) => void reports.push(report),
+    showReport: () => {},
     addGame: async (appId: number, _name: string, then: (g: Game) => void) => (added.push(appId), then(game)),
     refresh: async () => {},
     openProfile: () => {},
   } as unknown as OtherManagersHost;
-  return { others: new OtherManagers(host), quick, told, added, tools };
+  return { others: new OtherManagers(host), quick, told, added, reports };
 }
 const settle = () => new Promise((r) => setTimeout(r));
 
@@ -117,45 +125,34 @@ describe('Import from Another Mod Manager', () => {
     expect(told[0][1]).toBe('1 profile of Mod Organizer 2 came into Night City. The mods were in already.');
   });
 
-  it('names what failed, and that Vortex still has its mods in the game', async () => {
-    const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: plan });
-    core.done = { ...done, failed: [['B', 'in use'], ['C', 'gone']], toFix: ['A'], unsorted: ['Default'], deployed: true }; // prettier-ignore
-    await others.start();
-    quick[0].onpick?.(quick[0].items![0]);
-    await settle();
-    quick[1].onaccept?.(quick[1].items!);
-    await settle();
-    expect(told.map((t) => t[0])).toEqual(['warning', 'error', 'warning', 'warning']);
-    expect(told[1][1]).toContain("'B', and 1 other mod");
-    expect(told[3][1]).toContain('twice');
-  });
-
-  it('says which programs are tools now, and which could not come along', async () => {
-    const { others, quick, told, tools } = start([game], { other_setups: [setup(7)], plan_import: plan });
-    core.done = { ...done, tools: ['Edit'], toolsLeft: ['Lost'] };
-    await others.start();
-    quick[0].onpick?.(quick[0].items![0]);
-    await settle();
-    quick[1].onaccept?.(quick[1].items!);
-    await settle();
-    expect(tools).toEqual(['Edit']);
-    expect(told[1][1]).toBe("'Lost' didn't come along to the Tools view.");
-  });
-
-  it("names the mods that the game's own list had off", async () => {
-    const said = async (off: string[]) => {
-      const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: plan });
-      core.done = { ...done, off };
+  it('is told in one message, with the report for the rest', async () => {
+    const said = async (more: Partial<Imported>) => {
+      const { others, quick, told, reports } = start([game], { other_setups: [setup(7)], plan_import: plan });
+      core.done = { ...done, ...more };
       await others.start();
       quick[0].onpick?.(quick[0].items![0]);
       await settle();
       quick[1].onaccept?.(quick[1].items!);
       await settle();
-      return told[1];
+      expect(reports).toEqual([core.done]);
+      expect(told).toHaveLength(1);
+      const [severity, , more_, actions] = told[0];
+      return [severity, more_, ...actions.map((a) => a.label)];
     };
-    expect((await said(['A']))[1]).toContain("'A' is off in Night City's new profiles");
-    const many = await said(['A', 'B', 'C', 'D', 'E', 'F']);
-    expect(many[1]).toContain('6 mods are off');
-    expect(many[2]).toContain('A, B, C, D, E and 1 more. Mod Organizer 2 showed them as on.');
+    expect(await said({})).toEqual(['info', '', "Open 'Default'", 'Show Report']);
+    expect(await said({ tools: ['Edit'], 'tools-left': ['Lost'] })).toEqual([
+      'info',
+      "1 thing didn't come along.",
+      'Show Report',
+      "Open 'Default'",
+    ]);
+    const bad: Partial<Imported> = { failed: [['B', 'in use'], ['C', 'gone']], 'to-fix': ['A'], deployed: true }; // prettier-ignore
+    expect((await said(bad)).slice(0, 2)).toEqual(['warning', "2 things need a look, 2 didn't come along."]);
+    expect(await said({ stopped: true, mods: ['A'], failed: [['B', 'in use']] })).toEqual([
+      'info',
+      "Importing again goes on from there. 1 thing didn't come along.",
+      'Import Again',
+      'Show Report',
+    ]);
   });
 });

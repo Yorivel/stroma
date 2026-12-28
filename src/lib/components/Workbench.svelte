@@ -108,6 +108,8 @@
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
+  import type { Imported, ReportLink } from '#lib/importreport.ts';
+  import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
   import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { Found } from '#lib/workbench/found.svelte.ts';
@@ -147,6 +149,7 @@
   import TitleBar from '#lib/components/TitleBar.svelte';
   import GetStartedPage from '#lib/components/GetStarted.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
+  import ImportReport from '#lib/components/ImportReport.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
   import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused, takesFocus } from '#lib/focus.ts';
@@ -569,7 +572,9 @@
   function gameOfTab(tab: string): string | undefined {
     const file = fileTabs.tabs[tab]?.file;
     const of = profileOf(tab)?.game ?? collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : undefined);
-    return of ?? games.find((g) => tab === browseTabId(g.id) || tab === conflictTabId(g.id))?.id;
+    return (
+      of ?? games.find((g) => [browseTabId, conflictTabId, importReportTabId].some((idOf) => tab === idOf(g.id)))?.id
+    );
   }
   /** The profile that comes along with a tab of another game than the shown one, as the active editor's repository does in
    *  VS Code (scmViewService.ts): the game's last one shown. */
@@ -3171,7 +3176,7 @@
   }
 
   // --- Setups of Mod Organizer 2 and Vortex: lib/workbench/othermanagers.ts
-  const otherManagers = new OtherManagers({
+  const otherManagers: OtherManagers = new OtherManagers({
     call,
     notify,
     get current() {
@@ -3181,16 +3186,49 @@
     get games() {
       return games;
     },
-    get tools(): Tools {
-      return tools;
-    },
     get operations() {
       return operations;
     },
     addGame: askPlace,
     refresh: refreshAll,
     openProfile,
+    imported: (game, report) => {
+      importReports.done(game.id, report);
+      tools.changed(game.id);
+    },
+    showReport: (game) => void showImportReport(game),
   });
+  const importReports = new ImportReports();
+  /** Opens the report of a game's last import. */
+  async function showImportReport(id: string) {
+    const game = games.find((g) => g.id === id);
+    if (!game) return;
+    const report = await importReports.read(id);
+    if (report.state === 'there' && !report.value)
+      return notify('info', `Nothing was imported into ${game.name} from another mod manager yet.`, '', {
+        label: 'Import...',
+        run: () => void otherManagers.start(game),
+      });
+    openTab(importReports.tab(game));
+    void tick().then(() => focusContent());
+  }
+  // (one that came back with the start: read when it shows)
+  $effect(() => {
+    const game = importReports.tabs[activeTab];
+    if (game) untrack(() => void importReports.read(game));
+  });
+  function openReportLink(game: Game, report: Imported, to: ReportLink) {
+    if (to.to === 'mod') showMod(to.name);
+    else if (to.to === 'profile') openProfile(game.id, to.name);
+    else if (to.to === 'mods')
+      void showMods(
+        { game: game.id, profile: game.profile },
+        report[to.which].filter((name) => modOf(name)),
+      );
+    else if (to.to === 'tools') void showGameSide('tools');
+    else if (to.to === 'again') void otherManagers.start(game);
+    else openGuide('start/coming-from.md');
+  }
   /** Says that another manager has mods for a game that was just added. */
   async function offerImport(game: Game) {
     const found = (await call<OtherSetup[]>('other_setups'))?.filter((s) => s.appId === game.appId);
@@ -3358,11 +3396,13 @@
       const p = profileOf(tab);
       if (tab === browseTabId(old)) return browseTabId(id);
       if (tab === conflictTabId(old)) return conflictTabId(id);
+      if (tab === importReportTabId(old)) return importReportTabId(id);
       const open = collections.tabs[tab];
       if (open?.game === old) return collectionTabId(id, open.card.slug);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
     conflictTabs.moved(old, id);
+    importReports.moved(old, id);
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
     pageNamesOffered = renamed(pageNamesOffered);
@@ -4211,6 +4251,7 @@
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
           conflictTabs.restored(id, games) ??
+          importReports.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
       };
@@ -4279,7 +4320,12 @@
   let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
   /** Whether a closed tab still has something to show: its game is still in Stroma. */
   const hasGameStill = ({ id }: Tab) => {
-    const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id] ?? conflictTabs.tabs[id];
+    const game =
+      profileOf(id)?.game ??
+      collections.tabs[id]?.game ??
+      browse.tabs[id] ??
+      conflictTabs.tabs[id] ??
+      importReports.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
   /** Reopen Closed Editor (Ctrl+Shift+T): the last tab closed, at its place. */
@@ -4810,6 +4856,13 @@
       label: 'Import from Another Mod Manager...',
       icon: 'cloud-download',
       run: () => void otherManagers.start(),
+    },
+    {
+      id: 'import-report',
+      label: 'Show Import Report',
+      icon: 'checklist',
+      enabled: () => !!here,
+      run: () => here && void showImportReport(here.game.id),
     },
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
@@ -5698,6 +5751,7 @@
       'import-backup',
       '-',
       'import-setup',
+      'import-report',
       '-',
       'save',
       'save-all',
@@ -6572,6 +6626,23 @@
             />
           {:else}
             <LoadState of={listRead?.read ?? READING} what="the conflicts" />
+          {/if}
+        {:else if !loading && importReports.tabs[activeTab]}
+          {const game = $derived(games.find((g) => g.id === importReports.tabs[activeTab]))}
+          {const report = $derived(importReports.reports[importReports.tabs[activeTab]] ?? READING)}
+          {const value = $derived(valueOf(report))}
+          {#if game && value}
+            <ImportReport
+              report={value}
+              game={game.name}
+              has={(name) => current?.game.id === game.id && !!modOf(name)}
+              hasProfile={(name) => current?.game.id === game.id && current.profiles.some((p) => p.name === name)}
+              onopen={(to) => openReportLink(game, value, to)}
+            />
+          {:else if report.state === 'there'}
+            <p class="view-message">The report of the last import isn't there any more.</p>
+          {:else}
+            <LoadState of={report} what="the import report" />
           {/if}
         {:else if !loading && collections.tabs[activeTab]}
           {const open = $derived(collections.tabs[activeTab])}

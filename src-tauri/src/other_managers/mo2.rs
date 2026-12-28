@@ -78,14 +78,16 @@ pub fn read(dir: &Path) -> Result<Setup> {
         let Some(text) = files::missing_ok(std::fs::read(&list)).map_err(crate::error::io("read", &list))? else {
             continue;
         };
-        let mut lines = Vec::new();
+        let (mut lines, mut gone) = (Vec::new(), Vec::new());
         for (on, listed) in lines_of(&String::from_utf8_lossy(&text)) {
             if let Some(label) = listed.strip_suffix(SEPARATOR) {
                 lines.push(Line::Separator(label.to_owned()));
                 continue;
             }
-            // (one that is listed and gone has nothing to bring)
-            let Some(folder) = folders.iter().find(|f| files::same_name(f, listed)) else { continue };
+            let Some(folder) = folders.iter().find(|f| files::same_name(f, listed)) else {
+                gone.push(listed.to_owned());
+                continue;
+            };
             if !mods.iter().any(|m| m.id == *folder) {
                 let dir = mods_dir.join(folder);
                 let info = known(&dir, &downloads);
@@ -102,7 +104,7 @@ pub fn read(dir: &Path) -> Result<Setup> {
         let has_own = |key: &str| own.get("General", key).is_some_and(|on| on.eq_ignore_ascii_case("true"));
         let (own_settings, own_saves) = (has_own("LocalSettings"), has_own("LocalSaves"));
         let plugin_list = Some(dir.join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, plugin_list, dir: Some(dir), own_settings, own_saves });
+        profiles.push(OtherProfile { name, lines, gone, plugin_list, dir: Some(dir), own_settings, own_saves });
     }
     if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
         let name = "Overwrite (Mod Organizer 2)".to_owned();

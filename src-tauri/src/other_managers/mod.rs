@@ -89,6 +89,8 @@ pub struct OtherProfile {
     pub name: String,
     /// Its mods.
     pub lines: Vec<Line>,
+    /// The mods in its list whose folders aren't there.
+    pub gone: Vec<String>,
     /// Where the manager keeps its order of the game's plugin files ([`stroma_game_api::PluginFiles`]); it may not be there.
     pub plugin_list: Option<PathBuf>,
     /// The profile's own folder, where it keeps its own copy of the game's list of mods.
@@ -147,20 +149,38 @@ pub fn read(at: &SetupRef) -> Result<Setup> {
     }
 }
 
-/// What an import did.
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// What an import did: told at its end, and kept until the next one ([`Imported::at`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Imported {
+    /// When it ended, in seconds since 1970.
+    pub when: u64,
+    /// The other manager's name, and its setup's.
+    pub manager: String,
+    /// The setup's name there.
+    pub setup: String,
+    /// The user stopped it: the mods copied so far stay, and what wasn't at its turn yet is missing.
+    pub stopped: bool,
+    /// Vortex's mods are in the game's folder still.
+    pub deployed: bool,
+    /// The one of the profiles that was in use there.
+    pub main: Option<String>,
+    /// How many mods were in the game already.
+    pub already: usize,
     /// The mods copied in now, by the names they have.
     pub mods: Vec<String>,
-    /// How many were in the game already.
-    pub already: usize,
     /// Those the game gets nothing from as they are (Fix Files sorts them).
     pub to_fix: Vec<String>,
-    /// Those that couldn't be copied, and why.
+    /// What couldn't be copied, and why.
     pub failed: Vec<(String, String)>,
+    /// The mods that the profiles list, though they aren't there: their folders are gone.
+    pub gone: Vec<String>,
     /// The profiles made.
     pub profiles: Vec<String>,
+    /// Those of them that brought saves of their own.
+    pub own_saves: Vec<String>,
+    /// Those of them that brought settings of their own.
+    pub own_settings: Vec<String>,
     /// Those of them whose order of plugins wasn't there to bring, though their mods have plugins.
     pub unsorted: Vec<String>,
     /// The mods that were on there, but off in the game's own list: off in a profile made.
@@ -169,10 +189,30 @@ pub struct Imported {
     pub tools: Vec<String>,
     /// Those that aren't: they name a folder of the other manager's.
     pub tools_left: Vec<String>,
-    /// The one of the profiles that was in use there.
-    pub main: Option<String>,
-    /// The user stopped it: the mods copied so far stay, the profiles weren't made.
-    pub stopped: bool,
+}
+
+impl Imported {
+    /// Where a game's last one is kept.
+    pub fn at(game: &GameSetup) -> PathBuf {
+        game.generated_dir().join("Import.toml")
+    }
+}
+
+impl files::Document for Imported {
+    const HEADER: &'static str =
+        "What the last import from another mod manager brought into this game: its report in Stroma shows it.
+Safe to delete (the report is gone then; the mods and profiles stay).";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("when", "When it ended, in seconds since 1970."),
+        ("already", "How many of the mods were here already."),
+        ("mods", "The mods copied in."),
+        ("to-fix", "Those of them the game gets nothing from as they are."),
+        ("failed", "What couldn't be copied, and why."),
+        ("gone", "Mods in the other manager's lists whose folders weren't there."),
+        ("unsorted", "Profiles whose order of plugins wasn't found."),
+        ("off", "Mods that are off because the game's own list had them off."),
+        ("tools-left", "Programs that didn't become tools."),
+    ];
 }
 
 /// A setup's mods against what a game has.
@@ -231,7 +271,11 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
             return Err(Error::refused("Setup", &setup.name, reason));
         }
     }
-    let mut done = Imported { already: names.len(), ..Imported::default() };
+    let (manager, name) = (setup.at.manager.name().to_owned(), setup.name.clone());
+    let mut done = Imported { manager, setup: name, already: names.len(), ..Imported::default() };
+    done.gone = wanted().flat_map(|p| p.gone.iter().cloned()).collect();
+    done.gone.sort();
+    done.gone.dedup();
     let mut before = 0;
     for (m, size) in copy {
         let mut so_far = before;
@@ -285,13 +329,19 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
                 done.off.extend(off);
                 bring_settings(profile, into, &made)
             });
-        if let Err(e) = saves.and_then(|saves| saves.map_or(Ok(()), |saves| saves.put_into(game, &made))) {
-            log::warn!("import: {made}: its saves: {e}");
-            done.failed.push((made.clone(), format!("its saves didn't come along: {e}")));
+        match saves.and_then(|saves| saves.map(|saves| saves.put_into(game, &made)).transpose()) {
+            Ok(brought) => done.own_saves.extend(brought.map(|()| made.clone())),
+            Err(e) => {
+                log::warn!("import: {made}: its saves: {e}");
+                done.failed.push((made.clone(), format!("its saves didn't come along: {e}")));
+            }
         }
-        if let Err(e) = more {
-            log::warn!("import: {made}: {e}");
-            done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
+        match more {
+            Ok(brought) => done.own_settings.extend(brought.then(|| made.clone())),
+            Err(e) => {
+                log::warn!("import: {made}: {e}");
+                done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
+            }
         }
         done.profiles.push(made);
     }
@@ -309,22 +359,22 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     Ok(done)
 }
 
-/// Gives the profile `made` the settings of its own that `profile` had there.
-fn bring_settings(profile: &OtherProfile, into: &Target, made: &str) -> Result<()> {
-    let (Some(plugin), Some(from)) = (into.judge.plugin, &profile.dir) else { return Ok(()) };
+/// Gives the profile `made` the settings of its own that `profile` had there; whether it has some now.
+fn bring_settings(profile: &OtherProfile, into: &Target, made: &str) -> Result<bool> {
+    let (Some(plugin), Some(from)) = (into.judge.plugin, &profile.dir) else { return Ok(false) };
     let to = into.game.profile_dir(&FolderName::new(made)?);
     settings_into(&to, &profile_folders::pairs(plugin, Kind::Settings, &to), profile, from)
 }
 
 /// Fills the settings `pairs` of the profile at `to` with those that `profile` had in its folder `from`. One that had only
 /// its own saves gets settings too where the shared ones would send the game to Mod Organizer 2's folder for them.
-fn settings_into(to: &Path, pairs: &[Pair], profile: &OtherProfile, from: &Path) -> Result<()> {
+fn settings_into(to: &Path, pairs: &[Pair], profile: &OtherProfile, from: &Path) -> Result<bool> {
     let name = |pair: &Pair| pair.own.file_name().unwrap_or_default().to_owned();
     let theirs = |pair: &Pair| Some(from.join(name(pair))).filter(|at| profile.own_settings && at.is_file());
     let sent_away = |pair: &Pair| std::fs::read(&pair.real).is_ok_and(|text| mo2::without_its_saves(&text).is_some());
     let needed = |pair: &Pair| pair.file && (theirs(pair).is_some() || (profile.own_saves && sent_away(pair)));
     if profile_folders::has(to, Kind::Settings) || !pairs.iter().any(needed) {
-        return Ok(());
+        return Ok(false);
     }
     profile_folders::start_with(to, Kind::Settings, |new| {
         for pair in pairs {
@@ -342,7 +392,8 @@ fn settings_into(to: &Path, pairs: &[Pair], profile: &OtherProfile, from: &Path)
             }
         }
         Ok(())
-    })
+    })?;
+    Ok(true)
 }
 
 /// The folder with the saves of its own that `profile` had there, and the name that folder has in a profile of Stroma's;
@@ -474,6 +525,7 @@ fn make_profile(game: &GameSetup, name: &str, from: Manager, fresh: bool, order:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::Document as _;
     use crate::testing::files;
 
     /// A game in Stroma, as Cyberpunk 2077 has its mods.
@@ -535,6 +587,10 @@ mod tests {
         assert_eq!((done.mods.len(), done.already, done.failed.len()), (4, 0, 0));
         assert_eq!(done.to_fix, ["Papers"]);
         assert_eq!(done.main.as_deref(), Some("Main"));
+        assert_eq!((&*done.manager, &*done.gone), ("Mod Organizer 2", &["Gone".to_owned()][..]), "listed, not there");
+        let kept = Imported::at(&game);
+        done.write(&kept).unwrap();
+        assert_eq!(Imported::read(&kept).unwrap(), Some(done), "its report is as it was");
         let over = "+Overwrite (Mod Organizer 2)";
         assert_eq!(order(&game, "Main"), ["+Roads", "# Looks", "-Papers", "+Rain", over], "the winner last");
         assert_eq!(order(&game, "Default"), ["+Roads", "-Rain", over, "-Papers"], "the new game's empty one is used");
@@ -793,6 +849,7 @@ mod tests {
         OtherProfile {
             name: "Main".into(),
             lines: Vec::new(),
+            gone: Vec::new(),
             plugin_list: None,
             dir: Some(dir),
             own_settings: false,
@@ -922,6 +979,7 @@ mod tests {
         let profile = |id: &str| OtherProfile {
             name: id.into(),
             lines: vec![Line::Mod("A".into(), true), Line::Mod("B".into(), true)],
+            gone: Vec::new(),
             plugin_list: Some(base.join("skyrimse/profiles").join(id).join("plugins.txt")),
             dir: None,
             own_settings: false,

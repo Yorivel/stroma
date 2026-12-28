@@ -10,16 +10,20 @@
   import { parse, type Block, type Inline, type Item } from '#lib/markdown.ts';
 
   let {
-    source,
+    source = '',
+    blocks = parse(source),
     onlink,
     onpage,
     anchorOf,
     pictureOf,
     before,
   }: {
-    source: string;
+    /** The page as text. */
+    source?: string;
+    /** The page as its blocks already, instead of `source`. */
+    blocks?: Block[];
     /** Opens a link in the browser. */
-    onlink: (url: string) => void;
+    onlink?: (url: string) => void;
     /** Opens a page beside this one, by the link's address; without it such links are plain text. */
     onpage?: (href: string) => void;
     /** What a heading is called in a link to it (`data-anchor`). */
@@ -30,7 +34,6 @@
     before?: Snippet;
   } = $props();
 
-  const blocks = $derived(parse(source));
   const plain = (runs: Inline[]): string =>
     runs.map((run) => (typeof run.text === 'string' ? run.text : plain(run.text))).join('');
 </script>
@@ -47,7 +50,7 @@
     {:else if run.kind === 'bold'}<strong>{@render text(run.text)}</strong>
     {:else if run.kind === 'slanted'}<em>{@render text(run.text)}</em>
     {:else if run.kind === 'page'}{@render page(run.text, run.href)}
-    {:else if run.kind === 'link'}<a href={run.href} onclick={(e) => (e.preventDefault(), onlink(run.href))}>
+    {:else if run.kind === 'link'}<a href={run.href} onclick={(e) => (e.preventDefault(), onlink?.(run.href))}>
         {run.text}
       </a>
     {:else}{run.text}{/if}

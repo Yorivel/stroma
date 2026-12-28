@@ -1,0 +1,58 @@
+/*
+ * The Import Report tabs: one for each game, what its last import from another mod manager brought
+ * (components/ImportReport.svelte, importreport.ts). The core keeps it, so it can be read again later.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import type { Imported } from '#lib/importreport.ts';
+import { load, READING, there, type Loaded } from '#lib/loaded.ts';
+import type { Tab } from '#lib/types.ts';
+
+export const tabId = (game: string) => `import-report:${game}`;
+
+export class ImportReports {
+  /** Each open tab's game, by tab id. */
+  tabs = $state<Record<string, string>>({});
+  /** The reports, by game; null: it has none. */
+  reports = $state.raw<Record<string, Loaded<Imported | null>>>({});
+
+  tab(game: { id: string; name: string }): Tab {
+    const id = tabId(game.id);
+    this.tabs[id] = game.id;
+    return { id, label: `Import Report: ${game.name}`, icon: 'checklist' };
+  }
+
+  /** The tab that was open when Stroma was closed, from its id; null: no such tab, or its game is gone. */
+  restored(id: string, games: { id: string; name: string }[]): Tab | null {
+    const game = games.find((g) => tabId(g.id) === id);
+    return game ? this.tab(game) : null;
+  }
+
+  /** An import into `game` is done. */
+  done(game: string, report: Imported) {
+    this.reports = { ...this.reports, [game]: there(report) };
+  }
+
+  /** Reads the report of `game`, when it wasn't yet. */
+  async read(game: string): Promise<Loaded<Imported | null>> {
+    const now = this.reports[game];
+    if (now?.state === 'there') return now;
+    this.reports = { ...this.reports, [game]: READING };
+    const read = await load(
+      'the import report',
+      () => invoke<Imported | null>('import_report', { game }),
+      () => void this.read(game),
+    );
+    // (an import that ended meanwhile is newer)
+    if (this.reports[game]?.state !== 'there') this.reports = { ...this.reports, [game]: read };
+    return this.reports[game];
+  }
+
+  /** Game `old` goes by another id now (it was moved to another library). */
+  moved(old: string, id: string) {
+    const { [old]: report, ...rest } = this.reports;
+    if (report) this.reports = { ...rest, [id]: report };
+    if (!(tabId(old) in this.tabs)) return;
+    delete this.tabs[tabId(old)];
+    this.tabs[tabId(id)] = id;
+  }
+}
