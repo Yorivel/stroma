@@ -159,6 +159,14 @@ def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
     return [file.name for file in other + new]
 
 
+def ran_before(data: Path) -> None:
+    """Ends the test when Stroma would take this user data for a first start: it looks for libraries on every drive then,
+    and so finds the user's own."""
+    state = data / 'User' / 'State.toml'
+    if not state.is_file() or 'last-version' not in state.read_text(encoding='utf-8'):
+        sys.exit(f"{state} has no last-version: Stroma would add the user's own libraries to this test")
+
+
 class Live:
     """A running Stroma. `data`: its user data (without: the user's own)."""
 
@@ -168,6 +176,7 @@ class Live:
         env = {k: v for k, v in os.environ.items() if not k.startswith(hidden)}
         env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={PORT}'
         if data:
+            ran_before(data)
             env['STROMA_USER_DATA'] = str(data)
             env['WEBVIEW2_USER_DATA_FOLDER'] = str(RUNS / 'webview')
         _port_is_free()

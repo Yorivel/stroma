@@ -111,7 +111,7 @@ impl Asker {
             .is_some()
     }
 
-    fn show(&self, question: &Question) -> Reply {
+    pub fn show(&self, question: &Question) -> Reply {
         let Some(window) = &self.0 else { return desktop::show(0, question) };
         in_window(window, question)
             .unwrap_or_else(|| desktop::show(window.hwnd().map_or(0, |h| h.0 as isize), question))

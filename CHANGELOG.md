@@ -34,6 +34,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- When Windows doesn't give Stroma its window, Stroma tries again for a few seconds, then says so and ends (#138). Before, it ran on without a window, only to be seen in the Task Manager
 - The Mod view no longer fails with "This view couldn't be shown" when you pick another mod while its **Files** tab is open
 - A launch no longer stops over a file that isn't Stroma's when it is the DLL of another copy of Stroma, installed and portable for example, that has the same game
 - The Witcher 3: some merged scripts came out wrong without a word (#123). Two mods that change one number no longer give a third one, a line stays under the `if` it was written for, and a change isn't lost in what another mod made a comment

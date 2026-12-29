@@ -412,13 +412,10 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
     let window_file = user_data.as_ref().ok().map(UserData::window_file);
     let found = user_data.as_ref().map_or_default(libraries::known);
     let from = app.state::<handoff::Incoming>().window();
-    match desktop::open_main_window(app.handle(), window_file, found.is_empty(), from) {
-        Ok(window) => {
-            desktop::make_app_like(&window);
-            handoff::show_by_then(app.handle(), &window);
-        }
-        Err(e) => log::error!("no main window: {e}"),
-    }
+    let window =
+        setup::open_window(|| desktop::open_main_window(app.handle(), window_file.clone(), found.is_empty(), from));
+    desktop::make_app_like(&window);
+    handoff::show_by_then(app.handle(), &window);
     logging::log_startup(app);
     {
         // (each new line to the Output view; the lines before the window was up it reads with log_lines)
