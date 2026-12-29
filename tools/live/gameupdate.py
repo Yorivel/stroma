@@ -21,6 +21,7 @@ import re
 import shutil
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 from live import DATA, HIDDEN, ROOT, RUNS, Live, compared, fingerprint, mute, on_hidden_desktop, picture, running, windows
@@ -30,9 +31,9 @@ WORK, KEPT = DATA / 'gameupdate', RUNS / 'gameupdate'
 LIBRARY = WORK / 'lib' / NAME
 ID = 'e5f0a1b2c3d44e5f8a9b0c1d2e3f4a5b'
 OWN = Path(os.environ['LOCALAPPDATA']) / 'Pearl Abyss/CD/save'
-#: What isn't Steam's in the installed game's folder, or not of the game itself.
 #: A mod made up for the mark an update leaves, and the file of the game it replaces.
 MARKED, REPLACED = 'Rehearsal - replaces a file of the game', Path('meta/0.paver')
+#: What isn't Steam's in the installed game's folder, or not of the game itself.
 NOT_THE_GAMES = {'stromavfs.toml', 'pdh.dll'}
 WAYS = {}
 wrong = []
@@ -159,7 +160,7 @@ class Rehearsal:
 @way
 def old(it: Rehearsal) -> None:
     # (a round before this one ended with the installed version: going back to the older one would be an update too)
-    for known in (LIBRARY / 'Generated/Game Version.toml', LIBRARY / 'Update notes.toml', WORK / f'user/User/Builds/{APP}.toml'):
+    for known in (LIBRARY / 'Generated/Game Version.toml', LIBRARY / 'Update notes.toml', LIBRARY / 'Generated/Packed Files.toml', WORK / f'user/User/Builds/{APP}.toml'):
         known.unlink(missing_ok=True)
     # (never turned on: the game wouldn't start with it, and a mod that is off gets the mark too)
     (LIBRARY / 'Mods' / MARKED / REPLACED).parent.mkdir(parents=True, exist_ok=True)
@@ -172,6 +173,10 @@ def old(it: Rehearsal) -> None:
     (KEPT / 'old.made').write_text(json.dumps(it.made()))
     (KEPT / 'old.view').write_text(json.dumps(it.stroma.ask('game_view', game=it.id, profile='Default'), indent=1))
     marks = LIBRARY / 'Update notes.toml'
+    packed = tomllib.loads((LIBRARY / 'Generated/Packed Files.toml').read_text(encoding='utf-8'))['files']
+    check("the game's own copies of packed files are noted", len(packed) > 0)
+    shutil.copyfile(LIBRARY / 'Generated/Packed Files.toml', KEPT / 'packed-old.toml')
+    print('     noted:', len(packed), 'packed files, of', len({name for own in packed.values() for name in own['mods']}), 'mods')
     check('no mod is marked before the update', not marks.exists() or MARKED not in marks.read_text(encoding='utf-8'))
     it.close()
 
@@ -242,6 +247,11 @@ def new(it: Rehearsal) -> None:
         time.sleep(1)
     print('     marked:', marks.read_text(encoding='utf-8').split('[mods', 1)[-1][:600] if marks.exists() else 'none')
     check('the mod with a file the update changed is marked', marks.exists() and MARKED in marks.read_text(encoding='utf-8'))
+    packed = tomllib.loads((KEPT / 'packed-old.toml').read_text(encoding='utf-8'))['files']
+    noted = tomllib.loads(marks.read_text(encoding='utf-8')) if marks.exists() else {}
+    named = [path for path in packed if json.dumps(path)[1:-1] in json.dumps(noted)]
+    check('mods with a packed file the update changed are marked', bool(named), len(packed))
+    print('     packed files the update changed:', len(named), 'of', len(packed), named[:12])
     for _ in range(2):
         got = it.launch(unfit=False)
         check('it asks about the update, and starts nothing', got.get('kind') == 'updated' and not running(EXE), got.get('kind'))
@@ -278,10 +288,14 @@ def outside(it: Rehearsal) -> None:
 
 @way
 def back(it: Rehearsal) -> None:
-    for rel in json.loads((it.root / 'swapped.json').read_text()):
+    swapped = it.root / 'swapped.json'
+    if not swapped.exists():  # (a second time would delete what has no older copy any more)
+        return print('     the older version is there already')
+    for rel in json.loads(swapped.read_text()):
         (it.game / rel).unlink(missing_ok=True)
         if (it.root / 'old' / rel).is_file():
             (it.root / 'old' / rel).replace(it.game / rel)
+    swapped.unlink()
     steam_says(it.root, it.installed, 'old')
 
 
