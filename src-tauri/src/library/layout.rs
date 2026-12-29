@@ -55,6 +55,12 @@ impl Layout {
         Self { root, ..Self::default() }
     }
 
+    /// The layout that puts everything into the game's folder `folder`; what is in a folder of that name already stays there.
+    pub fn all_in(folder: &str) -> Self {
+        let into = |from: &str| Moved { from: from.to_owned(), to: folder.to_owned() };
+        Self { moved: vec![into(""), into(folder)], ..Self::default() }
+    }
+
     /// Where the archive's file at `path` goes in the game's folder; None: it isn't in the mod. What is said of the
     /// innermost folder around it counts.
     pub fn place(&self, path: &str) -> Option<String> {

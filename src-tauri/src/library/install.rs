@@ -857,10 +857,12 @@ impl GameSetup {
 
     /// Copies the files of a mod another mod manager has in `dir`, and lays the mod out: as they are, as they are where
     /// that game gets them from, or else as an archive's. `known`: what is known of it; `copied` is told the bytes.
+    /// `all_in`: the game's folder that manager puts every file of a mod into, so there is nothing to find out.
     pub fn stage_folder(
         &self,
         dir: &Path,
         known: ModInfo,
+        all_in: Option<&str>,
         judge: Judge,
         stop: &AtomicBool,
         copied: &mut dyn FnMut(u64),
@@ -869,7 +871,7 @@ impl GameSetup {
         if !files::copy_dir_with(dir, &staged.all(), stop, copied)? {
             return Err(Error::Stopped);
         }
-        Self::sorted_as_is(staged, judge, Unpacker { stop: Some(stop), ..Unpacker::default() })
+        Self::sorted_as_is(staged, all_in, judge, Unpacker { stop: Some(stop), ..Unpacker::default() })
     }
 
     /// [`Self::stage_folder`] for a folder that is removed once the mod is in: where the drive can, its files get a second
@@ -879,17 +881,17 @@ impl GameSetup {
         for (path, _) in files::files_in(dir)? {
             files::stand_in(&path, &staged.all().join(path.strip_prefix(dir).unwrap_or(&path)))?;
         }
-        Self::sorted_as_is(staged, judge, Unpacker::default())
+        Self::sorted_as_is(staged, None, judge, Unpacker::default())
     }
 
     /// Lays out what [`Self::stage_folder`] brought.
-    fn sorted_as_is(mut staged: Staged, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
+    fn sorted_as_is(mut staged: Staged, all_in: Option<&str>, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
         for own in super::meta_ini::OF_MANAGERS {
             let own = staged.all().join(own);
             files::missing_ok(std::fs::remove_file(&own)).map_err(io("remove", &own))?;
         }
-        staged.lay_out(&Layout::default(), judge)?;
-        if staged.look.trouble.is_some() {
+        staged.lay_out(&all_in.map_or_else(Layout::default, Layout::all_in), judge)?;
+        if staged.look.trouble.is_some() && all_in.is_none() {
             // (archives side by side stay as they are: an import asks nothing, so nobody could pick one)
             staged.lay_out_itself(judge, unpacker, false)?;
         }

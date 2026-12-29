@@ -21,6 +21,8 @@ use std::sync::MutexGuard;
 use serde::{Deserialize, Serialize};
 
 use self::programs::{OtherProgram, OtherPrograms};
+use stroma_game_api::GamePlugin;
+
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, FolderName};
 use crate::library::check::{Judge, Kind as TroubleKind};
@@ -285,7 +287,7 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     let mut before = 0;
     for (m, size) in copy {
         let mut so_far = before;
-        let copied = copy_mod(m, into, &mut |bytes| {
+        let copied = copy_mod(m, setup.at.manager, into, &mut |bytes| {
             so_far += bytes;
             told(so_far.min(total), total);
         });
@@ -455,9 +457,11 @@ fn copy_saves(profile: &OtherProfile, into: &Target, copied: &mut dyn FnMut(u64)
 }
 
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.
-fn copy_mod(m: &OtherMod, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
+fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
     let known = ModInfo { imported_from: Some(m.dir.display().to_string()), ..m.info.clone() };
-    let staged = into.game.stage_folder(&m.dir, known, into.judge, into.stop, copied)?;
+    // (Mod Organizer 2 gives the game all of a mod in there, also a folder nobody knows: a plugin's pictures, a tool)
+    let all_in = into.judge.plugin.and_then(GamePlugin::mods_start_in).filter(|_| from == Manager::Mo2);
+    let staged = into.game.stage_folder(&m.dir, known, all_in, into.judge, into.stop, copied)?;
     // (an empty one is there for a tool to write into)
     let fix = staged.look().trouble.as_ref().is_some_and(|t| t.kind != TroubleKind::Empty);
     let _turn = (into.turn)();
@@ -619,7 +623,7 @@ mod tests {
         assert_eq!((again.mods.len(), again.already), (0, 4), "nothing twice");
         // (nor one that was updated in Stroma since)
         let newer =
-            game.stage_folder(&dir.join("my mods/Rain"), ModInfo::default(), Judge::default(), &go, &mut |_| {});
+            game.stage_folder(&dir.join("my mods/Rain"), ModInfo::default(), None, Judge::default(), &go, &mut |_| {});
         game.finish(newer.unwrap(), &FolderName::new("Rain").unwrap(), false).unwrap();
         assert_eq!(import(&setup, &game, &[], &go).already, 4);
         assert_eq!(again.profiles, ["Main (Mod Organizer 2)"], "the first keeps its own list");
@@ -919,8 +923,7 @@ mod tests {
         let done = import_skyrim(&setup, &game, &["Main"], &own);
         assert_eq!(
             (done.failed.len(), done.to_fix.len(), done.tools_left),
-            // (to fix: the overwrite folder, with only a program in it)
-            (0, 1, ["Lost", "Its Own", "Starts There"].map(String::from).to_vec())
+            (0, 0, ["Lost", "Its Own", "Starts There"].map(String::from).to_vec())
         );
         assert_eq!(done.tools, ["Edit", "BodySlide x64", "Grass"]);
         let tools = crate::library::tools::tools(&game).unwrap();
@@ -969,13 +972,15 @@ mod tests {
                 ("mods/SKSE/Scripts/a.pex", "x"),
                 ("mods/Fixes/Root/d3dx9_42.dll", "x"),
                 ("mods/Fixes/SKSE/Plugins/EngineFixes.dll", "x"),
-                ("profiles/Main/modlist.txt", "+Fixes\n+SKSE\n"),
+                ("mods/Packed/Data/Packed.esp", "x"),
+                ("profiles/Main/modlist.txt", "+Fixes\n+SKSE\n+Packed\n"),
             ],
         );
         let own = tmp.path().join("Plugins.txt");
         let done = import_skyrim(&mo2::read(&dir).unwrap(), &game, &["Main"], &own);
-        assert_eq!((done.mods.len(), done.failed.len(), done.to_fix.len()), (2, 0, 0));
+        assert_eq!((done.mods.len(), done.failed.len(), done.to_fix.len()), (3, 0, 0));
         for file in [
+            "Packed/Data/Packed.esp",
             "SKSE/skse64_loader.exe",
             "SKSE/skse64_1_6_1170.dll",
             "SKSE/Data/Scripts/a.pex",
@@ -984,6 +989,49 @@ mod tests {
         ] {
             assert!(game.mods_dir().join(file).is_file(), "{file}");
         }
+    }
+
+    #[test]
+    fn a_mod_of_mod_organizer_goes_whole_into_the_games_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, game) = (tmp.path().join("MO2"), game(&tmp));
+        let ini = format!(
+            "[General]\ngameName=Skyrim Special Edition\nselected_profile=Main\n[customExecutables]\nsize=1\n1\\title=Patch\n1\\binary={0}/Patch.exe\n1\\workingDirectory={0}\n",
+            dir.join("mods/Patcher/PATCH").display().to_string().replace('\\', "/")
+        );
+        files(
+            &dir,
+            &[
+                ("ModOrganizer.ini", ini.as_str()),
+                // (a folder nobody knows beside one everybody does: the plugin looks for its pictures there)
+                ("mods/Weathers/SKSE/Plugins/Weathers.dll", "x"),
+                ("mods/Weathers/Weathers/Resources/Buttons.png", "x"),
+                // (a tool in a folder, which isn't a wrapper to take off)
+                ("mods/Patcher/PATCH/Patch.exe", "x"),
+                ("mods/Patcher/PATCH/7-zip/7z.dll", "x"),
+                ("mods/Patcher/meta.ini", ""),
+                ("profiles/Main/modlist.txt", "+Weathers\n+Patcher\n"),
+            ],
+        );
+        let mut setup = mo2::read(&dir).unwrap();
+        setup.game_folder = Some(tmp.path().join("Skyrim"));
+        let done = import_skyrim(&setup, &game, &["Main"], &tmp.path().join("Plugins.txt"));
+        assert_eq!((done.failed.len(), done.to_fix.len(), done.tools_left.len()), (0, 0, 0));
+        for file in [
+            "Weathers/Data/SKSE/Plugins/Weathers.dll",
+            "Weathers/Data/Weathers/Resources/Buttons.png",
+            "Patcher/Data/PATCH/Patch.exe",
+            "Patcher/Data/PATCH/7-zip/7z.dll",
+        ] {
+            assert!(game.mods_dir().join(file).is_file(), "{file}");
+        }
+        let tools = crate::library::tools::tools(&game).unwrap();
+        assert_eq!(tools[0].exe, r"Mods\Patcher\Data\PATCH\Patch.exe");
+        assert!(
+            tools[0].start_in.is_empty() || tools[0].start_in.ends_with(r"Patcher\Data\PATCH"),
+            "{}",
+            tools[0].start_in
+        );
     }
 
     #[test]

@@ -65,6 +65,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Skyrim: mods brought over from Mod Organizer 2 come in with all their files where the game looks for them (#63). Before, a folder Stroma didn't know, such as a mod's own pictures or a tool, could land beside `Data` instead of in it. Mods you brought over before keep their places: **Choose Where Its Files Go...** in a mod's right-click menu changes them
 - **Mod Manager Download** for a game you haven't added yet no longer comes to nothing (#125): Stroma opens, offers to add the game, and downloads the file once it is there. Another mod manager that had the links before Stroma still gets those
 - Stroma's log no longer holds the key in a download link
 - In the lists with pictures (Downloads and others), the author under the selected mod could hardly be read on the blue (#144)
