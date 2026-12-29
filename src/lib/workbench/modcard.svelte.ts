@@ -6,12 +6,14 @@
 import type { Entry, ModWindowTab } from '#lib/types.ts';
 import { ModWindowArea, type FileClip, type ModWindowHost } from './modwindow.svelte';
 
-export interface ModCardHost extends Omit<ModWindowHost, 'shown' | 'show' | 'hide' | 'went' | 'openText'> {
+export interface ModCardHost extends Omit<ModWindowHost, 'shown' | 'show' | 'hide' | 'openText'> {
   /** The view is on the screen. */
   readonly visible: boolean;
   /** Brings the view to the screen. */
   open(): Promise<void>;
   openText(mod: string, path: string): void;
+  /** Previous or Next went to a mod: the list follows. */
+  went(mod: Entry): void;
 }
 
 export class ModCard {
@@ -55,7 +57,6 @@ export class ModCard {
         },
         show: () => {},
         hide: () => {},
-        went: () => {},
       },
       clipboard,
     );
@@ -89,10 +90,28 @@ export class ModCard {
     this.area.open.tab = tab;
   }
 
-  /** Opens the view at `mod`. */
-  async show(mod: Entry) {
+  /** Opens the view at `mod`, at a tab when one is asked for (the user's own choice stays for the next mod); whether it
+   *  shows: text that isn't saved can keep the one before. */
+  async show(mod: Entry, tab?: ModWindowTab): Promise<boolean> {
     await this.#host.open();
     await this.#turn(mod, false);
+    if (mod.name !== this.name) return false;
+    if (tab) this.area.open.tab = tab;
+    return true;
+  }
+
+  /** Where its mod is among `shown`, the mods as the list shows them (those of the profile when it isn't in there), for
+   *  Previous and Next while the page has the list's place. */
+  navigation(shown: Entry[]): { current: number; total: number; go: (to: number) => void } | undefined {
+    const { mod } = this;
+    if (!mod) return undefined;
+    const at = (list: Entry[]) => list.findIndex((e) => e.name === mod.name);
+    const mods = at(shown) >= 0 ? shown : (this.#host.current?.entries.filter((e) => !e.isSeparator) ?? []);
+    const go = async (to: Entry) => {
+      await this.#turn(to, false);
+      if (this.name === to.name) this.#host.went(to);
+    };
+    return { current: at(mods), total: mods.length, go: (to) => mods[to] && void go(mods[to]) };
   }
 
   /** The selection went to `mod`: an open view follows. */

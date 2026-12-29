@@ -140,7 +140,7 @@ def main() -> int:
         check('Turn Off becomes Turn On', 'Turn On' in w.open('Mine Two'), w.menus())
         page.keys('Escape')
 
-        # the same submenus in the Mod view and a mod's window
+        # the same submenus on the mod's page
         w.open('Mine One')
         page.move(*w.at('Files'))
         time.sleep(0.5)
@@ -148,26 +148,17 @@ def main() -> int:
         page.keys('Escape', settle=0.2)
         page.keys('Escape', settle=0.2)
         page.click(*page.centre('[role=treeitem][data-name="Mine One"]'))
-        page.keys('Ctrl+Enter', settle=0.8)
-        w.picture('4-beside')
-        for where in ('the Mod view', "the mod's window"):
-            if where != 'the Mod view':
-                page.click(*page.centre('[role=treeitem][data-name="Mine One"]'))
-                page.keys('Enter', settle=0.8)
-            gears = page.js("""[...document.querySelectorAll('button[aria-label="Manage"], button[aria-label^="Manage"]')].filter(e => e.checkVisibility())
-                .map(e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, !!e.closest('[aria-modal=true]')]; })""")
-            inside = [g for g in gears if g[2] == (where != 'the Mod view') and g[0] > 100]
-            check(f'{where} has its gear', bool(inside), gears)
-            if not inside:
-                continue
-            page.click(*inside[-1][:2], settle=0.4)
-            shown = w.menus()[0] if w.menus() else []
-            print('     ', where + ':', ' | '.join(shown))
-            if 'Files' in shown:
-                page.move(*w.at('Files'))
-                time.sleep(0.5)
-            check(f'{where} has the same Files', w.menus()[-1:] == [files], w.menus()[-1:])
-            w.picture('5-window' if inside[-1][2] else '4-view')
+        page.keys('Enter', settle=0.8)
+        gear = page.js("""(e => { if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })
+            (document.querySelector('.mod-view button[aria-label="Manage"]'))""")
+        check('the page has its gear', bool(gear))
+        if gear:
+            page.click(*gear, settle=0.4)
+            print('      the page:', ' | '.join(w.menus()[0]))
+            page.move(*w.at('Files'))
+            time.sleep(0.5)
+            check('the page has the same Files', w.menus()[-1:] == [files], w.menus()[-1:])
+            w.picture('4-page')
             for _ in range(3):
                 page.keys('Escape', settle=0.2)
 

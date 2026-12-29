@@ -67,6 +67,19 @@ export function toggleColumn(shown: ColumnId[], id: ColumnId): ColumnId[] {
   return at < 0 ? [...shown, id] : shown.toSpliced(at, 0, id);
 }
 
+/** Those of the columns the user shows that fit into a list this wide (0: not measured yet), so that names keep their room:
+ *  Notes goes first, then Priority. The user's choice stays as it is. */
+export function fittingColumns(shown: ColumnId[], width: number): ColumnId[] {
+  const gone: ColumnId[] = width <= 0 || width >= 1000 ? [] : width > 640 ? ['notes'] : ['notes', 'priority'];
+  return shown.filter((id) => !gone.includes(id));
+}
+
+/** The user's columns after `order`, some of them, were put in another order: those that don't fit stay where they are. */
+export function reorderColumns(shown: ColumnId[], order: ColumnId[]): ColumnId[] {
+  const next = order.values();
+  return shown.map((id) => (order.includes(id) ? (next.next().value ?? id) : id));
+}
+
 /** Moves a column so it stands before the one at `to` (the end: the number shown). */
 export function moveColumn(shown: ColumnId[], id: ColumnId, to: number): ColumnId[] {
   const from = shown.indexOf(id);

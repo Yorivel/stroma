@@ -470,16 +470,19 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Game Output is the last row in every sorting (while it has files and nothing filters the list): VS Code's `output`
   icon where a checkbox would be, its name in italics, how many files it has.
 
-## A mod's window (#54)
+## A mod's page (#54)
 
 - VS Code's extension page (`extensionEditor.css`) in its modal editor: the picture (176 x 99, Nexus's are wide, not
   square), the name, the subtitle, the 22px label buttons with the Manage gear, the tabs. The same header styles as the
   page in the side bar (app.css `.mod-page`).
-- Opened by a double-click on the mod or Enter, as an extension's page is from the Extensions view. Where it was dragged
-  and its size are the modal's, as for Settings.
-- Previous and Next with "3 of 12" in the middle of its title (`modalEditorPart.ts:301-331`, `:418-427`; Alt+Up / Alt+Down,
+- Opened by a double-click on the mod or Enter, as an extension's page is from the Extensions view, but beside the list, in the
+  Mod view (below), not over it. **On purpose (#130, the user's OK of 2026-12-29):** the order of the list decides who wins, so
+  list and page are needed together. Only Game Output is still a window.
+- Large (Ctrl+Enter, Maximize Secondary Side Bar; by itself when a list and a page don't fit side by side) it has Previous and
+  Next with "3 of 12" in its title, as VS Code's modal editor (`modalEditorPart.ts:301-331`, `:418-427`; Alt+Up / Alt+Down,
   `editorCommands.ts:1687-1725`): through the mods as the list shows them, or all of the profile's when the open one is
-  hidden there. The tab stays, unsaved text is asked about as on closing, and the list's active row follows.
+  hidden there. The tab stays, and the list's active row follows. Escape goes back to the list (VS Code's maximized side bar
+  has no key for it; its modal editor closes on Escape).
 - Files: the shared tree, with several rows selected as in the Explorer (Ctrl and Shift clicks, Shift with the arrows,
   Ctrl+A). Stroma's own: the eye at a row's end (`eye` / `eye-closed`, as the layout picks' buttons), shown while the
   pointer is on the row, always on a hidden file, which is dimmed with all that is in it.
@@ -508,14 +511,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   editor group, which Stroma doesn't have. It moves as every view does.
 - **Show Mod** (Enter, a double click, menus and buttons in the Conflicts view and tab, Explorer, Downloads, Plugins, Tools, the
   Nexus Mods tab, a collection, a notification) opens it, the tab and the keyboard staying where they are. With the mod list
-  as the open tab the mod is selected there instead. **Go to Mod List** is beside it in every menu and in the view's title.
+  as the open tab the mod is selected there instead, and a double click or Enter in that list opens the page. **Go to Mod List** is beside it in every menu and in the view's title.
   Going somewhere else is only for what asks for a place: Ctrl+P, a mod from Home, several mods just installed.
+- Until its width is dragged it is 420 px where the window has 1500, else VS Code's 300.
 - A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, and Plugins, as the
   Download view follows its list.
 - Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
   places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
-- It is the mod's window (ModWindow.svelte) narrow: the picture across the top as in the Download view, then where the mod stands in
-  the list with the two rows on either side and Move Up / Move Down, then the window's tabs in the window's order: Files, Conflicts
+- ModWindow.svelte draws it: the picture across the top as in the Download view, then, while the list doesn't show, where the mod stands in
+  the list with the two rows on either side and Move Up / Move Down, then its tabs: Files, Conflicts
   (by the other mod, those it loses to first; the rows and their menu are the Conflicts tab's; it opens at this one), Nexus Mods,
   Notes. A text file opens in an editor tab. Not here: dragging a
   row in the few that show of the list; the mod list is for that.
@@ -1249,8 +1253,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   - Which rows: a right-click on a row outside the selection makes it the selection (focused and selected); on a
     selected row the selection stays and the row takes the focus; the empty area clears both. Shift+F10 opens the
     menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
-  - Mod row (#129; the user, 2026-12-28, on pictures: 24 entries in one list were too many): Open (Enter), Open Beside the
-    List (Ctrl+Enter) | Update to X, Turn On / Turn Off (Space; "Turn Off All" for several), Move To | what it needs now
+  - Mod row (#129; the user, 2026-12-28, on pictures: 24 entries in one list were too many): Open (Enter), Open Large
+    (Ctrl+Enter) | Update to X, Turn On / Turn Off (Space; "Turn Off All" for several), Move To | what it needs now
     (Turn On X, Move Below X, Ignore Requirements, Run X Again, Dismiss ...), never inside a submenu | Show Conflicts, Always
     Win Over..., Show in Game Log, Edit Notes, **Files**, **Nexus Mods** | New Mod Above..., New Separator Above... | Copy
     Name (Ctrl+C), Reveal in File Explorer (Shift+Alt+R), Rename... (F2), Delete (Del). Files: Choose Where Its Files Go...,

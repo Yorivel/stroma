@@ -87,6 +87,8 @@
     type Flags,
     type Sort,
     type Standing,
+    fittingColumns,
+    reorderColumns,
   } from '#lib/modcolumns.ts';
   import { pressOf } from '#lib/keybindings.ts';
   import { ListState } from '#lib/list.svelte.ts';
@@ -161,14 +163,14 @@
     onrules,
     onupdate,
     onopen,
-    onside,
+    onlarge,
     onactive,
     output,
     outputMenu,
     ondeleteoutput,
     flags,
     conflicts,
-    columns,
+    columns: chosen,
     widths,
     oncolumns,
     onwidths,
@@ -232,10 +234,10 @@
     onrules: (entry: Entry) => void;
     /** A click on a mod's update flag: the mod is updated. */
     onupdate: (entry: Entry) => void;
-    /** A mod's window (null: Game Output's), at a tab. */
-    onopen: (mod: Entry | null, tab: ModWindowTab) => void;
-    /** Ctrl+Enter: a mod beside the list. */
-    onside: (mod: Entry) => void;
+    /** A mod's page beside the list (null: Game Output's window), at a tab when one was meant. */
+    onopen: (mod: Entry | null, tab?: ModWindowTab) => void;
+    /** Ctrl+Enter: a mod's page in place of the list. */
+    onlarge: (mod: Entry) => void;
     /** The user went to a mod. */
     onactive: (mod: Entry) => void;
     /** How many files Game Output holds (none: no row), and its row's menu. */
@@ -290,6 +292,7 @@
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
+  const columns = $derived(fittingColumns(chosen, areaWidth));
   let viewHeight = $state(0);
   let scrollTop = $state(0);
 
@@ -580,9 +583,19 @@
     }),
   );
 
+  /** The active row changed while the list was hidden. */
+  let revealLater = false;
+  $effect(() => {
+    if (viewHeight === 0 || !revealLater) return;
+    revealLater = false;
+    untrack(() => revealRow(rows.findIndex((r) => r.key === list.focused)));
+  });
+
   /** Scrolls row `index` into view, as little as needed (listView.ts reveal). */
   function revealRow(index: number) {
     if (!scroller || index < 0) return;
+    // (behind a page that has its place, the list has no height and can't scroll: as it shows again)
+    if (!scroller.clientHeight) return void (revealLater = true);
     // (a mod isn't left under its separator's sticky row)
     const covered = rows[index].depth > 0 ? ROW_HEIGHT : 0;
     const to = revealTop(index, scroller.scrollTop - room, scroller.clientHeight, ROW_HEIGHT, covered) + room;
@@ -777,8 +790,8 @@
     else if (list.click(e, row.key) && foldable(row)) fold(row.entry);
   }
 
-  /** Opens a mod's window, or Game Output's. */
-  function open(row: Row, tab: ModWindowTab = 'files') {
+  /** Opens a mod's page, or Game Output's window. */
+  function open(row: Row, tab?: ModWindowTab) {
     if (row.entry === OUTPUT) onopen(null, tab);
     else if (row.entry.there) onopenthere(row.entry);
     else if (!row.entry.isSeparator && !row.part && isListed(row)) onopen(row.entry, tab);
@@ -790,7 +803,7 @@
     if (note && !row.entry.isSeparator && !row.part && isListed(row)) {
       if (!(row.entry.notes ?? '').includes('\n')) return startNote(row);
     }
-    open(row, note ? 'notes' : 'files');
+    open(row, note ? 'notes' : undefined);
   }
 
   // --- A mod's note typed in its Notes cell, as a name is (RenameBox)
@@ -933,7 +946,7 @@
     else if (press === 'shift+alt+r' && row.entry.there) onrevealthere(row.entry);
     else if (press === 'space' && row.entry === IN_GAME) fold(row.entry);
     else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
-    else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onside(own);
+    else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onlarge(own);
     else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
     else if ((press === 'alt+up' || press === 'alt+down') && picked) {
       if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);
@@ -1435,7 +1448,7 @@
       {widths}
       {sort}
       onsort={(by) => onsort(sortBy(sort, by))}
-      onmove={oncolumns}
+      onmove={(order) => oncolumns(reorderColumns(chosen, order))}
       onresize={onwidths}
       menu={columnsMenu}
     />

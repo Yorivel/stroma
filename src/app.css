@@ -1111,6 +1111,7 @@ button[aria-disabled]:is(.extension-action, .label, .monaco-button) {
   font-size: 11px;
   text-transform: uppercase;
   color: var(--pane-tab-fg);
+  white-space: nowrap;
 }
 .mod-page .tab:hover,
 .mod-page .tab.checked {

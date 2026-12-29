@@ -23,7 +23,6 @@
   import { trapTab } from '#lib/dom.ts';
   import { holdFocus, holdWindow } from '#lib/focus.ts';
   import { hover } from '#lib/hover.ts';
-  import { pressOf } from '#lib/keybindings.ts';
   import { trackPointer } from '#lib/pointer.ts';
   import { sash } from '#lib/sash.ts';
   import type { ModalPlace } from '#lib/types.ts';
@@ -37,18 +36,9 @@
     run: () => void;
   }
 
-  /** Where the content is in a list that can be gone through (IModalEditorNavigation). */
-  export interface ModalNavigation {
-    /** Its place, from 0, and how many there are. */
-    current: number;
-    total: number;
-    go: (to: number) => void;
-  }
-
   let {
     title,
     icon,
-    navigation,
     actions = [],
     place = $bindable(),
     onclose,
@@ -58,8 +48,6 @@
     title: string;
     /** The header's codicon, before the title. */
     icon: string;
-    /** Previous and Next with "3 of 12" between them, and Alt+Up / Alt+Down; not shown for a list of one. */
-    navigation?: ModalNavigation;
     /** The content's own header buttons (Settings: Open Settings (TOML)), left of the separator. */
     actions?: ModalAction[];
     /** Where it was dragged and the size it was given; missing (or a pair missing): centred, the default size. */
@@ -269,30 +257,11 @@
     };
   });
 
-  /** The header's Previous and Next. */
-  const steps = $derived(
-    navigation && navigation.total > 1
-      ? ([
-          { by: -1, label: 'Previous', icon: 'chevron-left', key: 'Alt+Up' },
-          { by: 1, label: 'Next', icon: 'chevron-right', key: 'Alt+Down' },
-        ] as const)
-      : [],
-  );
-  const canGo = (by: -1 | 1) =>
-    !!navigation && navigation.current + by >= 0 && navigation.current + by < navigation.total;
-  function go(by: -1 | 1) {
-    if (navigation && canGo(by)) navigation.go(navigation.current + by);
-  }
-
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       onclose();
-    } else if (steps.length && (pressOf(e) === 'alt+up' || pressOf(e) === 'alt+down')) {
-      // (editorCommands.ts navigateModalEditorPrevious / Next)
-      e.preventDefault();
-      go(pressOf(e) === 'alt+up' ? -1 : 1);
     } else trapTab(e, part); // (Tab stays in the modal)
   }
 </script>
@@ -322,32 +291,10 @@
       bind:this={part}
     >
       <!-- svelte-ignore a11y_no_static_element_interactions (dragging the card: a pointer gesture, as VS Code's) -->
-      <div
-        class={['modal-header', { dragging, navigated: steps.length }]}
-        onpointerdown={drag}
-        ondblclick={headerDoubleClick}
-      >
+      <div class={['modal-header', { dragging }]} onpointerdown={drag} ondblclick={headerDoubleClick}>
         <div class="modal-title" id="modal-title">
           <span class="codicon codicon-{icon}"></span>{title}
         </div>
-        {#if navigation && steps.length}
-          <!-- svelte-ignore a11y_no_static_element_interactions (a double click here isn't the header's) -->
-          <div class="modal-navigation" ondblclick={(e) => e.stopPropagation()}>
-            {#each steps as s (s.by)}
-              {#if s.by === 1}<span aria-live="polite">{navigation.current + 1} of {navigation.total}</span>{/if}
-              <!-- (aria-disabled: at the list's end the button keeps the focus) -->
-              <button
-                class="icon-button"
-                aria-label={s.label}
-                aria-disabled={!canGo(s.by)}
-                {@attach hover({ text: `${s.label} (${s.key})` })}
-                onclick={() => go(s.by)}
-              >
-                <span class="codicon codicon-{s.icon}"></span>
-              </button>
-            {/each}
-          </div>
-        {/if}
         <div class="modal-actions">
           {#each actions as a (a.label)}
             <button class="icon-button" aria-label={a.label} {@attach hover({ text: a.label })} onclick={a.run}>
@@ -525,11 +472,6 @@
     background: var(--title-active-bg);
     border-bottom: 1px solid var(--title-border);
   }
-  /* (the navigation in the middle of the card, whatever is beside it) */
-  .modal-header.navigated {
-    grid-template-columns: 1fr auto 1fr;
-    column-gap: 8px;
-  }
   .modal-header.dragging {
     cursor: grabbing;
   }
@@ -542,21 +484,13 @@
     font-size: 12px;
     font-weight: 600;
   }
-  .modal-navigation {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
   .modal-actions {
     display: flex;
     align-items: center;
     justify-content: end;
     gap: 4px;
   }
-  :is(.modal-actions, .modal-navigation) .icon-button {
+  .modal-actions .icon-button {
     color: inherit;
   }
   /* (4 px each side: the actions' gap; VS Code's margin: 0 4px sits between toolbars without one) */

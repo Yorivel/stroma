@@ -37,6 +37,8 @@
   let box = $state<HTMLTextAreaElement>();
   let overLink = $state(false);
 
+  export const focus = () => box?.focus();
+
   /** Saves what changed; whether nothing is left to save. */
   export async function save(): Promise<boolean> {
     clearTimeout(timer);

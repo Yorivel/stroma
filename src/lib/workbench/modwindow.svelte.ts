@@ -34,8 +34,6 @@ export interface ModWindowHost extends Workbench {
   readonly tools: Tools;
   /** The window opened at a mod (null: Game Output): its Nexus Mods tab starts over. */
   opened(mod: Entry | null): void;
-  /** Previous or Next went to a mod: the list follows. */
-  went(mod: Entry): void;
   /** Where a text file opens, when not in the window's own Text Files tab. */
   openText?(mod: string, path: string): void;
 }
@@ -119,6 +117,7 @@ export class ModWindowArea {
     dropNotes: () => void;
     openNext: (by: -1 | 1) => void;
     renameTitle: () => void;
+    focusNotes: () => void;
   }>();
   /** The name being typed, and what is typed. */
   naming = $state.raw<Naming | null>(null);
@@ -174,21 +173,6 @@ export class ModWindowArea {
     this.naming = null;
     this.#made = null;
     this.#host.opened(mod);
-  }
-
-  /** Where the open mod is among `shown`, the mods as the list shows them (those of the profile when it isn't in there),
-   *  for the window's Previous and Next, which keep its tab. */
-  navigation(shown: Entry[]): { current: number; total: number; go: (to: number) => void } | undefined {
-    const { mod } = this;
-    if (!mod) return undefined;
-    const at = (list: Entry[]) => list.findIndex((e) => e.name === mod.name);
-    const mods = at(shown) >= 0 ? shown : (this.#host.current?.entries.filter((e) => !e.isSeparator) ?? []);
-    return { current: at(mods), total: mods.length, go: (to) => void this.#go(mods[to]) };
-  }
-  async #go(mod: Entry) {
-    const { tab } = this.open;
-    await this.show(mod, tab === 'nexus' && mod.nexusId == null ? 'files' : tab);
-    if (this.open.name === mod.name) this.#host.went(mod);
   }
 
   /** Reads the window's files (as it opens, and after every change); a mod gone closes it. A cleanup, which drops

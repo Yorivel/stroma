@@ -44,7 +44,7 @@ Is the new version worse? Right-click the mod, then **Files** and **Install Anot
 {% endhint %}
 
 {% content-ref url="mod-window.md" %}
-[A Mod's Window](mod-window.md)
+[A Mod's Page](mod-window.md)
 {% endcontent-ref %}
 
 {% content-ref url="delete.md" %}

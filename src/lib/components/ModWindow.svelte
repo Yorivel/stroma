@@ -1,13 +1,11 @@
 <script lang="ts">
   /*
-   * A mod's window (#54): over the workbench as the Settings are (Modal.svelte), laid out as VS Code's extension page
-   * (ModPage.svelte has the same header and tabs in the side bar; their shared look is app.css's `.mod-page`). Files:
-   * the mod's files as a tree, with an eye on each that hides it from the game. Text Files: those in VS Code's editor
-   * (TextFiles.svelte). Conflicts: the files it shares with
-   * other enabled mods. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
-   * In the Mod view beside the tabs (`card`, #101) it is narrow, its header as ModPage's, with the mod's place in the list;
-   * its conflicts are by mod, and a text file opens in an editor tab.
-   * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
+   * A mod's page (#54), laid out as VS Code's extension page (ModPage.svelte has the same header and tabs; their shared look
+   * is app.css's `.mod-page`). It is the Mod view (`card`, #101, #130): beside the list, or large in its place. Files: the
+   * mod's files as a tree, with an eye on each that hides it from the game; a text opens in an editor tab. Conflicts: the
+   * files it shares with other enabled mods, by mod. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
+   * Game Output (no `mod`) is a window over the workbench as the Settings are (Modal.svelte), without notes: its files can
+   * become a mod, go into one or be deleted; its texts are edited in it (TextFiles.svelte).
    */
   import LoadState from './LoadState.svelte';
   import { takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
@@ -149,7 +147,7 @@
   let textFiles = $state<{ saveAll: () => Promise<boolean> }>();
   /** The text editor was opened: it stays, with what was typed, while another tab shows. */
   let edits = $state(false);
-  let notesEditor = $state<{ save: () => Promise<boolean>; drop: () => void }>();
+  let notesEditor = $state<{ save: () => Promise<boolean>; drop: () => void; focus: () => void }>();
   /** The same for the notes. */
   let noted = $state(false);
   /** The user picked a tab (as a mod comes into the Mod view, the keyboard stays where it is). */
@@ -163,6 +161,8 @@
   /** Saves the notes; whether they are. */
   export const saveNotes = async (): Promise<boolean> => (await notesEditor?.save()) ?? true;
   export const dropNotes = () => notesEditor?.drop();
+  /** The keyboard goes into the notes: they were asked for to type in them. */
+  export const focusNotes = () => notesEditor?.focus();
 
   const over = $derived(
     new Map(mod ? [] : conflicts?.wins.filter((c) => !c.inside).map((c) => [c.path.toLowerCase(), c.mods])),
@@ -251,7 +251,6 @@
   const CONFLICTS: [ModWindowTab, string] = ['conflicts', 'Conflicts'];
   const tabs: [ModWindowTab, string][] = $derived([
     FILES,
-    ...(mod && !card ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
     CONFLICTS,
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),

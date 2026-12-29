@@ -20,6 +20,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `menus.py`        | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette                      |
 | `gestures.py`     | A click, double click, Enter, right click and more on each kind of row; writes a table of what each does                    |
 | `looks.py`        | Pictures of the same scenes at three widths, for before and after                                                           |
+| `page.py`         | A mod's page beside the list: opened, followed, large and back, its notes, narrow windows                                   |
 | `nowindow.py`     | Windows refuses Stroma its window: it comes later, or Stroma says so and ends                                               |
 | `relations.py`    | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                               |
 | `gamefolder.py`   | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                                   |

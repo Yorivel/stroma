@@ -92,5 +92,5 @@ There are flags for updates and for mods you track or endorsed on Nexus Mods, to
 {% endcontent-ref %}
 
 {% content-ref url="mod-window.md" %}
-[A Mod's Window](mod-window.md)
+[A Mod's Page](mod-window.md)
 {% endcontent-ref %}

@@ -2,32 +2,32 @@
 description: Look inside a mod, change its files, keep notes
 ---
 
-# A Mod's Window
+# A Mod's Page
 
-Double-click a mod to open it.
+Double-click a mod, or press `Enter`. Its page opens on the right, and your list stays where it is.
 
-![A mod's window](../.gitbook/assets/mod-window.png)
+![A mod's page](../.gitbook/assets/mod-window.png)
 
 | Tab            | What it's for                               |
 | -------------- | ------------------------------------------- |
 | **Files**      | Everything in the mod, and what you changed |
-| **Text Files** | Read and edit its settings                  |
 | **Conflicts**  | Which files it wins and loses               |
 | **Nexus Mods** | Its page, without opening your browser      |
 | **Notes**      | Anything you want to remember about it      |
 
-`Alt+Up` and `Alt+Down` go to the previous and the next mod.
-
 ## Keep It Beside What You're Doing
 
-In the conflicts, the downloads or anywhere else outside the mod list, **Show Mod** opens a mod on the right and leaves your tab as it is. A double-click on a conflict does the same. In the mod list, press `Ctrl+Enter` or right-click a mod and choose **Open Beside the List**.
+While the page is open, it follows you: go through the list with the arrow keys and compare one mod after the other. In the conflicts, the downloads or anywhere else outside the mod list, **Show Mod** opens it too, and leaves your tab as it is.
 
 - Turn the mod on or off, or move it up and down, and watch the conflicts change
 - See its conflicts, files, page and notes
-- Click another mod in the list, or another conflict, and it shows that one
 - `Alt+Left` goes back to the mod before
 
 **Go to Mod List** takes you to the mod's place in the full list. `Alt+Left` brings you back.
+
+## Make It Large
+
+Press `Ctrl+Enter` on a mod, or the button at the top right of its page. `Alt+Up` and `Alt+Down` go to the previous and the next mod, `Escape` brings your list back. In a very narrow window, a mod opens large by itself.
 
 ## Work on Its Files
 
@@ -51,7 +51,7 @@ Your changes survive an update, if you want them to. See [Update Mods](update.md
 
 ## Edit Settings
 
-Many mods keep their settings in a text file. Open **Text Files**, pick one, change it and save with `Ctrl+S`.
+Many mods keep their settings in a text file. Double-click one in **Files**: it opens in a tab of its own. Change it and save with `Ctrl+S`.
 
 ![Text files](../.gitbook/assets/text-files.png)
 

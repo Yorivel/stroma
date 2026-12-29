@@ -36,11 +36,13 @@ function card(visible = false) {
     tools: {} as Tools,
     opened: () => {},
     openText: () => {},
+    went: (e) => void went.push(e.name),
   };
+  const went: string[] = [];
   const c: ModCard = new ModCard(host, new FileClip());
   /** What the workbench's effect does. */
   const show = async (e: Entry) => (await c.show(e), c.turn());
-  return { c, state, show };
+  return { c, state, show, went };
 }
 
 describe('ModCard', () => {
@@ -80,6 +82,28 @@ describe('ModCard', () => {
     expect(c.area.files).not.toBe(READING);
   });
 
+  it('opens at the tab asked for, and only this time', async () => {
+    const { c } = card();
+    expect(await c.show(alpha, 'notes')).toBe(true);
+    expect(c.tab).toBe('notes');
+    await c.follow(beta);
+    expect(c.tab).toBe('conflicts');
+  });
+
+  it('goes through the mods as the list shows them', async () => {
+    const { c, state, went } = card();
+    const gamma = mod('Gamma');
+    state.current = game('lib/Alba', alpha, beta, gamma);
+    expect(c.navigation([alpha])).toBeUndefined();
+    await c.show(alpha);
+    const shown = c.navigation([gamma, alpha]);
+    expect([shown?.current, shown?.total]).toEqual([1, 2]);
+    shown?.go(0);
+    await vi.waitFor(() => expect(went).toEqual(['Gamma']));
+    expect(c.mod?.name).toBe('Gamma');
+    expect(c.navigation([alpha])).toMatchObject({ current: 2, total: 3 }); // (hidden there: all of the profile's)
+  });
+
   it('keeps the tab chosen, also past a mod that has no such tab', async () => {
     const { c, show } = card();
     await show(alpha);
@@ -99,6 +123,7 @@ describe('ModCard', () => {
       dropNotes: () => {},
       openNext: () => {},
       renameTitle: () => {},
+      focusNotes: () => {},
     };
     asked.choice = null;
     await c.follow(beta);

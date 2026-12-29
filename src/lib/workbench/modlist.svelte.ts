@@ -58,9 +58,9 @@ export interface ModListHost extends Workbench {
   command(id: string): MenuEntry;
   /** Fold All / Unfold All. */
   foldEntries(): MenuEntry[];
-  openModWindow(mod: Entry | null, tab?: ModWindowTab): void;
+  openMod(mod: Entry, tab?: ModWindowTab): void;
   /** Shows a mod beside the list. */
-  openToSide(mod: Entry): void;
+  openLarge(mod: Entry): void;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
   /** Whether a tool made the mod with other mods than there are now. */
@@ -177,8 +177,8 @@ export class ModListActions {
       several
         ? []
         : [
-            { label: 'Open', keybinding: 'Enter', run: () => host.openModWindow(at) },
-            { label: 'Open Beside the List', keybinding: 'Ctrl+Enter', run: () => host.openToSide(at) },
+            { label: 'Open', keybinding: 'Enter', run: () => host.openMod(at) },
+            { label: 'Open Large', keybinding: 'Ctrl+Enter', run: () => host.openLarge(at) },
             ...(at.brokenRecord ? [{ label: 'Open Mod.toml', run: () => host.openRecord(at) }] : []),
           ],
       [
@@ -193,7 +193,7 @@ export class ModListActions {
         ...(one
           ? [
               ...host.logEntries(at),
-              { label: 'Edit Notes', run: () => host.openModWindow(at, 'notes') },
+              { label: 'Edit Notes', run: () => host.openMod(at, 'notes') },
               ...this.filesEntry(at),
               ...this.nexusEntry(at),
               ...host.gameMods.pageEntries(at),

@@ -21,6 +21,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- **A mod opens beside the list** (#130): a double-click or Enter shows its page on the right, and the list stays in view, where it was. The arrow keys go on through the list and the page follows. `Ctrl+Enter` or the button at its top opens it large, `Escape` goes back. Its text files open in a tab from **Files**
+- In a narrow list the names keep their room (#130): Notes gives way first, then Priority. They come back with the room
 - Games and tools that look through all their folders at the start do it faster with mods from Stroma (#137): folders to which a mod adds many files are listed about 7 times as fast as before
 - A save and the files that belong to it (its picture, the script extender's file) are one row in **Saves & Settings** (#128): **Delete** and **Copy To** take them together. Before, one could be left behind
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu

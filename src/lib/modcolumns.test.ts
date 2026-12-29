@@ -5,7 +5,9 @@ import {
   DEFAULT_COLUMNS,
   gridOf,
   inLoadOrder,
+  fittingColumns,
   moveColumn,
+  reorderColumns,
   passes,
   resizeColumns,
   shownColumns,
@@ -15,6 +17,7 @@ import {
   toggleColumn,
   toggleFilter,
   warns,
+  type ColumnId,
   type Flags,
 } from './modcolumns';
 import {
@@ -225,5 +228,21 @@ describe('requirements', () => {
   it('pass the Requirements Switched Off filter', () => {
     expect(passes(mod('A'), { ...none, needs: [need('Off', 'off')] }, ['needs'])).toBe(true);
     expect(passes(mod('A'), none, ['needs'])).toBe(false);
+  });
+});
+
+describe('Columns in a narrow list', () => {
+  const all: ColumnId[] = ['flags', 'notes', 'version', 'priority'];
+
+  it('give way to the names, Notes first', () => {
+    expect(fittingColumns(all, 0)).toEqual(all);
+    expect(fittingColumns(all, 1000)).toEqual(all);
+    expect(fittingColumns(all, 900)).toEqual(['flags', 'version', 'priority']);
+    expect(fittingColumns(all, 600)).toEqual(['flags', 'version']);
+  });
+
+  it("are still the user's when the others are moved", () => {
+    expect(reorderColumns(all, ['version', 'flags'])).toEqual(['version', 'notes', 'flags', 'priority']);
+    expect(reorderColumns(all, all.toReversed())).toEqual(all.toReversed());
   });
 });

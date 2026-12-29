@@ -7,7 +7,7 @@ import type { Entry, GameView, ModWindowTab } from '#lib/types.ts';
 const page = (id: number, tab = '') => `https://www.nexusmods.com/alba/mods/${id}${tab && `?tab=${tab}`}`;
 
 /** Alba open, its window at Alpha (page 1), Beta (page 2) installed too; `links` gets what went to the browser,
- *  `opened` the windows opened. */
+ *  `opened` the mods opened. */
 function host(links: string[] = [], opened: [string, ModWindowTab][] = []): NexusTabHost {
   const alpha = { name: 'Alpha', isSeparator: false, nexusId: 1, version: '1' } as Entry;
   const beta = { name: 'Beta', isSeparator: false, nexusId: 2, version: '2' } as Entry;
@@ -22,7 +22,7 @@ function host(links: string[] = [], opened: [string, ModWindowTab][] = []): Nexu
     downloads: { rowOf: (modId: number) => ({ modId }) } as unknown as Downloads,
     modWindow: { mod: alpha, shown: true, open: { tab: 'nexus' } } as unknown as ModWindowArea,
     nexusDomain: 'alba',
-    openModWindow: (mod, tab) => void opened.push([mod.name, tab]),
+    openMod: async (mod, tab) => !!opened.push([mod.name, tab]),
   };
 }
 
@@ -44,12 +44,12 @@ describe('NexusTabArea', () => {
     expect(links).toEqual(['https://www.nexusmods.com/other/mods/3', page(7, 'images')]);
   });
 
-  it("opens an installed mod's window from a collection's page, and the browser for the others", () => {
+  it("opens an installed mod's page from a collection's page, and the browser for the others", async () => {
     const links: string[] = [];
     const opened: [string, ModWindowTab][] = [];
     const tab = new NexusTabArea(host(links, opened));
-    tab.open(page(2, 'files'));
-    tab.open(page(9));
+    await tab.open(page(2, 'files'));
+    await tab.open(page(9));
     expect(opened).toEqual([['Beta', 'nexus']]);
     expect(tab.subTab).toBe('files');
     expect(links).toEqual([page(9)]);

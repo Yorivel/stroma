@@ -16,7 +16,7 @@ export interface NexusTabHost extends Workbench {
   readonly modWindow: ModWindowArea;
   /** The open game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
-  openModWindow(mod: Entry, tab: ModWindowTab): void;
+  openMod(mod: Entry, tab: ModWindowTab): Promise<boolean>;
 }
 
 /** The sub-tab a page link names (`?tab=`); null: one the tab doesn't have. */
@@ -72,14 +72,13 @@ export class NexusTabArea {
     this.subTab = to.sub;
   };
 
-  /** A link outside the window (a collection's page): an installed mod of the game opens in its window's tab, the
+  /** A link outside the page (a collection's page): an installed mod of the game opens at this tab, the
    *  rest in the browser. */
-  open = (url: string) => {
+  open = async (url: string) => {
     const to = this.#pageOf(url);
     const mod = to && this.#host.current?.entries.find((e) => !e.isSeparator && e.nexusId === to.modId);
     if (!to || !mod) return void this.#host.call('open_link', { url });
-    this.#host.openModWindow(mod, 'nexus');
-    this.subTab = to.sub;
+    if (await this.#host.openMod(mod, 'nexus')) this.subTab = to.sub; // (after its page came up, on the description)
   };
 
   #pageOf(url: string) {

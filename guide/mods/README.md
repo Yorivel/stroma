@@ -19,7 +19,7 @@ Everything you do with mods happens in one list. Here is how each part of it wor
 {% endcontent-ref %}
 
 {% content-ref url="mod-window.md" %}
-[A Mod's Window](mod-window.md)
+[A Mod's Page](mod-window.md)
 {% endcontent-ref %}
 
 {% content-ref url="fix-files.md" %}
