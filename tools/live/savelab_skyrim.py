@@ -15,6 +15,8 @@ SCRIPT = Path(__file__).parent / 'savelab/skyrim' / 'StromaSaveLab.psc'
 QUEST, ITEM = 0x800, 0x801
 #: The made-up mod, and its script, which is its plugin's name too.
 THINGS, KEEPER = 'Stroma Lab Things', 'StromaLabThings'
+#: The one that plays the game by itself, for `tour.py`.
+TOUR = 'StromaTour'
 #: The game writes this one beside the saves when its settings say so.
 LOG = Path.home() / 'Documents/My Games/Skyrim Special Edition/Logs/Script/Papyrus.0.log'
 #: The game's Creation that asks about Survival Mode once a save is loaded: scripts stand still until somebody answers.
@@ -72,6 +74,13 @@ def make_things(game: Path, mod: Path) -> None:
     (mod / 'Data' / f'{KEEPER}.esp').write_bytes(plugin(KEEPER, item=True))
 
 
+def make_tour(game: Path, mod: Path, skse: Path) -> None:
+    """The helper of `tour.py`, in `mod`. `skse`: the folder with SKSE's script sources."""
+    _compile(game, mod, TOUR, (SCRIPT.parent / f'{TOUR}.psc').read_text(encoding='utf-8'), skse)
+    (mod / 'Data' / f'{TOUR}.esp').write_bytes(plugin(TOUR, item=False))
+    (mod / 'Data' / ASKS).write_bytes(_header(0))
+
+
 def with_log(settings: Path) -> None:
     """Has the game write its scripts' log, in the profile's copy of its settings."""
     ini = next(settings.rglob('Skyrim.ini'))
@@ -86,13 +95,15 @@ def said() -> list[str]:
     return re.findall(r'STROMA LAB (.*?)"?\s*$', text, flags=re.M)
 
 
-def _compile(game: Path, mod: Path, name: str, script: str) -> None:
+def _compile(game: Path, mod: Path, name: str, script: str, skse: Path | None = None) -> None:
     out = mod / 'Data/Scripts'
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         with zipfile.ZipFile(game / 'Data/Scripts.zip') as archive:
             archive.extractall(folder, [name for name in archive.namelist() if name.startswith('Source/Scripts/')])
         source = Path(folder) / 'Source/Scripts'
+        for own in skse.glob('*.psc') if skse else ():  # (SKSE's have the game's functions too)
+            shutil.copy(own, source)
         for own in SCRIPT.parent.glob('*.psc'):  # (one names the other)
             shutil.copy(own, source)
         (source / f'{name}.psc').write_text(script, encoding='utf-8')

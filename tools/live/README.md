@@ -13,6 +13,8 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `rough.py`        | What goes wrong at a bad moment: Play pressed twice, two games, Stroma ended hard, a mod switched while starting            |
 | `gameupdate.py`   | An update of Crimson Desert, rehearsed with an older version of it: the question, the mods, what is made anew               |
 | `saves.py`        | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                           |
+| `tour.py`         | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns          |
+| `toolchain.py`    | Skyrim's tools one after another, then again after the mods they work with changed: what is marked, what they make anew     |
 | `savelab.py`      | What a mod leaves in a save (The Witcher 3, Skyrim; Cyberpunk 2077 untried): the same save loaded and saved with other mods |
 | `savelab_read.py` | Compares what the steps of `savelab.py` saved                                                                               |
 | `dmm.py`          | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                           |
@@ -52,8 +54,9 @@ else on the PC.
 
 ## On the real setup
 
-- A key goes only to a page that was seen in a picture of an earlier run: the next page can be a licence agreement, an account or a
-  purchase, and those are the user's to answer. Such a page ends the test there.
+- A key goes only to a page that was seen in a picture of an earlier run: the next page can be an account or a purchase, and those
+  are the user's to answer. Such a page ends the test there. A game's licence agreement the user accepted before comes back
+  when the game starts without its settings; a test may accept it again.
 - Two runs at once: the second waits for the first (`live.py`), as each ends what was left running.
 - The game opens on the hidden desktop only when Stroma starts it itself (newer than 0.60.0); one Steam starts would be on the user's, and is ended at once.
 - `game.py --at 38=e --at 95=picture --at 97=level` presses keys in the game, pictures its window (`runs/pictures`), says what is written in its message windows (`--at 32=text`) and measures how loud it is.
