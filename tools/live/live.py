@@ -218,6 +218,10 @@ class Live:
             except psutil.TimeoutExpired:
                 process.kill()
                 return 'ended by force'
+        # (its page's processes end a moment after it, and have the port until then)
+        end = time.time() + 15
+        while time.time() < end and any(c.status == psutil.CONN_LISTEN and c.laddr.port == PORT for c in psutil.net_connections('tcp')):
+            time.sleep(0.3)
         return 'closed'
 
 

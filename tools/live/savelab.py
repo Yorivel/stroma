@@ -11,6 +11,7 @@ each step saved lies in `testing/runs/savelab/<game>/<step>`. Ends with 1 when a
 """
 import argparse
 import json
+import re
 import shutil
 import sys
 import time
@@ -23,6 +24,21 @@ PROFILE = 'Save Lab'
 HELPER = 'Stroma Save Lab'
 #: Our mod that makes the game load and save by itself, the ending of the game's saves, and mods that are on in every step.
 GAMES = {'The Witcher 3': ('witcher3', '*.sav', ['Skip Movies'])}
+#: Where a game's settings say whether it sends saves to an account of the player's: the files, and the line that must be off.
+CLOUD = {'The Witcher 3': ('*user.settings', 'CrossProgression')}
+
+
+def without_cloud(settings: Path, game: str) -> None:
+    """Turns the game's own cloud saves off in the profile's copy of its settings: no save of a step may leave this PC."""
+    files, name = CLOUD[game]
+    changed = 0
+    for path in settings.rglob(files):
+        text = path.read_bytes().decode('utf-8', 'surrogateescape')
+        text, count = re.subn(rf'(?m)^{name}=\w+', f'{name}=false', text)
+        path.write_bytes(text.encode('utf-8', 'surrogateescape'))
+        changed += count
+    if not changed:
+        raise SystemExit(f"{game}'s settings have no {name}: its cloud saves can't be turned off")
 
 
 def main() -> int:
@@ -64,16 +80,19 @@ def main() -> int:
             ask('set_mod_enabled', names=on, enabled=True)
             shutil.rmtree(saves)
             shutil.copytree(first, saves)
+            without_cloud(setup / 'Profiles' / PROFILE / 'Settings', args.game)
             before = {save: save.stat().st_mtime for save in saves.glob(pattern)}
             since = time.time()
             answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
-            new, shot = [], False
+            new, shots = [], 0
             while time.time() < since + args.seconds and not new and answer['kind'] == 'started':
                 time.sleep(1)
                 for process in running(exe):
                     mute(process.pid)
-                    if not shot and time.time() > since + args.seconds - 15:
-                        shot = any(picture(window, out / f'{name}.png') for window in windows(process.pid, untitled=True))
+                    if shots < 3 and time.time() > since + args.seconds - 15 + 5 * shots:
+                        shots += 1
+                        for window in windows(process.pid, untitled=True):
+                            picture(window, out / f'{name}-{shots}.png')
                 new = [save for save in saves.glob(pattern) if before.get(save) != save.stat().st_mtime]
             if new:
                 time.sleep(4)  # (its picture and list come after it)
