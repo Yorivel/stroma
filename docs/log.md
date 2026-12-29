@@ -4,10 +4,10 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-29, 03:15)
+## Where things stand (2026-12-29, 06:00)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
-- **Games and tests (#135):** on `main`, unreleased: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma, saves that remember their mods, and copies of them before a start with other mods (#128). The rehearsal of a Crimson Desert update is done (#110). In work: marks for mods whose packed files an update changed (#139), and what mods leave in Skyrim's saves (#128, `tools/live/savelab.py`). Then an hour's session with Skyrim (#126).
+- **Games and tests (#135):** on `main`, unreleased: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma, saves that remember their mods, and copies of them before a start with other mods (#128). The rehearsal of a Crimson Desert update is done (#110). Marks for mods whose packed files an update changed (#139, done), faster folder listings (#137) and one copy for all who write a file (#136) are on `main` too. Next: Skyrim and The Witcher 3 live with #136, then an hour's session with Skyrim (#126).
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120), the question cards (#109) and #129 (names, menus, lists on cards, names typed in place). #138 (no window from Windows) and a Mod view that failed at its files are fixed. #130's plan is in the issue with pictures and **waits for the user's OK**: nothing of it is built. #131's plan is in its issue too, with pictures, and is asked about after #130. Next: #125 and #132. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
 - **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: groups in the Plugins view, which plugins change the same record.
@@ -17,8 +17,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
+- **Cyberpunk 2077 shows a new user agreement** (August 2026) at its next start. The user has to read and accept it; no test goes past it, so what mods leave in its saves (#128) waits.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-29, folder listings, and several who write one file (#137, #136)
+
+- **Listings** (`vfs-hook/src/details.rs`): sizes and times of files that lie in one folder are read from that folder's listing instead of one by one. 25,000 files of 50 mods in 200 folders: 0.96 s before; 0.13 s now with 50 files of a mod in a folder, 0.72 s with two or three; 0.02 s without the VFS. A folder's own time can lag behind in a listing, as Windows' own does (33 of 300 without the VFS). Left: where a program's first 87 ms go.
+- **One copy per written file** (`cow.rs`, `whole.rs`): FOUND in the code, then shown by tests that failed: a second handle that wrote put the original back over the first one's changes, of 16 threads one write was left, and a crash left half a file that the next session served. Now all handles, threads and programs of a session share one copy, made whole under another name first. TESTED: 500 random runs of 150 steps on files give the same as without the VFS. NOT tried: a real game, a power cut. What still differs from Windows is in [VFS.md](VFS.md).
+- `tools/live/savelab.py` can do Cyberpunk 2077, but stopped at the game's new user agreement, as it should.
 
 ## 2026-12-29, packed files a game update changed, and Skyrim's saves (#139, #128)
 
