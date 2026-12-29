@@ -22,8 +22,12 @@
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
                                           pictures go to `testing/runs/pictures/<seconds>.png`), or `level`: how loud it is,
                                           or `text`: what a window of Windows' own parts says (an error message), or
-                                          `size`: the memory and open handles of the game and of Stroma
+                                          `size`: the memory and open handles of the game and of Stroma, or a
+                                          click at a place of the picture: `--at 40=1280,700`
         --every 300=size                  the same again and again: a long session
+
+While the game runs, each line added to `testing/runs/steer.txt` is done at once as an `--at` would be (its picture is named
+after the second), and `end` ends the run: pages nobody has seen yet take one start, not one for each guess.
 
 Before: the user's settings, the profiles, Game Output and the saves are copied to `testing/backups/<game>`. After: the
 test's profile and what the run put into Game Output are gone, files it changed there are as before, and the games name
@@ -42,8 +46,8 @@ from typing import NamedTuple
 
 import psutil
 
-from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, compared, fingerprint, level, mute, on_hidden_desktop,
-                  picture, press, put_back_beside, running, set_aside, texts, user32, windows)
+from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, click, compared, fingerprint, level, mute,
+                  on_hidden_desktop, picture, press, put_back_beside, running, set_aside, texts, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -117,6 +121,16 @@ def put_answer_back(data: Path, backup: Path, app: int) -> None:
 
 KEYS = {'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'tab': 0x09, 'left': 0x25, 'up': 0x26, 'right': 0x27, 'down': 0x28}
 
+#: A click, by its place in the picture: `1280,700`.
+PLACE = re.compile(r'(\d+),(\d+)')
+
+#: What to do now, written while the game runs.
+STEER = RUNS / 'steer.txt'
+
+
+def known(what: str) -> bool:
+    return what in (*KEYS, 'level', 'size', 'picture', 'text') or len(what) == 1 or bool(PLACE.fullmatch(what))
+
 
 def act(process: psutil.Process, at: int, what: str) -> None:
     """Presses the key `what` in the program's window, or takes a picture of it."""
@@ -135,6 +149,9 @@ def act(process: psutil.Process, at: int, what: str) -> None:
             print(f'{at} s: picture', picture(window, RUNS / 'pictures' / f'{at}{"-" + str(number + 1) if number else ""}.png'))
         elif what == 'text':
             print(f'{at} s: text\n{texts(window)}')
+        elif place := PLACE.fullmatch(what):
+            click(window, int(place[1]), int(place[2]))
+            print(f'{at} s: click at {what}')
         else:
             press(window, KEYS.get(what) or ord(what.upper()))
             print(f'{at} s: {what}')
@@ -238,6 +255,8 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> Run:
             return Run(False, 'did not start')
         time.sleep(0.3)
     process, since, seen, window = found[0], time.time(), set(), None
+    STEER.write_text('', encoding='utf-8')
+    steered = 0
     if process.parent() and process.parent().name().lower() == 'steam.exe':
         process.kill()
         print('Steam started the game, which opens it on the user\'s desktop: ended')
@@ -251,6 +270,18 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> Run:
             window = round(time.time() - since, 1)
         while acts and time.time() >= since + acts[0][0]:
             act(process, *acts.pop(0))
+        lines = STEER.read_text(encoding='utf-8').split('\n')[:-1]  # (the last one may be half written)
+        for what in lines[steered:]:
+            if what == 'end':
+                break
+            if known(what):
+                act(process, int(time.time() - since), what)
+            else:
+                print(f'no such key: {what}')
+        steered = len(lines)
+        sys.stdout.flush()
+        if 'end' in lines:
+            break
         try:
             seen |= {Path(m.path).name.lower() for m in process.memory_maps()}
         except psutil.Error:
@@ -312,7 +343,7 @@ def main() -> int:
     for every, _, what in (act.partition('=') for act in args.every):
         acts += [(at, what) for at in range(int(every), args.seconds, int(every))]
     acts.sort()
-    if unknown := {what for _, what in acts if what not in (*KEYS, 'level', 'size', 'picture', 'text') and len(what) != 1}:
+    if unknown := {what for _, what in acts if not known(what)}:
         sys.exit(f'no such key: {unknown}. By name: {list(KEYS)}')
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')

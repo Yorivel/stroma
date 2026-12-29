@@ -371,6 +371,18 @@ def press(window: int, key: int) -> None:
     user32.PostMessageW(window, 0x101, key, code | 0xC0000001)
 
 
+def click(window: int, x: int, y: int) -> None:
+    """Clicks at a place of the window, counted as in its picture, by messages as `press` does."""
+    place = (y << 16) | x
+    user32.PostMessageW(window, 0x06, 1, 0)
+    user32.PostMessageW(window, 0x07, 0, 0)
+    user32.PostMessageW(window, 0x200, 0, place)
+    time.sleep(0.12)
+    user32.PostMessageW(window, 0x201, 1, place)
+    time.sleep(0.12)
+    user32.PostMessageW(window, 0x202, 0, place)
+
+
 def picture(window: int, to: Path) -> str:
     """A picture of the window as it draws itself, also where nobody sees it; how large, and how much of it isn't black."""
     import win32gui
