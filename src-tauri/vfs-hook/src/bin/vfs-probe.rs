@@ -27,7 +27,9 @@
 //! buffer of four, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
 //! reads a file beside its own exe; `cd:<path>` makes a folder the current one, `relread:<path>` reads a file by its name
 //! relative to that, `relerror:<path>` prints the error Windows gives for it and `rellist:<pattern>` lists
-//! it; `env:<name>` prints an environment variable (`unset` when there is none).
+//! it; `env:<name>` prints an environment variable (`unset` when there is none). `details:<folder>` names the entries whose
+//! size, times or attributes in the folder's listing aren't those of the file itself (`right` when all are), and
+//! `walk:<folder>` lists it and all below it three times: the entries of each round, and its milliseconds.
 
 use std::path::Path;
 
@@ -97,7 +99,7 @@ fn imports_from(dll: &Path) -> Result<(), String> {
     }
 }
 
-/// The line of a way that only prints something: `canon:`, and `where:`, `beside:` and `env:` (a program started as if
+/// The line of a way that only prints something: `canon:`, `details:`, `walk:`, and `where:`, `beside:` and `env:` (a program started as if
 /// from its place in the game, #56).
 fn printed(folder: &str, path: &str) -> Option<String> {
     if let Some(target) = path.strip_prefix("canon:") {
@@ -107,6 +109,18 @@ fn printed(folder: &str, path: &str) -> Option<String> {
     if let Some(target) = path.strip_prefix("cd:") {
         let done = std::env::set_current_dir(Path::new(folder).join(target));
         return Some(format!("cd\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" }));
+    }
+    if let Some(target) = path.strip_prefix("details:") {
+        let found = wrong_details(&Path::new(folder).join(target)).unwrap_or_else(|e| e.to_string());
+        return Some(format!("details\t{target}\t{found}"));
+    }
+    if let Some(target) = path.strip_prefix("walk:") {
+        let rounds = [(); 3].map(|()| {
+            let since = std::time::Instant::now();
+            let count = walk(&Path::new(folder).join(target)).unwrap_or(0);
+            format!("{count} in {:.1} ms", since.elapsed().as_secs_f64() * 1000.0)
+        });
+        return Some(format!("walk\t{target}\t{}", rounds.join(", ")));
     }
     if let Some(target) = path.strip_prefix("relerror:") {
         let found = std::fs::metadata(target).map_or_else(|e| e.raw_os_error().unwrap_or_default(), |_| 0);
@@ -185,6 +199,38 @@ const DLL: windows::core::PCWSTR = if cfg!(target_pointer_width = "64") {
 } else {
     windows::core::w!("StromaVFS.x86.dll")
 };
+
+/// The entries of `folder` whose listing says something else than the file itself, `right` when there are none.
+fn wrong_details(folder: &Path) -> std::io::Result<String> {
+    use std::os::windows::fs::MetadataExt as _;
+    let mut wrong = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let all = |m: &std::fs::Metadata| {
+            // (a folder's entry gets its new time later than the folder, without the VFS too)
+            let (size, written) = if m.is_dir() { (0, 0) } else { (m.file_size(), m.last_write_time()) };
+            (size, m.creation_time(), written, m.file_attributes())
+        };
+        let (listed, own) = (all(&entry.metadata()?), all(&std::fs::metadata(entry.path())?));
+        if listed != own {
+            wrong.push(format!("{}: {listed:?}, not {own:?}", entry.file_name().to_string_lossy()));
+        }
+    }
+    Ok(if wrong.is_empty() { "right".into() } else { wrong.join("|") })
+}
+
+/// How many entries are in `folder` and below it.
+fn walk(folder: &Path) -> std::io::Result<usize> {
+    let mut count = 0;
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        count += 1;
+        if entry.file_type()?.is_dir() {
+            count += walk(&entry.path())?;
+        }
+    }
+    Ok(count)
+}
 
 fn main() {
     // SAFETY: no query to close: it answers an error.

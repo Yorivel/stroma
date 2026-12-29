@@ -116,7 +116,19 @@ game lists folder   shows vanilla sky.dds                  leaves sky.dds out
 after the session   mod missing a file; nothing says so    both untouched; review: Keep / Undo
 ```
 
-## Performance (expected, not measured)
+## Performance
+
+**Folder listings, measured** (#137; 25,000 files of 50 mods in 200 folders, a release build on efficiency cores, the files in Windows' cache). A
+listing's sizes and times are read from the mods' folders, a folder at a time (`details.rs`); before, Windows was asked for each file.
+
+| All folders listed                  | Mods in the game's folder | VFS before | VFS now |
+| ----------------------------------- | ------------------------- | ---------- | ------- |
+| 50 files of a mod in one folder     | 0.024 s                   | 0.96 s     | 0.13 s  |
+| 2 or 3 files of a mod in one folder | 0.024 s                   | 0.96 s     | 0.72 s  |
+
+To measure again: `cargo test --release -p stroma-vfs-hook --test inject -- --ignored --nocapture how_fast` in `src-tauri`.
+
+### Expected, not measured
 
 Size doesn't matter, counts do: neither system copies file contents to make them visible, so a 500 GB list costs what
 a 5 GB one does with the same number of files and folders (a 500 GB Skyrim list is a few hundred thousand files).

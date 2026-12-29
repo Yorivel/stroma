@@ -34,6 +34,7 @@ mod asi;
 mod child;
 mod cow;
 mod deletes;
+mod details;
 mod journal;
 mod listing;
 mod maps;
@@ -412,7 +413,7 @@ fn exists(state: &State, path: &str) -> Option<bool> {
     if state.index.has_folder(path) {
         return Some(true);
     }
-    listing::real_info(&listing::in_game(state, path)).map(|info| info.is_dir())
+    details::real_info(&listing::in_game(state, path)).map(|info| info.is_dir())
 }
 
 /// Attributes like the caller's, naming the real path `source` (and the layer it came from, when a mod's file).
@@ -529,16 +530,16 @@ unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Optio
 /// started, a file's stream, a file asked for by its number.
 fn from_game(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
     let root = attributes.root_directory as usize;
-    if !names::is_named(root) || listing::real_info(&in_output(state, inside)?).is_some() {
+    if !names::is_named(root) || details::real_info(&in_output(state, inside)?).is_some() {
         return None;
     }
     let target = listing::in_game(state, inside);
     let in_its_folder = || {
         let parent = stroma_vfs::name::split(inside).0;
         listing::path_of(root).is_some_and(|folder| !stroma_vfs::name::compare(&folder, parent).is_eq())
-            && listing::real_info(&listing::in_game(state, parent)).is_some_and(|info| info.is_dir())
+            && details::real_info(&listing::in_game(state, parent)).is_some_and(|info| info.is_dir())
     };
-    if listing::real_info(&target).is_none() && !in_its_folder() {
+    if details::real_info(&target).is_none() && !in_its_folder() {
         return None;
     }
     redirected(attributes, target, None)

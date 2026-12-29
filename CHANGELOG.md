@@ -21,6 +21,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Games and tools that look through all their folders at the start do it faster with mods from Stroma (#137): folders to which a mod adds many files are listed about 7 times as fast as before
 - A save and the files that belong to it (its picture, the script extender's file) are one row in **Saves & Settings** (#128): **Delete** and **Copy To** take them together. Before, one could be left behind
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu
 - One name for one thing (#129): mods are **turned on** and **off** everywhere. **Fix Files...** and **Choose Files...** are **Choose Where Its Files Go...**, **Mark as Tool...** is **Use as a Tool**, **Choose Nexus Page...** is **Choose Its Page...**, **Open to the Side** is **Open Beside the List**, **Play Vanilla** is **Play Without Mods**, **Mods Outside Stroma** is **Load Mods When Started Outside Stroma**, **Forget Library...** is **Remove Library from List...**. The Command Palette still finds them by the old names

@@ -59,6 +59,7 @@ fn probes() -> [PathBuf; 2] {
 fn built_with(args: &[&str], file: &str) -> PathBuf {
     let out = std::process::Command::new(env!("CARGO"))
         .args(["build", "--message-format=json"])
+        .args(if cfg!(debug_assertions) { &[][..] } else { &["--release"] })
         .args(args)
         .output()
         .expect("(cargo runs)");
@@ -553,6 +554,90 @@ fn a_program_started_through_the_vfs_lists_the_merged_folders() {
     assert_eq!(seen[&("readdir".into(), "Extra".into())], "deep.txt");
     assert_eq!(seen[&("std".into(), "extra\\deep.txt".into())], "deep");
     assert!(!game.join("Extra").exists(), "nothing was written into the game's folder");
+}
+
+/// A listing's sizes and times are read a folder at a time, few files by themselves: both have to be the files' own, also
+/// after the game changed one.
+#[test]
+fn a_listing_has_the_details_of_the_files_themselves() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        let own: Vec<String> = (0..20).map(|n| format!("data\\own{n}.txt")).collect();
+        let more: Vec<String> = (0..20).map(|n| format!("Data\\MOD{n}.txt")).collect();
+        files(&game, &own.iter().map(|n| (n.as_str(), "of the game")).collect::<Vec<_>>());
+        files(&game, &[("data\\sub\\a.txt", ""), ("data\\mod3.txt", "replaced")]);
+        files(&root.join("Many"), &more.iter().map(|n| (n.as_str(), "of the mod")).collect::<Vec<_>>());
+        files(&root.join("Few"), &[("data\\one.txt", "1"), ("data\\new\\b.txt", ""), ("data\\own4.txt", "another")]);
+        for (path, days) in [("Many\\Data\\MOD7.txt", 40), ("Few\\data\\one.txt", 400), ("Game\\data\\own1.txt", 4000)]
+        {
+            let then = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+            let file = std::fs::OpenOptions::new().write(true).open(root.join(path)).expect("(there)");
+            file.set_modified(then).expect("(its time is set)");
+        }
+        let layer =
+            |name: &str| Layer { name: name.into(), dir: root.join(name), target: String::new(), skip: Vec::new() };
+        let index = Index::compile(&game, &[layer("Many"), layer("Few")]).expect("(it compiles)");
+        let index_path = root.join("Index.bin");
+        std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+
+        let seen = probe_as(&exe, None, &game, &game, &["details:data", "data\\*"], Some(&index_path));
+        assert_eq!(seen[&("details".into(), "data".into())], "right");
+        let listed = &seen[&("find".into(), "data\\*".into())];
+        assert_eq!(listed.split('|').count(), 2 + 20 + 20 + 3, "{listed}");
+        assert!(listed.contains("own4.txt:7") && listed.contains("mod3.txt:10"), "the mods' own: {listed}");
+
+        let paths = [
+            "append:data\\mod7.txt",
+            "write:data\\own2.txt",
+            "write:data\\later.txt",
+            "del:data\\own5.txt",
+            "details:data",
+        ];
+        let seen = probe_as(&exe, None, &game, &game, &[&paths[..], &["data\\*"]].concat(), Some(&index_path));
+        assert_eq!(seen[&("details".into(), "data".into())], "right", "after changes");
+        let listed = seen[&("find".into(), "data\\*".into())].to_lowercase();
+        for one in ["mod7.txt:15", "own2.txt:8", "later.txt:8"] {
+            assert!(listed.contains(one), "{one}: {listed}");
+        }
+        assert!(!listed.contains("own5.txt"), "deleted: {listed}");
+    }
+}
+
+/// How long it takes to list 25,000 files of 50 mods in 200 folders, with the mods in the game's folder and through the VFS
+/// (#137): `cargo test --release -p stroma-vfs-hook --test inject -- --ignored --nocapture how_fast`.
+#[test]
+#[ignore = "a measurement"]
+fn how_fast_folders_are_listed() {
+    // (each mod's 500 files spread over all folders, and over ten of them)
+    for (shape, folders) in [("2 or 3 files of a mod in a folder", 200), ("50 files of a mod in a folder", 10)] {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let (plain, game) = (root.join("Plain"), root.join("Game"));
+        files(&game, &[("data\\own.txt", "")]);
+        let mut layers = Vec::new();
+        for one in 0..50 {
+            let folder = |n: usize| (one * 4 + n % folders) % 200;
+            let paths: Vec<String> = (0..500).map(|n| format!("data\\folder{}\\mod{one}-{n}.txt", folder(n))).collect();
+            let paths: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), "some text")).collect();
+            let name = format!("Mod {one}");
+            files(&plain, &paths);
+            files(&root.join(&name), &paths);
+            layers.push(Layer { dir: root.join(&name), name, target: String::new(), skip: Vec::new() });
+        }
+        let index_path = root.join("Index.bin");
+        let index = Index::compile(&game, &layers).expect("(it compiles)");
+        std::fs::write(&index_path, index.to_bytes()).expect("(written)");
+        for (what, folder, index) in
+            [("in the folder", &plain, None), ("through the VFS", &game, Some(index_path.as_path()))]
+        {
+            for _ in 0..2 {
+                let seen = probe(folder, &["walk:"], index);
+                println!("{shape}, {what}: {}", seen[&("walk".into(), String::new())]);
+            }
+        }
+    }
 }
 
 #[test]

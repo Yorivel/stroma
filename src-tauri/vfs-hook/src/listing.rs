@@ -9,7 +9,7 @@
 //! Information classes answered: the six Win32 asks for (`FindFirstFileEx`, `GetFileInformationByHandleEx`); any
 //! other goes to the real folder.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -18,7 +18,8 @@ use stroma_vfs::name;
 use windows::Win32::Foundation::{HANDLE, NTSTATUS};
 use windows::Win32::System::Threading::SetEvent;
 
-use crate::{ObjectAttributes, State, UnicodeString, NT_PREFIX};
+use crate::details::{self, NetworkOpenInfo};
+use crate::{State, UnicodeString};
 
 /// An open folder a mod adds to, and how far its listing has been read.
 struct Listing {
@@ -39,20 +40,6 @@ struct Entry {
     info: NetworkOpenInfo,
 }
 
-/// `FILE_NETWORK_OPEN_INFORMATION`: what `NtQueryFullAttributesFile` returns, and every field a listing entry needs.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct NetworkOpenInfo {
-    creation: i64,
-    access: i64,
-    write: i64,
-    change: i64,
-    allocation: i64,
-    end: i64,
-    attributes: u32,
-    _reserved: u32,
-}
-
 static LISTINGS: LazyLock<Mutex<HashMap<usize, Listing>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 /// How many handles are tracked, so `NtClose` (called all the time) skips the lock while there are none.
 static TRACKED: AtomicUsize = AtomicUsize::new(0);
@@ -66,9 +53,6 @@ const STATUS_BUFFER_OVERFLOW: NTSTATUS = NTSTATUS(0x8000_0005_u32.cast_signed())
 const STATUS_NO_MORE_FILES: NTSTATUS = NTSTATUS(0x8000_0006_u32.cast_signed());
 const STATUS_INFO_LENGTH_MISMATCH: NTSTATUS = NTSTATUS(0xC000_0004_u32.cast_signed());
 const STATUS_NO_SUCH_FILE: NTSTATUS = NTSTATUS(0xC000_000F_u32.cast_signed());
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
-const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 /// Remembers that `handle` is folder `path` (in the game's folder), a folder a mod adds to.
 pub(crate) fn track(handle: usize, path: String) {
@@ -256,30 +240,30 @@ fn read_entries(state: &State, path: &str) -> Option<Vec<Entry>> {
         real_folder(name::split(path).0)
     };
     let mut entries = vec![
-        Entry { name: vec![u16::from(b'.')], info: info(&real_folder(path), true) },
-        Entry { name: vec![u16::from(b'.'); 2], info: info(&parent, true) },
+        Entry { name: vec![u16::from(b'.')], info: details::one(&real_folder(path), true) },
+        Entry { name: vec![u16::from(b'.'); 2], info: details::one(&parent, true) },
     ];
     // (a folder no mod adds to is not in the index: its own entries are read from the disk)
     let mut children: Vec<(String, bool)> = match stored.list(path) {
         Some(children) => children.into_iter().map(|c| (c.name, c.dir)).collect(),
         None => on_disk(&in_game(state, path))?,
     };
-    for (name, dir) in crate::output::children(path) {
-        if !children.iter().any(|(n, _)| name::compare(n, &name).is_eq()) {
-            children.push((name, dir));
-        }
-    }
+    let known: HashSet<Vec<u16>> = children.iter().map(|(name, _)| name::key(name)).collect();
+    children.extend(crate::output::children(path).into_iter().filter(|(name, _)| !known.contains(&name::key(name))));
     children.retain(|(child, _)| crate::output::gone(&name::join(path, child)).is_none());
     children.sort_by(|a, b| name::compare(&a.0, &b.0));
-    for (child, dir) in children {
-        let at = name::join(path, &child);
-        let real = if dir {
+    let real = |(child, dir): &(String, bool)| {
+        let at = name::join(path, child);
+        let real = if *dir {
             real_folder(&at)
         } else {
             made(&at).or_else(|| stored.file(&at).map(|hit| hit.source)).unwrap_or_else(|| in_game(state, &at))
         };
-        entries.push(Entry { name: child.encode_utf16().collect(), info: info(&real, dir) });
-    }
+        (real, *dir)
+    };
+    let infos = details::of(&children.iter().map(real).collect::<Vec<_>>());
+    let named = children.iter().zip(infos).map(|((name, _), info)| Entry { name: name.encode_utf16().collect(), info });
+    entries.extend(named);
     Some(entries)
 }
 
@@ -304,42 +288,6 @@ fn on_disk(real: &[u16]) -> Option<Vec<(String, bool)>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(_) => None,
     })
-}
-
-/// The real file's information (a plain folder or file when it can't be read).
-fn info(real: &[u16], dir: bool) -> NetworkOpenInfo {
-    real_info(real).unwrap_or(NetworkOpenInfo {
-        attributes: if dir { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL },
-        ..NetworkOpenInfo::default()
-    })
-}
-
-impl NetworkOpenInfo {
-    pub(crate) fn is_dir(&self) -> bool {
-        self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0
-    }
-}
-
-/// The real file's information, read past the hooks; None when it isn't there.
-pub(crate) fn real_info(real: &[u16]) -> Option<NetworkOpenInfo> {
-    let &original = crate::NT_QUERY_FULL_ATTRIBUTES_FILE.get()?;
-    // SAFETY: the trampoline to ntdll's NtQueryFullAttributesFile, set before any hook ran.
-    let original: crate::NtQueryAttributes = unsafe { std::mem::transmute(original) };
-    let mut units: Vec<u16> = NT_PREFIX.iter().copied().chain(real.iter().copied()).collect();
-    let length = u16::try_from(units.len() * 2).ok()?;
-    let mut name = UnicodeString { length, maximum_length: length, buffer: units.as_mut_ptr() };
-    let attributes = ObjectAttributes {
-        length: u32::try_from(std::mem::size_of::<ObjectAttributes>()).unwrap_or(0),
-        root_directory: std::ptr::null_mut(),
-        object_name: &raw mut name,
-        attributes: OBJ_CASE_INSENSITIVE,
-        security_descriptor: std::ptr::null_mut(),
-        security_quality_of_service: std::ptr::null_mut(),
-    };
-    let mut info = NetworkOpenInfo::default();
-    // SAFETY: the attributes, name and info are locals that outlive the call.
-    let status = unsafe { original(&raw const attributes, (&raw mut info).cast()) };
-    status.is_ok().then_some(info)
 }
 
 /// Where an information class puts its fields (byte offsets; None: the class hasn't the field).

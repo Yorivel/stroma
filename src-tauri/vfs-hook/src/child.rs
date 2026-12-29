@@ -230,7 +230,7 @@ unsafe fn only_in_the_mods(directory: *const u16) -> Option<OsString> {
     };
     let path: Vec<u16> = folder.as_os_str().encode_wide().collect();
     let inside = crate::in_game(state, &path)?;
-    let there = crate::listing::real_info(&crate::listing::in_game(state, &inside));
+    let there = crate::details::real_info(&crate::listing::in_game(state, &inside));
     // (one that nobody has is refused by Windows, as it should be)
     (there.is_none() && crate::exists(state, &inside) == Some(true)).then(|| folder.into_os_string())
 }
