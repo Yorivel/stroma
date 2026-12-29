@@ -93,6 +93,10 @@ class Chain:
         """The window from the start, as after opening Stroma: it reads what changed on the disk."""
         self.page.js('location.reload()')
         time.sleep(6)
+        # (the first start of another version has the release notes in front)
+        self.page.click(*self.place(f"[...document.querySelectorAll('[role=tab]')].find(e => e.textContent.includes({json.dumps(NAME)}))"))
+        time.sleep(1)
+        assert self.place(self.row(output('Pandora').name)), 'the mod list is not in front'
 
     def outdated(self) -> dict[str, dict]:
         found = self.stroma.ask('conflicts', game=self.game, profile='Default')['outdated']
@@ -209,7 +213,6 @@ def main() -> int:
         stroma.ask('save_tools', game=chain.game, tools=[
             one | ({'arguments': TOOLS[one['name']][1]} if one['name'] in TOOLS else {}) for one in before])
         chain.read_again()
-        chain.page.js("[...document.querySelectorAll('[role=tab]')].find(e => e.textContent.includes('Default'))?.click()")
         old = chain.outdated()
         print('at first', old, flush=True)
         for tool in TOOLS:
