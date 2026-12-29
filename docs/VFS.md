@@ -227,6 +227,10 @@ imports.
 - **A start that is put off** (2026-12-28): UE4SS (`dwmapi.dll`) queues its start for the main thread (`QueueUserAPC`), which Windows
   runs as the last thing before the exe's code. A mod's copy is loaded a moment later, so `deliver_queued` runs what is queued
   after them. Before that UE4SS was loaded and never did anything. Proven in Hogwarts Legacy, with UE4SS only as a mod.
+- **A DLL that waits for the C runtime's start** (2026-12-29): the preloader of Skyrim's Engine Fixes (`d3dx9_42.dll`) puts its own
+  function in the place of the exe's `_initterm_e`. The other start-up functions are called within that one, so loading at them
+  was too late and Engine Fixes ended the game with a message. `_initterm_e` counts as a first call too now, and goes on with what
+  its slot holds once the DLLs are in. SKSE's own hook on it stays in the chain.
 - **The Steam overlay first** (`launch::OVERLAY_VAR`, `asi.rs`'s `load_overlay`): in a game Steam starts, its overlay is
   in before these DLLs; in one Stroma starts, the game's own `steam_api64.dll` brought it long after them. Cyberpunk 2077
   with ReShade then crashed in Direct3D 12 at every start (2026-12-21, 14 of 14; from Steam 0 of 3), so Stroma names the
@@ -269,7 +273,7 @@ game's folder, which the game loads itself, and the mods reach the game however 
   or profiles compiles the default profile's index again, so a start from Steam runs what Stroma shows; a mod list
   that can't compile removes it (a run without mods, never a stale list).
 - **ASI mods without an ASI loader:** `StromaVFS.dll` swaps the C runtime's start-up functions in the ASI exe's
-  import table (`IsProcessorFeaturePresent`, `InitializeSListHead`, `GetStartupInfoW`, `GetSystemTimeAsFileTime`);
+  import table (`IsProcessorFeaturePresent`, `InitializeSListHead`, `GetStartupInfoW`, `GetSystemTimeAsFileTime`, `_initterm_e`);
   the first one called puts them back and loads every `.asi` in its folder (the mods' ones included, through the
   VFS) before the game's own code runs. The exe's code is never changed: hooking Crimson Desert's entry point made
   it quit at once (exit code 1, its protection; first live launch, 2026-12-15), and `tests/inject.rs` checks the

@@ -5,11 +5,13 @@
 //! They load at the exe's first call of a function its C runtime calls as it starts ([`FIRST_CALLS`]), as ASI
 //! loaders do: Windows has loaded and started every DLL the exe imports by then (loading more while it is busy with
 //! them would hold its loader lock), and none of the game's own code has run. Each of those functions it imports has
-//! its address in the exe's import table swapped; the first call puts them all back and loads the game plugin's
+//! its address in the exe's import table swapped; the first call puts them back and loads the game plugin's
 //! loader ([`load_loader`]), then the ASIs. Before those, the mods' copies of DLLs the game imports ([`Proxies`]). The
 //! exe's code is never changed, which a protected exe checks (Crimson Desert quit at once, exit code 1, when its entry point was
 //! hooked; 2026-12-15). Several, because which one comes first depends on the C runtime: since Windows 8 the loader
-//! sets the security cookie, so `GetSystemTimeAsFileTime` isn't called at all. Programs the game starts inherit the
+//! sets the security cookie, so `GetSystemTimeAsFileTime` isn't called at all. `_initterm_e` starts the runtime's own parts, the
+//! others are called within it: mods' DLLs that wait for that very call (the preloader of Skyrim's Engine Fixes) have to be in before
+//! it, and it is made as the import table has it once they are. Programs the game starts inherit the
 //! variable but aren't that exe: they load nothing.
 
 use std::ffi::c_void;
@@ -24,20 +26,34 @@ use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE
 use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
 use windows::Win32::System::Threading::{GetCurrentProcess, SleepEx};
 
-/// A function taking one pointer and returning nothing (all of [`FIRST_CALLS`] but `IsProcessorFeaturePresent`).
+/// A function taking one pointer and returning nothing (what [`stand_in`] stands in for).
 type Pointer = extern "system" fn(*mut c_void);
+/// The C runtime's `_initterm_e`: runs the functions from the first place of a list up to the last, until one fails.
+type RunAll = extern "C" fn(*const c_void, *const c_void) -> i32;
 
 /// The functions the C runtime's start-up calls (the CRT's `__isa_available_init` and `__scrt_initialize_type_info`,
-/// `GetStartupInfoW` for older runtimes, the security cookie's on Windows 7), each with its stand-in.
-const FIRST_CALLS: [(&[u8], usize); 4] = [
-    (b"IsProcessorFeaturePresent", 0),
-    (b"InitializeSListHead", 1),
-    (b"GetStartupInfoW", 2),
-    (b"GetSystemTimeAsFileTime", 3),
+/// `GetStartupInfoW` for older runtimes, the security cookie's on Windows 7), and the one that starts the runtime.
+const FIRST_CALLS: [&[u8]; 5] = [
+    b"IsProcessorFeaturePresent",
+    b"InitializeSListHead",
+    b"GetStartupInfoW",
+    b"GetSystemTimeAsFileTime",
+    b"_initterm_e",
 ];
 
+/// What stands in for each of [`FIRST_CALLS`].
+fn stand_ins() -> [usize; FIRST_CALLS.len()] {
+    [
+        is_processor_feature_present as *const () as usize,
+        stand_in::<1> as *const () as usize,
+        stand_in::<2> as *const () as usize,
+        stand_in::<3> as *const () as usize,
+        run_all as *const () as usize,
+    ]
+}
+
 /// Each swapped slot of the import table, with the function it held (by [`FIRST_CALLS`]' index).
-static SLOTS: OnceLock<[Option<(usize, usize)>; 4]> = OnceLock::new();
+static SLOTS: OnceLock<[Option<(usize, usize)>; FIRST_CALLS.len()]> = OnceLock::new();
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 static LOADED: Once = Once::new();
 
@@ -61,37 +77,40 @@ pub(crate) fn hook_first_call(game: &str) {
     // SAFETY: the exe as Windows mapped it, its imports bound (this runs as a DLL the exe imports starts).
     let Ok(base) = (unsafe { GetModuleHandleW(PCWSTR::null()) }) else { return };
     let base = base.0 as usize;
-    let stand_ins: [usize; 4] = [
-        is_processor_feature_present as *const () as usize,
-        stand_in::<1> as *const () as usize,
-        stand_in::<2> as *const () as usize,
-        stand_in::<3> as *const () as usize,
-    ];
-    let mut slots = [None; 4];
+    let mut slots = [None; FIRST_CALLS.len()];
     // SAFETY: the exe's image, as above.
     let imports = unsafe { imports(base) };
-    for (name, i) in FIRST_CALLS {
+    for (i, name) in FIRST_CALLS.into_iter().enumerate() {
         if let Some(Import { slot, .. }) = imports.iter().find(|import| import.is(name)) {
             // SAFETY: an import table's slot holds a function's address.
             slots[i] = Some((*slot, unsafe { (*slot as *const usize).read() }));
         }
     }
     if SLOTS.set(slots).is_ok() {
-        for (i, found) in slots.iter().enumerate() {
+        for (found, stand_in) in slots.iter().zip(stand_ins()) {
             if let Some((slot, _)) = found {
                 // SAFETY: a slot of the import table, written while its page is writable.
-                unsafe { write_slot(*slot, stand_ins[i]) };
+                unsafe { write_slot(*slot, stand_in) };
             }
         }
     }
 }
 
-/// The first of the swapped functions the exe calls: every slot gets its function back and the ASIs load (once).
-fn first_call() {
+/// The exe calls [`FIRST_CALLS`]' entry `called`. The first time, the slots get their functions back and the ASIs load.
+/// The function to go on with: the one the slot held, or what a DLL just loaded put there to be called in its place.
+fn first_call(called: usize) -> usize {
+    let mut next = original(called);
     LOADED.call_once(|| {
-        for (slot, original) in SLOTS.get().into_iter().flatten().flatten() {
+        for (i, (found, stand_in)) in SLOTS.get().into_iter().flatten().zip(stand_ins()).enumerate() {
+            let Some((slot, original)) = *found else { continue };
+            // (another DLL's own function in our place, as SKSE's, stays: it calls ours when it is done. The one that did so
+            // now goes too, or what comes after it would lead back here)
             // SAFETY: a slot swapped in `hook_first_call`, given back the address it held.
-            unsafe { write_slot(*slot, *original) };
+            unsafe {
+                if i == called || (slot as *const usize).read() == stand_in {
+                    write_slot(slot, original);
+                }
+            }
         }
         load_overlay();
         let asi_mods = FOLDER.get().map_or_default(|folder| asi_mods(folder));
@@ -111,7 +130,12 @@ fn first_call() {
             let _ = load(asi, &|name| stroma_vfs::access::step(before + i, all, &format!("Loading {name}")));
         }
         say(&stroma_vfs::access::step(all, all, ""));
+        if let Some((slot, _)) = SLOTS.get().and_then(|slots| slots[called]) {
+            // SAFETY: an import table's slot holds a function's address.
+            next = unsafe { (slot as *const usize).read() };
+        }
     });
+    next
 }
 
 /// Runs what the DLLs just loaded queued for this thread. A DLL that comes in with the exe's imports can put off its own start
@@ -129,18 +153,23 @@ fn original(i: usize) -> usize {
 
 /// Stands in for the [`Pointer`] functions of [`FIRST_CALLS`] (entry `I`).
 extern "system" fn stand_in<const I: usize>(argument: *mut c_void) {
-    first_call();
-    // SAFETY: the function the slot held, of this signature.
-    let original: Pointer = unsafe { std::mem::transmute(original(I)) };
-    original(argument);
+    // SAFETY: the function for this slot, of this signature.
+    let next: Pointer = unsafe { std::mem::transmute(first_call(I)) };
+    next(argument);
+}
+
+/// Stands in for `_initterm_e`.
+extern "C" fn run_all(first: *const c_void, last: *const c_void) -> i32 {
+    // SAFETY: the function for this slot, of this signature.
+    let next: RunAll = unsafe { std::mem::transmute(first_call(4)) };
+    next(first, last)
 }
 
 /// Stands in for `IsProcessorFeaturePresent`.
 extern "system" fn is_processor_feature_present(feature: u32) -> i32 {
-    first_call();
-    // SAFETY: the function the slot held, of this signature.
-    let original: extern "system" fn(u32) -> i32 = unsafe { std::mem::transmute(original(0)) };
-    original(feature)
+    // SAFETY: the function for this slot, of this signature.
+    let next: extern "system" fn(u32) -> i32 = unsafe { std::mem::transmute(first_call(0)) };
+    next(feature)
 }
 
 /// One function an image imports.

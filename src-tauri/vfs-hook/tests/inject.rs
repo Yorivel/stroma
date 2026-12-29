@@ -419,6 +419,70 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "failed", "only the game's exe loads them");
 }
 
+/// A DLL as the preloader of Skyrim's Engine Fixes: as it loads it puts a function of its own in the place of the exe's
+/// `_initterm_e`, and that one loads `late.dll`.
+const PRELOADER: &str = r#"#![allow(non_snake_case, static_mut_refs)]
+use std::ffi::{c_char, c_void, CStr};
+extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> *const u8;
+    fn LoadLibraryA(name: *const c_char) -> *const c_void;
+    fn VirtualProtect(at: *const c_void, size: usize, new: u32, old: *mut u32) -> i32;
+}
+type RunAll = extern "C" fn(*const c_void, *const c_void) -> i32;
+static mut NEXT: Option<RunAll> = None;
+extern "C" fn mine(first: *const c_void, last: *const c_void) -> i32 {
+    unsafe {
+        LoadLibraryA(c"late.dll".as_ptr());
+        NEXT.unwrap()(first, last)
+    }
+}
+#[no_mangle]
+unsafe extern "system" fn DllMain(_: *const c_void, reason: u32, _: *const c_void) -> i32 {
+    if reason != 1 { return 1 }
+    let exe = GetModuleHandleW(std::ptr::null());
+    let number = |at: usize| exe.add(at).cast::<u32>().read_unaligned() as usize;
+    let mut table = number(number(0x3C) + 24 + 112 + 8);
+    while number(table + 12) != 0 {
+        let (mut names, mut slot) = (exe.add(number(table)).cast::<usize>(), exe.add(number(table + 16)).cast::<usize>().cast_mut());
+        while *names != 0 {
+            if *names >> 63 == 0 && CStr::from_ptr(exe.add(*names + 2).cast()) == c"_initterm_e" {
+                let mut old = 0;
+                VirtualProtect(slot.cast(), 8, 4, &mut old);
+                NEXT = Some(std::mem::transmute(*slot));
+                *slot = mine as *const () as usize;
+            }
+            (names, slot) = (names.add(1), slot.add(1));
+        }
+        table += 20;
+    }
+    1
+}"#;
+
+#[test]
+fn a_mods_dll_that_waits_for_the_c_runtimes_start_is_in_before_it() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    files(root, &[("Game\\bin\\game.txt", ""), ("Mod\\bin\\mod.txt", ""), ("preloader.rs", PRELOADER)]);
+    let game = root.join("Game");
+    let built = std::process::Command::new(Path::new(env!("CARGO")).with_file_name("rustc.exe"))
+        .args(["--edition=2021", "--crate-type=cdylib", "-o"])
+        .args([root.join("Mod\\bin\\preloader.asi"), root.join("preloader.rs")])
+        .output()
+        .expect("(it comes with cargo)");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let system = PathBuf::from(std::env::var_os("SystemRoot").expect("(Windows)")).join("System32\\version.dll");
+    std::fs::copy(&system, root.join("Mod\\bin\\late.dll")).expect("(a copy)");
+    let exe = game.join("bin\\probe.exe");
+    std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let paths = ["module:preloader.asi", "module:late.dll"];
+    let seen = probe_as(&exe, Some("bin\\probe.exe"), &game, &game, &paths, Some(&index_path));
+    assert_eq!(seen[&("module".into(), "preloader.asi".into())], "ok", "it is loaded");
+    assert_eq!(seen[&("module".into(), "late.dll".into())], "ok", "and the call it waits for reaches it");
+}
+
 #[test]
 fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
