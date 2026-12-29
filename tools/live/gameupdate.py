@@ -158,6 +158,9 @@ class Rehearsal:
 
 @way
 def old(it: Rehearsal) -> None:
+    # (a round before this one ended with the installed version: going back to the older one would be an update too)
+    for known in (LIBRARY / 'Generated/Game Version.toml', LIBRARY / 'Update notes.toml', WORK / f'user/User/Builds/{APP}.toml'):
+        known.unlink(missing_ok=True)
     # (never turned on: the game wouldn't start with it, and a mod that is off gets the mark too)
     (LIBRARY / 'Mods' / MARKED / REPLACED).parent.mkdir(parents=True, exist_ok=True)
     (LIBRARY / 'Mods' / MARKED / REPLACED).write_text('made up')
