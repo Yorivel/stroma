@@ -355,6 +355,9 @@ def main() -> int:
             stroma.ask('set_mods_outside', game=game['id'], on=True)
             time.sleep(20)  # (the default profile's mods are made ready after the answer)
             if game['throughSteam']:  # (a Stroma that isn't open would open on the user's desktop)
+                stroma.page.js('setTimeout(() => location.reload(), 100) && 1')  # (its window doesn't know of the new main profile)
+                time.sleep(5)
+                stroma.page = stroma.window()
                 ran = play_often(stroma, game, args, acts).good
             else:
                 print('Stroma:', stroma.close())
