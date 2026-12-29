@@ -18,6 +18,8 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - **Hogwarts Legacy: a profile's own saves and settings work again** (#114). The game now keeps them in `%LOCALAPPDATA%\Phoenix` on some PCs, where Stroma only knew `Hogwarts Legacy`, so such a profile played the shared ones. Stroma knows both now
+- Crimson Desert: when two mods add entries to the same list, both stay in more kinds of lists: where weapons and tools hang on a character, sockets, bones, shapes and some settings. Before, such a list was the lower mod's alone, so a sheath mod could lose its pike to another one. **Conflicts** names the single entries there too
+- Crimson Desert: a list that a mod brings with a wrong count of its entries gets the right one, also when the whole list is the mod's
 
 ## [0.66.0] - 2026-12-29
 

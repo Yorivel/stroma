@@ -220,7 +220,7 @@ impl Doc {
     }
 
     /// Puts the real number into each list that has another length, or says another, than in `before`, which this document was
-    /// made from.
+    /// made from, and into those that aren't from it (a list just as `before` has one stays as it is).
     pub fn recount(&mut self, before: &Self) {
         for id in before.all(TOP).filter(|&id| before.is_counted(id)) {
             let len = self.children(id).len();
@@ -228,6 +228,12 @@ impl Doc {
             if self.attribute(id, COUNT).is_some() && (is_other || len != before.children(id).len()) {
                 self.set(id, COUNT, &len.to_string());
             }
+        }
+        let is_new = |&id: &Id| id >= before.elements.len() && self.is_counted(id);
+        let is_from_before = |id: Id| before.all(TOP).any(|old| before.same(old, self, id));
+        let new: Vec<Id> = self.all(TOP).filter(is_new).filter(|&id| !is_from_before(id)).collect();
+        for id in new {
+            self.set(id, COUNT, &self.children(id).len().to_string());
         }
     }
 

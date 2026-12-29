@@ -2,7 +2,7 @@
 //! the earlier ones.
 //!
 //! It works on elements, not lines (mods reformat files): one is known by its tag and its first naming attribute
-//! ([`NAMING`]), counted when several share them, and one without any by its place. From each mod:
+//! ([`NAMING`], [`NAMING_IF_UNIQUE`]), counted when several share them, and one without any by its place. From each mod:
 //!
 //! - changed attributes and texts are made, the last mod's winning;
 //! - added elements go after the one they follow in that mod (one that an earlier mod added too gets this one's attributes and
@@ -11,12 +11,16 @@
 //! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it;
 //! - a list that says how many it has says the real number after it ([`Doc::recount`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::xml::{Doc, Id, TOP};
 
-/// The attributes that name an element.
+/// The attributes that name an element, the first it has counting.
 const NAMING: [&str; 9] = ["Name", "File", "Key", "StringKey", "ID", "Id", "Index", "Path", "Type"];
+/// The attributes that name the entries of the game's other lists (weapons' places on a body, sockets, bones, shapes,
+/// settings), where no two of a list have the same. Without a name, a list two mods add to is the last one's alone.
+const NAMING_IF_UNIQUE: [&str; 8] =
+    ["PartName", "EquipTypeName", "ActionName", "BoneName", "boneName", "BodyName", "ShapeName", "ItemID"];
 
 /// What an element is known by among its siblings: tag, naming attribute and its value, which one of those.
 pub(crate) type Key = (String, Option<(&'static str, String)>, usize);
@@ -33,9 +37,16 @@ pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
 
 /// What each of `children` is known by.
 pub(crate) fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
+    let named = |id: Id, by: &[&'static str]| by.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())));
+    let mut uses: HashMap<_, usize> = HashMap::new();
+    for &id in children {
+        *uses.entry((doc.name(id), named(id, &NAMING_IF_UNIQUE))).or_default() += 1;
+    }
+    let shared: HashSet<&str> = uses.iter().filter(|(_, uses)| **uses > 1).map(|((tag, _), _)| *tag).collect();
     let mut seen = HashMap::new();
     let key = |&id: &Id| {
-        let naming = NAMING.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())));
+        let by_other = || named(id, &NAMING_IF_UNIQUE).filter(|_| !shared.contains(doc.name(id)));
+        let naming = named(id, &NAMING).or_else(by_other);
         let count: &mut usize = seen.entry((doc.name(id).to_owned(), naming.clone())).or_default();
         *count += 1;
         (doc.name(id).to_owned(), naming, *count)
@@ -43,11 +54,13 @@ pub(crate) fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
     children.iter().map(key).collect()
 }
 
-/// Whether the elements a mod has (`its`) can't be told from the game's one by one: some have no name, and they are more,
-/// fewer or of other tags.
+/// Whether the elements a mod has (`its`) can't be told from the game's one by one: those without a name are more, fewer or
+/// of other tags.
 pub(crate) fn is_other_list(game: &[Key], its: &[Key]) -> bool {
-    let nameless = game.iter().chain(its).any(|k| k.1.is_none());
-    nameless && !game.iter().map(|k| &k.0).eq(its.iter().map(|k| &k.0))
+    fn nameless(keys: &[Key]) -> impl Iterator<Item = &String> {
+        keys.iter().filter(|k| k.1.is_none()).map(|k| &k.0)
+    }
+    !nameless(game).eq(nameless(its))
 }
 
 /// Makes the changes from the game's element `g` to the mod's `m` in `merged`'s `r`.
@@ -158,6 +171,19 @@ mod tests {
         assert_eq!(
             merged(game, &[&new("v='1' w='1'><k Key='1'/>"), &new("v='2'><k Key='2'/>")]),
             "<L><i Name='a' v='1' w='1'/><i Name='b'/><i Name='c'/><i Name='n' v='2' w='1'><k Key='2'/><k Key='1'/></i></L>"
+        );
+        // (weapons' places are known by their part, also beside elements without a name: both mods' stay)
+        let list = |parts: &str| format!("<L><Sockets Count='0'/>{parts}</L>");
+        let part = |name: &str, bone: &str| format!("<P PartName='{name}' In='{bone}'/>");
+        let (bow, pike, axe) = (part("Bow", "Back"), part("Pike", "Spine"), part("Axe", "Hip"));
+        assert_eq!(
+            merged(&list(&bow), &[&list(&format!("{bow}{pike}")), &list(&format!("{}{axe}", part("Bow", "Hip")))]),
+            list(&format!("{}{axe}{pike}", part("Bow", "Hip")))
+        );
+        // (a list that a mod brings says how many it has, whatever the mod says)
+        assert_eq!(
+            merged("<L/>", &["<L><SocketList Count='1'><i Name='a'/><i Name='b'/></SocketList></L>"]),
+            "<L><SocketList Count='2'><i Name='a'/><i Name='b'/></SocketList></L>"
         );
         // (nameless elements: by their place while as many, else the mod's list)
         assert_eq!(
