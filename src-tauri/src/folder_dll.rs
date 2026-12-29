@@ -130,21 +130,21 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     let record = Record::read(&record_path)?;
     let there = std::fs::read(&at).ok();
     let current = there.as_deref() == Some(bytes);
+    let beside = at.parent().and_then(Note::read);
+    let kept = |there: &[u8]| is_a_build(there) && beside.as_ref().is_some_and(kept_by_another);
     let ours = |there: &[u8]| match &record {
         Some(record) if record.sha256 == sha256(there) => true,
         Some(_) if !is_a_build(there) => false,
-        _ => at
-            .parent()
-            .and_then(Note::read)
-            .is_some_and(|note| !kept_by_another(&note) || plays != Plays::Default && is_a_build(there)),
+        _ => beside.as_ref().is_some_and(|note| !kept_by_another(note) || plays != Plays::Default && kept(there)),
     };
-    if !current && there.as_deref().is_some_and(|there| !ours(there)) {
-        return Err(Error::refused(
-            "Game folder",
-            at.display().to_string(),
+    if let Some(there) = there.as_deref().filter(|there| !current && !ours(there)) {
+        let why = if kept(there) {
+            "another copy of Stroma on this PC has its own there: play the game from this one once, and it takes over"
+        } else {
             "Stroma's folder DLL goes there, but a file that isn't Stroma's is in the way: Check Game Files \
-             offers to move it out",
-        ));
+             offers to move it out"
+        };
+        return Err(Error::refused("Game folder", at.display().to_string(), why));
     }
     if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
         remove(setup)?; // (an earlier version's, under another name)
@@ -346,8 +346,8 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
 }
 
 /// Whether the note names another Stroma's exe that is still there (the installed one, while a build from elsewhere
-/// runs on the same data): a start-up leaves that one's note alone. A launch or the player's switch still takes it
-/// over; a Stroma gone from its place (moved, uninstalled) loses it to the next one that starts.
+/// runs on the same data): a start-up leaves that one's note alone. A launch still takes it over; a
+/// Stroma gone from its place (moved, uninstalled) loses it to the next one that starts.
 fn kept_by_another(note: &Note) -> bool {
     let (Some(named), Ok(me)) = (note.notice.as_deref(), std::env::current_exe()) else { return false };
     let same = |a: &Path, b: &Path| match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
@@ -485,7 +485,7 @@ pub fn follow(data: &UserData, game: &crate::games::ManagedGame, folder: Option<
 }
 
 /// [`follow`] at Stroma's start: unless another Stroma still there wrote the note (see [`kept_by_another`]), which
-/// keeps it until a launch or the player's switch here.
+/// keeps it until a launch here (the player's switch takes it over too when both are of the same version).
 pub fn follow_at_start(data: &UserData, game: &crate::games::ManagedGame, folder: Option<&Path>) -> Result<()> {
     let note = game
         .plugin()
@@ -869,7 +869,8 @@ mod tests {
         for setup in [&setup, &second] {
             std::fs::write(&at, &theirs).expect("(written)");
             assert!(!in_the_way(setup, &game, DLL_AT).expect("reads"));
-            assert!(install(&data, setup, &game, DLL_AT, Plays::Default).is_err(), "not without a launch");
+            let refused = install(&data, setup, &game, DLL_AT, Plays::Default).expect_err("not without a launch");
+            assert!(refused.to_string().contains("another copy of Stroma"), "{refused}");
             install(&data, setup, &game, DLL_AT, Plays::Launched).expect("a launch");
             assert_eq!(std::fs::read(&at).expect("(there)"), FOLDER_DLL[0][0]);
             note.write(&game.join("bin64").join(NOTE)).expect("(written)");
@@ -880,7 +881,8 @@ mod tests {
     fn a_dll_that_isnt_stromas_is_never_replaced_or_removed() {
         let (_dir, data, setup, game) = setup();
         std::fs::write(game.join(DLL_AT.path), b"an ASI loader").expect("(written)");
-        assert!(install(&data, &setup, &game, DLL_AT, Plays::Default).is_err());
+        let refused = install(&data, &setup, &game, DLL_AT, Plays::Default).expect_err("in the way");
+        assert!(refused.to_string().contains("a file that isn't Stroma's"), "{refused}");
         assert!(game_paths(&game, DLL_AT).is_empty(), "the vanilla check still sees it");
         assert!(in_the_way(&setup, &game, DLL_AT).expect("reads"));
         std::fs::remove_file(game.join(DLL_AT.path)).expect("(removed)");

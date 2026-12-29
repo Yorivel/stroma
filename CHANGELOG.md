@@ -37,6 +37,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- When another copy of Stroma on the PC has its DLL in a game's folder, turning on the game's mods outside Stroma says so, and what to do (#126). Before, it called the DLL a file that isn't Stroma's
 - When a virus scanner or another program holds one of Stroma's own files for a moment, such as a profile or the settings, Stroma waits up to two seconds for it (#126). Before, the change was refused with "Access is denied"
 - A game or tool that opens one file several times, or writes it from several threads or programs at once, keeps all its changes (#136). Before, the second one to write could put the old file back over them. And when a program crashes while Stroma copies a file for it, no half file is left in **Game Output**
 - When Windows doesn't give Stroma its window, Stroma tries again for a few seconds, then says so and ends (#138). Before, it ran on without a window, only to be seen in the Task Manager
