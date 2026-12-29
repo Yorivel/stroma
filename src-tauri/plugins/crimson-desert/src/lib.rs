@@ -3,6 +3,7 @@
 //! loader that serves them inside the game (`loader\`). Also the example for adding a game: copy this folder, change
 //! [`GAME`], and keep in [`GamePlugin`] only what the core can't do for every game (README.md).
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use stroma_game_api::{
@@ -138,6 +139,11 @@ impl GamePlugin for CrimsonDesert {
         static KNOWN: std::sync::LazyLock<Needs> =
             std::sync::LazyLock::new(|| Needs { by_stroma: vec![633, 113, 207, 2454, 84], ..Needs::default() });
         Some(&KNOWN)
+    }
+
+    /// By the packs' own lists and bytes ([`packs::marks`]).
+    fn packed_marks(&self, game: &Path, paths: &[String]) -> Result<HashMap<String, String>> {
+        packs::marks(game, paths)
     }
 
     /// The exe, and the list of the pack groups.

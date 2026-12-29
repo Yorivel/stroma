@@ -17,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 - When a mod wants another value for a menu setting than the one you have, Stroma says so once (#124). Yours stays
 - Each save remembers which mods it was made with, in every game (#128). When some of them are off, gone or another version now, **Saves & Settings** says so beside the save, and its right-click menu turns on those that are off. Stroma knows it for saves made from now on; in The Witcher 3 also for older ones, as the game notes the mods itself
 - Stroma copies your newest saves before a start when mods they were made with are off, gone or another version now (#128). What a mod adds to a save is lost once the game saves without it, and turning the mod on again doesn't bring it back. The copies are in **Saves & Settings** under **Copies**, with **Copy To** to play one again; about 20 are kept
+- Crimson Desert: after a game update, the warning flag in the mod list also names mods that replace a file inside the game's packs, such as a texture or a screen, when the update changed that file (#139). It counts for mods you played with before the update
 
 ### Changed
 

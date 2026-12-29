@@ -26,6 +26,7 @@ use stroma_vfs::{made, Index, Layer, Side};
 use crate::clash_news::Between;
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, same_name, Document, FolderName};
+use crate::games::packed_marks::Brought;
 use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
@@ -167,6 +168,8 @@ pub struct Prepared {
     pub arguments: Vec<&'static str>,
     /// What the mods want in the game's settings: a launch puts it in ([`crate::mod_settings`]).
     pub settings: Vec<stroma_game_api::Setting>,
+    /// The mods that bring each file, for the marks of the game's own ones ([`crate::games::packed_marks`]).
+    pub brought: Brought,
 }
 
 /// What the user was told about a game's mods at a launch: each thing once.
@@ -269,6 +272,7 @@ pub fn prepare(
         format!("{name}: its {exe} isn't used, as Stroma starts the game's own. Delete it from the mod to not be told again.")
     }));
     let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
+    let mut brought = brought_by(&index, &layers);
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, unused, notes, mut told, clashes, arguments, outside, settings } = match plugin {
@@ -278,6 +282,13 @@ pub fn prepare(
         }
         None => Making::default(),
     };
+    // (a file that goes elsewhere than it lies in its mod)
+    for file in &made {
+        let Content::Same(source) = &file.content else { continue };
+        if let Some(layer) = layers.iter().rfind(|layer| source.starts_with(&layer.dir)) {
+            brought.entry(file.path.clone()).or_default().insert(owner(layer).to_owned());
+        }
+    }
     let clashes = crate::clash_news::between(&clashes, &order, &layers);
     progress(MADE_ALL, "")?; // (the last time it can be stopped: nothing is written yet)
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
@@ -341,7 +352,16 @@ pub fn prepare(
             unready.len()
         ));
     }
-    Ok(Prepared { index, notes: left, told, clashes, arguments, settings })
+    Ok(Prepared { index, notes: left, told, clashes, arguments, settings, brought })
+}
+
+/// The mods that bring each file of `index`, `Game Output` left out.
+fn brought_by(index: &Index, layers: &[Layer]) -> Brought {
+    let of = |file: &stroma_vfs::Provided| {
+        let mods = file.losers.iter().chain([&file.winner]).map(|&layer| owner(&layers[layer]).to_owned());
+        (file.path.clone(), mods.filter(|name| !same_name(name, OUTPUT)).collect())
+    };
+    index.files().map(of).collect()
 }
 
 /// `made`, the plugin's own of the file at `real`; the game's list of mods with what the user's own says of those in the game's

@@ -84,6 +84,27 @@ pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<
     Ok(found)
 }
 
+/// For each of `paths` that the packs of `game` have, a mark of the file's content: its size and a hash of its bytes as
+/// they are stored.
+///
+/// # Errors
+/// As [`find`], or a pack that can't be read.
+pub fn marks(game: &Path, paths: &[String]) -> Result<HashMap<String, String>> {
+    let name = |path: &str| path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
+    let found = find(game, &paths.iter().map(|path| name(path)).collect(), &|_, _| Ok(()))?;
+    let mut files: Vec<(&String, &Packed)> = Vec::new();
+    for path in paths {
+        let same = found.get(&name(path)).into_iter().flatten().find(|file| file.path.eq_ignore_ascii_case(path));
+        files.extend(same.map(|file| (path, file)));
+    }
+    // (in the order they lie on the disk)
+    files.sort_by(|(_, a), (_, b)| (&a.paz, a.offset).cmp(&(&b.paz, b.offset)));
+    let mark = |(path, file): (&String, &Packed)| {
+        Ok((path.clone(), format!("{} {:08x}", file.size, hash(&file.stored()?, SEED))))
+    };
+    files.into_iter().map(mark).collect()
+}
+
 /// What the game's packs hold.
 #[derive(Debug, Clone, Default)]
 pub struct Kinds {
@@ -336,11 +357,8 @@ impl Packed {
         self.flags & COMPRESSED != 0 || self.size == self.stored
     }
 
-    /// Its bytes, as the game gets them.
-    ///
-    /// # Errors
-    /// The pack can't be read, or the file isn't stored as this version knows.
-    pub fn read(&self) -> Result<Vec<u8>> {
+    /// Its bytes as they lie in the pack.
+    fn stored(&self) -> Result<Vec<u8>> {
         let mut pack = std::fs::File::open(&self.paz).map_err(io("open", &self.paz))?;
         let there = pack.metadata().map_err(io("read", &self.paz))?.len();
         // (LZ4 makes at most 255 bytes of one: a size beyond that is damaged, and would only take memory)
@@ -352,6 +370,15 @@ impl Packed {
         pack.seek(SeekFrom::Start(u64::from(self.offset)))
             .and_then(|_| pack.read_exact(&mut bytes))
             .map_err(io("read", &self.paz))?;
+        Ok(bytes)
+    }
+
+    /// Its bytes, as the game gets them.
+    ///
+    /// # Errors
+    /// The pack can't be read, or the file isn't stored as this version knows.
+    pub fn read(&self) -> Result<Vec<u8>> {
+        let mut bytes = self.stored()?;
         if self.flags & ENCRYPTED != 0 {
             let name = self.path.rsplit('\\').next().unwrap_or_default();
             decrypt(&mut bytes, hash(name.as_bytes(), SEED));
@@ -570,6 +597,36 @@ pub(crate) mod tests {
         std::fs::write(game.join(r"0001\0.pamt"), b"another layout").unwrap();
         let error = super::find(game, &HashSet::from(["x.xml".into()]), &|_, _| Ok(())).unwrap_err();
         assert!(error.to_string().contains("laid out"), "{error}");
+    }
+
+    /// How long the marks of all files that mods bring take: `STROMA_GAME_EXE` names the game's exe, `STROMA_MODS` a folder
+    /// of mods.
+    #[test]
+    #[ignore = "needs the game and mods"]
+    fn marks_of_what_real_mods_bring() {
+        let exe = std::env::var("STROMA_GAME_EXE").expect("STROMA_GAME_EXE names the game's exe");
+        let game = Path::new(&exe).ancestors().nth(2).expect("(in bin64)");
+        let mods = std::env::var("STROMA_MODS").expect("STROMA_MODS names a folder of mods");
+        let mut paths = Vec::new();
+        for folder in std::fs::read_dir(mods).unwrap() {
+            let folder = folder.unwrap().path();
+            let mut open = vec![folder.clone()];
+            while let Some(dir) = open.pop() {
+                for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        open.push(path);
+                    } else {
+                        paths.push(path.strip_prefix(&folder).unwrap().to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        for _ in 0..2 {
+            let start = std::time::Instant::now();
+            let marks = marks(game, &paths).unwrap();
+            println!("{} of {} files in {:?}", marks.len(), paths.len(), start.elapsed());
+        }
     }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).

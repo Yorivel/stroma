@@ -22,7 +22,7 @@ pub mod packed;
 mod skse;
 pub mod text;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -288,6 +288,15 @@ pub trait GamePlugin: Sync {
     /// What is known of the mods other mods' pages list as required. Nothing by default.
     fn needs(&self) -> Option<&Needs> {
         None
+    }
+
+    /// For those of `paths` that the game has in its packs, by the path as given: a text that is another one once an update
+    /// changes the game's own file. The packs' own files say nothing of that. Nothing by default.
+    ///
+    /// # Errors
+    /// The packs can't be read.
+    fn packed_marks(&self, _game: &Path, _paths: &[String]) -> Result<HashMap<String, String>> {
+        Ok(HashMap::new())
     }
 
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.

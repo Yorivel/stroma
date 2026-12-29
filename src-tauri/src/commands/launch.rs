@@ -327,6 +327,7 @@ pub async fn launch_game(
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
+            mark_packed(&data, &setup, &steam_app, plugin, &ready.brought);
             notes.extend(before_it_saves(&setup, plugin, &profile_dir, &order, said));
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             let loader = loader_of(&name, plugin, &ready.index);
@@ -432,6 +433,22 @@ pub(super) fn prepare_mods(
         log::warn!("{name}: {note}");
     }
     Ok(ready)
+}
+
+/// Marks the game's own files that the mods bring others of (`packed_marks`), for its next update. A start doesn't fail for
+/// that.
+fn mark_packed(
+    data: &crate::user_data::UserData,
+    setup: &crate::library::GameSetup,
+    app: &SteamApp,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    brought: &crate::games::packed_marks::Brought,
+) {
+    let checked = crate::games::update::checked(&data.build_file(app.app_id));
+    let (build, checked) = (app.build_id.as_deref(), checked.as_deref());
+    if let Err(e) = crate::games::packed_marks::note(setup, plugin, &app.folder, build, checked, brought) {
+        log::warn!("{}: the files its mods replace aren't marked for its next update: {e}", app.name);
+    }
 }
 
 /// Puts the mods' keys and settings into the game's; with that, what of the mods couldn't be used, and what else is new to know

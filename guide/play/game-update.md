@@ -19,7 +19,7 @@ The first start after an update shows a card, "Was Updated". It names the mods t
 ## What to Look At
 
 1. Choose **Check for Mod Updates** in the Mods menu, and update what you can
-2. Look for the warning flag in the list. It marks mods that replace files the update changed
+2. Look for the warning flag in the list. It marks mods that replace files the update changed. In Crimson Desert that includes files inside the game's packs, for the mods you played with before the update
 3. Script extenders and frameworks go first: many other mods wait for them
 
 {% hint style="info" %}

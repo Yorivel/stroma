@@ -279,6 +279,7 @@ pub fn unfinished_downloads(state: State) -> Answer<Vec<LeftDownload>> {
 pub async fn game_update(state: State<'_>, game: String) -> Answer<Option<crate::games::update::Update>> {
     let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     let checked = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        use crate::games::packed_marks;
         let name = managed.name.as_str();
         let expected = match crate::games::vanilla::expected(&steam, &steam_app) {
             Ok(expected) => expected,
@@ -288,7 +289,15 @@ pub async fn game_update(state: State<'_>, game: String) -> Answer<Option<crate:
             }
         };
         let record = data.build_file(steam_app.app_id);
-        let update = crate::games::update::check(&record, steam_app.build_id.as_deref(), &expected, &managed.setup)?;
+        let build = steam_app.build_id.as_deref();
+        let packed = managed.plugin().map(|p| packed_marks::changed(&managed.setup, p, &steam_app.folder, build));
+        // (packs that can't be read: the loose files are compared all the same)
+        let packed = packed.transpose().unwrap_or_else(|e| {
+            log::warn!("update check, {name}: its packs: {e}");
+            None
+        });
+        let update =
+            crate::games::update::check(&record, build, &expected, packed.unwrap_or_default(), &managed.setup)?;
         if let Some(u) = &update {
             log::info!("update check, {name}: build {} -> {}, {} files changed or removed", u.from, u.to, u.files);
             for m in &u.mods {

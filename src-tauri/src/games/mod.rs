@@ -16,6 +16,7 @@
 pub mod fits;
 pub mod lock;
 pub mod official;
+pub mod packed_marks;
 pub mod steam;
 pub mod update;
 pub mod vanilla;

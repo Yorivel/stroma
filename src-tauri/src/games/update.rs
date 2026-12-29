@@ -5,7 +5,8 @@
 //! compared, and every mod's files (a mod with parts: each part's too, at the paths they take in the game's folder)
 //! are matched against the files the update changed or removed. A mod replacing such a file whole may undo the
 //! update's changes there, or no longer fit the game. The record then moves on to the new build: each update is
-//! reported once (and logged).
+//! reported once (and logged). What changed inside the game's packs, which Steam's record doesn't say, comes from
+//! [`packed_marks`](super::packed_marks).
 //!
 //! Each mod it touches also keeps a note ([`Notes`], `<Game>\Update notes.toml`) shown on its row in the mod list,
 //! until its files change (the mod was updated or edited: [`stamp`]) or the user dismisses it.
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::packed_marks::Changed;
 use super::vanilla::{self, ManifestFile};
 use crate::error::Result;
 use crate::files::{hex, name_key, Document, FolderName};
@@ -194,13 +196,20 @@ pub struct Update {
     pub mods: Vec<ModFiles>,
 }
 
-/// Compares the installed `build` (its files: `expected`) with the record at `record`, leaves the notes on the mods it
+/// The build that the last [`check`] saw.
+pub fn checked(record: &Path) -> Option<String> {
+    Seen::read_or_default(record).build
+}
+
+/// Compares the installed `build` (its files: `expected`; what is another one in its packs: `packed`) with the record at
+/// `record`, leaves the notes on the mods it
 /// touches ([`note`]), and moves the record on to it: only then, so that notes that couldn't be written are the next time.
 /// None: the same build, or none seen before (the record starts here).
 pub fn check(
     record: &Path,
     build: Option<&str>,
     expected: &HashMap<String, ManifestFile>,
+    packed: Changed,
     setup: &GameSetup,
 ) -> Result<Option<Update>> {
     let seen = Seen::read_or_default(record);
@@ -212,18 +221,19 @@ pub fn check(
         files: expected.values().map(|f| (f.path.clone(), hex(&f.sha1))).collect(),
     };
     let update = match &seen.build {
-        Some(from) if !seen.files.is_empty() => Some(compare(from, &seen, &now, setup)?),
+        Some(from) if !seen.files.is_empty() => Some(compare(from, &seen, &now, &packed, setup)?),
         _ => None,
     };
     if let Some(update) = &update {
         note(setup, update)?;
     }
+    packed.accept(setup)?;
     now.write(record)?;
     Ok(update)
 }
 
 /// The update from `old` to `new`: what changed, and the mods it touches.
-fn compare(from: &str, old: &Seen, new: &Seen, setup: &GameSetup) -> Result<Update> {
+fn compare(from: &str, old: &Seen, new: &Seen, packed: &Changed, setup: &GameSetup) -> Result<Update> {
     let new_files: HashMap<String, &String> = new.files.iter().map(|(p, h)| (name_key(p), h)).collect();
     // (game path key -> (as Steam spelt it, removed))
     let mut touched: HashMap<String, (&str, bool)> = HashMap::new();
@@ -234,6 +244,7 @@ fn compare(from: &str, old: &Seen, new: &Seen, setup: &GameSetup) -> Result<Upda
             now => _ = touched.insert(key, (path, now.is_none())),
         }
     }
+    touched.extend(packed.files.iter().map(|(path, gone, _)| (name_key(path), (path.as_str(), *gone))));
     let mut mods = Vec::new();
     for name in setup.mod_names()? {
         let dir = setup.mods_dir().join(&name);
@@ -255,9 +266,17 @@ fn compare(from: &str, old: &Seen, new: &Seen, setup: &GameSetup) -> Result<Upda
                 }
             }
         }
+        // (a packed file may lie elsewhere in the mod than in the game)
+        for (path, gone, of) in &packed.files {
+            if of.contains(name.as_str()) {
+                (if *gone { &mut found.gone } else { &mut found.changed }).push(path.clone());
+            }
+        }
         if !found.changed.is_empty() || !found.gone.is_empty() {
-            found.changed.sort();
-            found.gone.sort();
+            for list in [&mut found.changed, &mut found.gone] {
+                list.sort();
+                list.dedup();
+            }
             mods.push(found);
         }
     }
@@ -288,11 +307,15 @@ mod tests {
         let old: HashMap<_, _> =
             [file("data\\changed.xml", 1), file("data\\same.xml", 2), file("data\\gone.xml", 3), file("Mod.toml", 4)]
                 .into();
-        assert_eq!(check(&record, Some("7"), &old, &setup).unwrap(), None, "the first build seen: the record starts");
-        assert_eq!(check(&record, Some("7"), &old, &setup).unwrap(), None, "the same build");
+        assert_eq!(
+            check(&record, Some("7"), &old, Changed::default(), &setup).unwrap(),
+            None,
+            "the first build seen: the record starts"
+        );
+        assert_eq!(check(&record, Some("7"), &old, Changed::default(), &setup).unwrap(), None, "the same build");
 
         let new: HashMap<_, _> = [file("data\\changed.xml", 9), file("data\\same.xml", 2), file("Mod.toml", 5)].into();
-        let update = check(&record, Some("8"), &new, &setup).unwrap().unwrap();
+        let update = check(&record, Some("8"), &new, Changed::default(), &setup).unwrap().unwrap();
         assert_eq!((update.from.as_str(), update.to.as_str(), update.files), ("7", "8", 3));
         let named = |name: &str, changed: &[&str], gone: &[&str]| ModFiles {
             name: name.into(),
@@ -300,7 +323,7 @@ mod tests {
             gone: gone.iter().map(|&p| p.into()).collect(),
         };
         assert_eq!(update.mods, [named("A", &["data\\changed.xml"], &[]), named("Parts", &[], &["data\\gone.xml"])]);
-        assert_eq!(check(&record, Some("8"), &new, &setup).unwrap(), None, "reported once");
+        assert_eq!(check(&record, Some("8"), &new, Changed::default(), &setup).unwrap(), None, "reported once");
     }
 
     #[test]
