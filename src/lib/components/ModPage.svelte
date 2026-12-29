@@ -9,7 +9,7 @@
   import PageHeader from './PageHeader.svelte';
   import PageTabs from './PageTabs.svelte';
   import WorkButton from './WorkButton.svelte';
-  import { READING } from '#lib/loaded.ts';
+  import { there } from '#lib/loaded.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { hover } from '#lib/hover.ts';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
@@ -92,7 +92,17 @@
     {@render nexus()}
   {:else}
     <div class="files" {@attach scrollbar({ smooth: 125 })}>
-      <PageFiles {download} files={READING} {getLabel} {doing} {oninstall} {onget} onupdate={() => {}} {archiveMenu} />
+      <!-- (no page, so nothing more to read) -->
+      <PageFiles
+        {download}
+        files={there([])}
+        {getLabel}
+        {doing}
+        {oninstall}
+        {onget}
+        onupdate={() => {}}
+        {archiveMenu}
+      />
     </div>
   {/if}
 </div>
