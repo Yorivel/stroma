@@ -186,7 +186,7 @@ impl SettingsView {
             values: SettingValues { file: settings.clone(), windows: crate::shell::state() },
             set,
             defaults: SettingValues { file: Settings::default(), windows: off },
-            list: settings::LIST.iter().chain(crate::shell::SETTINGS).copied().collect(),
+            list: settings::in_order(crate::shell::SETTINGS),
         }
     }
 }

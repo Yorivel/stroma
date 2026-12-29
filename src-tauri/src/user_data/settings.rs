@@ -223,12 +223,14 @@ impl LogLevel {
 pub struct SettingInfo {
     /// The key in Settings.toml, also the setting's id ("color-theme").
     pub key: &'static str,
-    /// The group it belongs to, shown before its title as VS Code does ("Workbench: Color Theme").
+    /// The group it belongs to, shown before its title as VS Code does ("Look: Color Theme").
     pub category: &'static str,
     /// Its name on the page.
     pub title: &'static str,
     /// What it does, one sentence.
     pub description: &'static str,
+    /// Other words people search for it with ("dark mode"): never shown.
+    pub words: &'static str,
     /// What kind of value it takes.
     pub kind: Kind,
     /// Where in the app it is also set, for the file's note ("" if only here and in the file).
@@ -264,248 +266,179 @@ pub struct Choice {
     pub description: &'static str,
 }
 
-/// Every setting, in the page's order.
+/// The page's groups, in its order. A new setting goes into one of them.
+pub const GROUPS: [&str; 6] = ["Look", "Mods", "Downloads", "Playing", "Updates", "Advanced"];
+
+/// [`LIST`] and `more` (the settings kept elsewhere) by group.
+pub fn in_order(more: &[SettingInfo]) -> Vec<SettingInfo> {
+    let mut list: Vec<SettingInfo> = LIST.iter().chain(more).copied().collect();
+    list.sort_by_key(|setting| GROUPS.iter().position(|group| *group == setting.category));
+    list
+}
+
+/// Every setting of Settings.toml, in the page's order.
 pub const LIST: &[SettingInfo] = &[
     SettingInfo {
         key: "color-theme",
-        category: "Workbench",
+        category: "Look",
         title: "Color Theme",
-        description: "Specifies the color theme used in the workbench.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice { value: "dark-plus", label: "Dark+", description: "" },
-                Choice { value: "light-plus", label: "Light+", description: "" },
-                Choice { value: "dark-hc", label: "Dark High Contrast", description: "" },
-                Choice { value: "light-hc", label: "Light High Contrast", description: "" },
-            ],
-        },
+        description: "The colors of Stroma.",
+        words: "dark mode light mode night appearance skin",
+        kind: Kind::Choice { choices: &[Choice { value: "dark-plus", label: "Dark+", description: "" }, Choice { value: "light-plus", label: "Light+", description: "" }, Choice { value: "dark-hc", label: "Dark High Contrast", description: "" }, Choice { value: "light-hc", label: "Light High Contrast", description: "" }] },
         set_by: "The command palette's \"Preferences: Color Theme\" sets it.",
     },
     SettingInfo {
-        key: "startup-editor",
-        category: "Workbench",
-        title: "Startup Editor",
-        description: "Controls which editor is shown at startup, if none are restored from the previous session.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice {
-                    value: "none",
-                    label: "none",
-                    description: "Start without a tab (Home shows until one opens).",
-                },
-                Choice {
-                    value: "home",
-                    label: "home",
-                    description: "Open the Home page, with the games Stroma manages.",
-                },
-            ],
-        },
-        set_by: "",
-    },
-    SettingInfo {
         key: "home-view",
-        category: "Home",
-        title: "View",
-        description: "Controls how the Home page shows the games.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice {
-                    value: "banners",
-                    label: "banners",
-                    description: "Wide pictures, the first game's a large one.",
-                },
-                Choice { value: "covers", label: "covers", description: "Covers side by side." },
-                Choice { value: "list", label: "list", description: "One row for each game." },
-            ],
-        },
+        category: "Look",
+        title: "Games on Home",
+        description: "How the Home page shows your games.",
+        words: "view layout grid tiles library",
+        kind: Kind::Choice { choices: &[Choice { value: "banners", label: "Banners", description: "Wide pictures, the first game's a large one." }, Choice { value: "covers", label: "Covers", description: "Covers side by side." }, Choice { value: "list", label: "List", description: "One row for each game." }] },
         set_by: "The Home page's View button sets it.",
     },
     SettingInfo {
         key: "home-order",
-        category: "Home",
-        title: "Order",
-        description: "Controls the order of the games on the Home page.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice { value: "recent", label: "recent", description: "The game played last comes first." },
-                Choice { value: "alphabetical", label: "alphabetical", description: "By name." },
-                Choice { value: "custom", label: "custom", description: "As you dragged them on the Home page." },
-            ],
-        },
+        category: "Look",
+        title: "Order on Home",
+        description: "The order of your games on the Home page.",
+        words: "sort sorting",
+        kind: Kind::Choice { choices: &[Choice { value: "recent", label: "Last played first", description: "The game played last comes first." }, Choice { value: "alphabetical", label: "By name", description: "From A to Z." }, Choice { value: "custom", label: "As I dragged them", description: "Drag a game on the Home page to put it elsewhere." }] },
         set_by: "The Home page's View button sets it, and dragging a game there.",
     },
     SettingInfo {
+        key: "status-bar-game-color",
+        category: "Look",
+        title: "The Game's Color in the Status Bar",
+        description: "Gives the status bar a soft color from the game's artwork while one of the game's tabs is open, or the color you picked for that game. The high contrast themes keep their own.",
+        words: "tint accent artwork custom colour",
+        kind: Kind::Bool,
+        set_by: "The status bar's right-click menu turns it on and off.",
+    },
+    SettingInfo {
         key: "notifications-position",
-        category: "Workbench › Notifications",
-        title: "Position",
-        description: "Controls the position of the notification toasts and notification center.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice {
-                    value: "bottom-right",
-                    label: "bottom-right",
-                    description: "Show notifications in the bottom right corner.",
-                },
-                Choice {
-                    value: "bottom-left",
-                    label: "bottom-left",
-                    description: "Show notifications in the bottom left corner.",
-                },
-                Choice {
-                    value: "top-right",
-                    label: "top-right",
-                    description: "Show notifications in the top right corner, similar to OS-level notifications.",
-                },
-            ],
-        },
+        category: "Look",
+        title: "Where Notifications Appear",
+        description: "The corner of the window that messages show in.",
+        words: "position toast popup message bell",
+        kind: Kind::Choice { choices: &[Choice { value: "bottom-right", label: "Bottom right", description: "" }, Choice { value: "bottom-left", label: "Bottom left", description: "" }, Choice { value: "top-right", label: "Top right", description: "" }] },
         set_by: "The notification centre's \"Configure Notifications Position...\" sets it.",
     },
     SettingInfo {
-        key: "update-mode",
-        category: "Update",
-        title: "Mode",
-        description: "Configure whether you receive automatic updates. The updates are fetched from GitHub and \
-                      downloaded in the background; restart Stroma to apply one.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice { value: "none", label: "none", description: "Disable updates." },
-                Choice {
-                    value: "manual",
-                    label: "manual",
-                    description: "Disable automatic background update checks. Updates will be available if you \
-                                  manually check for updates.",
-                },
-                Choice {
-                    value: "start",
-                    label: "start",
-                    description: "Check for updates only on startup. Disable automatic background update checks.",
-                },
-                Choice {
-                    value: "default",
-                    label: "default",
-                    description: "Enable automatic update checks. Stroma will check for updates automatically and \
-                                  periodically.",
-                },
-            ],
-        },
+        key: "startup-editor",
+        category: "Look",
+        title: "When No Tab Is Left Open",
+        description: "What Stroma starts with when every tab was closed the last time.",
+        words: "startup start page launch",
+        kind: Kind::Choice { choices: &[Choice { value: "none", label: "Nothing", description: "An empty window. Home shows until a tab opens." }, Choice { value: "home", label: "Home page", description: "Your games." }] },
         set_by: "",
-    },
-    SettingInfo {
-        key: "update-show-release-notes",
-        category: "Update",
-        title: "Show Release Notes",
-        description: "Show Release Notes after an update.",
-        kind: Kind::Bool,
-        set_by: "",
-    },
-    SettingInfo {
-        key: "update-show-outdated-build-reminder",
-        category: "Update",
-        title: "Show Outdated Build Reminder",
-        description: "Show a reminder to update once this version of Stroma is two months old. The reminder is shown \
-                      at most once a month.",
-        kind: Kind::Bool,
-        set_by: "",
-    },
-    SettingInfo {
-        key: "update-title-bar",
-        category: "Update",
-        title: "Title Bar",
-        description: "Show the update indicator in the title bar.",
-        kind: Kind::Bool,
-        set_by: "",
-    },
-    SettingInfo {
-        key: "auto-save-mod-lists",
-        category: "Mods",
-        title: "Auto Save",
-        description:
-            "Saves every change to a mod list at once. When off, a dot on its tab shows changes that aren't saved \
-                      yet: Ctrl+S saves them, and so does launching the game.",
-        kind: Kind::Bool,
-        set_by: "File > Auto Save Mod Lists turns it on and off.",
     },
     SettingInfo {
         key: "enable-new-mods",
         category: "Mods",
         title: "Turn On New Mods",
         description: "Turns a mod you install on in the profile you install it in. In the others it starts off.",
+        words: "enable activate install",
         kind: Kind::Bool,
         set_by: "",
     },
     SettingInfo {
         key: "check-mod-updates",
         category: "Mods",
-        title: "Check for Updates",
-        description: "Looks for updates of every game's mods once a day while Stroma is open, and says when there are \
-                      new ones. Never while a game runs.",
+        title: "Check for Mod Updates",
+        description: "Looks for updates of every game's mods once a day while Stroma is open, and says when there are new ones. Never while a game runs.",
+        words: "automatic outdated version",
         kind: Kind::Bool,
         set_by: "",
     },
     SettingInfo {
+        key: "auto-save-mod-lists",
+        category: "Mods",
+        title: "Save Mod Lists Automatically",
+        description: "Saves every change to a mod list at once. When off, a dot on its tab shows changes that aren't saved yet: Ctrl+S saves them, and so does launching the game.",
+        words: "auto save deploy apply",
+        kind: Kind::Bool,
+        set_by: "File > Auto Save Mod Lists turns it on and off.",
+    },
+    SettingInfo {
         key: "confirm-permanent-delete",
-        category: "Files",
-        title: "Confirm Permanent Delete",
-        description:
-            "Asks before something the Recycle Bin doesn't take (it is turned off, or too small) is deleted for good. \
-                      When off, it is deleted without this second question. Saves and whole games are always asked about.",
+        category: "Mods",
+        title: "Ask Before Deleting for Good",
+        description: "Asks before something the Recycle Bin doesn't take (it is turned off, or too small) is deleted for good. When off, it is deleted without this second question. Saves and whole games are always asked about.",
+        words: "confirm permanent trash remove",
         kind: Kind::Bool,
         set_by: "\"Do not ask me again\" on that question turns it off.",
     },
     SettingInfo {
         key: "lock-while-running",
-        category: "Games",
-        title: "Lock While Running",
-        description:
-            "Locks the window while a game runs. A running game takes changes only at its next start, and can \
-                      fail when a mod it is using is removed or updated.",
+        category: "Playing",
+        title: "Lock Stroma While a Game Runs",
+        description: "A running game takes changes only at its next start, and can fail when a mod it is using is removed or updated.",
+        words: "unlock blocked",
         kind: Kind::Bool,
         set_by: "\"Don't Lock Again\" on the lock turns it off.",
     },
     SettingInfo {
         key: "game-notice",
-        category: "Games",
-        title: "Notice",
-        description: "Shows a notice in the screen's bottom right corner when a game started outside Stroma plays its \
-                      mods. It never shows over the game.",
+        category: "Playing",
+        title: "Notice When a Game Starts with Mods",
+        description: "Shows a notice in the screen's bottom right corner when a game started outside Stroma plays its mods. It never shows over the game.",
+        words: "overlay steam popup",
         kind: Kind::Bool,
         set_by: "\"Don't Show Again\" on the notice turns it off.",
     },
     SettingInfo {
-        key: "status-bar-game-color",
-        category: "Games",
-        title: "Status Bar Color",
-        description: "Gives the status bar a soft color from the game's artwork while one of the game's tabs is open. \
-                      The high contrast themes keep their own.",
-        kind: Kind::Bool,
-        set_by: "The status bar's right-click menu turns it on and off.",
+        key: "update-mode",
+        category: "Updates",
+        title: "Updates of Stroma",
+        description: "When Stroma looks for a newer version of itself. It is downloaded from GitHub in the background; restart Stroma to apply it.",
+        words: "automatic version upgrade",
+        kind: Kind::Choice { choices: &[Choice { value: "none", label: "Never", description: "No updates." }, Choice { value: "manual", label: "Only when I ask", description: "With \"Check for Updates...\" in the Help menu." }, Choice { value: "start", label: "When Stroma starts", description: "Once at every start." }, Choice { value: "default", label: "Automatically", description: "At every start, and every hour while Stroma is open." }] },
+        set_by: "",
     },
     SettingInfo {
-        key: "log-level",
-        category: "Developer",
-        title: "Log Level",
-        description:
-            "The log level Stroma starts with. The Output view's \"Set Log Level...\" changes it until Stroma \
-                      closes.",
-        kind: Kind::Choice {
-            choices: &[
-                Choice { value: "trace", label: "Trace", description: "" },
-                Choice { value: "debug", label: "Debug", description: "" },
-                Choice { value: "info", label: "Info", description: "" },
-                Choice { value: "warning", label: "Warning", description: "" },
-                Choice { value: "error", label: "Error", description: "" },
-                Choice { value: "off", label: "Off", description: "" },
-            ],
-        },
-        set_by: "The Output view's \"Set Log Level...\" > \"Set As Default\" sets it.",
+        key: "update-show-release-notes",
+        category: "Updates",
+        title: "Show What Is New After an Update",
+        description: "Opens the release notes the first time a new version runs.",
+        words: "release notes changelog changes",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
+        key: "update-title-bar",
+        category: "Updates",
+        title: "Update Button in the Title Bar",
+        description: "Shows in the title bar that an update is ready.",
+        words: "indicator",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
+        key: "update-show-outdated-build-reminder",
+        category: "Updates",
+        title: "Remind Me When My Version Is Old",
+        description: "Once this version of Stroma is two months old, at most once a month.",
+        words: "outdated build reminder",
+        kind: Kind::Bool,
+        set_by: "",
     },
     SettingInfo {
         key: "dismissed-notices",
-        category: "Workbench",
-        title: "Dismissed Notices",
-        description: "Notices you chose not to see again (\"Don't Show Again\").",
+        category: "Advanced",
+        title: "Notices You Turned Off",
+        description: "Those you answered with \"Don't Show Again\".",
+        words: "dismissed hidden messages warnings",
         kind: Kind::Notices { notices: &placement::NOTICES },
         set_by: "",
+    },
+    SettingInfo {
+        key: "log-level",
+        category: "Advanced",
+        title: "How Much Goes into the Log",
+        description: "What Stroma starts with. The Output view's \"Set Log Level...\" changes it until Stroma closes.",
+        words: "debug verbose logging troubleshooting level",
+        kind: Kind::Choice { choices: &[Choice { value: "trace", label: "Everything", description: "The most lines, for finding a fault." }, Choice { value: "debug", label: "Details", description: "For finding a fault." }, Choice { value: "info", label: "What happens", description: "What you did and how it ended." }, Choice { value: "warning", label: "Warnings and errors", description: "" }, Choice { value: "error", label: "Errors only", description: "" }, Choice { value: "off", label: "Nothing", description: "" }] },
+        set_by: "The Output view's \"Set Log Level...\" > \"Set As Default\" sets it.",
     },
 ];
 
@@ -774,7 +707,7 @@ mod tests {
         settings.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# Stroma's settings:"));
-        assert!(text.contains("# Notices you chose not to see again"));
+        assert!(text.contains("# Those you answered with"));
         assert!(text.contains("startup-editor = \"none\""), "{text}");
         // only what is set
         assert!(!text.contains("color-theme"), "{text}");
@@ -818,7 +751,7 @@ mod tests {
         let after = before.with("dismissed-notices", toml::Value::Array(vec!["desktop".into()])).unwrap();
         after.save_changes(&before, &path).unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
-        assert!(written.contains("# Notices you chose not to see again"), "{written}");
+        assert!(written.contains("# Those you answered with"), "{written}");
         assert!(written.contains("dismissed-notices = [\"desktop\"]"), "{written}");
     }
 
@@ -838,7 +771,7 @@ mod tests {
         std::fs::write(&path, "").unwrap();
         let (before, _) = Settings::load(&path);
         before.with("startup-editor", "none".into()).unwrap().save_changes(&before, &path).unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Controls which editor"));
+        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# What Stroma starts with"));
         // a value that didn't fit isn't set, and its line stays for the user to fix
         std::fs::write(&path, "color-theme = \"monokai\"\n").unwrap();
         let (before, _) = Settings::load(&path);
@@ -918,6 +851,9 @@ mod tests {
         listed.dedup();
         assert_eq!(listed.len(), keys.len(), "a key is listed twice");
         assert_eq!(fields, listed, "Settings' fields and LIST differ");
+        for setting in in_order(crate::shell::SETTINGS) {
+            assert!(GROUPS.contains(&setting.category), "{} is in no group of the page", setting.key);
+        }
         for setting in LIST {
             if let Kind::Choice { choices } = setting.kind {
                 // every choice is a value the setting takes, and the default is one of them

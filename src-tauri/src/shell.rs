@@ -49,26 +49,28 @@ pub struct State {
     pub archive_menu: bool,
 }
 
-/// The Settings page's rows for them (a category of their own: kept in Windows, not in Settings.toml).
+/// The Settings page's rows for them (kept in Windows, not in Settings.toml).
 pub const SETTINGS: &[crate::user_data::settings::SettingInfo] = {
     use crate::user_data::settings::{Kind, SettingInfo};
     &[
         SettingInfo {
             key: "windows-nexus-links",
-            category: "Windows",
-            title: "Nexus Mods Links",
-            description: "Open Nexus Mods' Mod Manager Download links of the games Stroma manages with Stroma, which \
-                          downloads the file into the game's downloads. Other games' links go on to the program that \
-                          opened them before, as do all links when this is turned off.",
+            category: "Downloads",
+            title: "Mod Manager Download Opens Stroma",
+            description: "The button on Nexus Mods brings a file into the game's downloads, for the games Stroma \
+                          manages. Other games' links go on to the program that opened them before, as do all links \
+                          when this is turned off.",
+            words: "nxm nexus mods links browser website",
             kind: Kind::Bool,
             set_by: "",
         },
         SettingInfo {
             key: "windows-archive-menu",
-            category: "Windows",
-            title: "Archive Menu",
-            description: "Show \"Install with Stroma\" in File Explorer's right-click menu of .zip, .7z and .rar \
-                          archives. It installs the archive into the game Stroma shows.",
+            category: "Downloads",
+            title: "Install with Stroma in File Explorer",
+            description: "Adds \"Install with Stroma\" to the right-click menu of .zip, .7z and .rar archives. It \
+                          installs the archive into the game Stroma shows.",
+            words: "windows context menu integration archive",
             kind: Kind::Bool,
             set_by: "",
         },

@@ -77,6 +77,9 @@ pub struct GameFile {
     /// Whether a start outside Stroma plays the mods (#75: the folder DLL kept in the game's folder); none: not asked yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mods_outside_stroma: Option<bool>,
+    /// The status bar's colour on the game's tabs, `#rrggbb` (#131); none: its artwork's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_bar_color: Option<String>,
 }
 
 impl GameFile {
@@ -115,6 +118,11 @@ the line to be warned again.",
             "Whether the game plays its mods when it is started outside Stroma (Steam, a shortcut, a launcher): true
 keeps Stroma's small DLL in its folder, false takes it out. The game's right-click menu switches it (Mods Outside
 Stroma).",
+        ),
+        (
+            "status-bar-color",
+            "The status bar's color while one of this game's tabs is open, as \"#rrggbb\". Without the line it comes from
+the game's artwork. The game's tab in Settings sets it.",
         ),
     ];
 }
@@ -245,6 +253,13 @@ pub struct Game {
     pub steam_options: Option<steam_options::State>,
     /// The clean-ups' folders in `Found in Game Folder`, the newest first.
     pub found: Vec<String>,
+    /// The status bar's colour the player picked for it, `#rrggbb`.
+    pub color: Option<String>,
+}
+
+/// Whether it is a colour as `#rrggbb`.
+fn is_color(text: &str) -> bool {
+    text.strip_prefix('#').is_some_and(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// Whether a game plays its mods when it is started outside Stroma (#75; `folder_dll.rs`).
@@ -556,6 +571,8 @@ impl ManagedGame {
             through_steam: self.is_through_steam(),
             steam_options: steam.and_then(|steam| steam.state(data, self)),
             found: self.setup.found_folders(),
+            // (one typed into the file that is no colour counts as none; the line stays)
+            color: self.file.status_bar_color.clone().filter(|c| is_color(c)),
         }
     }
 
@@ -585,6 +602,15 @@ impl ManagedGame {
     pub fn set_outside(&mut self, on: bool) -> Result<()> {
         log::info!("{}: mods outside Stroma {}", self.name, if on { "on" } else { "off" });
         self.file.mods_outside_stroma = Some(on);
+        self.file.write(&self.setup.dir.join(GAME_FILE))
+    }
+
+    /// Keeps the status bar's colour for this game (#131), `#rrggbb`; none: its artwork's again.
+    pub fn set_color(&mut self, color: Option<String>) -> Result<()> {
+        if let Some(wrong) = color.as_deref().filter(|c| !is_color(c)) {
+            return Err(Error::refused("color", wrong, "it has to look like #3a7bd5"));
+        }
+        self.file.status_bar_color = color.map(|c| c.to_ascii_lowercase());
         self.file.write(&self.setup.dir.join(GAME_FILE))
     }
 
@@ -942,6 +968,7 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
         nexus_id: None,
         anti_cheat_accepted: None,
         mods_outside_stroma: None,
+        status_bar_color: None,
     }
     .write(&dir.join(GAME_FILE))?;
     GameSetup::at(&dir).create_folders()?;
@@ -1011,6 +1038,26 @@ pub(crate) mod tests {
             "its own first"
         );
         assert_eq!(game.page_of("Other", &ModInfo::default()), None);
+    }
+
+    #[test]
+    fn a_color_is_kept_for_the_game_and_only_a_color() {
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 489_830, "Skyrim")];
+        let game = add_steam_game_to(&data, &library, &apps, 489_830).unwrap();
+        let open = || ManagedGame::open(&data, &game.id).unwrap();
+        assert_eq!(game.color, None);
+        open().set_color(Some("#3A7bd5".into())).unwrap();
+        assert_eq!(open().summary(&data, &apps).unwrap().color.as_deref(), Some("#3a7bd5"));
+        for wrong in ["", "red", "#fff", "#12345g", "#1234567", "#\u{e4}\u{e4}\u{e4}"] {
+            assert!(open().set_color(Some(wrong.into())).is_err(), "{wrong}");
+        }
+        let file = PathBuf::from(&game.library).join(&game.name).join(GAME_FILE);
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("#3a7bd5", "blue")).unwrap();
+        assert_eq!(open().summary(&data, &apps).unwrap().color, None, "typed into the file, and no color");
+        open().set_color(None).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("\nstatus-bar-color"));
     }
 
     #[test]

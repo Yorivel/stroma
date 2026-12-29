@@ -106,6 +106,18 @@ pub async fn set_mods_outside(app: tauri::AppHandle, state: State<'_>, game: Str
     set_outside(&app, &state, &game, on).await
 }
 
+/// The status bar's colour on `game`'s tabs (#131), `#rrggbb`; none: its artwork's. The game as it is now.
+#[tauri::command(async)]
+pub fn set_game_color(state: State, game: String, color: Option<String>) -> Answer<Game> {
+    let _alone = alone(&game);
+    let apps = state.steam_apps(false);
+    answer(state.user_data().and_then(|data| {
+        let mut managed = ManagedGame::open(data, &game)?;
+        managed.set_color(color)?;
+        managed.summary(data, &apps)
+    }))
+}
+
 /// What a game's mods need in its Launch Options in Steam, to put in there by hand (`steam_options.rs`).
 #[tauri::command]
 pub fn steam_launch_line(state: State, game: String) -> Answer<String> {
