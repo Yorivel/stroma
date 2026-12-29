@@ -158,8 +158,9 @@ makes = 'DynDOLOD_Output'
 last = 'DynDOLOD.esp'
 # (with its last plugins there it only adds to them, and what it makes is no whole mod; its guide has both ways)
 anew = true
-# (its guide: "If the load order changes, the LOD patch may become outdated")
-reads = ['Data\*.esp', 'Data\*.esm', 'Data\*.esl', 'Data\DynDOLOD\*', 'Data\meshes\lod\*', 'Data\textures\lod\*']
+# (its guide: "If the load order changes, the LOD patch may become outdated". Its log names what else it uses: the distant
+# models and textures, `lod` folders beside each DLC's own files too, the trees' pictures and their whole models)
+reads = ['Data\*.esp', 'Data\*.esm', 'Data\*.esl', 'Data\DynDOLOD\*', 'Data\meshes\*lod\*', 'Data\textures\*lod\*', 'Data\textures\terrain\lodgen\*', 'Data\meshes\*landscape\trees\*']
 
 [[tool]]
 name = "TexGen"
@@ -168,8 +169,8 @@ arguments = '-sse'
 makes = 'TexGen_Output'
 # (its guide: "It should be removed before generating")
 anew = true
-# (the folders its configs take the full textures from)
-reads = ['Data\DynDOLOD\*', 'Data\textures\architecture\*', 'Data\textures\dungeons\*', 'Data\textures\landscape\*', 'Data\textures\dlc0*\architecture\*', 'Data\textures\dlc0*\dungeons\*', 'Data\textures\dlc0*\landscape\*']
+# (the folders its configs take the full textures from, and the models of trees and plants it makes pictures of)
+reads = ['Data\DynDOLOD\*', 'Data\textures\*architecture\*', 'Data\textures\*dungeons\*', 'Data\textures\*landscape\*', 'Data\textures\*plants\*', 'Data\meshes\*landscape\*', 'Data\meshes\*plants\*']
 
 [[tool]]
 name = "xLODGen"

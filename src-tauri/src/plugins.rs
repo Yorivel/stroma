@@ -100,4 +100,33 @@ mod tests {
             assert!(mod_dir.path().join(to).is_file(), "{to}");
         }
     }
+
+    #[test]
+    fn what_skyrims_lod_tools_work_with_is_known() {
+        let skyrim = for_steam(489_830).unwrap();
+        let reads = |tool: &str, path: &str| skyrim.known_tools().iter().find(|t| t.name == tool).unwrap().reads(path);
+        // (named in the tools' own logs)
+        for path in [
+            r"Data\textures\terrain\lodgen\skyrim.esm\reachtree02_000b8a74.dds",
+            r"Data\textures\dyndolod\lod\trees\a.dds",
+            r"Data\textures\lod\wrwoodbeam01lod.dds",
+            r"Data\meshes\dlc01\lod\a_lod_0.nif",
+            r"Data\meshes\lod\riften\a_lod_0.nif",
+            r"Data\meshes\_resourcepack\landscape\trees\a.nif",
+            "Data\\A.esp",
+        ] {
+            assert!(reads("DynDOLOD", path), "{path}");
+        }
+        for path in [
+            r"Data\meshes\landscape\trees\reachtree02.nif",
+            r"Data\meshes\dlc02\plants\a.nif",
+            r"Data\textures\pbr\architecture\whiterun\a.dds",
+            r"Data\textures\dungeons\a.dds",
+        ] {
+            assert!(reads("TexGen", path), "{path}");
+        }
+        for path in [r"Data\meshes\armor\a.nif", r"Data\textures\actors\a.dds", r"Data\scripts\a.pex"] {
+            assert!(!reads("DynDOLOD", path) && !reads("TexGen", path), "{path}");
+        }
+    }
 }
