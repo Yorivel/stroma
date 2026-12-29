@@ -1361,6 +1361,7 @@ pub(crate) mod tests {
         assert!(ThisPc::load(&data).games.contains_key(&new_id));
 
         // (its new library was removed from Stroma since: the old one is all there is, and stays)
+        index_is_current(); // (made on a thread of its own, which has files open in there)
         std::fs::rename(&to, &from).unwrap();
         bring(begin());
         libraries::forget(&data, &other.id).unwrap();
