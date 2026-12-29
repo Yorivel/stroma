@@ -29,6 +29,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Skyrim for an hour** with 22 mods and a save loaded, hidden, TESTED: no crash, Stroma steady at 18 MB, saves and settings as before. But Skyrim itself grew by about 75 MB a minute, 4.8 to 8.6 GB. The VFS's handling of files isn't it (above); whether it is a mod, the game or the hidden desktop is open.
 - **Starts without Stroma** (`stress.py --way outside`): the first round tested the wrong thing. Skyrim needs Stroma's line in Steam's Launch Options, and in the other two games the DLL of the installed Stroma was in place, which a test's library rightly doesn't replace. The message for that called it a file that isn't Stroma's: FIXED. The test starts Skyrim by that line now and sets the DLL aside for its run.
 - `tools/live/savelab.py` and Cyberpunk 2077: the game's user agreement showed only because the test had removed the file beside the saves by which the game knows the player. TESTED: with that file it loads the save. The player has nothing to do.
+- **What mods leave in Cyberpunk 2077's saves** ([SAVES.md](SAVES.md)), TESTED with a made-up mod: as in The Witcher 3 and Skyrim, its item and what its script remembers are gone for good after one save without it.
 
 ## 2026-12-29, packed files a game update changed, and Skyrim's saves (#139, #128)
 

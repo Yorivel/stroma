@@ -42,3 +42,17 @@ Noise: every save has some 10 to 35 changed forms of the game more or less, and 
 - The save Stroma had copied before the start without the mod, put back, is byte for byte the one with the items.
 - INFERRED: as in The Witcher 3, what helps is a copy of the saves from before.
 - NOT tried: items that are worn or in a chest, a quest or a place of a mod, another version of a mod, another order.
+
+## Cyberpunk 2077 (2.51)
+
+Read from the game itself: a helper says how many of the item the player has and what the script remembers. The saves were searched for the item's and the script's names.
+
+| What the mod is                                                                                              | With it                     | After one save without it                                  | With it again on that save                                            | Runs |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- | ---- |
+| An item (TweakXL) and a script that remembers a number (redscript), made up for this, three in the inventory | both stay from save to save | **the items are gone**, and all the script had in the save | **no items, and the script starts anew**: only an older save has them | 1    |
+
+- The save always loaded, and the game said nothing. The frameworks (Cyber Engine Tweaks, RED4ext, redscript, TweakXL) were on in every step.
+- One mention of the item's number stays in the save. It does nothing.
+- The save Stroma had copied before the start without the mod, put back, is byte for byte the one with the items, with all files of its folder.
+- INFERRED: as in the other two, what helps is a copy of the saves from before.
+- NOT tried: items that are worn or in the stash, clothes and cars of mods, a quest, a save made without the frameworks, a long list.

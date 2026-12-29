@@ -46,6 +46,12 @@ CLOUD = {
 }
 
 
+def whole(save: Path) -> dict[str, bytes]:
+    """A save's content: a file's, or in Cyberpunk 2077 its folder's files."""
+    files = [file for file in save.rglob('*') if file.is_file()] if save.is_dir() else [save]
+    return {str(file.relative_to(save)): file.read_bytes() for file in files}
+
+
 def without_cloud(settings: Path, game: str) -> None:
     """Turns the game's own cloud saves off in the profile's copy of its settings: no save of a step may leave this PC."""
     if game not in CLOUD:
@@ -151,7 +157,7 @@ def main() -> int:
             return True
         copy = Path(copies[0]['path'])
         ask('save_action', files=[{'kind': 'saves', 'path': str(copy)}], action='copy-to', to=PROFILE)
-        same = (saves / copy.name).read_bytes() == copy.read_bytes()
+        same = whole(saves / copy.name) == whole(copy)
         print('     put back:', 'the same' if same else 'ANOTHER', flush=True)
         return same
 
