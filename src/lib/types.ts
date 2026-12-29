@@ -419,6 +419,8 @@ export interface SaveItem {
   /** When it was last written, in seconds since 1970. */
   modified: number | null;
   size: number;
+  /** The files that go along with a save: its picture, what a script extender keeps beside it. */
+  parts: string[];
 }
 
 /** A plugin that a save was written with and the game wouldn't load now (core: plugin_saves::Needed). */

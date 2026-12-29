@@ -368,6 +368,8 @@ pub struct Own {
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::ordered`].
     pub ordered: Option<fn(&str) -> bool>,
+    /// [`GamePlugin::mods_in_save`].
+    pub in_save: Option<fn(&Path) -> Option<Vec<String>>>,
     /// [`GamePlugin::clashes`].
     pub clashes: Option<Clashing>,
     /// [`GamePlugin::unfit`], beside a script extender's.
@@ -1015,6 +1017,10 @@ impl GamePlugin for Described {
 
     fn ordered(&self, path: &str) -> bool {
         self.own.ordered.is_some_and(|ordered| ordered(path))
+    }
+
+    fn mods_in_save(&self, save: &Path) -> Option<Vec<String>> {
+        self.own.in_save.and_then(|mods| mods(save))
     }
 
     fn clashes(&self, game: &Path, files: &[ModFile], kept: &Path) -> Clashes {

@@ -1541,7 +1541,7 @@ pub async fn saves_made(
         let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
         let saves =
             crate::profile_folders::items(plugin, &g.setup.profile_dir(&name), crate::profile_folders::Kind::Saves)?;
-        crate::library::save_notes::made_then(&g.setup, &g.setup.load_order(&name)?.0, &saves)
+        crate::library::save_notes::made_then(&g.setup, plugin, &g.setup.load_order(&name)?.0, &saves)
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
@@ -1579,7 +1579,7 @@ pub async fn save_action(
             let (from, to) = (dir(&profile)?, to.as_deref().map(dir).transpose()?);
             for item in &items {
                 match action {
-                    SaveAction::Delete => crate::files::recycle(&item.path)?,
+                    SaveAction::Delete => item.paths().try_for_each(|path| crate::files::recycle(path))?,
                     SaveAction::CopyTo => {
                         crate::profile_folders::copy_save(own_folders_plugin(&g)?, &from, item, to.as_deref())?;
                     }

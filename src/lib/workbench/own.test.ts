@@ -105,7 +105,7 @@ describe('a profile’s own saves and settings', () => {
         {
           kind: 'saves' as const,
           own: true,
-          items: [{ name: 'Save1', path: 'C:\\s\\Save1', folder: true, modified: null, size: 2048 }],
+          items: [{ name: 'Save1', path: 'C:\\s\\Save1', folder: true, modified: null, size: 2048, parts: [] }],
         },
         { kind: 'settings' as const, own: false, items: [] },
       ],
@@ -137,7 +137,14 @@ describe('a profile’s own saves and settings', () => {
   });
 
   it('says what a save needs that would not load, and turns on what is there of it', async () => {
-    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
+    const save = (name: string) => ({
+      name,
+      path: `C:\\s\\${name}`,
+      folder: false,
+      size: 1,
+      modified: null,
+      parts: [],
+    });
     const view: SavesView = {
       profile: 'P',
       kinds: [{ kind: 'saves', own: true, items: [save('1.ess'), save('2.ess'), save('3.ess')] }],
@@ -168,7 +175,14 @@ describe('a profile’s own saves and settings', () => {
   });
 
   it('says which mods a save was made with, and turns on those that are off', () => {
-    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
+    const save = (name: string) => ({
+      name,
+      path: `C:\\s\\${name}`,
+      folder: false,
+      size: 1,
+      modified: null,
+      parts: [],
+    });
     const view: SavesView = {
       profile: 'P',
       kinds: [
@@ -223,8 +237,22 @@ describe('a profile’s own saves and settings', () => {
   });
 
   it('acts on several files at once: one question, each deleted or copied', async () => {
-    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
-    const file = { name: 'Settings.xml', path: 'C:\\s\\Settings.xml', folder: false, size: 1, modified: null };
+    const save = (name: string) => ({
+      name,
+      path: `C:\\s\\${name}`,
+      folder: false,
+      size: 1,
+      modified: null,
+      parts: [],
+    });
+    const file = {
+      name: 'Settings.xml',
+      path: 'C:\\s\\Settings.xml',
+      folder: false,
+      size: 1,
+      modified: null,
+      parts: [],
+    };
     const view: SavesView = {
       profile: 'P',
       kinds: [

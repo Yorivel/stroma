@@ -25,6 +25,7 @@ pub mod menus;
 pub mod merge;
 pub mod natives;
 pub mod order;
+pub mod saves;
 pub mod scripts;
 pub mod settings;
 pub mod tables;
@@ -47,6 +48,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         there: None,
         shares: Some(|path| menus::is_merged(path) || loose::is_merged(path)),
         ordered: Some(loose::is_merged),
+        in_save: Some(saves::mods),
         clashes: Some(clashes),
         unfit: Some(unfit),
         packed: Some(|game, files| bundles::contests(files, &tables::merged(game, files))),

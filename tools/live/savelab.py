@@ -1,0 +1,104 @@
+"""What a mod leaves in a game's saves (#128): the same save loaded and saved again with other mods, on test data and a hidden
+desktop. Each step starts from a copy of that one save, so the steps don't depend on each other.
+
+    python tools/live/savelab.py "The Witcher 3" --step noise1: --step noise2: --step "with:+Some Mod" --from <folder of saves>
+        --step <name>:+<mod>,-<mod>        a step: its name, the mods to turn on and off for it ("noise1:": none)
+        --start <step>                     the steps after it start from what that one saved, not from the first save
+        --seconds 200                      how long a step waits for the game to save
+
+The game loads and saves by itself through a small mod of ours (`savelab/<game>`), as it takes no keys on a hidden desktop. What
+each step saved lies in `testing/runs/savelab/<game>/<step>`. Ends with 1 when a step has none.
+"""
+import argparse
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import rough
+from live import HIDDEN, RUNS, ROOT, Live, beside_the_game, mute, on_hidden_desktop, picture, put_back_beside, running, windows
+
+PROFILE = 'Save Lab'
+HELPER = 'Stroma Save Lab'
+#: Our mod that makes the game load and save by itself, the ending of the game's saves, and mods that are on in every step.
+GAMES = {'The Witcher 3': ('witcher3', '*.sav', ['Skip Movies'])}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('game', choices=list(GAMES))
+    parser.add_argument('--step', action='append', default=[])
+    parser.add_argument('--start', action='append', default=[])
+    parser.add_argument('--from', dest='first', type=Path, required=True)
+    parser.add_argument('--seconds', type=int, default=200)
+    parser.add_argument('--stroma', type=lambda path: Path(path).resolve(), default=ROOT / 'src-tauri/target/release/Stroma.exe')
+    args = parser.parse_args()
+    on_hidden_desktop(len(args.step) * (args.seconds + 60) + 300)
+    helper, pattern, always = GAMES[args.game]
+    data, library = rough.SETUPS[args.game]
+    exe, setup, out = rough.EXES[args.game], library / args.game, RUNS / 'savelab' / args.game
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
+    shutil.copytree(Path(__file__).parent / 'savelab' / helper, setup / 'Mods' / HELPER)
+    stroma = Live(args.stroma, data, **{HIDDEN: '1'})
+    stroma.page._socket().settimeout(300)
+    game = next(game for game in stroma.ask('games') if game['name'] == args.game)
+    beside, install = beside_the_game(Path(game['install'])), Path(game['install'])
+    first, missing = args.first, []
+
+    def ask(command: str, **more):
+        return stroma.ask(command, game=game['id'], profile=PROFILE, **more)
+
+    try:
+        stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=None)
+        for kind in ('saves', 'settings'):
+            ask('set_own_folders', name=PROFILE, kind=kind, on=True, start='copy', off=None)
+        saves = next(folder for folder in (setup / 'Profiles' / PROFILE / 'Saves').iterdir() if folder.is_dir())
+        mods = [mod.name for mod in (setup / 'Mods').iterdir()]
+        for step in args.step:
+            name, _, wanted = step.partition(':')
+            wanted = [mod.strip() for mod in wanted.split(',') if mod.strip()]
+            on = [HELPER, *always] + [mod[1:] for mod in wanted if mod[0] == '+']
+            ask('set_mod_enabled', names=mods, enabled=False)
+            ask('set_mod_enabled', names=on, enabled=True)
+            shutil.rmtree(saves)
+            shutil.copytree(first, saves)
+            before = {save: save.stat().st_mtime for save in saves.glob(pattern)}
+            since = time.time()
+            answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
+            new, shot = [], False
+            while time.time() < since + args.seconds and not new and answer['kind'] == 'started':
+                time.sleep(1)
+                for process in running(exe):
+                    mute(process.pid)
+                    if not shot and time.time() > since + args.seconds - 15:
+                        shot = any(picture(window, out / f'{name}.png') for window in windows(process.pid, untitled=True))
+                new = [save for save in saves.glob(pattern) if before.get(save) != save.stat().st_mtime]
+            if new:
+                time.sleep(4)  # (its picture and list come after it)
+                shutil.rmtree(out / name, ignore_errors=True)
+                shutil.copytree(saves, out / name)
+            else:
+                missing.append(name)
+            for process in running(exe):
+                process.kill()
+            rough.until(lambda: not stroma.ask('running_games'), 60)
+            print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)
+            if name in args.start and new:
+                first = out / name
+    finally:
+        for process in running(exe):
+            process.kill()
+        time.sleep(3)
+        print('Stroma:', stroma.close())
+        shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
+        shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
+        if changed := put_back_beside(beside, install):
+            print("beside the game's program, put back:", changed)
+    print('GOOD' if not missing else f'no save in: {missing}')
+    return 1 if missing else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

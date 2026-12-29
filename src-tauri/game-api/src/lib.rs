@@ -264,6 +264,12 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// The mods that the game itself says the save `save` was made with, each by a folder of the game that is the mod's
+    /// (`Mods\modA`). None when it doesn't say, as by default.
+    fn mods_in_save(&self, _save: &Path) -> Option<Vec<String>> {
+        None
+    }
+
     /// Where a mod writes down a crash of the game. None by default.
     fn crash_logs(&self) -> Option<CrashLogs> {
         None

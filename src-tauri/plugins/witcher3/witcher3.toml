@@ -44,8 +44,8 @@ x64_dx12 = 'bin\x64_dx12'
 [profile-folders]
 saves = ['%DOCUMENTS%\The Witcher 3\gamesaves']
 settings = ['%DOCUMENTS%\The Witcher 3\input.settings', '%DOCUMENTS%\The Witcher 3\dx12user.settings']
-# A save is one of these files, with its picture (downloaded ones are known by it).
-save-files = ['*.sav', '*.png']
+# A save is one of these files, with its picture and the game's list of its mods (downloaded ones are known by it).
+save-files = ['*.sav', '*.png', '*.json']
 
 # What the mods' pages list as required and Stroma does itself: Script Merger, The Witcher 3 Mod Manager.
 [requirements]

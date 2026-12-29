@@ -63,7 +63,7 @@ The **Saves & Settings** view shows the open profile's files, with a menu to cop
 Each save remembers which mods it was made with. When some of them are off, gone or another version now, the view says so next to the save's name. Rest the pointer on it for the names. If mods are only off, the right-click menu turns them on.
 
 {% hint style="info" %}
-Stroma has to be open when the game starts, and it writes this down when the game ends. For saves from before that, it says that it doesn't know.
+Stroma has to be open when the game starts, and it writes this down when the game ends. For saves from before that, it says that it doesn't know. In The Witcher 3 it knows the names for older saves too, as the game notes them itself.
 {% endhint %}
 
 In Skyrim, a yellow **!** marks a save that was made with plugins that aren't loaded now. Rest the pointer on it to see which ones and where they are. If you have them, the right-click menu turns them on. Do that before you load the save: whatever it has from a missing plugin is lost once you play on and save.

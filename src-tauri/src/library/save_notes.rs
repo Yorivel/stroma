@@ -241,13 +241,39 @@ pub fn rename_mod(setup: &GameSetup, old: &str, new: &FolderName) {
     });
 }
 
-/// For each of `saves` that has a note, by its path: what is different in `order` from when it was made.
+/// What is different now for a save that the game itself names the mods of, `named` by a folder of theirs (`Mods\modA`): it
+/// says neither their versions nor their order, and it may leave some out.
+fn against_named(setup: &GameSetup, order: &LoadOrder, named: &[String]) -> MadeThen {
+    let mut then = MadeThen { mods: named.len(), ..MadeThen::default() };
+    let there = |folder: &str| {
+        let with = order.entries.iter().filter_map(|entry| match entry {
+            Entry::Mod { name, enabled, .. } if setup.mods_dir().join(name).join(folder).is_dir() => {
+                Some((name.to_string(), *enabled))
+            }
+            _ => None,
+        });
+        with.max_by_key(|(_, enabled)| *enabled)
+    };
+    for folder in named {
+        match there(folder) {
+            Some((_, true)) => {}
+            Some((name, false)) if then.off.contains(&name) => {} // (a mod of several folders)
+            Some((name, false)) => then.off.push(name),
+            None => then.gone.push(folder.rsplit('\\').next().unwrap_or(folder).to_owned()),
+        }
+    }
+    then
+}
+
+/// For each of `saves` that has a note, or that the game itself says it of, by its path: what is different in `order` from
+/// when it was made.
 pub fn made_then(
     setup: &GameSetup,
+    plugin: &dyn GamePlugin,
     order: &LoadOrder,
     saves: &[Item],
 ) -> Result<HashMap<std::path::PathBuf, MadeThen>> {
-    let Some(notes) = SaveNotes::read(&setup.dir.join(FILE))? else { return Ok(HashMap::new()) };
+    let notes = SaveNotes::read(&setup.dir.join(FILE))?.unwrap_or_default();
     let now: Vec<(String, bool)> = order
         .entries
         .iter()
@@ -268,6 +294,17 @@ pub fn made_then(
             found.extend(of_run.map(|save| (save.path.clone(), then.clone())));
         }
     }
+    // (many saves have the same list)
+    let mut lists: HashMap<Vec<String>, MadeThen> = HashMap::new();
+    for save in saves {
+        if found.contains_key(&save.path) {
+            continue;
+        }
+        if let Some(named) = plugin.mods_in_save(&save.path) {
+            let then = lists.entry(named).or_insert_with_key(|named| against_named(setup, order, named));
+            found.insert(save.path.clone(), then.clone());
+        }
+    }
     Ok(found)
 }
 
@@ -276,7 +313,14 @@ mod tests {
     use super::*;
 
     fn save(name: &str, written: u64) -> Item {
-        Item { name: name.into(), path: name.into(), folder: false, modified: Some(written), size: 1 }
+        Item {
+            name: name.into(),
+            path: name.into(),
+            folder: false,
+            modified: Some(written),
+            size: 1,
+            parts: Vec::new(),
+        }
     }
 
     fn lines(lines: &[&str]) -> Vec<String> {
@@ -347,6 +391,33 @@ mod tests {
         assert_eq!(same.against(&[("A | 1.0".into(), true)]), MadeThen { mods: 1, ..MadeThen::default() });
     }
 
+    /// A game that says which mods the save `named` was made with.
+    struct Says;
+    impl GamePlugin for Says {
+        fn game(&self) -> &stroma_game_api::Game {
+            &stroma_crimson_desert::GAME
+        }
+        fn mods_in_save(&self, save: &std::path::Path) -> Option<Vec<String>> {
+            let named = [r"Mods\moda", r"Mods\modb", r"Mods\modc", r"Mods\modd"];
+            (save.as_os_str() == "named").then(|| named.map(str::to_owned).to_vec())
+        }
+    }
+
+    #[test]
+    fn a_save_without_a_note_has_what_the_game_says() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path());
+        for folder in [r"On\Mods\modA", r"Off\Mods\modB", r"Off\Mods\modC", r"Other\Mods\modE"] {
+            std::fs::create_dir_all(setup.mods_dir().join(folder)).unwrap();
+        }
+        let mut order = LoadOrder::default();
+        order.sync(&setup.mod_names().unwrap());
+        order.set_enabled("On", true).unwrap();
+        let then = made_then(&setup, &Says, &order, &[save("named", 1), save("unnamed", 1)]).unwrap();
+        let wanted = MadeThen { mods: 4, off: lines(&["Off"]), gone: lines(&["modd"]), ..MadeThen::default() };
+        assert_eq!(then, [("named".into(), wanted)].into());
+    }
+
     #[test]
     fn the_notes_are_kept_in_a_file_and_follow_a_renamed_mod() {
         let tmp = tempfile::tempdir().unwrap();
@@ -364,7 +435,7 @@ mod tests {
         });
         let new = setup.rename_mod("Swords", "Blades").unwrap();
         order.rename_mod("Swords", &new);
-        let then = made_then(&setup, &order, &[save("one", 150), save("one", 151)]).unwrap();
+        let then = made_then(&setup, &Says, &order, &[save("one", 150), save("one", 151)]).unwrap();
         assert_eq!(then, [("one".into(), MadeThen { mods: 1, ..MadeThen::default() })].into());
 
         // (a file that can't be read stays as it is)

@@ -15,10 +15,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The Witcher 3: the game's settings and menus that lie loose in `bin\config` (`visuals.ini`, `rendering.ini`, `graphics.xml`) are put together from all mods that change them (#124); before, one mod's file counted whole. A mod's file for an earlier version takes nothing out any more. Where two mods give one setting different values, the lower mod's counts, and **Conflicts** names the setting with both values
 - When a mod wants another value for a menu setting than the one you have, Stroma says so once (#124). Yours stays
-- Each save remembers which mods it was made with, in every game (#128). When some of them are off, gone or another version now, **Saves & Settings** says so beside the save, and its right-click menu turns on those that are off. Stroma knows it for saves made from now on
+- Each save remembers which mods it was made with, in every game (#128). When some of them are off, gone or another version now, **Saves & Settings** says so beside the save, and its right-click menu turns on those that are off. Stroma knows it for saves made from now on; in The Witcher 3 also for older ones, as the game notes the mods itself
 
 ### Changed
 
+- A save and the files that belong to it (its picture, the script extender's file) are one row in **Saves & Settings** (#128): **Delete** and **Copy To** take them together. Before, one could be left behind
 - A mod's right-click menu is 16 entries instead of 24, in clear groups (#129). What you do with its files is in **Files**, what is about its page in **Nexus Mods**; what a mod needs right now stays in front. The Mod view, a mod's window and the downloads have the same submenus. **Filter Mods...** is in the list's own menu and the Edit menu
 - One name for one thing (#129): mods are **turned on** and **off** everywhere. **Fix Files...** and **Choose Files...** are **Choose Where Its Files Go...**, **Mark as Tool...** is **Use as a Tool**, **Choose Nexus Page...** is **Choose Its Page...**, **Open to the Side** is **Open Beside the List**, **Play Vanilla** is **Play Without Mods**, **Mods Outside Stroma** is **Load Mods When Started Outside Stroma**, **Forget Library...** is **Remove Library from List...**. The Command Palette still finds them by the old names
 - Stroma's questions are cards in its own window now, in the look of its sign-in, and no longer Windows' dialogs (#109). The install dialog and the others look the same. The keys are as before: Enter, Escape, Tab, and **Alt** with a button's letter

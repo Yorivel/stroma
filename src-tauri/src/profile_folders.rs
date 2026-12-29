@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{GamePlugin, ProfileFolders};
+use stroma_game_api::{GamePlugin, ProfileFolders, SaveForm};
 use stroma_vfs::launch::Mapping;
 
 use crate::error::{io, Result};
@@ -352,7 +352,7 @@ fn copy_all(copies: &[(PathBuf, PathBuf)]) -> Result<()> {
     copies.iter().try_for_each(|(from, to)| files::copy_in_place_of(from, to))
 }
 
-/// The names of what a copy ([`copy_saves`]; of the one `item`: [`copy_save`]; of `kind` to the shared ones:
+/// The names of what a copy ([`copy_saves`]; of the `items` alone, with their parts: [`copy_save`]; of `kind` to the shared ones:
 /// [`Off::Merge`]) would replace with something else.
 pub fn replaced(
     plugin: &dyn GamePlugin,
@@ -362,8 +362,10 @@ pub fn replaced(
     items: Option<&[PathBuf]>,
 ) -> Result<Vec<String>> {
     let mut copies = copies(plugin, kind, from, to)?;
+    let form = plugin.profile_folders().save.filter(|_| kind == Kind::Saves);
+    let is_of = |from: &Path, items: &[PathBuf]| items.iter().any(|item| item == from || goes_with(form, from, item));
     copies.retain(|(from, to)| {
-        items.is_none_or(|items| items.contains(from)) && from != to && to.exists() && !files::same_file(from, to)
+        items.is_none_or(|items| is_of(from, items)) && from != to && to.exists() && !files::same_file(from, to)
     });
     Ok(copies.iter().filter_map(|(_, to)| Some(to.file_name()?.to_string_lossy().into_owned())).collect())
 }
@@ -406,8 +408,11 @@ pub struct Item {
     pub folder: bool,
     /// When it was last written, in seconds since 1970; a folder when the last of its files was.
     pub modified: Option<u64>,
-    /// Its size, a folder's files counted.
+    /// Its size, a folder's files and its `parts` counted.
     pub size: u64,
+    /// The files that go along with a save (its picture, what a script extender keeps beside it): by themselves they are
+    /// nothing, and what is done with the save is done with them.
+    pub parts: Vec<PathBuf>,
 }
 
 impl Item {
@@ -421,8 +426,47 @@ impl Item {
             size: if meta.is_dir() { files::size_of(&path) } else { meta.len() },
             modified: if meta.is_dir() { files::written_in(&path).or(modified) } else { modified },
             path,
+            parts: Vec::new(),
         })
     }
+
+    /// Its own path and its parts'.
+    pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.path).chain(&self.parts)
+    }
+}
+
+/// Whether `path` is a file that goes along with the save `main`, in the game's `form`.
+fn goes_with(form: Option<SaveForm>, path: &Path, main: &Path) -> bool {
+    let Some(SaveForm::Files([first, others @ ..])) = form else { return false };
+    let parted = |path: &Path| {
+        let ending = path.extension().map(|ending| format!(".{}", ending.to_string_lossy().to_lowercase()));
+        Some((path.with_extension(""), ending?))
+    };
+    let (Some((name, ending)), Some((main, main_ending))) = (parted(path), parted(main)) else { return false };
+    main_ending == *first && others.contains(&ending.as_str()) && crate::libraries::same_dir(&name, &main)
+}
+
+/// `items` with the files that go along with a save as its [`Item::parts`].
+fn together(form: Option<SaveForm>, items: Vec<Item>) -> Vec<Item> {
+    let Some(SaveForm::Files([first, ..])) = form else { return items };
+    let is_main = |item: &Item| !item.folder && item.name.to_lowercase().ends_with(first);
+    let (mut saves, others): (Vec<_>, Vec<_>) = items.into_iter().partition(is_main);
+    let name = |path: &Path| path.with_extension("").to_string_lossy().to_lowercase();
+    let at: std::collections::HashMap<_, _> =
+        saves.iter().enumerate().map(|(at, save)| (name(&save.path), at)).collect();
+    let mut alone = Vec::new();
+    for item in others {
+        match at.get(&name(&item.path)).map(|at| &mut saves[*at]) {
+            Some(save) if !item.folder && goes_with(form, &item.path, &save.path) => {
+                save.size += item.size;
+                save.parts.push(item.path);
+            }
+            _ => alone.push(item),
+        }
+    }
+    saves.extend(alone);
+    saves
 }
 
 /// What the profile at `profile` plays of `kind` now, its own or the shared ones: each save in the save folders, or
@@ -433,6 +477,9 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
     for pair in pairs(plugin, kind, profile) {
         let at = if own { pair.own } else { pair.real };
         items.extend(saves_in(&at, pair.file)?.into_iter().filter_map(Item::of));
+    }
+    if kind == Kind::Saves {
+        items = together(plugin.profile_folders().save, items);
     }
     items.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
     Ok(items)
@@ -455,7 +502,7 @@ pub fn every_save(plugin: &dyn GamePlugin, profiles: &[PathBuf]) -> Result<Vec<I
     for (place, file) in &places {
         saves.extend(saves_in(place, *file)?.into_iter().filter_map(Item::of));
     }
-    Ok(saves)
+    Ok(together(plugin.profile_folders().save, saves))
 }
 
 /// `files` as [`items`] lists them, each of them one of those: what the Saves view's actions take, so they never reach
@@ -475,15 +522,20 @@ pub fn listed<'a>(
     files.map(one).collect()
 }
 
-/// Copies one save of the profile at `from` (`item`, one of its [`items`]) into the profile at `to`'s saves (its own,
+/// Copies one save of the profile at `from` (`item`, one of its [`items`]), its parts too, into the profile at `to`'s saves (its own,
 /// or the shared ones when it has none; `to` None: the shared ones), the same name replaced. Refused onto itself.
 pub fn copy_save(plugin: &dyn GamePlugin, from: &Path, item: &Item, to: Option<&Path>) -> Result<()> {
-    let copy = copies(plugin, Kind::Saves, from, to)?.into_iter().find(|(from, _)| *from == item.path);
-    let (from, to) = copy.ok_or_else(|| crate::error::Error::not_found("save", item.name.clone()))?;
-    if from == to {
-        return Err(crate::error::Error::refused("Save", item.name.clone(), "it is already there"));
+    let mut copies = copies(plugin, Kind::Saves, from, to)?;
+    copies.retain(|(from, _)| item.paths().any(|path| path == from));
+    // (the save itself last: with a part missing it isn't there yet)
+    copies.sort_by_key(|(from, _)| *from == item.path);
+    match copies.last() {
+        Some((from, to)) if *from == item.path && from != to => copy_all(&copies),
+        Some((from, _)) if *from == item.path => {
+            Err(crate::error::Error::refused("Save", item.name.clone(), "it is already there"))
+        }
+        _ => Err(crate::error::Error::not_found("save", item.name.clone())),
     }
-    files::copy_in_place_of(&from, &to)
 }
 
 #[cfg(test)]
@@ -495,6 +547,25 @@ mod tests {
         let dir = Path::new(r"D:\Library\Game\Generated");
         assert_eq!(file_for(&dir.join("Index.bin")), dir.join("Folders.txt"));
         assert_eq!(file_for(&dir.join("Launch Index.bin")), dir.join("Launch Folders.txt"));
+    }
+
+    #[test]
+    fn files_that_go_along_with_a_save_are_one_with_it() {
+        let item = |path: &str, size| Item {
+            name: Path::new(path).file_name().unwrap().to_string_lossy().into_owned(),
+            path: path.into(),
+            folder: false,
+            modified: Some(1),
+            size,
+            parts: Vec::new(),
+        };
+        let form = Some(SaveForm::Files(&[".sav", ".png", ".json"]));
+        let all = [r"C:\S\One.sav", r"C:\S\one.PNG", r"C:\S\Two.png", r"C:\T\One.json", r"C:\S\One.txt"];
+        let all = all.map(|path| item(path, 2)).to_vec();
+        let found = together(form, all.clone());
+        let found: Vec<_> = found.iter().map(|item| (item.name.as_str(), item.size, item.parts.len())).collect();
+        assert_eq!(found, [("One.sav", 4, 1), ("Two.png", 2, 0), ("One.json", 2, 0), ("One.txt", 2, 0)]);
+        assert_eq!(together(None, all.clone()), all, "(a game that says nothing of it)");
     }
 
     /// A game whose saves are a folder and whose settings a file in `%LOCALAPPDATA%\<rel>`.
