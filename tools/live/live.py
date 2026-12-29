@@ -159,6 +159,32 @@ def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
     return [file.name for file in other + new]
 
 
+def made_library(where: Path, name: str, app: int, install: Path, number: str) -> Path:
+    """User data (`where`/user) that knows one library (`where`/lib), with one game without mods; the game's folder there.
+    `number`: the library's own, 32 hexadecimal digits."""
+    setup, user = where / 'lib' / name, where / 'user/User'
+    (setup / 'Profiles/Default').mkdir(parents=True)
+    for folder in ('Mods', 'Game Output', 'Generated', 'Downloads'):
+        (setup / folder).mkdir()
+    (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {app}\nprofile = "Default"\n', encoding='utf-8')
+    user.mkdir(parents=True)
+    like = (DATA / 'w3ndata/User/Libraries.toml').read_text(encoding='utf-8')
+    volume = next(line for line in like.splitlines() if line.startswith('volume'))
+    library = setup.parent
+    (user / 'Libraries.toml').write_text(
+        f"[[library]]\nid = \"{number}\"\n{volume}\npath = '{library.relative_to(library.anchor)}'\nlast-found = '{library}'\n",
+        encoding='utf-8')
+    for file in (DATA / 'w3nlib').iterdir():  # (what says that a folder is a library)
+        if file.is_file():
+            text = file.read_text(encoding='utf-8')
+            (library / file.name).write_text(text.replace('0123456789abcdef0123456789abcdef', number), encoding='utf-8')
+    (user / 'Games.toml').write_text(f"[games.\"{number}/{name}\"]\ninstall = '{install}'\n", encoding='utf-8')
+    (user / 'State.toml').write_text(
+        f'explained = ["launch"]\ntabs = ["home", "profile:{number}/{name}|Default"]\n'
+        f'active-tab = "profile:{number}/{name}|Default"\nlast-version = "0.65.0"\n', encoding='utf-8')
+    return setup
+
+
 def ran_before(data: Path) -> None:
     """Ends the test when Stroma would take this user data for a first start: it looks for libraries on every drive then,
     and so finds the user's own."""

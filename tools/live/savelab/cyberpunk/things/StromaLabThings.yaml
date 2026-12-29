@@ -1,0 +1,3 @@
+# The item of the made-up mod "Stroma Lab Things" (savelab.py).
+Items.StromaLabThing:
+  $base: Items.GenericJunkItem1

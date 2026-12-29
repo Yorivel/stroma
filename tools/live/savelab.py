@@ -4,7 +4,7 @@ desktop. Each step starts from a copy of that one save, so the steps don't depen
     python tools/live/savelab.py "The Witcher 3" --step noise1: --step noise2: --step "with:+Some Mod" --from <folder of saves>
         --step <name>:+<mod>,-<mod>        a step: its name, the mods to turn on and off for it ("noise1:": none)
         --start <step>                     the steps after it start from what that one saved, not from the first save
-        --give <step>                      Skyrim: three of the item of the made-up mod "Stroma Lab Things"
+        --give <step>                      Skyrim, Cyberpunk 2077: three of the item of the made-up mod "Stroma Lab Things"
         --item <name> --give <step>        The Witcher 3: whether the player has this item in each step, and the step that hands one out
         --seconds 200                      how long a step waits for the game to save
 
@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import rough
+import savelab_cyberpunk as cyberpunk
 import savelab_skyrim as skyrim
 from live import HIDDEN, RUNS, ROOT, Live, beside_the_game, mute, on_hidden_desktop, picture, put_back_beside, running, windows
 
@@ -30,27 +31,30 @@ GAMES = {
     'The Witcher 3': ('witcher3', '*.sav', ['Skip Movies']),
     # (Start On Save loads the last save; now and then the game crashes in its own menu over that, so a step is tried again)
     'Skyrim Special Edition': ('skyrim', '*.ess', ['SKSE64', 'Address Library', 'Start On Save']),
+    cyberpunk.NAME: ('cyberpunk', '*/sav.dat', cyberpunk.FRAMEWORKS),
 }
 TRIES = 3
 HERE = Path(__file__).parent / 'savelab'
 #: Where a game's settings say whether it sends saves to an account of the player's: the files, and the line that must be off.
 #: (Skyrim has none of its own, and Steam's looks at the folder the profile's saves stand in for, which stays as it is.)
-CLOUD = {'The Witcher 3': ('*user.settings', 'CrossProgression')}
+CLOUD = {
+    'The Witcher 3': ('*user.settings', rb'(?m)^(CrossProgression=)\w+'),
+    cyberpunk.NAME: ('UserSettings.json', rb'("EnableCloudSaves",\s*"type": "bool",\s*"value": )\w+'),
+}
 
 
 def without_cloud(settings: Path, game: str) -> None:
     """Turns the game's own cloud saves off in the profile's copy of its settings: no save of a step may leave this PC."""
     if game not in CLOUD:
         return
-    files, name = CLOUD[game]
+    files, switch = CLOUD[game]
     changed = 0
     for path in settings.rglob(files):
-        text = path.read_bytes().decode('utf-8', 'surrogateescape')
-        text, count = re.subn(rf'(?m)^{name}=\w+', f'{name}=false', text)
-        path.write_bytes(text.encode('utf-8', 'surrogateescape'))
+        text, count = re.subn(switch, rb'\1false', path.read_bytes())
+        path.write_bytes(text)
         changed += count
     if not changed:
-        raise SystemExit(f"{game}'s settings have no {name}: its cloud saves can't be turned off")
+        raise SystemExit(f"{game}'s settings have no switch for them: its cloud saves can't be turned off")
 
 
 def main() -> int:
@@ -62,12 +66,19 @@ def main() -> int:
     parser.add_argument('--item', default='none')
     parser.add_argument('--give', action='append', default=[])
     parser.add_argument('--seconds', type=int, default=200)
+    parser.add_argument('--library', type=Path, help='Cyberpunk 2077, the first time: its folder in a library, for the frameworks; only read')
+    parser.add_argument('--install', type=Path, help='Cyberpunk 2077, the first time: where the game is')
     parser.add_argument('--stroma', type=lambda path: Path(path).resolve(), default=ROOT / 'src-tauri/target/release/Stroma.exe')
     args = parser.parse_args()
     on_hidden_desktop(len(args.step) * (args.seconds + 60) + 300)
     helper, pattern, always = GAMES[args.game]
-    data, library = rough.SETUPS[args.game]
-    exe, setup, out = rough.EXES[args.game], library / args.game, RUNS / 'savelab' / args.game
+    if helper == 'cyberpunk':
+        data, library, exe = cyberpunk.WHERE / 'user', cyberpunk.WHERE / 'lib', cyberpunk.EXE
+        if not cyberpunk.WHERE.exists():
+            cyberpunk.make_test_library(args.library, args.install)
+    else:
+        (data, library), exe = rough.SETUPS[args.game], rough.EXES[args.game]
+    setup, out = library / args.game, RUNS / 'savelab' / args.game
     out.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
     stroma = Live(args.stroma, data, **{HIDDEN: '1'})
@@ -92,6 +103,9 @@ def main() -> int:
         if helper == 'skyrim':
             script = skyrim.SCRIPT.read_text(encoding='utf-8').replace('return 0', f'return {3 * (name in args.give)}')
             skyrim.make(install, setup / 'Mods' / HELPER, script)
+            return
+        if helper == 'cyberpunk':
+            cyberpunk.make(setup / 'Mods' / HELPER, 3 * (name in args.give))
             return
         shutil.copytree(HERE / helper, setup / 'Mods' / HELPER, dirs_exist_ok=True)
         for script in (setup / 'Mods' / HELPER).rglob('*.ws'):
@@ -146,6 +160,8 @@ def main() -> int:
         make_helper('')
         if helper == 'skyrim':
             skyrim.make_things(install, setup / 'Mods' / skyrim.THINGS)
+        if helper == 'cyberpunk':
+            cyberpunk.make_things(setup / 'Mods' / cyberpunk.THINGS)
         mods = [mod.name for mod in (setup / 'Mods').iterdir()]
         for step in args.step:
             name, _, wanted = step.partition(':')
@@ -161,8 +177,12 @@ def main() -> int:
                 if helper == 'skyrim':
                     skyrim.with_log(setup / 'Profiles' / PROFILE / 'Settings')
                     skyrim.LOG.unlink(missing_ok=True)
+                for report in cyberpunk.reports(setup):
+                    report.unlink()
                 without_cloud(setup / 'Profiles' / PROFILE / 'Settings', args.game)
                 new, answer = played(name, saves)
+                if helper == 'cyberpunk' and cyberpunk.AGREEMENT in cyberpunk.said(setup):
+                    raise SystemExit('the game shows its user agreement: the player has to accept it first')
                 if new or answer['kind'] != 'started':
                     break
             if new:
@@ -173,6 +193,8 @@ def main() -> int:
             print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)
             if helper == 'skyrim':
                 print('     the game says:', skyrim.said()[:2], flush=True)
+            if helper == 'cyberpunk':
+                print('     the game says:', cyberpunk.said(setup), flush=True)
             if name in args.start and new:
                 first = out / name
         if not put_back():

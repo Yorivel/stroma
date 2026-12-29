@@ -24,7 +24,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from live import DATA, HIDDEN, ROOT, RUNS, Live, compared, fingerprint, mute, on_hidden_desktop, picture, running, windows
+from live import DATA, HIDDEN, ROOT, RUNS, Live, compared, fingerprint, made_library, mute, on_hidden_desktop, picture, running, windows
 
 NAME, EXE, APP, DEPOT = 'Crimson Desert', 'CrimsonDesert.exe', 3321460, 3321461
 WORK, KEPT = DATA / 'gameupdate', RUNS / 'gameupdate'
@@ -51,10 +51,6 @@ def way(test):
     return test
 
 
-def toml_path(path: Path) -> str:
-    return f"'{path}'"
-
-
 def steam_says(root: Path, installed: Path, build: str) -> None:
     """The library as Steam has it, with the game's build and which list of files is the build's."""
     record = (installed.parents[1] / f'appmanifest_{APP}.acf').read_text(encoding='utf-8')
@@ -73,27 +69,9 @@ def make_data(library: Path, profile: str, game: Path) -> None:
     """A library with a copy of the mods and one profile of them, and user data that knows no other."""
     if WORK.exists():
         return
-    shutil.copytree(library / 'Mods', LIBRARY / 'Mods')
-    (LIBRARY / 'Profiles/Default').mkdir(parents=True)
+    made_library(WORK, NAME, APP, game, ID)
+    shutil.copytree(library / 'Mods', LIBRARY / 'Mods', dirs_exist_ok=True)
     shutil.copyfile(library / 'Profiles' / profile / 'Load order.toml', LIBRARY / 'Profiles/Default/Load order.toml')
-    for name in ('Game Output', 'Generated', 'Downloads'):
-        (LIBRARY / name).mkdir()
-    (LIBRARY / 'Game.toml').write_text(f'store = "steam"\napp-id = {APP}\nprofile = "Default"\n', encoding='utf-8')
-    user = WORK / 'user/User'
-    user.mkdir(parents=True)
-    like = (DATA / 'w3ndata/User/Libraries.toml').read_text(encoding='utf-8')
-    volume = next(line for line in like.splitlines() if line.startswith('volume'))
-    lib = LIBRARY.parent
-    (user / 'Libraries.toml').write_text(
-        f"[[library]]\nid = \"{ID}\"\n{volume}\npath = {toml_path(lib.relative_to(lib.anchor))}\nlast-found = {toml_path(lib)}\n", encoding='utf-8')
-    for file in (DATA / 'w3nlib').iterdir():  # (what says that a folder is a library)
-        if file.is_file():
-            text = file.read_text(encoding='utf-8')
-            (lib / file.name).write_text(text.replace('0123456789abcdef0123456789abcdef', ID), encoding='utf-8')
-    (user / 'Games.toml').write_text(f'[games."{ID}/{NAME}"]\ninstall = {toml_path(game)}\n', encoding='utf-8')
-    (user / 'State.toml').write_text(
-        f'explained = ["launch"]\ntabs = ["home", "profile:{ID}/{NAME}|Default"]\n'
-        f'active-tab = "profile:{ID}/{NAME}|Default"\nlast-version = "0.65.0"\n', encoding='utf-8')
 
 
 class Rehearsal:
