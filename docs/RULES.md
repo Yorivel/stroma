@@ -175,9 +175,18 @@ acted on.
    private half is `%USERPROFILE%\.stroma\stroma-update.key` (or `STROMA_UPDATE_KEY`); it never goes in the repo, a secret or
    a workflow, and must be backed up: without it no update can be signed again. Its public half, `src-tauri/update-key.pub`,
    is built into Stroma, which refuses anything it didn't sign.
-4. `python tools/live/update.py <the release before> <x.y.z>`: the published Stroma updates itself to these files on test
+4. Scan the finished files with Microsoft Defender, its definitions brought up to date first (PowerShell):
+
+   ```
+   & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate
+   & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\dist\<x.y.z>" -DisableRemediation
+   ```
+
+   Go on only when it says "found no threats". Otherwise nothing is published: look at what it names, and send a wrong find to
+   Microsoft (https://www.microsoft.com/wdsi/filesubmission). Clean here doesn't promise that SmartScreen or other scanners agree.
+5. `python tools/live/update.py <the release before> <x.y.z>`: the published Stroma updates itself to these files on test
    data, and nothing is lost.
-5. Publish three files, from `dist/<x.y.z>/`:
+6. Publish three files, from `dist/<x.y.z>/`:
 
    ```
    gh release create v<x.y.z> StromaSetup.exe stroma-update-<x.y.z>.bin latest.json --verify-tag --title "Stroma <x.y.z>" --notes-file release-notes.md
@@ -185,7 +194,7 @@ acted on.
 
    `StromaSetup.exe` and `latest.json` have to keep their names: the download links and every installed Stroma go to them.
 
-6. `python tools/release/releases.py --fold` puts the notes of the release before into a dropdown.
+7. `python tools/release/releases.py --fold` puts the notes of the release before into a dropdown.
 
 Without `--github` the script builds on your PC, for tests.
 
