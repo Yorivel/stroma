@@ -52,7 +52,7 @@ python tools/live/game.py "Crimson Desert" CrimsonDesert.exe 60 --copy-of Defaul
 Mods to test with come from Nexus Mods with the signed-in account: `STROMA_GET` names a file with one `game/mod/file` per
 line, `STROMA_GET_TO` the folder for them, then `cargo test -p stroma get_files -- --ignored`.
 
-They need Python with `psutil`, `pillow`, `websocket-client` and `pycaw`.
+They need Python with `psutil`, `pillow`, `websocket-client` and `pycaw`; `savelab_read.py` also `lz4`.
 
 ## Where things go
 
