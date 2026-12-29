@@ -24,6 +24,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Changed
 
 - **The settings are easier to find** (#131): plain names in six groups, and a search that knows everyday words such as "dark mode", "popup" or "vanilla". It also finds what is set elsewhere in Stroma, such as the columns of the mod list, with a button that takes you there. Your settings stay as they are
+- **What you download from Stroma installs by itself** (#125), with a free account too: Stroma opens the mod's page, you press **Mod Manager Download**, and the mod goes into the profile you asked for it in. Until then your list has a row for it. An update takes the old version's place. What you start on the website still asks with **Install**
 - The account menu shows what needs you first, then your name, your Nexus Mods profile and your tracked mods, without a submenu (#131). The gear menu has the guide and the release notes, and **Settings** near the top
 - In the settings, a box can be ticked with the keyboard (#131): `Space` or `Enter` on its row. Before, only the mouse could
 - **A mod opens beside the list** (#130): a double-click or Enter shows its page on the right, and the list stays in view, where it was. The arrow keys go on through the list and the page follows. `Ctrl+Enter` or the button at its top opens it large, `Escape` goes back. Its text files open in a tab from **Files**

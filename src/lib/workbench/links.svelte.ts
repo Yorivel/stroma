@@ -77,12 +77,16 @@ export class Links {
   }
 
   /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
-   *  the progress in a notification, then offers to install it (one a collection waits for goes in at once). A collection's link (Nexus's "Download with Mod
+   *  the progress in a notification, then offers to install it (one asked for in Stroma, or that a collection waits for, goes in at once). A collection's link (Nexus's "Download with Mod
    *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
   async download(link: string) {
     const host = this.#host;
     const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
-    const found = host.games.filter((g) => g.nexusDomain === domain);
+    const modId = Number(/\/mods\/(\d+)/i.exec(link)?.[1]);
+    const take = host.games.filter((g) => g.nexusDomain === domain);
+    // (asked for in Stroma: it is known for which)
+    const asked = take.filter((g) => host.downloads.awaited(g.id, modId));
+    const found = asked.length ? asked : take;
     if (!found.length)
       return host.notify(
         'error',
@@ -105,16 +109,18 @@ export class Links {
     if (collection) return void host.collections.openLink(game, collection);
     const path = await host.downloads.downloadFile(game, link, () => void this.download(link));
     if (!path) return;
-    // (one dropped into a mod list before its file was there: it goes in at once, where it was dropped)
-    const modId = Number(/\/mods\/(\d+)/i.exec(link)?.[1]);
+    // (one asked for in Stroma goes in at once, where it was meant for: dropped into a list, there; else a collection
+    // that waits for the file comes first)
+    const fileId = Number(/\/files\/(\d+)/i.exec(link)?.[1]);
     const awaited = host.downloads.awaited(game.id, modId, true);
+    if (!awaited?.place && fileId && (await host.collections.arrived(game, fileId, path))) return;
     if (awaited) {
       const { target, place, name } = awaited;
-      const fileId = Number(/\/files\/(\d+)/i.exec(link)?.[1]);
-      return void (await host.installing.install([path], { target, place, subject: { modId, fileId, name } }));
+      const meant = awaited.fileId === undefined || awaited.fileId === fileId;
+      const { replace, answers } = meant ? awaited : {};
+      const options = { target, place, replace, answers: answers && { [path]: answers } };
+      return void (await host.installing.install([path], { ...options, subject: { modId, fileId, name } }));
     }
-    const file = /\/files\/(\d+)/i.exec(link)?.[1];
-    if (file && (await host.collections.arrived(game, Number(file), path))) return;
     const name = baseName(path);
     const here = host.current?.game.id === game.id;
     // (into the game it was downloaded for, whichever is open when Install is clicked)

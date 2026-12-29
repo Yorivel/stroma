@@ -25,6 +25,7 @@ vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import { CHOOSE_PLACES } from './texts';
 import { picks, type PickRequest } from '#lib/picks.svelte.ts';
+import { placeAt } from '#lib/tree.ts';
 import type { Installing } from './installing.svelte';
 import type { NeededMods } from './needed';
 import type { OperationOptions } from './operations.svelte';
@@ -196,6 +197,15 @@ describe('Downloads', () => {
     expect(d.awaited('lib/Alba', 7)?.place).toEqual(place);
     d.arriving[0].cancel?.();
     expect(d.arriving).toEqual([]);
+  });
+
+  it('waits for whatever a free account was sent to a page for, an update without a row of its own', async () => {
+    const d = new Downloads(host());
+    await d.getFile(8, 80, { name: 'New' });
+    await d.getFile(9, 90, { name: 'Update', replace: 'Alpha' });
+    const entries = host().current!.entries;
+    expect(d.arriving.map((a) => [a.name, a.place])).toEqual([['New', placeAt(entries, entries.length)]]);
+    expect(d.awaited('lib/Alba', 9)).toMatchObject({ fileId: 90, replace: 'Alpha' });
   });
 
   it('puts a mod a free account fetches before the one that needs it, once that is there', async () => {

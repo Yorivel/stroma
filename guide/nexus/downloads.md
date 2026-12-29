@@ -8,13 +8,13 @@ description: Free and Premium, download links, pause and resume
 
 Press the account icon at the bottom left and choose **Sign In to Nexus Mods...**. From then on that menu has your name, **Account Status...**, which lists what your account can do, your **Tracked Mods** and **Sign Out**. When something needs you, such as signing in again, it is at the top.
 
-|                                         | Free                                                      | Premium                          |
-| --------------------------------------- | --------------------------------------------------------- | -------------------------------- |
-| **Mod Manager Download** on the website | Yes                                                       | Yes                              |
-| Know when a mod has an update           | Yes                                                       | Yes                              |
-| Get a mod or an update                  | Stroma opens its page, you press **Mod Manager Download** | Stroma downloads and installs it |
-| Updates by themselves                   | No                                                        | Yes, for the mods you pick       |
-| Speed                                   | Limited by Nexus Mods                                     | Not limited                      |
+|                                         | Free                                                                       | Premium                          |
+| --------------------------------------- | -------------------------------------------------------------------------- | -------------------------------- |
+| **Mod Manager Download** on the website | Yes                                                                        | Yes                              |
+| Know when a mod has an update           | Yes                                                                        | Yes                              |
+| Get a mod or an update                  | Stroma opens its page, you press **Mod Manager Download**, and it installs | Stroma downloads and installs it |
+| Updates by themselves                   | No                                                                         | Yes, for the mods you pick       |
+| Speed                                   | Limited by Nexus Mods                                                      | Not limited                      |
 
 ## Downloads
 

@@ -17,7 +17,10 @@ import type { Game, GameView, NexusLinks } from '#lib/types.ts';
 const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, library: 'lib' }) as Game;
 
 /** Alba (open) and Brin both on Nexus's "alba"; Cyra on "cyra". `pick` answers the game question. */
-function host(log: string[] = [], options: { open?: boolean; pick?: string | null; links?: NexusLinks } = {}) {
+function host(
+  log: string[] = [],
+  options: { open?: boolean; pick?: string | null; links?: NexusLinks; awaited?: Record<string, object> } = {},
+) {
   vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
     log.push(`asked: ${rows.map((r) => r.id).join(',')}`);
     return options.pick === null ? null : [options.pick ?? 'Alba'];
@@ -30,15 +33,14 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
     current: options.open === false ? null : ({ game: { id: 'Alba' } } as unknown as GameView),
     games: [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
     downloads: {
-      awaited: (_game: string, modId: number) =>
-        modId === 9
-          ? { name: 'Nine', target: { game: 'Cyra', profile: 'Hard' }, place: { above: null, group: 'X' } }
-          : undefined,
+      awaited: (of: string, modId: number) => options.awaited?.[`${of} ${modId}`],
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
     } as unknown as Downloads,
     installing: {
-      install: async (files: string[], options?: { target?: { game: string } }) =>
-        void log.push(`install ${files}${options?.target ? ` into ${options.target.game}` : ''}`),
+      install: async (files: string[], options?: { target?: { game: string }; replace?: string }) =>
+        void log.push(
+          `install ${files}${options?.target ? ` into ${options.target.game}` : ''}${options?.replace ? ` over ${options.replace}` : ''}`,
+        ),
     } as unknown as Installing,
     collections: {
       arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),
@@ -88,8 +90,24 @@ describe('Links', () => {
 
   it('installs what was dropped into a mod list before its file was there', async () => {
     const log: string[] = [];
-    await new Links(host(log)).download('nxm://cyra/mods/9/files/2?key=x');
-    expect(log.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');
+    const target = { game: 'Cyra', profile: 'Hard' };
+    const awaited = { 'Cyra 9': { name: 'Nine', target, place: { above: null, group: 'X' } } };
+    await new Links(host(log, { awaited })).download('nxm://cyra/mods/9/files/77?key=x');
+    expect(log.at(-1)).toBe('install D:\\dl\\got.zip into Cyra'); // (where it was dropped, before a collection's turn)
+  });
+
+  it('installs what was asked for in Stroma, into the game it was asked for', async () => {
+    const got = async (file: number, waits: object) => {
+      const log: string[] = [];
+      const awaited = { 'Brin 9': { name: 'Nine', target: { game: 'Brin', profile: 'Hard' }, ...waits } };
+      await new Links(host(log, { awaited })).download(`nxm://alba/mods/9/files/${file}`);
+      return log.slice(1); // (no question for which of the two games)
+    };
+    expect(await got(2, {})).toEqual(['install D:\\dl\\got.zip into Brin']);
+    expect(await got(2, { fileId: 2, replace: 'Old' })).toEqual(['install D:\\dl\\got.zip into Brin over Old']);
+    // (another file taken on the page: it isn't the update, and replaces nothing unasked)
+    expect(await got(3, { fileId: 2, replace: 'Old' })).toEqual(['install D:\\dl\\got.zip into Brin']);
+    expect(await got(77, {})).toEqual(['a collection takes 77']);
   });
 
   it("opens a collection's link, and refuses a game that isn't here; a cancelled question does nothing", async () => {

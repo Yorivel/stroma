@@ -6,12 +6,12 @@ description: From Nexus Mods, from a file, or right where you want it in the lis
 
 Stroma takes `.zip`, `.7z` and `.rar` archives. Pick whichever way suits you:
 
-| You have                                 | Do this                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------- |
-| A page on Nexus Mods                     | Press **Mod Manager Download** there, then **Install** in Stroma |
-| A file on your PC                        | Drag it from Windows onto the mod list                           |
-| A file, and Stroma isn't in front of you | Right-click it in Windows and choose **Install with Stroma**     |
-| A download from earlier                  | Open the **Downloads** view and press **Install**                |
+| You have                                 | Do this                                                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| A page on Nexus Mods                     | Press **Mod Manager Download** there, then **Install** in Stroma. If you opened the page from Stroma, it installs by itself |
+| A file on your PC                        | Drag it from Windows onto the mod list                                                                                      |
+| A file, and Stroma isn't in front of you | Right-click it in Windows and choose **Install with Stroma**                                                                |
+| A download from earlier                  | Open the **Downloads** view and press **Install**                                                                           |
 
 A new mod is turned on in the profile you install it in. In your other profiles it starts off.
 

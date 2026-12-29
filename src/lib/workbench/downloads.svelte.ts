@@ -8,6 +8,7 @@ import { untrack } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import type { Dragged } from '#lib/drag.svelte.ts';
+import { placeAt } from '#lib/tree.ts';
 import { byName, bytes, currentFiles, nameLines, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
@@ -149,13 +150,21 @@ export interface GetOptions {
   asked?: boolean;
 }
 
-/** A mod dropped into a mod list whose file only comes with a link from Nexus Mods (a free account). */
+/** A mod asked for in Stroma whose file only comes with a link from Nexus Mods (a free account): it is installed as it
+ *  comes, where it was meant for. */
 interface Awaited {
   game: string;
   modId: number;
   name: string;
   target: Target;
-  place: ListPlace;
+  /** Where it was dropped in the list; none: the end. */
+  place?: ListPlace;
+  /** The file whose page was opened. The user can take another one there: then the next two don't count. */
+  fileId?: number;
+  /** The installed mod that file takes the place of. */
+  replace?: string;
+  /** That file's installer's answers. */
+  answers?: FomodAnswer[];
 }
 
 const NO_UPDATES: Record<string, DownloadUpdate> = {};
@@ -550,11 +559,9 @@ export class Downloads {
         asked: true,
       });
     }
-    if (place) {
-      const called = this.#nameOf(game.id, modId) ?? name ?? 'A mod';
-      const waits = { game: game.id, modId, name: called, target, place };
-      this.#awaited = [...this.#awaited.filter((a) => a.game !== game.id || a.modId !== modId), waits];
-    }
+    const called = this.#nameOf(game.id, modId) ?? name ?? 'A mod';
+    const waits = { game: game.id, modId, name: called, target, place, fileId, replace, answers };
+    this.#awaited = [...this.#awaited.filter((a) => a.game !== game.id || a.modId !== modId), waits];
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
     void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
     host.pageOpened();
@@ -572,8 +579,11 @@ export class Downloads {
   }
 
   /** Where in the open list one waited for shows: before what needs it, once that is there. */
-  #placeOf = ({ target, place }: Awaited) =>
-    (place.before && placeBefore(this.#host.current, target, place.before)) ?? place;
+  #placeOf = ({ target, place }: Pick<Awaited, 'target' | 'place'>): ListPlace => {
+    const entries = this.#host.current?.entries ?? [];
+    if (!place) return placeAt(entries, entries.length);
+    return (place.before && placeBefore(this.#host.current, target, place.before)) ?? place;
+  };
 
   #arriving = (target: Target, modId: number, name = 'A mod', place?: ListPlace) =>
     place && { profile: target.profile, name: this.#nameOf(target.game, modId) ?? name, place };
@@ -583,7 +593,10 @@ export class Downloads {
     const target = targetOf(this.#host.current);
     if (!target) return [];
     const { operations } = this.#host;
-    const awaited = this.#awaited.filter((a) => a.game === target.game && a.target.profile === target.profile);
+    // (what takes a mod's place has that mod's row)
+    const awaited = this.#awaited.filter(
+      (a) => a.game === target.game && a.target.profile === target.profile && !a.replace,
+    );
     const runs = operations.all.flatMap((o) => {
       const { game, arriving, modIds } = o.about ?? {};
       if (game !== target.game || arriving?.profile !== target.profile) return [];
