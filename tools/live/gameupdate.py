@@ -99,7 +99,7 @@ class Rehearsal:
     def __init__(self, exe: Path, root: Path, installed: Path):
         self.exe, self.root, self.installed = exe, root, installed
         self.game = root / 'steamapps/common' / NAME
-        self.stroma = None
+        self.stroma = self.suspect = None
 
     def open(self) -> None:
         self.stroma = Live(self.exe, WORK / 'user', **{HIDDEN: '1', 'STROMA_STEAM': str(self.root)})
@@ -178,16 +178,19 @@ def old(it: Rehearsal) -> None:
 
 @way
 def longer(it: Rehearsal) -> None:
-    """Whatever version is there, watched until it must be in its menu: with the mods, then with all of them off."""
+    """Whatever version is there, watched until it must be in its menu: with the mods, then with all of them off. With a
+    `--suspect`: without that mod, then with only that one."""
     it.open()
     it.own_folders()
-    for name in ('longer', 'bare'):
-        if name == 'bare':
-            mods = [mod.name for mod in (LIBRARY / 'Mods').iterdir()]
-            it.stroma.ask('set_mod_enabled', game=it.id, profile='Default', names=mods, enabled=False)
+    mods = [mod.name for mod in (LIBRARY / 'Mods').iterdir()]
+    rounds = {'without': ([it.suspect], []), 'only': (mods, [it.suspect])} if it.suspect else {'longer': ([], []), 'bare': (mods, [])}
+    for name, (off, on) in rounds.items():
+        for names, enabled in ((off, False), (on, True)):
+            if names:
+                it.stroma.ask('set_mod_enabled', game=it.id, profile='Default', names=names, enabled=enabled)
         got = it.launch(updated=True)
         if check(f'{name}: it starts', got.get('kind') == 'started', got.get('kind')):
-            it.watch(name, 200)
+            it.watch(name, 100)
     it.close()
 
 
@@ -290,10 +293,12 @@ def main() -> int:
     parser.add_argument('--library', type=Path, required=True, help='only read')
     parser.add_argument('--profile', default='Default')
     parser.add_argument('--only', action='append', choices=list(WAYS))
+    parser.add_argument('--suspect', help='a mod, for --only longer')
     args = parser.parse_args()
     on_hidden_desktop(2400)
     KEPT.mkdir(parents=True, exist_ok=True)
     it = Rehearsal(args.stroma, args.root, args.installed)
+    it.suspect = args.suspect
     if not (args.root / 'steamapps/libraryfolders.vdf').exists():
         steam_says(args.root, args.installed, 'old')
     make_data(args.library, args.profile, it.game)
