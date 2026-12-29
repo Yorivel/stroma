@@ -240,6 +240,8 @@ def watch(name: str, seconds: int, acts: list[tuple[int, str]]) -> Run:
         return Run(False, 'started by Steam')
     # (many mods can keep a game from its first window for longer than it is watched)
     while time.time() < since + (seconds if window else max(seconds, 90)) and process.is_running():
+        # (Hogwarts Legacy's starter has the game's name)
+        process = next((child for child in process.children() if child.name().lower() == name.lower()), process)
         mute(process.pid)
         if window is None and windows(process.pid, untitled=True):
             window = round(time.time() - since, 1)
