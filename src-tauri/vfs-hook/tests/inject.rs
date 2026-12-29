@@ -605,6 +605,21 @@ fn a_listing_has_the_details_of_the_files_themselves() {
     }
 }
 
+/// A game that runs for hours doesn't grow by what it does with its files (#126).
+#[test]
+fn a_program_that_uses_files_for_long_does_not_grow() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let modded: Vec<String> = (0..40).map(|n| format!("data\\mod{n}.txt")).collect();
+        let modded: Vec<_> = modded.iter().map(|path| (path.as_str(), "from the mod")).collect();
+        let (game, index) = game_and_mod(tmp.path(), &[("data\\own.txt", "the game's")], &modded);
+        let seen = probe_as(&exe, None, &game, &game, &["again:data"], Some(&index));
+        let grown: i64 = seen[&("again".into(), "data".into())].parse().expect("(a number)");
+        println!("{}: {grown} KB", exe.display());
+        assert!(grown < 1024, "it grew by {grown} KB");
+    }
+}
+
 /// How long it takes to list 25,000 files of 50 mods in 200 folders, with the mods in the game's folder and through the VFS
 /// (#137): `cargo test --release -p stroma-vfs-hook --test inject -- --ignored --nocapture how_fast`.
 #[test]

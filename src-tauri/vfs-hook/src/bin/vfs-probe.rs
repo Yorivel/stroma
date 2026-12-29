@@ -34,7 +34,8 @@
 //! Several on one file (#136), opened to read and write: `two:<path>` two handles, `threads:<path>` 16 threads with one,
 //! `helper:<path>` this program and one it starts, `reused:<path>` a handle closed by `DuplicateHandle` whose number the next
 //! file gets; each prints what the file has. `cut:<path>` ends the program in the middle of the first write's copy, and
-//! `work:<folder>` does random work on files in it, by the numbers its name gives.
+//! `work:<folder>` does random work on files in it, by the numbers its name gives. `again:<folder>` uses its files thousands of
+//! times, and says by how many KB the program grew.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -294,6 +295,7 @@ fn several(folder: &str, path: &str) -> Option<String> {
             file.seek_write(b"X", 0).map(|_| "it ended too late".into())
         }),
         "work" => Ok(work(&full, target)),
+        "again" => grown_by(&full).map(|kilobytes| kilobytes.to_string()),
         _ => return None,
     };
     Some(format!("{way}\t{target}\t{}", done.unwrap_or_else(|e: std::io::Error| format!("failed: {e}"))))
@@ -335,6 +337,41 @@ fn end_in_a_copy() {
             };
         }
     }
+}
+
+/// By how many KB this program grows while it uses the files in `folder` 1,500 times: opens them to read and to write,
+/// asks for some that aren't there, and lists them. (The first rounds don't count: what is kept once is kept.)
+fn grown_by(folder: &Path) -> std::io::Result<i64> {
+    let files: Vec<_> = std::fs::read_dir(folder)?.filter_map(Result::ok).map(|entry| entry.path()).collect();
+    let round = |number: usize| -> std::io::Result<()> {
+        let file = &files[number % files.len()];
+        std::fs::read(file)?;
+        drop(std::fs::OpenOptions::new().read(true).write(true).open(file)?);
+        std::fs::metadata(file)?;
+        let _ = std::fs::metadata(folder.join("not there"));
+        let _ = std::fs::File::open(folder.join("not there either"));
+        std::fs::canonicalize(file)?;
+        std::fs::read_dir(folder)?.for_each(drop);
+        // (a listing that isn't read to its end)
+        drop(std::fs::read_dir(folder)?.next());
+        Ok(())
+    };
+    (0..500).try_for_each(round)?;
+    let before = private_memory();
+    (0..1500).try_for_each(round)?;
+    Ok((private_memory() - before) / 1024)
+}
+
+/// The bytes only this program has.
+fn private_memory() -> i64 {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+    let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).unwrap_or(0);
+    // SAFETY: this program, and a local of the size given.
+    let _ = unsafe {
+        K32GetProcessMemoryInfo(windows::Win32::System::Threading::GetCurrentProcess(), &raw mut counters, size)
+    };
+    i64::try_from(counters.PagefileUsage).unwrap_or(i64::MAX)
 }
 
 /// Works on eight files in `folder` with several handles, as the random numbers from `seed` have it, and says what each step
