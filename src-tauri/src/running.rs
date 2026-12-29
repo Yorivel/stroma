@@ -28,8 +28,9 @@ use crate::error::{Error, Result};
 use crate::files::FolderName;
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
-use crate::library::load_order::Entry;
+use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::made_with::MadeWith;
+use crate::library::save_notes;
 use crate::plugin_files::{Given, Rewritten};
 use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
@@ -516,6 +517,10 @@ fn settle(data: &UserData, running: &mut Vec<u32>) {
             running.retain(|id| *id != app_id);
         }
         if !running.contains(&app_id) {
+            // (it ended while Stroma was closed: what was started since then played the same mods, nobody changed them)
+            if let Some(plugin) = game.plugin() {
+                save_notes::end(&game.setup, plugin);
+            }
             let folder = installed.iter().find(|a| a.app_id == app_id).map(|a| a.folder.as_path());
             if let Err(e) = folder_dll::follow_at_start(data, &game, folder) {
                 log::warn!("{}: its next start may not play its default profile: {e}", game.name);
@@ -565,6 +570,10 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
                 log::warn!("{}: Stroma's file is gone from its folder, so it runs without its mods", game.name);
             }
             log::info!("{}: started outside Stroma, plays {plays:?} (profile {profile:?})", game.name);
+            let since = if before { SystemTime::UNIX_EPOCH } else { SystemTime::now() - LATE };
+            if !before {
+                note_outside(&game, if gone { Some(Plays::Vanilla) } else { plays }, since);
+            }
             games().push(RunningGame {
                 game: game.id.to_string(),
                 phase: Phase::Running,
@@ -574,7 +583,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
                 tool: None,
                 arrived: gone.then_some(false),
                 search: false,
-                since: if before { SystemTime::UNIX_EPOCH } else { SystemTime::now() - LATE },
+                since,
                 app_id,
                 own: false,
             });
@@ -604,6 +613,26 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
             watch_arrival(app, &game, Some(exe));
         }
     }
+}
+
+fn default_order(game: &ManagedGame) -> Result<LoadOrder> {
+    let profile = game.setup.existing_profile(game.default_profile())?;
+    Ok(game.setup.load_order(&profile)?.0)
+}
+
+/// Notes the mods that a game started outside Stroma plays with (`plays`), for the saves it makes: the default profile's,
+/// or none.
+fn note_outside(game: &ManagedGame, plays: Option<Plays>, since: SystemTime) {
+    let since = crate::clock::secs(since);
+    match plays {
+        Some(Plays::Default) => match default_order(game) {
+            Ok(order) => return save_notes::begin(&game.setup, Some(&order), since),
+            Err(e) => log::warn!("{}: the mods it plays with can't be told: {e}", game.name),
+        },
+        Some(Plays::Vanilla) => return save_notes::begin(&game.setup, None, since),
+        _ => {}
+    }
+    save_notes::forget_run(&game.setup);
 }
 
 /// A game's run, or a `tool`'s, is over (none: Stroma stopped waiting for it): its session (files put into its
@@ -650,6 +679,9 @@ fn ended(
         }
         _ => plugins_changed(game, &given),
     });
+    if tool.is_none() {
+        note_saves(&managed, over.as_ref());
+    }
     play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
     let mut loader = if over.is_some() { loader_said(&managed) } else { Vec::new() };
@@ -718,6 +750,16 @@ fn ended(
     };
     if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");
+    }
+}
+
+/// Notes which mods the saves of the run that is `over` were made with.
+fn note_saves(managed: &ManagedGame, over: Option<&Over>) {
+    if over.is_some_and(|over| over.arrived == Some(false)) {
+        return save_notes::forget_run(&managed.setup); // (its mods weren't in it)
+    }
+    if let Some(plugin) = managed.plugin() {
+        save_notes::end(&managed.setup, plugin);
     }
 }
 

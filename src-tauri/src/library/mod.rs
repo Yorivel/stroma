@@ -9,6 +9,7 @@
 //!   Game Output\          what the game or its ASIs write while running
 //!   Generated\            merges and the serve list; rebuilt any time
 //!   Update notes.toml     the game updates' notes on mods (games::update)
+//!   Save Notes.toml       which mods each save was made with (save_notes)
 //!   Tools.toml            the game's tools, for the Tools view (tools)
 //! ```
 //!
@@ -27,6 +28,7 @@
 //! - [`check`] tells whether the game gets anything from a mod.
 //! - [`layout`] is which of an archive's files make up the mod, and where they go.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
+//! - [`save_notes`] knows which mods each save was made with (`Save Notes.toml`).
 //! - [`tools`] reads and writes the game's tools (`Tools.toml`).
 
 pub mod check;
@@ -50,6 +52,7 @@ pub mod mod_texts;
 pub mod put_right;
 pub mod relations;
 pub mod rules;
+pub mod save_notes;
 pub mod saved_order;
 pub mod tools;
 pub mod undo;
@@ -277,6 +280,7 @@ impl GameSetup {
                 log::warn!("profile {profile}: {e}");
             }
         }
+        save_notes::rename_mod(self, &old, &new);
         log::info!("mod renamed: {old} -> {new}");
         Ok(new)
     }

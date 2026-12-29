@@ -288,6 +288,7 @@ pub async fn launch_game(
             let by_exe = matches!(start_of(plugin), Start::Exe { .. });
             if dll.is_none() && !by_exe {
                 put_in(&name, &setup, &order, &profile_dir, &folder, plugin)?;
+                crate::library::save_notes::begin(&setup, Some(&order), crate::clock::now());
                 return Ok(Ok(Ready { folder: checked, ..Ready::default() }));
             }
             if waiting.stopped() {
@@ -306,6 +307,7 @@ pub async fn launch_game(
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
+            crate::library::save_notes::begin(&setup, Some(&order), crate::clock::now());
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             let loader = loader_of(&name, plugin, &ready.index);
             Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
@@ -315,6 +317,7 @@ pub async fn launch_game(
     .map_err(|e| e.to_string())?;
     // (the folder DLL may be set to this launch already: with nothing started, it goes back to what the player wants)
     let put_back = |e| {
+        crate::library::save_notes::forget_run(&managed.setup);
         crate::running::play_default(&data, &managed);
         e
     };
@@ -464,7 +467,9 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
         let managed = managed.clone();
         move || {
             let _alone = alone(&managed.id.to_string()); // (Mods Outside Stroma being switched puts it in)
-            crate::folder_dll::take_out(&managed.setup)
+            crate::folder_dll::take_out(&managed.setup)?;
+            crate::library::save_notes::begin(&managed.setup, None, crate::clock::now());
+            Ok(())
         }
     });
     answer(taken_out.await.map_err(|e| e.to_string())?)?;
@@ -473,6 +478,7 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
     }
     let started = launching.start(&app, None);
     if started.is_err() {
+        crate::library::save_notes::forget_run(&managed.setup);
         crate::steam_start::take_vanilla(&managed.setup);
         crate::running::play_default(&data, &managed);
     }

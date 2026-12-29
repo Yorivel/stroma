@@ -9,11 +9,12 @@
   import { Folds } from '#lib/list.svelte.ts';
   import Tree from '#lib/components/Tree.svelte';
   import { saveRows, type SaveRow } from '#lib/workbench/own.ts';
-  import type { MenuEntry, NeededPlugin, SavesView } from '#lib/types.ts';
+  import type { MadeThen, MenuEntry, NeededPlugin, SavesView } from '#lib/types.ts';
 
   let {
     read,
     needs,
+    made,
     menu,
     onopen,
     onkey,
@@ -23,6 +24,8 @@
     read: Loaded<SavesView | null>;
     /** What each save was written with and the game wouldn't load now, by its path. */
     needs: Record<string, NeededPlugin[]>;
+    /** What is different now from when each save was made, by its path. */
+    made: Record<string, MadeThen>;
     menu: (row: SaveRow, picked: SaveRow[]) => MenuEntry[] | null;
     /** Enter or a double click on a file's row. */
     onopen: (row: SaveRow) => void;
@@ -34,7 +37,7 @@
 
   const view = $derived(valueOf(read));
   const folds = new Folds(() => place);
-  const rows = $derived(view ? saveRows(view, folds.now, needs) : []);
+  const rows = $derived(view ? saveRows(view, folds.now, needs, made) : []);
   let tree = $state<Tree<SaveRow>>();
 
   /** Focuses the tree (View: Show Saves & Settings). */

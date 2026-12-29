@@ -167,6 +167,61 @@ describe('a profile’s own saves and settings', () => {
     expect(saveMenu(h, p, rows[2], () => {})[0]).toMatchObject({ label: 'Reveal in File Explorer' });
   });
 
+  it('says which mods a save was made with, and turns on those that are off', () => {
+    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
+    const view: SavesView = {
+      profile: 'P',
+      kinds: [
+        { kind: 'saves', own: true, items: [save('1'), save('2'), save('3'), save('4')] },
+        { kind: 'settings', own: true, items: [save('a.ini')] },
+      ],
+    };
+    const same = { mods: 0, off: [], gone: [], changed: [], added: [], reordered: false };
+    const other = {
+      mods: 5,
+      off: ['Swords', 'Shields'],
+      gone: ['Maps'],
+      changed: [{ name: 'Roads', then: '1.0', now: null }],
+      added: ['Trees'],
+      reordered: true,
+    };
+    const made = {
+      'C:\\s\\1': other,
+      'C:\\s\\2': { ...same, mods: 1 },
+      'C:\\s\\3': { ...same, off: ['Swords'], mods: 1 },
+    };
+    const rows = saveRows(view, {}, {}, made);
+    expect(rows.slice(1, 5).map((r) => r.description)).toEqual([
+      '2 mods off, 1 mod gone, 1 other version',
+      undefined,
+      '1 mod off',
+      undefined,
+    ]);
+    expect(rows[1].title).toBe(
+      'C:\\s\\1\n\nMade with 5 mods.\nOff now:\nSwords\nShields\nGone now:\nMaps\n' +
+        'Another version now:\nRoads (1.0, now no version)\nOn now, but not then:\nTrees\nTheir order is another one now.',
+    );
+    expect(rows[2].title).toBe('C:\\s\\2\n\nMade with 1 mod, the same as now.');
+    expect(rows[4].title).toBe("C:\\s\\4\n\nStroma doesn't know which mods it was made with.");
+    expect(rows[6].title).toBe('C:\\s\\a.ini');
+
+    const p = profile('P', true);
+    const { h, edits } = host([p]);
+    item(
+      saveMenu(h, p, rows[1], () => {}),
+      'Turn On the 2 Mods It Was Made With',
+    ).run();
+    item(
+      saveMenu(h, p, rows[3], () => {}),
+      "Turn On the Mod 'Swords'",
+    ).run();
+    expect(edits).toEqual([
+      ['set_mod_enabled', { names: ['Swords', 'Shields'], enabled: true }],
+      ['set_mod_enabled', { names: ['Swords'], enabled: true }],
+    ]);
+    expect(saveMenu(h, p, rows[2], () => {})[0]).toMatchObject({ label: 'Reveal in File Explorer' });
+  });
+
   it('acts on several files at once: one question, each deleted or copied', async () => {
     const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
     const file = { name: 'Settings.xml', path: 'C:\\s\\Settings.xml', folder: false, size: 1, modified: null };

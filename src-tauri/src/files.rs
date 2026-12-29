@@ -266,6 +266,18 @@ pub fn size_of(path: &Path) -> u64 {
     })
 }
 
+/// When a file under `path` was last written, in seconds since 1970; none without files. (The folder's own date doesn't
+/// change when one of them is written over.)
+pub fn written_in(path: &Path) -> Option<u64> {
+    let entries = fs::read_dir(path).into_iter().flatten().flatten();
+    let dates = entries.filter_map(|entry| match entry.file_type() {
+        Ok(kind) if kind.is_dir() => written_in(&entry.path()),
+        Ok(_) => entry.metadata().ok().map(|meta| crate::clock::modified(&meta)),
+        Err(_) => None,
+    });
+    dates.max()
+}
+
 /// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is
 /// skipped silently).
 pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {

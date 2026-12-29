@@ -1526,6 +1526,26 @@ pub async fn saves_view(state: State<'_>, game: String, profile: Option<String>)
     answer(read.await.map_err(|e| e.to_string())?)
 }
 
+/// What is different in a profile (`profile`; none: the one in use) from when each of its saves was made, by the save's
+/// path; one that no run Stroma saw has written isn't among them.
+#[tauri::command]
+pub async fn saves_made(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<HashMap<std::path::PathBuf, crate::library::save_notes::MadeThen>> {
+    let data = answer(state.user_data())?.clone();
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        let g = ManagedGame::open(&data, &game)?;
+        let Ok(plugin) = own_folders_plugin(&g) else { return Ok(HashMap::new()) };
+        let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
+        let saves =
+            crate::profile_folders::items(plugin, &g.setup.profile_dir(&name), crate::profile_folders::Kind::Saves)?;
+        crate::library::save_notes::made_then(&g.setup, &g.setup.load_order(&name)?.0, &saves)
+    });
+    answer(read.await.map_err(|e| e.to_string())?)
+}
+
 /// What the Saves view does with save or settings files (`files`, ones it listed for `profile`): Explorer shows them,
 /// they go to the Recycle Bin (a settings file: the game writes its defaults anew), or saves are copied to another
 /// profile's (`to`; none: the shared ones). Refused while the game runs, but showing them; nothing is touched when one of

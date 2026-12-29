@@ -404,7 +404,7 @@ pub struct Item {
     pub path: PathBuf,
     /// A folder (a save of several files, Cyberpunk 2077's).
     pub folder: bool,
-    /// When it was last written, in seconds since 1970.
+    /// When it was last written, in seconds since 1970; a folder when the last of its files was.
     pub modified: Option<u64>,
     /// Its size, a folder's files counted.
     pub size: u64,
@@ -419,7 +419,7 @@ impl Item {
             name: path.file_name()?.to_string_lossy().into_owned(),
             folder: meta.is_dir(),
             size: if meta.is_dir() { files::size_of(&path) } else { meta.len() },
-            modified,
+            modified: if meta.is_dir() { files::written_in(&path).or(modified) } else { modified },
             path,
         })
     }
@@ -436,6 +436,26 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
     }
     items.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
     Ok(items)
+}
+
+/// Every save there is: the shared ones, and each of the `profiles`' own, those it kept aside too. A folder that can't be
+/// read is an error.
+pub fn every_save(plugin: &dyn GamePlugin, profiles: &[PathBuf]) -> Result<Vec<Item>> {
+    let mut places = std::collections::BTreeMap::new();
+    for profile in profiles {
+        let (own, kept) = (profile.join(Kind::Saves.dir()), profile.join(Kind::Saves.kept_dir()));
+        for pair in pairs(plugin, Kind::Saves, profile) {
+            if let Ok(inside) = pair.own.strip_prefix(&own) {
+                places.insert(kept.join(inside), pair.file);
+            }
+            places.extend([(pair.real, pair.file), (pair.own, pair.file)]);
+        }
+    }
+    let mut saves = Vec::new();
+    for (place, file) in &places {
+        saves.extend(saves_in(place, *file)?.into_iter().filter_map(Item::of));
+    }
+    Ok(saves)
 }
 
 /// `files` as [`items`] lists them, each of them one of those: what the Saves view's actions take, so they never reach
@@ -528,6 +548,16 @@ mod tests {
         turn_on(&game, &p, Kind::Settings, Start::Empty).unwrap();
         assert_eq!(std::fs::read_to_string(p.join(r"Saves\Saves\1.sav")).unwrap(), "shared");
         assert!(!p.join(r"Settings\a.ini").exists(), "(empty: the game's defaults)");
+        std::fs::create_dir_all(q.join(r"Saves (off)\Saves\Slot")).unwrap();
+        std::fs::write(q.join(r"Saves (off)\Saves\Slot\data"), "kept").unwrap();
+        let all = every_save(&game, &[p.clone(), q.clone()]).unwrap();
+        let mut all: Vec<_> = all.iter().map(|save| save.path.clone()).collect();
+        all.sort();
+        let mut wanted =
+            [p.join(r"Saves\Saves\1.sav"), q.join(r"Saves (off)\Saves\Slot"), real.join(r"Saves\1.sav")].to_vec();
+        wanted.sort();
+        assert_eq!(all, wanted);
+        std::fs::remove_dir_all(q.join("Saves (off)")).unwrap();
         let text = |path: &Path| path.to_string_lossy().into_owned();
         assert_eq!(
             mappings(&game, &p).unwrap(),

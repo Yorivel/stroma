@@ -6,11 +6,11 @@
  * (the profile's saves and settings files, its own or the shared ones).
  */
 import { picks } from '#lib/picks.svelte.ts';
-import { bytes, fullTime, nameLines, shortTime } from '#lib/format.ts';
+import { bytes, fullTime, nameLines, plural, shortTime } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
-import type { MenuEntry, NeededPlugin, OwnKind, Profile, SaveItem, SavesView } from '#lib/types.ts';
+import type { MadeThen, MenuEntry, NeededPlugin, OwnKind, Profile, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
 export interface OwnHost {
@@ -196,14 +196,17 @@ export interface SaveRow extends TreeRow {
   item?: SaveItem;
   /** What the save was written with and the game wouldn't load now. */
   needs?: NeededPlugin[];
+  /** What is different now from when the save was made; none: that isn't known. */
+  made?: MadeThen;
 }
 
 /** The Saves view's rows: each kind the game names, with its files (newest first, as the core lists them), and what each
- *  save needs (`needs`, by its path). */
+ *  save needs (`needs`) and was made with (`made`), both by its path. */
 export function saveRows(
   view: SavesView,
   folded: Record<string, boolean>,
   needs: Record<string, NeededPlugin[]> = {},
+  made: Record<string, MadeThen> = {},
 ): SaveRow[] {
   return view.kinds.flatMap(({ kind, own, items }) => {
     const key = `k:${kind}`;
@@ -225,10 +228,16 @@ export function saveRows(
         label: item.name,
         icon: item.folder ? 'folder' : 'file',
         aside: [item.modified === null ? '' : shortTime(item.modified), bytes(item.size)].filter(Boolean).join(' · '),
-        title: item.modified === null ? item.path : `${item.path}\nWritten ${fullTime(item.modified)}`,
+        description: kind === 'saves' && made[item.path] ? madeShort(made[item.path]) : undefined,
+        title: [
+          item.path,
+          ...(item.modified === null ? [] : [`Written ${fullTime(item.modified)}`]),
+          ...(kind === 'saves' ? ['', madeText(made[item.path])] : []),
+        ].join('\n'),
         kind,
         item,
         needs: needs[item.path],
+        made: made[item.path],
         mark: needs[item.path] && { letter: '!', kind: 'warning' as const, title: needsText(needs[item.path]) },
         foldable: false,
       })),
@@ -248,7 +257,34 @@ export function needsText(needs: NeededPlugin[]): string {
   return `Made with ${many} loaded now. What it has from there is lost when you play on:\n${lines}`;
 }
 
-/** Turns on what saves need, as far as it is there: the mods that have it, and the plugins that are off. */
+/** What is missing now of the mods a save was made with, in a few words; nothing when none is. */
+function madeShort({ off, gone, changed }: MadeThen): string | undefined {
+  const parts = [
+    off.length ? `${plural(off.length, 'mod')} off` : '',
+    gone.length ? `${plural(gone.length, 'mod')} gone` : '',
+    changed.length ? plural(changed.length, 'other version') : '',
+  ];
+  return parts.filter(Boolean).join(', ') || undefined;
+}
+
+/** Which mods a save was made with, and what is different now. */
+export function madeText(made: MadeThen | undefined): string {
+  if (!made) return "Stroma doesn't know which mods it was made with.";
+  const with_ = made.mods ? `Made with ${plural(made.mods, 'mod')}` : 'Made without mods';
+  const version = (version: string | null) => version ?? 'no version';
+  const parts = [
+    [made.off, 'Off now'],
+    [made.gone, 'Gone now'],
+    [made.changed.map((m) => `${m.name} (${version(m.then)}, now ${version(m.now)})`), 'Another version now'],
+    [made.added, 'On now, but not then'],
+  ] as const;
+  const lines = parts.flatMap(([names, what]) => (names.length ? [`${what}:\n${nameLines([...names], 'mod')}`] : []));
+  if (made.reordered) lines.push('Their order is another one now.');
+  return lines.length ? `${with_}.\n${lines.join('\n')}` : `${with_}, the same as now.`;
+}
+
+/** Turns on what saves need, as far as it is there: the mods that have it, and the plugins that are off; and the mods they
+ *  were made with. */
 function needsEntries(host: OwnHost, rows: SaveRow[]): MenuEntry[] {
   const { target } = host;
   const needs = rows.flatMap((r) => r.needs ?? []);
@@ -265,7 +301,24 @@ function needsEntries(host: OwnHost, rows: SaveRow[]): MenuEntry[] {
       },
     ];
   };
-  const entries = [...entry(mods, 'Mod', 'set_mod_enabled'), ...entry(plugins, 'Plugin', 'set_plugins_enabled')];
+  const made = only(rows.flatMap((r) => r.made?.off ?? []));
+  const more = made.some((name) => !mods.includes(name));
+  const entries: MenuEntry[] = [
+    ...entry(mods, 'Mod', 'set_mod_enabled'),
+    ...entry(plugins, 'Plugin', 'set_plugins_enabled'),
+    ...(more
+      ? [
+          {
+            label:
+              made.length === 1
+                ? `Turn On the Mod '${made[0]}'`
+                : `Turn On the ${made.length} Mods ${rows.length === 1 ? 'It Was' : 'They Were'} Made With`,
+            disabled: host.running,
+            run: () => void host.edit('set_mod_enabled', { names: made, enabled: true }, target),
+          },
+        ]
+      : []),
+  ];
   return entries.length ? [...entries, 'separator'] : [];
 }
 

@@ -221,6 +221,7 @@
     CleanUpKind,
     ActivityBadge,
     ListPlace,
+    MadeThen,
     NeededPlugin,
     SavesView,
     Tool,
@@ -3426,6 +3427,8 @@
   let savesTree = $state<SavesTree>();
   /** What those saves need that the game wouldn't load now (it comes after them: every save is opened for it). */
   let saveNeeds = $state.raw<Record<string, NeededPlugin[]>>({});
+  /** What is different now from when each of them was made. */
+  let savesMade = $state.raw<Record<string, MadeThen>>({});
   /** Read while the view shows: again after each change to the game's view (a profile's own turned on, a game run). */
   $effect(() => {
     if (gameParts.sidebar && sideShown === 'saves' && current) untrack(() => void loadSaves());
@@ -3435,7 +3438,7 @@
     if (!game) return;
     const of = profileTabId(game.id, game.profile);
     if (of !== savesOf || saves.state === 'failed') saves = READING;
-    if (of !== savesOf) saveNeeds = {};
+    if (of !== savesOf) [saveNeeds, savesMade] = [{}, {}];
     savesOf = of;
     const found = await load(
       `saves of ${game.id}`,
@@ -3445,6 +3448,9 @@
     const open = () => current?.game.id === game.id && current.game.profile === game.profile;
     if (!open()) return;
     saves = found;
+    const made = await call<typeof savesMade | null>('saves_made', { game: game.id, profile: game.profile });
+    if (!open()) return;
+    savesMade = made ?? {};
     const needs = await call<typeof saveNeeds | null>('save_needs', { game: game.id, profile: game.profile });
     if (open()) saveNeeds = needs ?? {};
   }
@@ -7194,6 +7200,7 @@
             bind:this={savesTree}
             read={saves}
             needs={saveNeeds}
+            made={savesMade}
             menu={savesMenu}
             place={`saves|${profileTab}`}
             onkey={savesKey}

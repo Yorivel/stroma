@@ -430,6 +430,22 @@ export interface NeededPlugin {
   ofMod: string | null;
 }
 
+/** What is different now from when a save was made (core: library::save_notes::MadeThen). */
+export interface MadeThen {
+  /** How many mods were on. */
+  mods: number;
+  /** Those that are off now. */
+  off: string[];
+  /** Those that are no longer there. */
+  gone: string[];
+  /** Those that have another version now (null: it says none). */
+  changed: { name: string; then: string | null; now: string | null }[];
+  /** Those that are on now and weren't. */
+  added: string[];
+  /** The ones on both then and now load in another order. */
+  reordered: boolean;
+}
+
 /** The Saves view's content: a profile's saves and settings, its own or the shared ones (core: commands::SavesView). */
 export interface SavesView {
   profile: string;
