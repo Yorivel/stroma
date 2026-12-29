@@ -2506,7 +2506,7 @@
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
-    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(askOutside);
+    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(settleOutside);
     // (Restart to Update: the Stroma taken over from has quit, its games are free: read them again, the active tab's
     // too when it was refused meanwhile)
     void listen('handed-over', async () => {
@@ -2515,23 +2515,33 @@
     });
   });
 
-  /** Mods Outside Stroma (#75) for installed games added before Stroma asked: the core's question, one game after the
-   *  other, once a start (one put off is asked at the next); the games are read again when one was answered. */
-  async function askOutside() {
-    let answered = false;
-    for (const game of games.filter((g) => asksOutside(g) && g.install)) {
-      const on = await confirmOutside(game, true);
-      if (on !== null) answered = !!(await call<Game>('set_mods_outside', { game: game.id, on })) || answered;
+  /** Mods Outside Stroma (#75) is on for a game that is added, without a question (#125): its mods play from wherever it
+   *  is started. One whose anti-cheat may ban for mods stays off, and says so. What the user turned off stays off. */
+  async function settleOutside() {
+    const unsettled = games.filter((g) => settlesOutside(g) && g.install);
+    if (!unsettled.length) return;
+    const known = await call<Candidate[]>('game_candidates');
+    if (!known) return; // (not known whether one may ban: at the next start)
+    for (const game of unsettled) {
+      const risk = known.find((c) => c.appId === game.appId)?.antiCheat;
+      if (!(await call<Game>('set_mods_outside', { game: game.id, on: !risk })) || !risk) continue;
+      notify('info', `${game.name}'s mods load only when you start it from Stroma: ${risk} may ban for mods.`, '', {
+        label: 'Load Them Anyway...',
+        run: () => {
+          const now = games.find((g) => g.id === game.id);
+          if (now && now.outside !== 'on') void storage.toggleOutside(now);
+        },
+      });
     }
-    if (answered) await refresh();
+    await refresh();
   }
 
-  /** The question waits for the check of a new game's files: one card at a time. */
-  let askNext = $state(false);
+  /** It waits for the check of a new game's files, which may find another mod loader in its folder. */
+  let settleNext = $state(false);
   $effect(() => {
-    if (!askNext || gameCheck) return;
-    askNext = false;
-    void askOutside();
+    if (!settleNext || gameCheck) return;
+    settleNext = false;
+    void settleOutside();
   });
 
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
@@ -3149,32 +3159,30 @@
     operations,
   });
 
-  // --- Mods Outside Stroma (#75): the card that asks before it goes on, with its warning about online games; for a
-  // game added (or added before Stroma asked) it is the question itself, Turn On or Keep It Off.
+  // --- Mods Outside Stroma (#75): the card that asks before the user turns it on, with its warning about online games.
   const OUTSIDE_NOTICE = 'mods-outside-stroma';
   let outsideAsk = $state<{
     game: Game;
-    adding: boolean;
     /** What Set Up in Steam would do, for one that needs it (null: it can't be told). */
     options: LaunchOptions | null;
     answer: (on: boolean | 'steam' | null) => void;
   } | null>(null);
   let outsideNoAsk = $state(false);
-  /** Whether the question comes by itself. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
-  const asksOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
+  /** Whether it is still to be settled. (Not for one that needs a line in Steam: its plug is there when it's wanted.) */
+  const settlesOutside = (game: Game) => game.outside === 'unasked' && !game.throughSteam;
   /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
-  async function confirmOutside(game: Game, adding = false): Promise<boolean | 'steam' | null> {
-    if (!adding && !game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return true;
+  async function confirmOutside(game: Game): Promise<boolean | 'steam' | null> {
+    if (!game.throughSteam && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return true;
     const options = game.throughSteam
       ? await invoke<LaunchOptions>('preview_steam_options', { game: game.id, on: true }).catch(() => null)
       : null;
     outsideNoAsk = false;
-    return new Promise((answer) => (outsideAsk = { game, adding, options, answer }));
+    return new Promise((answer) => (outsideAsk = { game, options, answer }));
   }
   function answerOutside(on: boolean | 'steam' | null) {
     const ask = outsideAsk;
     outsideAsk = null;
-    if (on && outsideNoAsk && ask && !ask.adding) void call('dismiss_notice', { id: OUTSIDE_NOTICE });
+    if (on && outsideNoAsk && ask) void call('dismiss_notice', { id: OUTSIDE_NOTICE });
     ask?.answer(on);
   }
 
@@ -3493,7 +3501,7 @@
         // (its folder checked at once: a game modded by other means is told before its first launch)
         // (Get Started has the import as its next step)
         else void checkGameFiles(game).then(() => (guided ? undefined : offerImport(game)));
-        askNext = asksOutside(game);
+        settleNext = settlesOutside(game);
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -6488,17 +6496,11 @@
 {:else if outsideAsk}
   {const name = $derived(outsideAsk?.game.name ?? '')}
   <Dialog
-    title={outsideAsk.adding
-      ? `Also play ${name}'s mods when it's started outside Stroma?`
-      : `Load ${name}'s mods when it's started outside Stroma?`}
+    title={`Load ${name}'s mods when it's started outside Stroma?`}
     width={520}
-    buttons={[
-      { label: 'Turn On', run: () => answerOutside(true) },
-      ...(outsideAsk.adding ? [{ label: 'Keep It Off', run: () => answerOutside(false) }] : []),
-    ]}
-    cancel={outsideAsk.adding ? null : 'Cancel'}
+    buttons={[{ label: 'Turn On', run: () => answerOutside(true) }]}
     oncancel={() => answerOutside(null)}
-    checkbox={outsideAsk.adding ? undefined : "Don't ask again"}
+    checkbox="Don't ask again"
     bind:checked={outsideNoAsk}
   >
     {#snippet icon()}<span class="codicon codicon-warning"></span>{/snippet}

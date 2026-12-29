@@ -8,7 +8,11 @@ You can start your game from Steam or from a desktop shortcut and still have you
 
 ## Turn It On or Off
 
-Stroma asks when you add a game: **Turn On** or **Keep It Off**. To change it later, click the plug on the game's picture on Home, or right-click the game and tick **Load Mods When Started Outside Stroma**.
+It is on for each game you add. Only a game whose anti-cheat may ban for mods stays off, and Stroma tells you so. To change it, click the plug on the game's picture on Home, or right-click the game and tick **Load Mods When Started Outside Stroma**.
+
+{% hint style="warning" %}
+**You play online?** Online modes can ban modded games. Turn it off before you play online, or use **Play Without Mods**.
+{% endhint %}
 
 | It is   | Started from Steam, the game       |
 | ------- | ---------------------------------- |

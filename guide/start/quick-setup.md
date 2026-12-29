@@ -44,7 +44,7 @@ Stroma asks where its mods should live. The first answer is right for most peopl
 
 [A Clean Game Folder](../play/clean-folder.md) explains the other choices.
 
-Last, Stroma asks if your mods should also load when you start the game from Steam. **Turn On** is handy; for a game you play online, choose **Keep It Off**.
+Your mods also load when you start the game from Steam or a shortcut. For a game you play online, [turn that off](../play/outside.md).
 
 ## 4. Install a mod
 

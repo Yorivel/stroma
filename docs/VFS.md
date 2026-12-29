@@ -308,7 +308,8 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **Play Vanilla** starts the game with `STROMA_VFS_OFF=1`, and takes the folder DLL and its note out for the run
   (`folder_dll::take_out`, keeping the record); they go back in when the game has closed.
 - **The player's switch** (#75, 2026-12-20): `Game.toml`'s `mods-outside-stroma` (`ManagedGame::outside`). A game added
-  is asked at once (a game added before that, at Stroma's next start); on, the folder DLL goes in right away, no launch
+  has it on without a question once its files were checked (#125; one that is still not set, at Stroma's next start), unless
+  its anti-cheat may ban for mods: then it is off, and a notification says so; on, the folder DLL goes in right away, no launch
   from Stroma needed first; off, it comes out and a launch from Stroma takes it out again after the run
   (`folder_dll::follow`). Not set, a game set up already counts as on. Home's badge, the status bar's item and the
   toggle in each of the game's menus (and the command palette's Toggle Mods Outside Stroma) show and switch it.
