@@ -358,7 +358,7 @@ decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
   `a_mapped_folder_is_replaced_by_its_own_and_never_touched`).
 - **Not forced onto the disk:** a mapped file that lies beside the launch's index (Skyrim's `Launch Plugins.txt`) is made
   anew for each start, so a `NtFlushBuffersFile` on it is answered at once. Skyrim writes its list again and again on the
-  way to its menu and flushes it each time, which cost a library on a hard disk 5 s and more. A profile's own settings
+  way to its menu and flushes it each time, which cost a library on a hard disk 5 s a start. A profile's own settings
   and saves lie in the profile and are flushed as ever.
 
 ## Crimson Desert first (decided 2026-12-13)
