@@ -108,11 +108,18 @@ pub(crate) fn made_for_this_start(handle: usize) -> bool {
     names::real_path(handle).is_some_and(is_one)
 }
 
-/// The keys of those of `files` that lie in the folder of `index`.
+/// The keys of those of `files` that lie in the folder of `index`, as Windows names an open file: the folder's real path,
+/// also when Stroma was told one with a link or a short name (`RUNNER~1`) in it.
 fn beside(index: &str, files: impl Iterator<Item = String>) -> Vec<Vec<u16>> {
-    let folder = |path: &str| path.rsplit_once('\\').map(|(folder, _)| stroma_vfs::name::key(folder));
-    let own = folder(index);
-    files.filter(|file| own.is_some() && folder(file) == own).map(|file| stroma_vfs::name::key(&file)).collect()
+    let Some((folder, _)) = index.rsplit_once('\\') else { return Vec::new() };
+    let own = stroma_vfs::name::key(folder);
+    let real = std::fs::canonicalize(folder).map(|path| path.to_string_lossy().into_owned());
+    let real = real.as_deref().map_or(folder, |path| path.strip_prefix(r"\\?\").unwrap_or(path));
+    let name = |file: String| {
+        let (folder, name) = file.rsplit_once('\\')?;
+        (stroma_vfs::name::key(folder) == own).then(|| stroma_vfs::name::key(&format!(r"{real}\{name}")))
+    };
+    files.filter_map(name).collect()
 }
 
 /// A rename's structure (`bytes`) written again with the target in the folder that takes its place, when it is a full
