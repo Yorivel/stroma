@@ -28,6 +28,8 @@ function host(
     candidates?: Candidate[];
     awaited?: Record<string, object>;
     signedIn?: boolean;
+    dismissed?: string[];
+    none?: boolean;
   } = {},
 ) {
   vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
@@ -41,7 +43,7 @@ function host(
     notify: (severity, message, _suggestion, action) =>
       void log.push(`${severity}: ${message}${action ? ` [${[action].flat().map((a) => a.label)}]` : ''}`),
     current: options.open === false ? null : ({ game: { id: 'Alba' } } as unknown as GameView),
-    games: [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
+    games: options.none ? [] : [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
     downloads: {
       awaited: (of: string, modId: number) => options.awaited?.[`${of} ${modId}`],
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
@@ -69,6 +71,7 @@ function host(
     launch: async (g) => void log.push(`launch ${g.id}`),
     takeBack: () => {},
     addGame: (appId) => void log.push(`add ${appId ?? 'which?'}`),
+    isDismissed: (notice) => !!options.dismissed?.includes(notice),
     takeLinks: () => void log.push('take links'),
   };
   return h;
@@ -202,6 +205,17 @@ describe('Links', () => {
     const log: string[] = [];
     await new Links(host(log, { links: { ours: true, other: null } })).offer();
     await new Links(host(log, { links: { ours: false, other: 'Vortex' } })).offer();
-    expect(log).toEqual(['info: Open Nexus Mods links with Stroma? [Use Stroma]']);
+    expect(log).toEqual(["info: Open Nexus Mods links with Stroma? [Use Stroma,Don't Show Again]"]);
+  });
+
+  it('offers them at the start too, but not without a game, against another Stroma, or once told never again', async () => {
+    const links = { ours: false, other: null };
+    const log: string[] = [];
+    await new Links(host(log, { links, none: true })).offerAtStart();
+    await new Links(host(log, { links, dismissed: ['nexus-links'] })).offerAtStart();
+    await new Links(host(log, { links: { ours: false, other: 'Stroma.exe' } })).offerAtStart();
+    expect(log).toEqual([]);
+    await new Links(host(log, { links })).offerAtStart();
+    expect(log).toHaveLength(1);
   });
 });

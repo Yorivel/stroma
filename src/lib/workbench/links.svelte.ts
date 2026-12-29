@@ -32,9 +32,15 @@ export interface LinksHost extends Workbench {
   addGame(appId?: number): void;
   /** Takes back the notification with this message: it is no longer true. */
   takeBack(message: string): void;
+  /** Whether the user said "Don't Show Again" to this notice. */
+  isDismissed(notice: string): boolean;
   /** Switches Settings' Mod Manager Download Opens Stroma on (the user said yes already). */
   takeLinks(): void;
 }
+
+/** The offer to open the links, as the core and Settings' Dismissed Notices know it (placement.rs). */
+const OFFER = 'nexus-links';
+const OFFERED = 'Open Nexus Mods links with Stroma?';
 
 /** The game a link is for, by its name on Nexus Mods. */
 const domainOf = (link: string) => /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
@@ -69,8 +75,8 @@ export class Links {
     }
   }
 
-  // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Mod Manager Download Opens Stroma) and after
-  // connecting a Nexus account. Another program's links are only taken when the user says so.
+  // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Mod Manager Download Opens Stroma), at each
+  // start and after connecting a Nexus account, until the user says Don't Show Again. Another program's links are only taken when the user says so.
   /** Whether Stroma may take the links: yes when nobody or Stroma has them, else as the user answers. */
   async mayTake(): Promise<boolean> {
     const links = await this.#host.call<NexusLinks>('nexus_links');
@@ -82,18 +88,28 @@ export class Links {
     );
   }
 
-  /** After connecting a Nexus account: offers to open its links with Stroma, naming the program that has them. */
+  /** At the start, once there is a game with a page on Nexus Mods: another program may have taken the links since. */
+  async offerAtStart() {
+    if (this.#host.games.some((g) => g.nexusDomain)) await this.offer();
+  }
+
+  /** Offers to open Nexus Mods' links with Stroma, naming the program that has them. Another copy of Stroma keeps them. */
   async offer() {
     const host = this.#host;
+    if (host.isDismissed(OFFER)) return;
     const links = await host.call<NexusLinks>('nexus_links');
-    if (!links || links.ours) return;
+    if (!links || links.ours || links.other?.toLowerCase() === 'stroma.exe') return;
+    host.takeBack(OFFERED); // (made at the start already: only the newest stays)
     host.notify(
       'info',
-      'Open Nexus Mods links with Stroma?',
+      OFFERED,
       links.other
         ? `Mod Manager Download links open with ${links.other} now; Settings gives them back to it later.`
         : "Mod Manager Download on Nexus Mods then downloads into the game's downloads.",
-      { label: 'Use Stroma', run: () => host.takeLinks() },
+      [
+        { label: 'Use Stroma', run: () => host.takeLinks() },
+        { label: "Don't Show Again", run: () => void host.call('dismiss_notice', { id: OFFER }) },
+      ],
     );
   }
 

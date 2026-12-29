@@ -1,13 +1,13 @@
 //! Stroma in Windows' shell: Nexus Mods' "Mod Manager Download" links (`nxm://`, #46) and "Install with Stroma" in
 //! archives' right-click menu (#36). Both are the current user's keys under `HKEY_CURRENT_USER\Software\Classes`,
 //! written here only. the setup's tasks (`Stroma.exe --shell links archives`, on a first install), the Settings page
-//! and the Nexus sign-in's question turn them on; the Settings page and the uninstaller (`--shell off`) turn them off.
+//! and the interface's offer (at its start and after a Nexus sign-in, until the user says never again) turn them on; the Settings page and the uninstaller (`--shell off`) turn them off.
 //!
 //! The links go to one program at a time, but Stroma only takes the links of the games it manages: a link for any
 //! other game goes on to the program that had the links before (or nowhere, without one) and Stroma stays closed
 //! ([`pass_on_others`], before any window).
 //!
-//! Before taking them from another program Before taking them from another, Stroma asks (the setup and the interface
+//! Before taking them from another program, Stroma asks (the setup and the interface
 //! name the program), and it keeps that program's command in two values of its own in the `nxm` key: turning Stroma's
 //! off gives the links back to it. With nothing to give back, the key goes. A program that took the links from Stroma
 //! since keeps them: Stroma only ever gives back what is its own.
@@ -34,7 +34,7 @@ pub const INSTALL_ARG: &str = "--install";
 pub struct Links {
     /// Whether it is this Stroma.
     pub ours: bool,
-    /// The other program's file name ("Vortex.exe"), when another has them.
+    /// The other program's file name ("Vortex.exe"), when another has them. One that is no longer there has nothing.
     pub other: Option<String>,
 }
 
@@ -226,10 +226,19 @@ mod sys {
             .filter(|c| !program(c).is_empty())
     }
 
+    /// Whether `program`, given with its whole path, was removed: what it left in the registry opens nothing. (One on a
+    /// drive that isn't connected now is still somebody's.)
+    fn is_gone(program: &str) -> bool {
+        let path = Path::new(program);
+        let drive = path.ancestors().last().unwrap_or(path);
+        path.is_absolute() && drive.exists() && !path.exists()
+    }
+
     pub fn links(classes: &RegKey) -> Links {
         let exe = std::env::current_exe().unwrap_or_default();
         match links_command(classes) {
             Some(command) if starts(&command, &exe) => Links { ours: true, other: None },
+            Some(command) if is_gone(program(&command)) => Links { ours: false, other: None },
             Some(command) => Links {
                 ours: false,
                 other: Path::new(program(&command)).file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -453,6 +462,19 @@ mod tests {
         sys::give_back_links(classes, stroma).unwrap();
         assert_eq!(links_command(classes).unwrap(), r#""D:\MO2\nxmhandler.exe" "%1""#);
         assert!(classes.open_subkey("nxm").unwrap().get_value::<String, _>("Stroma.PreviousCommand").is_err());
+    }
+
+    #[test]
+    fn a_removed_program_no_longer_has_the_links() {
+        let scratch = Scratch::new("links-gone");
+        let tmp = tempfile::tempdir().unwrap();
+        let vortex = tmp.path().join("Vortex.exe");
+        std::fs::write(&vortex, "").unwrap();
+        let (key, _) = scratch.0.create_subkey(r"nxm\shell\open\command").unwrap();
+        key.set_value("", &format!(r#""{}" -d "%1""#, vortex.display())).unwrap();
+        assert_eq!(sys::links(&scratch.0), Links { ours: false, other: Some("Vortex.exe".into()) });
+        std::fs::remove_file(&vortex).unwrap();
+        assert_eq!(sys::links(&scratch.0), Links { ours: false, other: None });
     }
 
     #[test]

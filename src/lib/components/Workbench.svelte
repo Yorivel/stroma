@@ -2222,6 +2222,7 @@
     addGame: (appId) => void addForLink(appId),
     takeBack: (message) =>
       notifications.all.filter((n) => n.message === message).forEach((n) => notifications.clear(n.id)),
+    isDismissed: (notice) => settings['dismissed-notices'].includes(notice),
     takeLinks: () => void changeSetting('windows-nexus-links', true, true),
   });
 
@@ -2553,7 +2554,11 @@
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
-    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(welcomed).then(settleOutside);
+    Promise.all([restoreUiState(), refresh()])
+      .finally(windowReady)
+      .then(welcomed)
+      .then(settleOutside)
+      .then(() => links.offerAtStart());
     // (Restart to Update: the Stroma taken over from has quit, its games are free: read them again, the active tab's
     // too when it was refused meanwhile)
     void listen('handed-over', async () => {
