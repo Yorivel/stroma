@@ -115,6 +115,20 @@ def main() -> int:
         rough.until(lambda: not stroma.ask('running_games'), 60)
         return new, answer
 
+    def put_back() -> bool:
+        """What Stroma copied before the starts: said, and the newest one copied to the profile's saves, where it is as it was."""
+        copies = ask('saves_view')['copies']
+        made = ask('saves_made')
+        for copy in copies:
+            print('     copy:', copy['name'], copy['size'], made.get(copy['path']), flush=True)
+        if not copies:
+            return True
+        copy = Path(copies[0]['path'])
+        ask('save_action', files=[{'kind': 'saves', 'path': str(copy)}], action='copy-to', to=PROFILE)
+        same = (saves / copy.name).read_bytes() == copy.read_bytes()
+        print('     put back:', 'the same' if same else 'ANOTHER', flush=True)
+        return same
+
     try:
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=None)
         for kind in ('saves', 'settings'):
@@ -145,6 +159,8 @@ def main() -> int:
             print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)
             if name in args.start and new:
                 first = out / name
+        if not put_back():
+            missing.append('the copy put back')
     finally:
         for process in running(exe):
             process.kill()
@@ -152,9 +168,10 @@ def main() -> int:
         print('Stroma:', stroma.close())
         shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
         shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
+        shutil.rmtree(setup / 'Save Copies', ignore_errors=True)
         if changed := put_back_beside(beside, install):
             print("beside the game's program, put back:", changed)
-    print('GOOD' if not missing else f'no save in: {missing}')
+    print('GOOD' if not missing else f'NOT GOOD, no save in: {missing}')
     return 1 if missing else 0
 
 

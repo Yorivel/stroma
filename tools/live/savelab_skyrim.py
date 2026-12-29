@@ -11,6 +11,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).parent / 'savelab/skyrim' / 'StromaSaveLab.psc'
 #: The quest's number in the plugin.
 QUEST = 0x800
+#: The game's Creation that asks about Survival Mode once a save is loaded: scripts stand still until somebody answers.
+ASKS = 'ccqdrsse001-survivalmode.esl'
 
 
 def _text(text: str) -> bytes:
@@ -25,6 +27,14 @@ def _record(kind: bytes, flags: int, number: int, data: bytes) -> bytes:
     return kind + struct.pack('<IIIIHH', len(data), flags, number, 0, 44, 0) + data
 
 
+def _header(objects: int) -> bytes:
+    """A light plugin's own record: how many others it has, up to which number."""
+    data = [_field(b'HEDR', struct.pack('<fII', 1.7, objects, QUEST + 1)), _field(b'CNAM', b'Stroma tests\0')]
+    if objects:
+        data += [_field(b'MAST', b'Skyrim.esm\0'), _field(b'DATA', struct.pack('<Q', 0))]
+    return _record(b'TES4', 0x200, 0, b''.join(data))
+
+
 def plugin() -> bytes:
     """A light plugin with one quest that starts with the game and has the script."""
     script = struct.pack('<HHH', 5, 2, 1) + _text(SCRIPT.stem) + struct.pack('<BH', 0, 0)
@@ -32,10 +42,7 @@ def plugin() -> bytes:
         _field(b'EDID', SCRIPT.stem.encode() + b'\0'), _field(b'VMAD', script),
         _field(b'DNAM', struct.pack('<HBBII', 0x11, 50, 0, 0, 0)), _field(b'NEXT', b''), _field(b'ANAM', struct.pack('<I', 0))]))
     group = b'GRUP' + struct.pack('<I4sIII', 24 + len(quest), b'QUST', 0, 0, 0) + quest
-    header = b''.join([
-        _field(b'HEDR', struct.pack('<fII', 1.7, 2, QUEST + 1)), _field(b'CNAM', b'Stroma tests\0'),
-        _field(b'MAST', b'Skyrim.esm\0'), _field(b'DATA', struct.pack('<Q', 0))])
-    return _record(b'TES4', 0x200, 0, header) + group
+    return _header(2) + group
 
 
 def make(game: Path, mod: Path, script: str) -> None:
@@ -43,6 +50,7 @@ def make(game: Path, mod: Path, script: str) -> None:
     out = mod / 'Data/Scripts'
     out.mkdir(parents=True, exist_ok=True)
     (mod / 'Data' / f'{SCRIPT.stem}.esp').write_bytes(plugin())
+    (mod / 'Data' / ASKS).write_bytes(_header(0))
     with tempfile.TemporaryDirectory() as folder:
         with zipfile.ZipFile(game / 'Data/Scripts.zip') as archive:
             archive.extractall(folder, [name for name in archive.namelist() if name.startswith('Source/Scripts/')])

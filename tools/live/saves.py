@@ -4,7 +4,8 @@ Settings view says of them, and turning the mods on again there.
     python tools/live/saves.py [Stroma.exe]       # without: the release build in src-tauri/target
 
 A save is "written" by laying a copy of one into the profile's own saves while the game runs: hidden, the game takes no keys.
-Then: a mod off, one with another version, one renamed; Stroma ended hard during a run.
+Then: a mod off, one with another version, one renamed; Stroma ended hard during a run. The start with the mod off copies the
+save first: the copy is looked at in the view, copied back from its menu and deleted with the keyboard.
 Pictures go to `testing/runs/saves`. Ends with 1 when something is another than expected.
 """
 import json
@@ -21,6 +22,7 @@ GAME = SETUPS[SKYRIM][1] / SKYRIM
 PROFILE = GAME / 'Profiles/Default'
 SAVES = PROFILE / 'Saves/Saves'
 NOTES = GAME / 'Save Notes.toml'
+COPIES = GAME / 'Save Copies'
 KEPT = RUNS / 'saves'
 OFF, OTHER = 'SkyUI', 'Address Library'
 ROW = "[...document.querySelectorAll('[role=treeitem]')].find(r => r.innerText.includes({}))"
@@ -40,6 +42,7 @@ def main() -> int:
     shutil.rmtree(KEPT, ignore_errors=True)
     shutil.copytree(PROFILE, KEPT / 'before')
     NOTES.unlink(missing_ok=True)
+    shutil.rmtree(COPIES, ignore_errors=True)
     install = rough.installs()[0]
     beside = beside_the_game(install)
     session = Session(exe)
@@ -53,6 +56,45 @@ def main() -> int:
 
     def shot(name: str) -> None:
         print('     picture:', picture(windows(session.stroma.process.pid)[0], KEPT / f'{name}.png'))
+
+    def menu_of(row: str) -> None:
+        """Right-clicks the row."""
+        page.click(*page.js(f"(r => (r = r.getBoundingClientRect(), [r.x + 60, r.y + r.height / 2]))({row})"), right=True)
+
+    def click_entry(name: str) -> bool:
+        """Clicks the menu's entry `name`, once it shows."""
+        entry = f"[...document.querySelectorAll('[role^=menuitem]')].find(e => e.innerText.trim().startsWith({json.dumps(name)}))"
+        if not until(lambda: page.js(f'!!{entry}'), 5):
+            return False
+        page.click(*page.js(f"(r => (r = r.getBoundingClientRect(), [r.x + r.width / 2, r.y + r.height / 2]))({entry})"))
+        return True
+
+    def copies() -> None:
+        """The copy that the start with a mod off made: in the view, back into the saves, and deleted."""
+        there = ask('saves_view')['copies']
+        check('that start copied the save made with the mod', [copy['name'] for copy in there] == ['Made One.ess'], there)
+        # (the rows after the group's own; the save itself is above it)
+        rows = "(all => all.slice(all.findIndex(r => r.innerText.includes('Copies'))))([...document.querySelectorAll('[role=treeitem]')])"
+        row = f"{rows}.find(r => r.innerText.includes('Made One'))"
+        check('the view has it', bool(until(lambda: page.js(f'!!{row}'), 10)))
+        (SAVES / 'Made One.ess').unlink()
+        menu_of(row)
+        check('its menu has Copy To', click_entry('Copy To'))
+        time.sleep(0.5)
+        shot('copy')
+        check('with the profile it is for', click_entry('Default'))
+        same = lambda: (SAVES / 'Made One.ess').is_file() and (SAVES / 'Made One.ess').read_bytes() == Path(there[0]['path']).read_bytes()
+        check('the save is back as it was', bool(until(same, 10)))
+        page.click(*page.js(f"(r => (r = r.getBoundingClientRect(), [r.x + 60, r.y + r.height / 2]))({row})"))
+        page.keys('Delete')
+        # (a second question where the PC's Recycle Bin is off)
+        for _ in range(2):
+            if until(lambda: page.js("!!document.querySelector('[role=alertdialog]')"), 5):
+                shot('delete')
+                page.js("[...document.querySelectorAll('[role=alertdialog] .dialog-buttons button')].find(b => /Delete|Move/.test(b.innerText))?.click()")
+                time.sleep(1)
+        check('deleted, its folder and the group are gone', bool(until(lambda: not COPIES.exists() and not page.js(f'!!{row}'), 10)), list(COPIES.rglob('*')))
+        check('the save that is played stays', (SAVES / 'Made One.ess').is_file())
 
     mods = {mod.name for mod in (GAME / 'Mods').iterdir()}
     renamed = None
@@ -111,6 +153,7 @@ def main() -> int:
             at = page.js(f"(r => (r = r.getBoundingClientRect(), [r.x + r.width / 2, r.y + r.height / 2]))({entry})")
             page.click(*at)
             check('which it does', bool(until(lambda: not made()['Made One']['off'], 10)), made()['Made One'])
+        copies()
     finally:
         for process in running(EXES[SKYRIM]):
             process.kill()
@@ -124,6 +167,7 @@ def main() -> int:
         shutil.rmtree(PROFILE)
         shutil.copytree(KEPT / 'before', PROFILE)
         NOTES.unlink(missing_ok=True)
+        shutil.rmtree(COPIES, ignore_errors=True)
         if changed := put_back_beside(beside, install):
             print("beside the game's program, put back:", changed)
     print('GOOD' if not rough.wrong else f'NOT GOOD: {rough.wrong}')
