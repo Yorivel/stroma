@@ -4,6 +4,7 @@ speeds, travels, fights and uses what the mods add, and writes each step with wh
 
 Actor player
 ObjectReference goal
+ObjectReference start
 
 Event OnInit()
 	RegisterForSingleUpdate(8.0)
@@ -13,6 +14,7 @@ Event OnUpdate()
 	player = Game.GetPlayer()
 	Debug.SetGodMode(true)
 	Game.ForceThirdPerson()
+	start = player.PlaceAtMe(Game.GetForm(0x3B), 1, true) ; (a marker that shows nothing)
 	(Game.GetForm(0x38) as GlobalVariable).SetValue(12.0) ; (the hour: pictures need light)
 	Plugins()
 	Speeds()
@@ -188,12 +190,18 @@ Function Travel()
 	Debug.CenterOnCellAndWait("WhiterunBanneredMare")
 	Say("inside " + player.IsInInterior() + ", " + player.GetParentCell())
 	Show("inn")
+	; (straight from inside to a cell outside, the game crashes as it draws, in every mod manager)
+	player.MoveTo(start)
+	Utility.Wait(3.0)
+	Say("back outside " + !player.IsInInterior())
 	Debug.CenterOnCellAndWait("Riverwood")
 	Say("outside " + !player.IsInInterior() + " at " + player.GetPositionX() as int + ", " + player.GetPositionY() as int + ", " + player.GetPositionZ() as int)
 	Show("Riverwood")
-	Far(20000.0, -32000.0, 6000.0, 0.0, "Whiterun from the south")
+	Game.ForceFirstPerson() ; (the camera behind somebody doesn't turn along)
+	Far(20000.0, -32000.0, 12000.0, 0.0, "Whiterun from the south")
 	Far(42000.0, -6000.0, 6000.0, 270.0, "Whiterun from the east")
 	Far(-10000.0, 40000.0, 20000.0, 150.0, "far mountains")
+	Game.ForceThirdPerson()
 EndFunction
 
 ; A look from a place in the air.

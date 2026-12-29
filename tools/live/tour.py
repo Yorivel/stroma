@@ -69,9 +69,13 @@ def put_into_mo2(plugins: Path) -> None:
     mods, profile, overwrite = TO / 'mo2/mods', TO / 'mo2/profiles/Tour', TO / 'mo2/overwrite'
     for folder in (mods, profile, overwrite):
         folder.mkdir(parents=True)
-    names = [name for name in enabled() if (MODS / name / 'Data').is_dir()]
-    for name in names:
-        subprocess.run(['cmd', '/c', 'mklink', '/J', str(mods / name), str(MODS / name / 'Data')], check=True, capture_output=True)
+    folders = {name: MODS / name / 'Data' for name in enabled()}
+    # (what tools and the game wrote wins over every mod in Stroma: without it this is another list)
+    folders['Game Output'] = LIBRARY / 'Game Output/Data'
+    folders = {name: folder for name, folder in folders.items() if folder.is_dir()}
+    names = list(folders)
+    for name, folder in folders.items():
+        subprocess.run(['cmd', '/c', 'mklink', '/J', str(mods / name), str(folder)], check=True, capture_output=True)
     (profile / 'modlist.txt').write_text('# made by tour.py\n' + ''.join(f'+{name}\n' for name in reversed(names)), encoding='utf-8')
     shutil.copy(plugins, profile / 'plugins.txt')
     names = [line.lstrip('*') for line in plugins.read_text(encoding='cp1252').splitlines() if line and line[0] != '#']
@@ -103,6 +107,20 @@ def ended_by(pid: int):
         kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
         return f'0x{code.value:08x}'
     return ask
+
+
+def deeds(said: list[str]) -> dict:
+    """What the tour did that shows which animations it had: how far it ran at each speed, and whether the wolf was hurt."""
+    far = {found[1]: int(found[2]) for line in said if (found := re.match(r'(.+): (\d+) units in \d', line)) and not line.startswith('key ')}
+    wolf = next((re.search(r'wolf from ([-\d.]+) to ([-\d.]+)', line) for line in said if line.startswith('fight:')), None)
+    return far | {'wolf hurt': bool(wolf) and float(wolf[2]) < float(wolf[1])}
+
+
+def did_the_same(results: list[dict]) -> bool:
+    """Whether these runs are of the same game: the ways ran as far (within a fifth) and all fought or none did."""
+    whole = [deeds(result['said']) for result in results if result['how'] == 'whole']
+    every = {what: [one.get(what, 0) for one in whole] for what in (whole[0] if whole else ())}
+    return all(min(values) >= 0.8 * max(values) for values in every.values())
 
 
 def tour(where: Path, asked: float) -> dict:
@@ -138,12 +156,12 @@ def tour(where: Path, asked: float) -> dict:
         for line in said[heard:]:
             loaded = loaded or skyrim.LOG.stat().st_mtime - began
             last = time.time()
-            if line.startswith('look '):
+            if line.lower().startswith('look '):
                 time.sleep(1.5)
                 for window in windows(game.pid, untitled=True)[:1]:
                     picture(window, where / f'{line[5:]}.png')
         heard = max(heard, len(said))
-        if said and said[-1] == 'done':
+        if said and said[-1].lower() == 'done':  # (the game's scripts know no upper and lower case)
             how = 'whole'
             break
         if time.time() - last > SILENT + (120 if not heard else 0):
@@ -183,6 +201,7 @@ def main() -> int:
     copies = {file: Path(file).read_bytes() for file in documents if os.path.getsize(file) < 1 << 22}
     helper = MODS / skyrim.TOUR
     loose = [file for file in (MODS / 'SKSE64').iterdir() if file.is_file() and file.suffix in ('.exe', '.dll')]
+    crashes = set((PROFILE / 'Settings').rglob('crash-*.log'))
     results: list[tuple[str, dict]] = []
     data = user_data()
     stroma = None
@@ -255,7 +274,9 @@ def main() -> int:
                         manager.kill()
                         for file in loose:
                             (GAME / file.name).unlink(missing_ok=True)
+                # (in a run of Stroma's the documents are the profile's)
                 logs = [Path(file) for file in compared(documents, fingerprint(DOCUMENTS))['new'] if 'crash' in Path(file).name.lower()]
+                logs += [file for file in (PROFILE / 'Settings').rglob('crash-*.log') if file not in crashes]
                 for file in logs:
                     shutil.move(file, TO / f'{turn}-{way}' / file.name)
                 result['crash logs'] = [file.name for file in logs]
@@ -288,9 +309,11 @@ def main() -> int:
              for way in ways}
     same = len(set().union(*lists.values())) == 1
     print('the same plugins in the same order in every run:', same, {way: [len(one) for one in every] for way, every in lists.items()})
+    alike = did_the_same([result for _, result in results])
+    print('they did the same:', alike, {way: deeds(next(result['said'] for one, result in results if one == way)) for way in ways})
     for way in ways:
         print(way, [result['how'] for one, result in results if one == way])
-    return 0 if same and not any(touched.values()) and all(result['how'] == 'whole' for way, result in results if way.startswith('stroma')) else 1
+    return 0 if same and alike and not any(touched.values()) and all(result['how'] == 'whole' for way, result in results if way.startswith('stroma')) else 1
 
 
 if __name__ == '__main__':
