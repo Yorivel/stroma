@@ -37,7 +37,7 @@ export interface CollectionsHost extends Workbench {
   readonly games: Game[];
   readonly account: AccountView | null;
   readonly downloads: Downloads;
-  openTab(tab: Tab, preview?: boolean): void;
+  openTab(tab: Tab): void;
   openProfile(game: string, profile: string): void;
   /** An edit of the target's list (its command, with the game and profile added); null when it failed. */
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<GameView | null>;
@@ -111,11 +111,11 @@ export class Collections {
     );
   }
 
-  /** Opens `card` (a collection of `game`) in a preview tab, reading its details the first time. */
+  /** Opens `card` (a collection of `game`) in a tab, reading its details the first time. */
   async open(game: string, card: CollectionCard) {
     const id = tabId(game, card.slug);
     this.tabs[id] ??= { game, card };
-    this.#host.openTab({ id, label: card.name, icon: 'extensions' }, true);
+    this.#host.openTab({ id, label: card.name, icon: 'extensions' });
     await this.#read(id);
   }
 

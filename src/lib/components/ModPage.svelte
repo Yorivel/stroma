@@ -1,6 +1,6 @@
 <script lang="ts">
   /*
-   * A download's or tracked mod's page in the Secondary Side Bar (#10), as VS Code's extension page in a narrow editor
+   * The page of a download or tracked mod that isn't installed, in the Mod view (#10, #130), as VS Code's extension page in a narrow editor
    * (contrib/extensions/browser/extensionEditor.ts, media/extensionEditor.css; measured live at 400 px, 2026-12-12):
    * a header 20 px in (12 px under it), the name in 26 px semi-bold, a 14 px subtitle whose entries a rule
    * separates (author, endorsements, the Nexus page), the summary 10 px under it, the actions 10 px under that (the
@@ -49,6 +49,7 @@
     requirements,
     onrequirement,
     archiveMenu,
+    onmod,
   }: {
     download: Download;
     page?: NexusPage;
@@ -80,6 +81,8 @@
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
     /** A downloaded file's right-click menu, `first` being its button. */
     archiveMenu: (archive: DownloadArchive, first: MenuEntry) => MenuEntry[];
+    /** It is installed by now: to its mod's own page. */
+    onmod?: () => void;
   } = $props();
 
   const work = $derived(doing({ modId: download.modId, files: download.archives.map((a) => a.file) }));
@@ -136,6 +139,7 @@
       </div>
       {#if page?.summary}<div class="description">{page.summary}</div>{/if}
       <div class="actions">
+        {#if onmod}<button class="label prominent" onclick={onmod}>Show Mod</button>{/if}
         {#if newest}
           <WorkButton
             {work}

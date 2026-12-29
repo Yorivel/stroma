@@ -1,7 +1,7 @@
 /*
  * The Mod view (#101, #85): an installed mod beside the open tab, in the right card, so that showing a mod doesn't take the
  * user away from what they are doing. Which mod it shows (one for each game), and its files, which are the mod window's
- * (modwindow.svelte.ts) a second time. It opens only when asked for; while it is open it follows the lists' active row.
+ * (modwindow.svelte.ts) a second time. A download that isn't installed has its page in it as well (#130). It opens only when asked for; while it is open it follows the lists' active row.
  */
 import type { Entry, ModWindowTab } from '#lib/types.ts';
 import { ModWindowArea, type FileClip, type ModWindowHost } from './modwindow.svelte';
@@ -12,16 +12,21 @@ export interface ModCardHost extends Omit<ModWindowHost, 'shown' | 'show' | 'hid
   /** Brings the view to the screen. */
   open(): Promise<void>;
   openText(mod: string, path: string): void;
+  /** Whether the download or page with this key is still known. */
+  hasPage(key: string): boolean;
   /** Previous or Next went to a mod: the list follows. */
   went(mod: Entry): void;
 }
+
+/** Before the key of a download that isn't installed, where a mod's name stands (no name has a colon). */
+const PAGE = 'page:';
 
 export class ModCard {
   /** The mod's files, and the tab that shows. */
   readonly area: ModWindowArea;
   /** The view was opened: it stays, also while there is nothing to show in it. */
   opened = $state(false);
-  /** The mod it shows, by game. */
+  /** The mod it shows, or the page ({@link PAGE}), by game. */
   #names = $state<Record<string, string>>({});
   /** The tab the user chose, kept from mod to mod. */
   #tab: ModWindowTab = 'conflicts';
@@ -64,6 +69,14 @@ export class ModCard {
 
   /** The name of the open game's mod in it. */
   get name(): string | undefined {
+    return this.page === undefined ? this.#shown : undefined;
+  }
+  /** The key of the download whose page it shows instead. */
+  get page(): string | undefined {
+    const shown = this.#shown;
+    return shown?.startsWith(PAGE) ? shown.slice(PAGE.length) : undefined;
+  }
+  get #shown(): string | undefined {
     const game = this.#host.current?.game.id;
     return game === undefined ? undefined : this.#names[game];
   }
@@ -76,10 +89,10 @@ export class ModCard {
   });
   /** A mod's new name while it is being given: the list has it a moment before `rename`, and the view stays meanwhile. */
   renaming = $state.raw<{ old: string; now: string } | null>(null);
-  /** What the history keeps of it ('': no mod). */
+  /** What the history keeps of it ('': nothing). */
   get place(): string {
-    const { name } = this;
-    return name === undefined ? '' : `${this.#host.current?.game.id}|${name}`;
+    const shown = this.#shown;
+    return shown === undefined ? '' : `${this.#host.current?.game.id}|${shown}`;
   }
 
   get tab(): ModWindowTab {
@@ -114,6 +127,20 @@ export class ModCard {
     return { current: at(mods), total: mods.length, go: (to) => mods[to] && void go(mods[to]) };
   }
 
+  /** Shows the page of a download that isn't installed; `passing`: the selection went to it, and only an open view follows.
+   *  Whether it shows. */
+  async showPage(key: string, passing = false): Promise<boolean> {
+    if (!passing) await this.#host.open();
+    else if (!this.opened || !this.#host.visible) return false;
+    const game = this.#host.current?.game.id;
+    if (!game) return false;
+    if (key === this.page) return true;
+    if (!(await this.area.canLeave()) || game !== this.#host.current?.game.id) return false;
+    this.passing = passing;
+    this.put(`${game}|${PAGE}${key}`);
+    return true;
+  }
+
   /** The selection went to `mod`: an open view follows. */
   async follow(mod: Entry | undefined) {
     if (mod && this.opened && this.#host.visible && mod.name !== this.name) await this.#turn(mod, true);
@@ -139,12 +166,14 @@ export class ModCard {
     this.turn();
   }
 
-  /** Whether the mod of a {@link place} can still be shown. */
+  /** Whether what a {@link place} says can still be shown. */
   has(place: string): boolean {
     const bar = place.lastIndexOf('|');
     const { current } = this.#host;
     if (place.slice(0, bar) !== current?.game.id) return true; // (found out as its game opens)
-    return current.entries.some((e) => !e.isSeparator && e.name === place.slice(bar + 1));
+    const shown = place.slice(bar + 1);
+    if (shown.startsWith(PAGE)) return this.#host.hasPage(shown.slice(PAGE.length));
+    return current.entries.some((e) => !e.isSeparator && e.name === shown);
   }
 
   /** A mod of `game` goes by another name. */

@@ -93,6 +93,7 @@
     onopendownloads,
     onbrowse,
     onopendownload,
+    onlookdownload,
     draggedDownloads,
     updates = {},
     onupdate,
@@ -175,8 +176,10 @@
     onopendownloads?: () => void;
     /** Browse Nexus Mods: the game's Nexus Mods tab (#87). */
     onbrowse?: () => void;
-    /** A download's page was asked for (its row clicked, or Enter). */
+    /** A download's page was asked for (a double click, or Enter). */
     onopendownload?: (download: Download) => void;
+    /** The user went to a download. */
+    onlookdownload?: (download: Download) => void;
     /** What downloads are when they are dragged into the mod list. */
     draggedDownloads?: (downloads: Download[]) => { dragged: Dragged; label: string } | null;
     /** The installed downloads' updates, by download key. */
@@ -533,6 +536,7 @@
                 oninstall={(d) => oninstalldownload?.(d)}
                 onmanage={(d, at) => (openMenu = { of: d.key, ...at })}
                 onopen={onopendownload}
+                onactive={onlookdownload}
               />
             </SideSection>
           {/if}

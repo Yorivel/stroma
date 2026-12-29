@@ -517,11 +517,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   in the colours of the selected mod's conflicts, in place of those (`lookedAt`, #130). The list scrolls only when neither is in
   sight, as VS Code reveals what is out of its viewport. The marks go once the user goes on in the list, or that view is gone.
 - Until its width is dragged it is 420 px where the window has 1500, else VS Code's 300.
-- A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, and Plugins, as the
-  Download view follows its list.
+- A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, Plugins and Downloads, and
+  the card picked in the Nexus Mods tab.
+- **Downloads have their page in it too** (#130; until 0.65.0 a Download view of its own, beside this one): where the mod is
+  installed, the mod's page at Nexus Mods, which has the same description, changelog and files; else ModPage.svelte's. A double
+  click or Enter opens it. VS Code opens an extension's page on one click, in the editor: here looking never changes the layout.
 - Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
   places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
-- ModWindow.svelte draws it: the picture across the top as in the Download view, then, while the list doesn't show, where the mod stands in
+- ModWindow.svelte draws it: the picture across the top as on a download's page, then, while the list doesn't show, where the mod stands in
   the list with the two rows on either side and Move Up / Move Down, then its tabs: Files, Conflicts
   (by the other mod, those it loses to first; the rows and their menu are the Conflicts tab's; it opens at this one), Nexus Mods,
   Notes. A text file opens in an editor tab. Not here: dragging a
@@ -1630,7 +1633,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   name, the mod count where VS Code puts the install count, the summary, the curator and the size). Skeleton rows
   while the first page is read; the next page is read when the list's end comes into view, as the Marketplace's.
   Right-click: Open, Open on Nexus Mods, Copy Link.
-- A collection opens in a preview tab (italic, as VS Code's extension editor from a single click), as the extension
+- A collection opens in a tab, on a double click or Enter (#130: one click only selects, where VS Code opens a preview), as the extension
   page (the mod page's header and tabs, app.css `.mod-page`): the picture, the name, curator, endorsements,
   downloads and the revision (its page on Nexus); the summary; "N mods (n optional) · size"; then Mods (a table:
   mod, author, version, size, Optional marked) and Description (its Markdown written as BBCode, drawn by the mod

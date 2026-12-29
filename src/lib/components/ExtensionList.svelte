@@ -29,6 +29,7 @@
     place,
     menu,
     onkey,
+    onactive,
     onopen,
     actions,
     onend,
@@ -42,7 +43,7 @@
     look: (row: Row) => ExtensionLook;
     /** The row's details are on their way: its picture and text are skeleton bars until they come. */
     waiting?: (row: Row) => boolean;
-    /** The key of the row last opened (its page shows): lists side by side share it, and only its list has it selected. */
+    /** The key of the row last clicked or opened: lists side by side share it, and only its list has it selected. */
     selected?: string | null;
     /** Several rows can be selected. */
     multiple?: boolean;
@@ -52,7 +53,9 @@
     menu?: (row: Row, picked: Row[]) => MenuEntry[] | null;
     /** A key of the list's own on the active row; whether it was used. */
     onkey?: (e: KeyboardEvent, row: Row, picked: Row[]) => boolean;
-    /** A row was clicked (not on a button) or Enter pressed on it. */
+    /** The user went to a row, by a click (not on a button) or the arrows. */
+    onactive?: (row: Row) => void;
+    /** A double click on a row (not on a button), or Enter. */
     onopen?: (row: Row) => void;
     /** The footer's buttons; `active`: on the active row, whose buttons Tab reaches. */
     actions?: Snippet<[Row, boolean]>;
@@ -130,6 +133,7 @@
     page: () => Math.max(1, Math.floor(viewHeight / ROW) - 1),
     place: () => place,
     onopen: open,
+    onmoved: (k) => onactive?.(rowOf(k)!),
     reveal(index) {
       if (!scroller || !list) return;
       const top = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -140,7 +144,7 @@
       measure();
     },
   });
-  // (the row whose page shows is selected in the list that has it, also when it was opened from elsewhere)
+  // (the row last chosen is selected in the list that has it, also when it was opened from elsewhere)
   const mine = $derived(rowOf(selected) !== undefined);
   $effect(() => {
     const k = selected;
@@ -220,8 +224,9 @@
       }}
       onclick={(e) => {
         if ((e.target as Element).closest('button')) model.aim(k);
-        else if (model.click(e, k)) open(k);
+        else if (model.click(e, k)) selected = k;
       }}
+      ondblclick={(e) => !(e.target as Element).closest('button') && open(k)}
     >
       <div class="icon-container">
         {#if loading || picture}

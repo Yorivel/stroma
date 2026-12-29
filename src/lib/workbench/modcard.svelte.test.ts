@@ -36,6 +36,7 @@ function card(visible = false) {
     tools: {} as Tools,
     opened: () => {},
     openText: () => {},
+    hasPage: (key) => key !== 'gone',
     went: (e) => void went.push(e.name),
   };
   const went: string[] = [];
@@ -54,6 +55,17 @@ describe('ModCard', () => {
     expect([c.mod?.name, c.passing]).toEqual(['Alpha', false]);
     await c.follow(beta);
     expect([c.mod?.name, c.passing]).toEqual(['Beta', true]);
+  });
+
+  it("shows a download's page in a mod's place, and goes back to the mod", async () => {
+    const { c, show } = card();
+    expect(await c.showPage('1', true)).toBe(false); // (not open: looking at one doesn't open it)
+    await show(alpha);
+    expect(await c.showPage('1', true)).toBe(true);
+    expect([c.page, c.name, c.mod, c.place]).toEqual(['1', undefined, undefined, 'lib/Alba|page:1']);
+    expect([c.has('lib/Alba|page:1'), c.has('lib/Alba|page:gone')]).toEqual([true, false]);
+    await c.follow(alpha);
+    expect([c.page, c.mod?.name, c.area.open.name]).toEqual([undefined, 'Alpha', 'Alpha']);
   });
 
   it('keeps a mod for each game, and its name when it is renamed', async () => {

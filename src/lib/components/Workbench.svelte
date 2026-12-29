@@ -844,6 +844,7 @@
         if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
       },
       openText: (mod, path) => current && fileTabs.inMod(current.game.id, mod, path, baseName(shownPath(path)), false),
+      hasPage: (key) => !!downloads.row(key),
       went: (mod) => void modList?.activate(mod.name),
     },
     fileClip,
@@ -1005,13 +1006,28 @@
   async function openMod(mod: Entry, tab?: ModWindowTab): Promise<boolean> {
     if (!(await closeMod())) return false;
     if (!(await modCard.show(mod, tab))) return false;
-    if (partOf('mod') === 'secondary' && !sideParts.maximized && !roomBeside) modLarge();
+    fitPage();
     if (tab === 'notes') {
       await tick();
       modCard.area.view?.focusNotes();
     }
     say(`${mod.name} shown in the Mod view`);
     return true;
+  }
+  /** A page just opened is large where there is no room beside the list. */
+  const fitPage = () => void (partOf('mod') === 'secondary' && !roomBeside && modLarge());
+  /** Opens a download's page (#130): its mod's, at Nexus Mods, where it is installed. `passing`: the selection went to it, and
+   *  only an open Mod view follows. */
+  async function showDownload(d: Download, passing = false) {
+    const mod = modActions.profileModOf(d);
+    const tab = mod?.nexusId == null ? undefined : 'nexus';
+    if (!mod) {
+      if ((passing || (await closeMod())) && (await modCard.showPage(d.key, passing)) && !passing) fitPage();
+    } else if (!passing) await openMod(mod, tab);
+    else {
+      await modCard.follow(mod);
+      if (tab && modCard.name === mod.name && viewShowing('mod')) modCard.area.open.tab = tab;
+    }
   }
   /** Ctrl+Enter: its page in place of the list. */
   async function openLarge(mod: Entry) {
@@ -1745,7 +1761,7 @@
     get downloads(): Downloads {
       return downloads;
     },
-    openTab: (tab, preview) => openTab(tab, preview),
+    openTab: (tab) => openTab(tab),
     openProfile: (game, profile) => openProfile(game, profile),
     edit: (command, args, target) => edit(command, args, target),
     createProfile: async (name) => (await profileChange('create_profile', { name }))?.game.profile ?? null,
@@ -1795,9 +1811,9 @@
       return nexusDomain;
     },
     openTab: (tab, preview) => openTab(tab, preview),
-    showDetails: () => (showGameTab(), void openView('download')),
+    showDetails: (row, passing) => (showGameTab(), void showDownload(row, passing)),
     get detailsShown() {
-      return viewShowing('download');
+      return viewShowing('mod');
     },
     showMod,
     get adult() {
@@ -2135,15 +2151,15 @@
     });
   });
 
-  /** The download whose page the Secondary Side Bar shows: the selected one. */
-  const openDownload = $derived(downloads.open);
+  /** The download whose page the Mod view shows. */
+  const openDownload = $derived(modCard.page === undefined ? null : downloads.row(modCard.page));
   /** Its page on Nexus Mods. */
   const openPage = $derived(openDownload?.modId == null ? undefined : downloads.pages[openDownload.modId]);
   /** The page's open tab, kept from one download to the next. */
   let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
     const modId = openDownload?.modId;
-    if (modId == null || !partVisible(partOf('download'))) return;
+    if (modId == null || !partVisible(partOf('mod'))) return;
     void downloads.readFiles(modId);
     downloads.readDescription(modId);
   });
@@ -3999,9 +4015,9 @@
   // --- Where the views are (VS Code's view containers, src/lib/views.ts): the side bar's containers are the activity
   // bar's items, the panel's and the secondary side bar's are their tabs; each part shows one. A tab, an item or a
   // pane's header drags (lib/viewdrag.svelte.ts) to another part, along its own, or onto a container's content.
-  const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download', mod: 'Mod' };
-  /** A moved view's activity bar icon (VS Code's: the view's own; Download's is Stroma's). */
-  const VIEW_ICONS: Record<string, string> = { output: 'output', download: 'package', mod: 'extensions' };
+  const VIEW_LABELS: Record<string, string> = { output: 'Output', mod: 'Mod' };
+  /** A moved view's activity bar icon (VS Code's: the view's own). */
+  const VIEW_ICONS: Record<string, string> = { output: 'output', mod: 'extensions' };
   /** The view's command, whose shortcut its activity bar item names ("Output (Ctrl+Shift+U)"). */
   const VIEW_COMMANDS: Record<string, string> = {
     output: 'output',
@@ -4041,9 +4057,9 @@
   const TREES = ['explorer', 'conflicts', 'plugins', 'saves', 'tools', 'collections'];
   let layout = $state<Layout>(defaultLayout());
   /** The container the panel and the secondary side bar show. */
-  let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
-  /** A view that has something to show (a download's page only while a download is open, a mod's once it was opened). */
-  const viewPresent = (id: string) => (id === 'download' ? !!openDownload : id === 'mod' ? modCard.opened : true);
+  let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'mod' });
+  /** A view that has something to show (a mod's page once it was opened). */
+  const viewPresent = (id: string) => id !== 'mod' || modCard.opened;
   /** A container's views that show (a built-in one's sections with them, while a game is open). */
   const shownViews = (c: string) =>
     (layout.views[c] ?? []).filter((v) => (isMovable(v) ? viewPresent(v) : !!here || !isBuiltIn(c)));
@@ -4160,7 +4176,7 @@
       outputView?.focus();
     }
   }
-  // The panel and the secondary side bar hide when their last view goes (dragged away, its download's page closed:
+  // The panel and the secondary side bar hide when their last view goes (dragged away:
   // paneCompositePart.ts onDidDeregister) and at start with none to show (layout.ts initLayoutState). Opened by hand
   // without a view, one stays, to drop a view into.
   const hadViews = { panel: true, secondary: true };
@@ -4225,7 +4241,7 @@
   /** View: Reset View Locations (layoutActions.ts): every view back where it starts. */
   function resetViewLocations() {
     layout = defaultLayout();
-    viewActive = { panel: 'output', secondary: 'download' };
+    viewActive = { panel: 'output', secondary: 'mod' };
     if (!isBuiltIn(sideView)) sideView = 'mods';
   }
 
@@ -4889,7 +4905,7 @@
     // (another game's tab: its mod is known once its list shows; a tab of no game leaves the card as it is)
     const waits = profileOf(activeTab) ? activeTab !== profileTab : !here || profileFor(activeTab) !== null;
     const open = modCard.opened && partVisible(partOf('mod'));
-    const shown = open && viewShowing('mod') && !!modCard.mod;
+    const shown = open && viewShowing('mod') && !!(modCard.mod ?? openDownload);
     const mod = waits ? null : shown ? modCard.place : '';
     history.visit({ tab: shownIn(activeTab), mod }, modCard.passing, open && !shown);
   });
@@ -6613,7 +6629,12 @@
         bind:query={downloadsQuery}
         oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
         downloadWork={downloads.doing}
-        downloadMenu={(d, picked) => downloads.menu(d, picked)}
+        downloadMenu={(d, picked = [d]) => [
+          ...(picked.length > 1
+            ? []
+            : [{ label: 'Open', keybinding: 'Enter', run: () => void showDownload(d) }, 'separator' as const]),
+          ...downloads.menu(d, picked),
+        ]}
         downloadKey={downloads.key}
         game={current?.game.id}
         {downloadsSort}
@@ -6637,7 +6658,8 @@
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
         onbrowse={() => void browse.open()}
-        onopendownload={() => void openView('download')}
+        onopendownload={(d) => void showDownload(d)}
+        onlookdownload={(d) => void showDownload(d, true)}
         updates={downloads.rowUpdates}
         onupdate={(d) => downloads.update(d)}
         draggedDownloads={(d) => downloads.dragged(d)}
@@ -7360,22 +7382,7 @@
         defaultLevel={settings['log-level']}
         onsetdefault={(level) => changeSetting('log-level', level)}
       />
-    {:else if here && id === 'download' && openDownload}
-      <button
-        class="icon-button"
-        aria-label="Open on Nexus Mods"
-        {@attach hover({
-          text:
-            openDownload.modId === null || !nexusDomain
-              ? "Stroma doesn't know this download's page on Nexus Mods"
-              : 'Open on Nexus Mods',
-        })}
-        disabled={openDownload.modId === null || !nexusDomain}
-        onclick={() => openDownload && downloads.openPage(openDownload.modId)}
-      >
-        <span class="codicon codicon-link-external"></span>
-      </button>
-    {:else if here && id === 'mod' && modCard.mod}
+    {:else if here && id === 'mod' && (modCard.mod ?? openDownload)}
       {#if modSteps}<Steps {...modSteps} />{/if}
       <button
         class="icon-button"
@@ -7386,7 +7393,21 @@
       >
         <span class="codicon codicon-arrow-left"></span>
       </button>
-      {#if !listShown || sideParts.maximized}
+      {#if openDownload}<button
+          class="icon-button"
+          aria-label="Open on Nexus Mods"
+          {@attach hover({
+            text:
+              openDownload.modId === null || !nexusDomain
+                ? "Stroma doesn't know this download's page on Nexus Mods"
+                : 'Open on Nexus Mods',
+          })}
+          disabled={openDownload.modId === null || !nexusDomain}
+          onclick={() => openDownload && downloads.openPage(openDownload.modId)}
+        >
+          <span class="codicon codicon-link-external"></span>
+        </button>
+      {:else if !listShown || sideParts.maximized}
         <button
           class="icon-button"
           aria-label="Go to Mod List"
@@ -7407,34 +7428,40 @@
         onfind={() => outputFilter?.focus()}
       />
     {:else if !here}{@render noGame(NO_GAME[id] ?? 'what it has')}
-    {:else if id === 'download' && openDownload}
-      <ModPage
-        download={openDownload}
-        page={openPage}
-        {nexusDomain}
-        oninstall={(a) => installing.install([downloads.archive(a.file)])}
-        onmanage={(at) => (pageMenu = at)}
-        onlink={openLink}
-        update={downloads.rowUpdates[openDownload.key]}
-        getLabel={downloads.getLabel}
-        doing={downloads.doing}
-        archiveMenu={downloads.archiveMenu}
-        onget={(file) => {
-          const id = openDownload?.modId;
-          if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
-        }}
-        files={openDownload.modId === null ? undefined : downloads.filesOf(openDownload.modId)}
-        description={openDownload.modId === null || !nexusDomain
-          ? undefined
-          : downloads.descriptionOf(openDownload.modId)}
-        bind:tab={pageTab}
-        requirements={modActions.profileModOf(openDownload)?.requirements}
-        onrequirement={(r, action) => {
-          const mod = openDownload && modActions.profileModOf(openDownload);
-          if (mod) modActions.runRequirement(mod.name, r, action);
-        }}
-        onupdate={() => openDownload && downloads.update(openDownload)}
-      />
+    {:else if id === 'mod' && openDownload}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="mod-view" onkeydown={modViewKey}>
+        <ModPage
+          download={openDownload}
+          page={openPage}
+          {nexusDomain}
+          oninstall={(a) => installing.install([downloads.archive(a.file)])}
+          onmanage={(at) => (pageMenu = at)}
+          onlink={openLink}
+          update={downloads.rowUpdates[openDownload.key]}
+          getLabel={downloads.getLabel}
+          doing={downloads.doing}
+          archiveMenu={downloads.archiveMenu}
+          onget={(file) => {
+            const id = openDownload?.modId;
+            if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
+          }}
+          files={openDownload.modId === null ? undefined : downloads.filesOf(openDownload.modId)}
+          description={openDownload.modId === null || !nexusDomain
+            ? undefined
+            : downloads.descriptionOf(openDownload.modId)}
+          bind:tab={pageTab}
+          requirements={modActions.profileModOf(openDownload)?.requirements}
+          onrequirement={(r, action) => {
+            const mod = openDownload && modActions.profileModOf(openDownload);
+            if (mod) modActions.runRequirement(mod.name, r, action);
+          }}
+          onupdate={() => openDownload && downloads.update(openDownload)}
+          onmod={modActions.profileModOf(openDownload)
+            ? () => openDownload && void showDownload(openDownload)
+            : undefined}
+        />
+      </div>
     {:else if id === 'mod'}
       {@render modView()}
     {/if}

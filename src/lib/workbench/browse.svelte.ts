@@ -39,7 +39,7 @@ export interface BrowseHost extends Workbench {
   signIn(): void;
   openTab(tab: Tab, preview?: boolean): void;
   /** Shows the right card's mod details (the Downloads view's page of `downloads.open`). */
-  showDetails(): void;
+  showDetails(row: Download, passing: boolean): void;
   /** Whether the right card's mod details show (then they follow the selected card). */
   readonly detailsShown: boolean;
   /** What the account shows of adult content, and reading it again. */
@@ -611,7 +611,7 @@ export class NexusBrowse {
   /** Selects a card; while the right card shows mod details, they follow. */
   select(game: string, card: BrowseCard) {
     this.selected[game] = card.modId;
-    if (this.#host.detailsShown) this.details(card);
+    if (this.#host.detailsShown) this.#show(this.row(card), card.modId, true);
   }
 
   /** Shows a card's page in the right card (its Details, Browse). */
@@ -624,11 +624,11 @@ export class NexusBrowse {
     this.#show(this.#host.downloads.rowOf(modId, name), modId);
   }
 
-  #show(row: Download, modId: number) {
+  #show(row: Download, modId: number, passing = false) {
     const downloads = this.#host.downloads;
     downloads.browse(row);
     downloads.readPage(modId);
-    this.#host.showDetails();
+    this.#host.showDetails(row, passing);
   }
 
   /** What a card's button does: Update; Show Mod when installed; Install (one main file) or Browse (several,

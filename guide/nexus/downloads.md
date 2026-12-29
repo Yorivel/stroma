@@ -18,7 +18,7 @@ Press the account icon at the bottom left and choose **Sign in with Nexus Mods**
 
 ## Downloads
 
-The **Downloads** view has every file you downloaded, with its picture and author. Click one to read its page beside your list: description, files, changelog and requirements.
+The **Downloads** view has every file you downloaded, with its picture and author. Double-click one to read its page beside your list: description, files, changelog and requirements. While the page is open, a click on another download is enough.
 
 ![Downloads](../.gitbook/assets/downloads.png)
 

@@ -24,6 +24,7 @@
     onkey,
     oninstall,
     onmanage,
+    onactive,
     onopen,
     doing,
     updates = {},
@@ -52,6 +53,8 @@
     onmanage: (download: Download, at: { x: number; y: number; keyboard: boolean }) => void;
     /** A row was clicked or Enter pressed on it: its page opens. */
     onopen?: (download: Download) => void;
+    /** The user went to a row. */
+    onactive?: (download: Download) => void;
     /** What runs on a mod or a file of it now, for its button. */
     doing: (mod: Subject) => Work | undefined;
     /** The installed downloads' updates, by key. */
@@ -102,6 +105,7 @@
   {place}
   {menu}
   {onkey}
+  {onactive}
   {onopen}
   {dragged}
 >

@@ -177,7 +177,7 @@ export class Downloads {
   game = '';
   /** How many reads of pages for the view are under way (its rows show skeletons meanwhile). */
   pageReads = $state(0);
-  /** The selected row's key (its page shows in the Secondary Side Bar). */
+  /** The selected row's key. */
   selected = $state<string | null>(null);
   #host: DownloadsHost;
 
@@ -268,12 +268,11 @@ export class Downloads {
         .map((d) => [`tracked:${d.modId}`, this.updates[d.key]]),
     ),
   });
-  /** The row whose page the Secondary Side Bar shows: the selected one. */
-  open = $derived(
+  /** A row by its key: a download, a tracked mod, or the Nexus Mods tab's last. */
+  row = (key: string): Download | null =>
     [...(this.view?.downloads ?? []), ...(this.trackedRows ?? []), ...(this.#browsed ? [this.#browsed] : [])].find(
-      (d) => d.key === this.selected,
-    ) ?? null,
-  );
+      (d) => d.key === key,
+    ) ?? null;
 
   /** A tracked mod's row, by the mod list's row for it. */
   trackedRow = (mod: Entry) => this.trackedRows?.find((d) => d.modId === mod.nexusId);
@@ -496,7 +495,7 @@ export class Downloads {
     };
   }
 
-  /** Shows a Nexus Mods tab card's row (#87) in the Secondary Side Bar. */
+  /** Takes in a Nexus Mods tab card's row (#87), for its page. */
   browse(row: Download) {
     const game = this.#host.current?.game.id;
     if (game) this.learn(game, { browsed: row });
@@ -1042,7 +1041,8 @@ export class Downloads {
           ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }]
           : [],
       [
-        ...(mod ? host.showEntries(mod) : []),
+        // (its page is what Open, a double click and Enter show)
+        ...(mod ? host.showEntries(mod).slice(-1) : []),
         ...(onNexus.length || updates.length ? [this.nexusMenu(onNexus, updates)] : []),
       ],
       d.archives.length
