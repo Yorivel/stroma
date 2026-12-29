@@ -90,8 +90,9 @@ export interface TreeRow {
   /** How deep it is: 0 at the top. */
   depth: number;
   label: string;
-  /** Its codicon. */
+  /** Its codicon, and whether it says that a mod wins or loses, in the mod list's colours. */
   icon?: string;
+  as?: 'wins' | 'loses';
   /** Dimmer text after the label. */
   description?: string;
   /** A count at its end. */
@@ -128,6 +129,8 @@ export interface ConflictRow extends TreeRow {
   shownAt?: string;
   /** The mods the file is shared with. */
   others?: string[];
+  /** A file its mod loses, to the first of them. */
+  loses?: boolean;
   /** The mod that wins the file, where the mod list's order says who does (no rule). */
   losesTo?: string;
   /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
@@ -219,6 +222,7 @@ export function contestRow(
     onePath: !f.inside && !f.elsewhere,
     merged: !!f.merged,
     others: f.mods,
+    loses,
     losesTo: loses && byOrder(f) ? f.mods[0] : undefined,
     loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
     conflict: unnamed
@@ -235,7 +239,7 @@ export function contestRow(
 }
 
 /** Whether the mod list's order says who wins it. */
-const byOrder = ({ inside, decided }: Contest): boolean =>
+export const byOrder = ({ inside, decided }: Contest): boolean =>
   inside ? decided?.by === 'list' : !['rule', 'merging', 'there'].includes(decided?.by ?? '');
 
 const whatIsLeft = ({ values, merged, used, mods }: Contest, loses: boolean): string =>

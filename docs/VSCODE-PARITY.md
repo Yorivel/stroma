@@ -510,9 +510,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   selected in a view of their own (Outline, Timeline). Stroma's own: that it is a view of the secondary side bar, not a second
   editor group, which Stroma doesn't have. It moves as every view does.
 - **Show Mod** (Enter, a double click, menus and buttons in the Conflicts view and tab, Explorer, Downloads, Plugins, Tools, the
-  Nexus Mods tab, a collection, a notification) opens it, the tab and the keyboard staying where they are. With the mod list
-  as the open tab the mod is selected there instead, and a double click or Enter in that list opens the page. **Go to Mod List** is beside it in every menu and in the view's title.
+  Nexus Mods tab, a collection, a notification) opens it, the tab and the keyboard staying where they are; in the mod
+  list, when that is the open tab, the mod comes in sight. **Go to Mod List** (there: **Show in Mod List**, which selects it) is beside it in every menu and in the view's title.
   Going somewhere else is only for what asks for a place: Ctrl+P, a mod from Home, several mods just installed.
+- **A conflict that is looked at** (a row of the Conflicts view, its tab or the page's Conflicts) marks its two mods in the mod list
+  in the colours of the selected mod's conflicts, in place of those (`lookedAt`, #130). The list scrolls only when neither is in
+  sight, as VS Code reveals what is out of its viewport. The marks go once the user goes on in the list, or that view is gone.
 - Until its width is dragged it is 420 px where the window has 1500, else VS Code's 300.
 - A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, and Plugins, as the
   Download view follows its list.

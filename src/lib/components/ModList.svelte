@@ -170,6 +170,8 @@
     ondeleteoutput,
     flags,
     conflicts,
+    looked,
+    onfocus,
     columns: chosen,
     widths,
     oncolumns,
@@ -248,6 +250,10 @@
     flags: Record<string, Flags>;
     /** The files two or more mods have, by mod. */
     conflicts: ModConflicts[];
+    /** The mods of the conflict that is looked at in another view, by name. */
+    looked?: Record<string, Standing>;
+    /** The keyboard, or a click, came to the list. */
+    onfocus: () => void;
     /** The columns after On and Name, in order, and the widths the user gave them. */
     columns: ColumnId[];
     widths: Record<string, number>;
@@ -563,8 +569,10 @@
     return { row: rows[own], i: own, up: rows[at + 1]?.entry.isSeparator ? at * ROW_HEIGHT - top : 0 };
   });
 
-  /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57). */
-  const marks = $derived.by(() => {
+  /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57); or those of the
+   *  conflict that is looked at in another view (#130). */
+  const marks = $derived.by((): Record<string, Standing> => {
+    if (looked) return looked;
     const names = [...there, ...entries]
       .filter((e) => !e.isSeparator && list.selection.has(keyOf(e)))
       .map((e) => e.name);
@@ -582,6 +590,25 @@
       return [{ i, as: all.size > 1 ? ('both' as const) : [...all][0] }];
     }),
   );
+
+  /** Brings mods in sight, unless one of them is; a folded separator stands for its mods. */
+  export function bring(names: string[]) {
+    if (!scroller?.clientHeight) return;
+    const at = names
+      .map((name) =>
+        rows.findIndex(({ part, entry, group, ...row }) =>
+          entry.isSeparator
+            ? folded({ part, entry, group, ...row }) && group.some((e) => e.name === name)
+            : !part && entry.name === name,
+        ),
+      )
+      .filter((i) => i >= 0);
+    const top = scroller.scrollTop - room;
+    const inSight = (i: number) => i * ROW_HEIGHT >= top + ROW_HEIGHT && (i + 1) * ROW_HEIGHT <= top + viewHeight;
+    if (!at.length || at.some(inSight)) return;
+    revealRow(Math.max(...at));
+    revealRow(Math.min(...at));
+  }
 
   /** The active row changed while the list was hidden. */
   let revealLater = false;
@@ -1487,6 +1514,7 @@
         <div
           class={['monaco-list tree-list', { dragging: drag.dragged, 'element-focused': list.focused !== null }]}
           role="tree"
+          onfocusin={onfocus}
           aria-label="Mod list"
           aria-multiselectable="true"
           aria-activedescendant={shownRows.some((r) => r.key === list.focused) ? `row-${list.focused}` : undefined}
@@ -1656,7 +1684,8 @@
     color: var(--warning);
   }
   /* The mods that conflict with the selected ones: the diff editor's added and removed lines. */
-  .monaco-list-row:is(.wins-over, .loses-to, .wins-and-loses):not(.selected) {
+  /* (a selected mod too: it has a mark only from a conflict looked at in another view) */
+  .monaco-list-row:is(.wins-over, .loses-to, .wins-and-loses) {
     background: var(--tint) !important; /* (also under the pointer) */
   }
   :global(:root[data-theme$='-hc']) :is(.wins-over, .loses-to):not(.selected, .focused) {

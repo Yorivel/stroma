@@ -327,7 +327,7 @@
           >
             {#if row.foldable}<span class="codicon codicon-chevron-down"></span>{/if}
           </span>
-          {#if row.icon}<span class="icon codicon codicon-{row.icon}"></span>{/if}
+          {#if row.icon}<span class={['icon codicon', `codicon-${row.icon}`, row.as]}></span>{/if}
         {/if}
         {#if row.check}
           <button
@@ -429,6 +429,12 @@
     box-sizing: content-box;
     font-size: 16px;
     color: var(--fg-icon);
+  }
+  .icon.wins {
+    color: var(--git-added);
+  }
+  .icon.loses {
+    color: var(--error);
   }
   /* (the mod list's: 15 px) */
   .monaco-checkbox {

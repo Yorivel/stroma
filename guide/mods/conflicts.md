@@ -18,13 +18,15 @@ Click a mod in the list. The others light up:
 | **Red**    | This one loses files to the mod you clicked  |
 | **Yellow** | Some of both                                 |
 
-For the files themselves, open the **Conflicts** view, or right-click the mod and choose **Show Conflicts**.
+For the files themselves, open the **Conflicts** view, or right-click the mod and choose **Show Conflicts**. Click a file there and its two mods light up in your list: green wins, red loses.
 
 For Crimson Desert and The Witcher 3, Stroma joins what several mods change in one file, and for Hogwarts Legacy the `Engine.ini` of several mods. The Conflicts view then shows only the places where they contradict each other.
 
 ## Change Who Wins
 
-Move the mod you prefer **below** the other one. In the Conflicts view, right-click a file it loses and choose **Move Below**, and Stroma does it for you.
+Move the mod you prefer **below** the other one. Or let Stroma do it: double-click a mod, pick the conflict on its **Conflicts** tab and press **Let the Other Win**. Above the button it says who wins now, and why. `Ctrl+Z` takes it back.
+
+In the Conflicts view, right-click a file it loses and choose **Move Below**, and Stroma does it for you.
 
 <details>
 <summary>Example</summary>

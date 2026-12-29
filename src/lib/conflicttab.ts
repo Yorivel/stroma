@@ -154,6 +154,26 @@ export function pairsOf(conflicts: ModConflicts[]): Pair[] {
   return counted.sort((a, b) => b.files - a.files || names(a).localeCompare(names(b))).map(({ pair }) => pair);
 }
 
+/** The mods of the conflict that is looked at: the one that wins, and those it wins over. */
+export interface Match {
+  winner: string;
+  losers: string[];
+}
+/** What a row is about; null: a mod with all its conflicts, or a heading. */
+export function matchOf({ rule, pair, path, others, loses, mod }: ConflictPageRow): Match | null {
+  const two = rule ?? pair;
+  if (two) return { winner: two.winner, losers: [two.loser] };
+  if (!path || !others?.length) return null;
+  return loses ? { winner: others[0], losers: [mod] } : { winner: mod, losers: others };
+}
+/** `match` as it stands by now: the other way round once the other wins; null: the mods share nothing any more. */
+export function matchNow({ winner, losers }: Match, pairs: Pair[]): Match | null {
+  const wins = (over: string, name: string) => pairs.some((p) => p.winner === over && p.loser === name);
+  const still = losers.filter((name) => wins(winner, name));
+  if (still.length) return { winner, losers: still };
+  return losers.length === 1 && wins(losers[0], winner) ? { winner: losers[0], losers: [winner] } : null;
+}
+
 const BY_LIST = 'by the list';
 /** What decides a lost file, for the end of its row. */
 function decidedBy({ decided, inside }: Contest): string {
@@ -164,6 +184,12 @@ function decidedBy({ decided, inside }: Contest): string {
   if (decided?.by === 'list') return BY_LIST;
   if (decided?.by === 'merging') return decided.first ? 'merged first' : 'in any order';
   return inside ? "by the archives' order" : BY_LIST;
+}
+
+/** Why the one mod wins `contests` over the other, for under their names. */
+export function whyItWins(contests: Contest[]): string {
+  const by = [...new Set(contests.map(decidedBy))].join(', ');
+  return by === BY_LIST ? 'The winner is further down the mod list.' : `${by.charAt(0).toUpperCase()}${by.slice(1)}.`;
 }
 
 export const RULES_KEY = 'rules';
@@ -198,6 +224,7 @@ export function modPairs(pairs: Pair[], name: string, folded: Record<string, boo
       depth: 0,
       label: wins ? `Wins over ${loser}` : `Loses to ${winner}`,
       icon: wins ? 'arrow-up' : 'arrow-down',
+      as: wins ? 'wins' : 'loses',
       badge: fileCount(contests),
       title: `'${winner}' wins ${fileCount(contests)} of the files it shares with '${loser}'`,
       mod: loser,

@@ -21,6 +21,7 @@ While the page is open, it follows you: go through the list with the arrow keys 
 
 - Turn the mod on or off, or move it up and down, and watch the conflicts change
 - See its conflicts, files, page and notes
+- Pick a conflict: its two mods light up in the list, and **Let the Other Win** turns it round
 - `Alt+Left` goes back to the mod before
 
 **Go to Mod List** takes you to the mod's place in the full list. `Alt+Left` brings you back.

@@ -3,13 +3,17 @@ import {
   againstInWords,
   conflictPage,
   lostInWords,
+  matchNow,
+  matchOf,
   modPairs,
   pairsOf,
   rulesAgainst,
   rulesLost,
   ruleStates,
+  whyItWins,
   type ConflictPageRow,
 } from './conflicttab';
+import { conflictRows } from './tree';
 import type { Contest, Entry, ModConflicts, Rule } from './types';
 
 const rule = (winner: string, loser: string, more: Partial<Rule> = {}): Rule => ({ winner, loser, ...more });
@@ -29,6 +33,41 @@ const list = (...names: string[]) =>
 const shown = (rows: ConflictPageRow[]) =>
   rows.map((r) => `${' '.repeat(r.depth)}${r.label}${r.badge ? ` ${r.badge}` : ''}`);
 const all = { show: 'all' as const, search: '', folds: {} };
+
+describe('the conflict that is looked at', () => {
+  const conflicts = [mod('A', [lost('x.ini', 'B')]), mod('B', [], [{ path: 'x.ini', mods: ['A', 'C'] }])];
+  const pairs = pairsOf(conflicts);
+
+  it('is that of a file, from either mod, of two mods, or of a rule', () => {
+    const rows = conflictRows(conflicts, {});
+    expect(rows.map(matchOf)).toEqual([
+      null,
+      null,
+      { winner: 'B', losers: ['A'] },
+      null,
+      null,
+      { winner: 'B', losers: ['A', 'C'] },
+    ]);
+    expect(matchOf(modPairs(pairs, 'A', {})[0])).toEqual({ winner: 'B', losers: ['A'] });
+    expect(matchOf({ key: '', depth: 0, label: '', mod: 'C', foldable: false, rule: rule('C', 'A') })).toEqual({
+      winner: 'C',
+      losers: ['A'],
+    });
+  });
+
+  it('turns round when the other mod wins, and ends with the conflict', () => {
+    expect(matchNow({ winner: 'B', losers: ['A', 'C'] }, pairs)).toEqual({ winner: 'B', losers: ['A'] });
+    expect(matchNow({ winner: 'A', losers: ['B'] }, pairs)).toEqual({ winner: 'B', losers: ['A'] });
+    expect(matchNow({ winner: 'B', losers: ['A'] }, [])).toBeNull();
+  });
+
+  it('says why', () => {
+    expect(whyItWins([lost('x.ini', 'B'), lost('y.ini', 'B')])).toBe('The winner is further down the mod list.');
+    expect(whyItWins([lost('x.ini', 'B', rule('B', 'A')), lost('y.ini', 'B')])).toBe(
+      'By a rule (all files), by the list.',
+    );
+  });
+});
 
 describe('the Conflicts tab', () => {
   const byRule = rule('A', 'C', { folder: 'data' });

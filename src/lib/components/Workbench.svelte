@@ -56,6 +56,7 @@
   import {
     anyIgnored,
     baseName,
+    byOrder,
     entryRef,
     fileCount,
     folderOf,
@@ -93,7 +94,11 @@
     type ConflictPageRow,
     type ConflictShow,
     type RuleState,
+    matchNow,
+    matchOf,
     pairsOf,
+    type Match,
+    type Pair,
   } from '#lib/conflicttab.ts';
   import { say } from '#lib/aria.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
@@ -179,6 +184,7 @@
     toggleColumn,
     type Flags,
     type Sort,
+    type Standing,
     standings,
   } from '#lib/modcolumns.ts';
   import FaultSearchCard from '#lib/components/FaultSearch.svelte';
@@ -1026,14 +1032,16 @@
     await tick();
     focusContent();
   }
-  /** "Show Mod" (Enter, a double click): beside the open tab; in the mod list when that, or a tab of no game, is open. */
-  function showMod(name: string) {
+  /** "Show Mod" (Enter, a double click): its page beside the open tab, and the mod in sight where that is the mod list; from a
+   *  tab of no game, in the mod list. */
+  async function showMod(name: string) {
     const mod = modOf(name);
-    void (mod && here && !listShown ? openMod(mod) : showInModList(name));
+    if (!mod || !here) return showInModList(name);
+    if (await openMod(mod)) modList?.bring([mod.name]);
   }
   /** The menu entries that show mod `name`; `named`: they say which, `key`: the first's shortcut. */
   function showEntries(name: string, { named = false, key }: { named?: boolean; key?: string } = {}): MenuEntry[] {
-    if (listShown || !here || !modOf(name))
+    if (!here || !modOf(name))
       return [
         {
           label: named ? `Show '${name}' in Mod List` : 'Show in Mod List',
@@ -1042,15 +1050,22 @@
         },
       ];
     return [
-      { label: named ? `Show '${name}'` : 'Show Mod', keybinding: key, run: () => showMod(name) },
-      { label: named ? `Go to '${name}' in Mod List` : 'Go to Mod List', run: () => void showInModList(name) },
+      { label: named ? `Show '${name}'` : 'Show Mod', keybinding: key, run: () => void showMod(name) },
+      {
+        label: named
+          ? `${listShown ? 'Show' : 'Go to'} '${name}' in Mod List`
+          : listShown
+            ? 'Show in Mod List'
+            : 'Go to Mod List',
+        run: () => void showInModList(name),
+      },
     ];
   }
   /** The button that shows mods just installed: several, or those of another profile, in their mod list. */
   function showInstalled(target: Target, names: string[]) {
     const open = () => here?.game.id === target.game && here.game.profile === target.profile;
     return names.length === 1 && open() && !listShown
-      ? { label: 'Show Mod', run: () => (open() ? showMod(names[0]) : void showMods(target, names)) }
+      ? { label: 'Show Mod', run: () => void (open() ? showMod(names[0]) : showMods(target, names)) }
       : { label: 'Show in Mod List', run: () => void showMods(target, names) };
   }
   /** The active row of a list is about mod `name` now: an open Mod view follows. */
@@ -1163,7 +1178,7 @@
   function otherEntries({ mod, others = [], losesTo, loadAfter }: ConflictRow): MenuEntry[] {
     const goTo = others
       .filter((name) => name !== OUTPUT)
-      .map((name) => ({ label: `Show '${name}'`, run: () => showMod(name) }));
+      .map((name) => ({ label: `Show '${name}'`, run: () => void showMod(name) }));
     const below = mod !== OUTPUT && losesTo !== undefined && losesTo !== OUTPUT && ![mod, losesTo].some(gameMods.has);
     return [
       ...(goTo.length > 3 ? [{ label: 'Show Other Mod', run: () => {}, submenu: goTo }] : goTo),
@@ -1208,6 +1223,74 @@
   /** Every two mods that share files, and how the others stand to the mod in the Mod view. */
   const conflictPairs = $derived(pairsOf(conflicts));
   const cardStanding = $derived(standings(conflicts, new Set(modCard.name === undefined ? [] : [modCard.name])));
+  /** The conflict the user looks at (#130), and in which of the views: its mods are marked in the mod list, in place of those
+   *  the selected mod has conflicts with, until the user goes on in the list or that view is gone. */
+  let looked = $state.raw<{ match: Match | null; mod: string; from: 'view' | 'tab' | 'page' } | null>(null);
+  const lookedAt = $derived.by(() => {
+    if (!looked) return null;
+    const { match, mod, from } = looked;
+    const inPage = () => !!modCard.mod && viewShowing('mod') && modCard.tab === 'conflicts';
+    const shows = { view: () => !!conflictsTree, tab: () => !!conflictTabs.tabs[activeTab], page: inPage };
+    if (!shows[from]()) return null;
+    if (!match) return mod ? { names: [mod], match, marks: standings(conflicts, new Set([mod])) } : null;
+    const now = matchNow(match, conflictPairs);
+    if (!now) return null;
+    const marks = Object.fromEntries([...now.losers.map((name) => [name, 'loses']), [now.winner, 'wins']]);
+    return { names: [now.winner, ...now.losers], match: now, marks: marks as Record<string, Standing> };
+  });
+  let looks = 0;
+  /** The user went to a conflict's row: an open Mod view shows its mod there, and the list keeps its place unless none of
+   *  the mods is in sight. */
+  async function look(row: ConflictPageRow, from: 'view' | 'tab' | 'page') {
+    const at = ++looks;
+    const mod = (from === 'tab' && winnerOf(row)) || row.mod;
+    // (one after the other: Svelte breaks a list that two updates change at once)
+    if (from !== 'page') await modCard.follow(modOf(mod));
+    if (at !== looks) return;
+    looked = { match: matchOf(row), mod: row.mod, from };
+    await tick();
+    if (!lookedAt) return;
+    if (from !== 'page' && lookedAt.match && modCard.name === mod) modCard.area.open.tab = 'conflicts';
+    modList?.bring(lookedAt.names);
+  }
+  const stopLooking = () => void (looks++, (looked = null));
+
+  /** What can be done about two mods' conflict, in the page of mod `name`. */
+  function pairButtons({ winner, loser, contests }: Pair, name: string) {
+    // (the mod list and rules decide nothing about these)
+    if ([winner, loser].some((n) => n === OUTPUT || gameMods.has(n))) return [];
+    const [rule] = contests.flatMap((c) => (c.decided?.by === 'rule' ? [c.decided.rule] : []));
+    const again = turned && conflictsReading ? 'Reading the conflicts again' : undefined;
+    const locked = isRunning && current ? `${current.game.name} is running` : again;
+    return [
+      ...(contests.some(byOrder)
+        ? [
+            {
+              label: 'Let the Other Win',
+              title: locked ?? `Move '${loser}' below '${winner}' in the mod list`,
+              disabled: !!locked,
+              run: () => {
+                turned = true;
+                void modActions.moveBelow(loser, winner).then(() => sayPlace(loser));
+              },
+            },
+          ]
+        : []),
+      ...(rule
+        ? [{ label: 'Change Rule...', title: ruleInWords(rule), disabled: false, run: () => askRule(rule, rule) }]
+        : []),
+      ...(contests.some((c) => !c.merged && c.decided?.by !== 'rule')
+        ? [
+            {
+              label: 'Always Win Over...',
+              title: `Let '${name}' win wherever the two are in the list`,
+              disabled: false,
+              run: () => askRule({ winner: name, loser: winner === name ? loser : winner }),
+            },
+          ]
+        : []),
+    ];
+  }
   /** A move is told to a screen reader where the mod list, which tells it, isn't the open tab. */
   function sayPlace(name: string) {
     const at = current?.entries.filter((e) => !e.isSeparator).findIndex((e) => e.name === name) ?? -1;
@@ -1334,7 +1417,7 @@
       const name = beside === undefined ? winnerOf(row) : [winner, row.mod].find((m) => m !== beside && inList(m));
       const mod = name && modOf(name);
       if (mod && beside !== undefined) void modCard.show(mod);
-      else if (name) showMod(name);
+      else if (name) void showMod(name);
     }
   }
 
@@ -1487,20 +1570,28 @@
     unfit: Misfits | null;
     outdated: Outdated[];
   }
+  /** They are read (again), and the user turned a conflict round (Let the Other Win): until then the old winner shows. */
+  let conflictsReading = $state(false);
+  let turned = $state(false);
   async function loadConflicts(game: string, profile: string, asked: number) {
     const of = profileTabId(game, profile);
+    conflictsReading = true;
     // (another profile's don't show meanwhile; the same one's stay until the answer)
     if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
     if (of !== conflictsOf) [misfits, outdated] = [null, []];
     conflictsOf = of;
     const uninstalled = games.find((g) => g.id === game && !g.install);
-    if (uninstalled) return void (conflictsRead = notInstalled(uninstalled));
+    if (uninstalled) {
+      conflictsReading = false;
+      return void (conflictsRead = notInstalled(uninstalled));
+    }
     const found = await load(
       `conflicts of ${game}`,
       () => invoke<ConflictsFound>('conflicts', { game, profile }),
       () => void loadConflicts(game, profile, viewsAsked),
     );
     if (asked !== viewsAsked) return;
+    conflictsReading = turned = false;
     if (found.state === 'there') {
       const { mods, unread, unfit } = found.value;
       misfits = unfit;
@@ -1609,7 +1700,7 @@
   }
   function openLootLink(to: LootLink) {
     if (to.to === 'plugin') void showPlugin(to.name);
-    else if (to.to === 'mod') showMod(to.name);
+    else if (to.to === 'mod') void showMod(to.name);
     else void checkLoot();
   }
 
@@ -3367,7 +3458,7 @@
     if (game) untrack(() => void importReports.read(game));
   });
   function openReportLink(game: Game, report: Imported, to: ReportLink) {
-    if (to.to === 'mod') showMod(to.name);
+    if (to.to === 'mod') void showMod(to.name);
     else if (to.to === 'profile') openProfile(game.id, to.name);
     else if (to.to === 'mods') {
       // (in a profile that came along: in the others these mods are off)
@@ -6178,7 +6269,7 @@
       const game = gameCheck?.game;
       gameCheck = null;
       if (!game) return;
-      if (here?.game.id === game.id && here.game.profile === game.profile) showMod(name);
+      if (here?.game.id === game.id && here.game.profile === game.profile) void showMod(name);
       else void showMods({ game: game.id, profile: game.profile }, [name]);
     }}
     onanyway={() => gameCheck && goOn({ anyway: true })}
@@ -6747,6 +6838,8 @@
             ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
             flags={modFlags}
             {conflicts}
+            looked={lookedAt?.marks}
+            onfocus={stopLooking}
             columns={listColumns}
             widths={listState.widths}
             oncolumns={(columns) => (listState.columns = columns)}
@@ -6824,7 +6917,7 @@
               menu={conflictPageMenu}
               more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
               onopen={(row) => openConflictRow(row)}
-              onactive={(row) => followMod(winnerOf(row))}
+              onactive={(row) => void look(row, 'tab')}
               onkey={conflictPageKey}
               place={`conflictpage|${profileTab}`}
             />
@@ -7159,8 +7252,11 @@
           menu={conflictMenu}
           place={`conflicts|${profileTab}`}
           onkey={conflictKey}
-          onopen={(row) => showMod(row.mod)}
-          onactive={(row) => followMod(row.mod)}
+          onopen={(row) => {
+            const mod = modOf(row.mod);
+            void (mod ? openMod(mod, 'conflicts') : showMod(row.mod));
+          }}
+          onactive={(row) => void look(row, 'view')}
         />{/if}
       {#if here && c === 'plugins' && current}<PluginsView
           bind:this={plugins.view}
@@ -7435,6 +7531,9 @@
       <CardConflicts
         pairs={conflictPairs}
         name={mod.name}
+        looked={lookedAt?.match}
+        buttons={(pair) => pairButtons(pair, mod.name)}
+        onactive={(row) => void look(row, 'page')}
         menu={conflictPageMenu}
         onopen={(row) => openConflictRow(row, mod.name)}
         onkey={conflictPageKey}
