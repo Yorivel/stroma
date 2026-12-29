@@ -65,6 +65,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- In the lists with pictures (Downloads and others), the author under the selected mod could hardly be read on the blue (#144)
 - Skyrim: no terminal window flashes up any more when the game starts with SKSE (#126)
 - Deleting several saves while Windows' Recycle Bin is off (or doesn't take them) asks once and deletes them all (#128). Before, it stopped after the first
 - Skyrim: Stroma no longer says that the game crashed when that happened while it was closing, as it does at every end with some versions of RaceMenu (#126). Nothing is lost by it
