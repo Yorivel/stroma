@@ -646,6 +646,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
         assert!(text.contains("updates = \"auto\"") && text.contains("tool = \"own\""), "{text}");
+        assert!(text.contains("[made-with]\nmade-by = \"BodySlide\""), "{text}");
         assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
         assert!(text.contains("ignored-requirements = [7]") && text.contains("[[requirement]]"), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));

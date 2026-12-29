@@ -208,6 +208,12 @@ fn place_in_game(index: &stroma_vfs::Index, exe: &std::path::Path) -> Option<Str
     index.files().find(|p| p.source.as_os_str().eq_ignore_ascii_case(exe.as_os_str())).map(|p| p.path.clone())
 }
 
+/// The folder of its own that the tool at the game path `program` has. None: it lies at the top, or right in one of the
+/// game's folders (Pandora in `Data`), where what it writes is its work.
+fn own_folder(program: &str) -> Option<&str> {
+    program.rsplit_once('\\').map(|(folder, _)| folder).filter(|folder| folder.contains('\\'))
+}
+
 /// Starts the program `exe` as it is, without the mods.
 fn start_alone(exe: &std::path::Path, arguments: &[String], start_in: &std::path::Path) -> Result<()> {
     let started = std::process::Command::new(exe).args(arguments).current_dir(start_in).spawn();
@@ -329,7 +335,7 @@ pub async fn run_program(
         drop(turn);
         let profile = managed.profile().to_owned();
         let in_game = place_in_game(&ready.index, &exe);
-        let own = in_game.as_deref().and_then(|path| path.rsplit_once('\\')).map(|(folder, _)| folder.to_owned());
+        let own = in_game.as_deref().and_then(own_folder).map(str::to_owned);
         let made_with = works_with(&managed.setup, plugin, &tool, (&ready.index, &ready.layers), output_mod.as_ref());
         let place = in_game.map(|path| steam_app.folder.join(path));
         if let Some(place) = &place {
@@ -373,4 +379,16 @@ pub async fn run_program(
     .await
     .map_err(|e| e.to_string())
     .and_then(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_right_in_one_of_the_games_folders_has_none_of_its_own() {
+        assert_eq!(own_folder(r"Data\CalienteTools\BodySlide\BodySlide.exe"), Some(r"Data\CalienteTools\BodySlide"));
+        assert_eq!(own_folder(r"Data\Pandora Behaviour Engine+.exe"), None);
+        assert_eq!(own_folder("Tool.exe"), None);
+    }
 }

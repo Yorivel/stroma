@@ -24,7 +24,8 @@ pub type Mods<'a> = (&'a Index, &'a [Layer]);
 /// What a tool's work was made with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MadeWith {
-    /// The tool, by the name it is known by.
+    /// The tool, by the name it is known by. (Not `tool`: that one of `Mod.toml` is something else, and so is its comment.)
+    #[serde(rename = "made-by")]
     pub tool: String,
     /// Each mod whose files it read, with a checksum of what they were.
     pub mods: BTreeMap<String, String>,
