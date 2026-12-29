@@ -54,9 +54,18 @@ pub fn find(setup: &GameSetup, plugin: &dyn GamePlugin, path: &Path) -> Result<O
     Ok(copy.map(|copy| (set, copy)))
 }
 
+/// Deletes saves (or copies of them) with their parts, as one deletion: what the Recycle Bin refuses is asked about once.
+/// Each save goes after its parts: cut short, it is still listed, with those that are left.
+pub fn delete<'a>(setup: &GameSetup, saves: impl Iterator<Item = &'a Item> + Clone) -> Result<()> {
+    let paths: Vec<PathBuf> = saves.clone().flat_map(|save| save.parts.iter().chain([&save.path])).cloned().collect();
+    files::recycle_all(&paths)?;
+    saves.for_each(|save| tidy(setup, &save.path));
+    Ok(())
+}
+
 /// Removes the folders that a deleted save left empty, if it was a copy: a profile's own folder stays, as it being there
 /// is what has the profile play its own.
-pub fn tidy(setup: &GameSetup, deleted: &Path) {
+fn tidy(setup: &GameSetup, deleted: &Path) {
     if deleted.starts_with(setup.dir.join(DIR)) {
         files::remove_empty_parents(deleted, &setup.dir);
     }
@@ -177,13 +186,38 @@ mod tests {
         assert_eq!(std::fs::read_to_string(tmp.path().join(r"Saves\1.sav")).unwrap(), "with swords");
         assert!(find(&setup, &game, &tmp.path().join(r"Saves\1.sav")).unwrap().is_none(), "(not a copy)");
 
-        std::fs::remove_file(&copy.path).unwrap();
-        tidy(&setup, &copy.path);
+        delete(&setup, [&copy].into_iter()).unwrap();
         assert!(!setup.dir.join(DIR).exists());
         let own = setup.profiles_dir().join(r"Default\Saves\Saves");
         std::fs::create_dir_all(&own).unwrap();
         tidy(&setup, &own.join("deleted.sav"));
         assert!(own.exists(), "(a profile's own stay on)");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_whose_deletion_is_cut_short_is_still_there_to_delete() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library"));
+        let names = ["one.json", "one.png", "one.sav", "two.sav"];
+        write(tmp.path(), &names.map(|name| (name, "")));
+        let there = || names.into_iter().filter(|name| tmp.path().join(name).exists()).collect::<Vec<_>>();
+        let save = |name: &str, parts: &[&str]| Item {
+            name: name.into(),
+            path: tmp.path().join(name),
+            size: 0,
+            modified: Some(0),
+            folder: false,
+            parts: parts.iter().map(|part| tmp.path().join(part)).collect(),
+        };
+        let saves = [save("one.sav", &["one.json", "one.png"]), save("two.sav", &[])];
+        let held = std::fs::File::options().read(true).share_mode(0).open(tmp.path().join("one.png")).unwrap();
+        assert!(delete(&setup, saves.iter()).is_err());
+        assert_eq!(there(), ["one.png", "one.sav", "two.sav"], "(the save goes after its parts)");
+        drop(held);
+        delete(&setup, saves.iter()).unwrap();
+        assert_eq!(there(), [""; 0]);
     }
 
     #[test]

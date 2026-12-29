@@ -1592,10 +1592,13 @@ pub async fn save_action(
     state: State<'_>,
     game: String,
     profile: String,
-    files: Vec<SaveFile>,
+    mut files: Vec<SaveFile>,
     action: SaveAction,
     to: Option<String>,
 ) -> Answer<()> {
+    if action == SaveAction::Delete {
+        files.retain(|file| file.path.exists()); // (asked again for those the Recycle Bin refused: others went before)
+    }
     let data = answer(state.user_data())?.clone();
     let g = answer(ManagedGame::open(&data, &game))?;
     let items = answer((|| {
@@ -1614,19 +1617,13 @@ pub async fn save_action(
         tauri::async_runtime::spawn_blocking(move || -> Result<()> {
             let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
             let to = to.as_deref().map(dir).transpose()?;
-            for (from, item) in &items {
-                match action {
-                    SaveAction::Delete => {
-                        item.paths().try_for_each(|path| crate::files::recycle(path))?;
-                        crate::library::save_copies::tidy(&g.setup, &item.path);
-                    }
-                    SaveAction::CopyTo => {
-                        crate::profile_folders::copy_save(own_folders_plugin(&g)?, from, item, to.as_deref())?;
-                    }
-                    SaveAction::Reveal => {}
-                }
+            match action {
+                SaveAction::Delete => crate::library::save_copies::delete(&g.setup, items.iter().map(|(_, item)| item)),
+                SaveAction::CopyTo => items.iter().try_for_each(|(from, item)| {
+                    crate::profile_folders::copy_save(own_folders_plugin(&g)?, from, item, to.as_deref())
+                }),
+                SaveAction::Reveal => Ok(()),
             }
-            Ok(())
         })
         .await
         .map_err(|e| e.to_string())?,

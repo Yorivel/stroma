@@ -45,6 +45,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Deleting several saves while Windows' Recycle Bin is off (or doesn't take them) asks once and deletes them all (#128). Before, it stopped after the first
 - Skyrim: Stroma no longer says that the game crashed when that happened while it was closing, as it does at every end with some versions of RaceMenu (#126). Nothing is lost by it
 - When another copy of Stroma on the PC has its DLL in a game's folder, turning on the game's mods outside Stroma says so, and what to do (#126). Before, it called the DLL a file that isn't Stroma's
 - When a virus scanner or another program holds one of Stroma's own files for a moment, such as a profile or the settings, Stroma waits up to two seconds for it (#126). Before, the change was refused with "Access is denied"
