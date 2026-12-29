@@ -110,19 +110,20 @@ pub fn set_archive_menu(on: bool) -> Result<()> {
 
 /// Passes each link in `args` for a game Stroma doesn't manage (`domains`: the managed games' Nexus Mods names) on to
 /// the program that had the links before Stroma, and answers the arguments left. A start with only such links has
-/// nothing left: Stroma stays closed.
+/// nothing left: Stroma stays closed. Without such a program they stay Stroma's, which says which game to add (#125).
 pub fn pass_on_others(args: Vec<String>, domains: &[String]) -> Vec<String> {
+    let Some(previous) = sys::previous_command(&sys::classes()) else { return args };
     let (others, kept) = others(args, domains);
     for link in others {
-        match sys::previous_command(&sys::classes()) {
-            Some(previous) => {
-                let started = sys::start(&previous, &link);
-                log::info!("{link}: not a game here, passed on to {} ({started:?})", program(&previous));
-            }
-            None => log::info!("{link}: not a game here, and no program before Stroma to pass it to"),
-        }
+        let started = sys::start(&previous, &link);
+        log::info!("{}: not a game here, passed on to {} ({started:?})", without_key(&link), program(&previous));
     }
     kept
+}
+
+/// A link for the log: without what follows its path, the account's key to the download.
+fn without_key(link: &str) -> &str {
+    link.split(['?', '#']).next().unwrap_or_default()
 }
 
 /// `args` split into the links for games not in `domains`, and the rest.
@@ -418,6 +419,7 @@ mod tests {
         ];
         assert_eq!(link_domain(&args[0]), Some("CrimsonDesert"));
         assert_eq!(link_domain("nxm://"), None);
+        assert_eq!(without_key(&args[0]), "nxm://CrimsonDesert/mods/1/files/2");
         let (passed, kept) = others(args, &["crimsondesert".into()]);
         assert_eq!(passed, ["nxm://skyrimspecialedition/mods/3/files/4"]);
         assert_eq!(kept, ["nxm://CrimsonDesert/mods/1/files/2?key=k", "--install"]);

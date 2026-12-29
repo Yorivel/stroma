@@ -6,7 +6,7 @@
 import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
-import type { Game, NexusLinks } from '#lib/types.ts';
+import type { Candidate, Game, NexusLinks } from '#lib/types.ts';
 import type { Collections } from './collections.svelte';
 import type { Target, Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
@@ -25,9 +25,14 @@ export interface LinksHost extends Workbench {
   readonly operations: Operations;
   /** Launches a game as Home's Launch does. */
   launch(game: Game): Promise<void>;
+  /** Adds the installed game with this Steam id; without one, asks which. */
+  addGame(appId?: number): void;
   /** Switches Settings' Mod Manager Download Opens Stroma on (the user said yes already). */
   takeLinks(): void;
 }
+
+/** The game a link is for, by its name on Nexus Mods. */
+const domainOf = (link: string) => /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
 
 export class Links {
   #host: LinksHost;
@@ -85,18 +90,13 @@ export class Links {
    *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
   async download(link: string) {
     const host = this.#host;
-    const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
+    const domain = domainOf(link);
     const modId = Number(/\/mods\/(\d+)/i.exec(link)?.[1]);
     const take = host.games.filter((g) => g.nexusDomain === domain);
     // (asked for in Stroma: it is known for which)
     const asked = take.filter((g) => host.downloads.awaited(g.id, modId));
     const found = asked.length ? asked : take;
-    if (!found.length)
-      return host.notify(
-        'error',
-        `No game here takes Nexus Mods' "${domain}" downloads.`,
-        'Add the game first, then download again.',
-      );
+    if (!found.length) return this.#wait(link, domain);
     const game =
       found.length === 1
         ? found[0]
@@ -114,6 +114,38 @@ export class Links {
     const name = host.downloads.awaited(game.id, modId)?.name;
     if (!(await host.signInFor({ name, from: 'link' }))) return;
     await host.operations.loads.gather(() => this.#get(game, link, modId));
+  }
+
+  /** The links whose game isn't in Stroma yet (#125), until it is or Stroma closes. */
+  #waiting: string[] = [];
+
+  /** Keeps a link until its game is added, and offers to add it. */
+  async #wait(link: string, domain: string) {
+    const host = this.#host;
+    // (the same file clicked again has a new key: the newer one counts)
+    const file = (of: string) => of.split('?')[0].toLowerCase();
+    this.#waiting = [...this.#waiting.filter((l) => file(l) !== file(link)), link];
+    const game = (await host.call<Candidate[]>('game_candidates'))?.find((c) => c.nexusDomain === domain);
+    host.notify(
+      'info',
+      game
+        ? `The download is for ${game.name}, which isn't in Stroma yet.`
+        : `The download is for a game that isn't in Stroma yet ("${domain}" on Nexus Mods).`,
+      'It starts once you add the game.',
+      game
+        ? { label: `Add ${game.name}`, run: () => host.addGame(game.appId) }
+        : { label: 'Add a Game...', run: () => host.addGame() },
+    );
+  }
+
+  /** The games in Stroma, or what is known of them, changed: the links that waited for one of them go on. */
+  async gamesChanged() {
+    const { games } = this.#host;
+    const here = (link: string) => games.some((g) => g.nexusDomain === domainOf(link));
+    const ready = this.#waiting.filter(here);
+    if (!ready.length) return;
+    this.#waiting = this.#waiting.filter((link) => !here(link));
+    for (const link of ready) await this.download(link);
   }
 
   /** Downloads `game`'s file and goes on with it. */

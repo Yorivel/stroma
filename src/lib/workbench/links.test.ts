@@ -14,7 +14,7 @@ import type { Installing } from './installing.svelte';
 import type { Ready } from './loads';
 import type { Operations } from './operations.svelte';
 import { picks } from '#lib/picks.svelte.ts';
-import type { Game, GameView, NexusLinks } from '#lib/types.ts';
+import type { Candidate, Game, GameView, NexusLinks } from '#lib/types.ts';
 
 const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, library: 'lib' }) as Game;
 
@@ -25,6 +25,7 @@ function host(
     open?: boolean;
     pick?: string | null;
     links?: NexusLinks;
+    candidates?: Candidate[];
     awaited?: Record<string, object>;
     signedIn?: boolean;
   } = {},
@@ -34,7 +35,8 @@ function host(
     return options.pick === null ? null : [options.pick ?? 'Alba'];
   });
   const h: LinksHost = {
-    call: async <T>() => (options.links ?? null) as T,
+    call: async <T>(command: string) =>
+      ((command === 'game_candidates' ? options.candidates : options.links) ?? null) as T,
     ask: () => {},
     notify: (severity, message, _suggestion, action) =>
       void log.push(`${severity}: ${message}${action ? ` [${[action].flat().map((a) => a.label)}]` : ''}`),
@@ -64,6 +66,7 @@ function host(
     } as unknown as Collections,
     signInFor: async () => options.signedIn ?? true,
     launch: async (g) => void log.push(`launch ${g.id}`),
+    addGame: (appId) => void log.push(`add ${appId ?? 'which?'}`),
     takeLinks: () => void log.push('take links'),
   };
   return h;
@@ -133,7 +136,36 @@ describe('Links', () => {
     expect(await got(77, {})).toEqual(['a collection takes 77']);
   });
 
-  it("opens a collection's link, and refuses a game that isn't here; a cancelled question does nothing", async () => {
+  it('keeps a link until its game is in Stroma, and offers to add it', async () => {
+    const log: string[] = [];
+    const h = host(log, { candidates: [{ name: 'Dorne', appId: 7, nexusDomain: 'dorne' } as Candidate] });
+    const actions: (() => void)[] = [];
+    const { notify } = h;
+    h.notify = (severity, message, suggestion, action) => {
+      notify(severity, message, suggestion, action);
+      for (const a of [action ?? []].flat()) actions.push(a.run);
+    };
+    const links = new Links(h);
+    await links.download('nxm://dorne/mods/1/files/2?key=old');
+    await links.download('nxm://Dorne/mods/1/files/2?key=new'); // (clicked again)
+    actions[0]();
+    await links.gamesChanged(); // (another game was added)
+    expect(log).toEqual([
+      "info: The download is for Dorne, which isn't in Stroma yet. [Add Dorne]",
+      "info: The download is for Dorne, which isn't in Stroma yet. [Add Dorne]",
+      'add 7',
+    ]);
+    log.length = 0;
+    h.games.push(game('Dorne', 'dorne'));
+    await links.gamesChanged();
+    await links.gamesChanged(); // (once)
+    expect(log).toEqual([
+      'download nxm://Dorne/mods/1/files/2?key=new for Dorne',
+      'ready: D:\\dl\\got.zip for Dorne (Dorne)',
+    ]);
+  });
+
+  it("opens a collection's link, and says so for a game it can't name; a cancelled question does nothing", async () => {
     const log: string[] = [];
     await new Links(host(log, { pick: 'Alba' })).download('nxm://alba/collections/abc/revisions/3');
     await new Links(host(log)).download('nxm://elsewhere/mods/1/files/2');
@@ -141,7 +173,7 @@ describe('Links', () => {
     expect(log).toEqual([
       'asked: Alba,Brin',
       'collection abc of Alba',
-      `error: No game here takes Nexus Mods' "elsewhere" downloads.`,
+      `info: The download is for a game that isn't in Stroma yet ("elsewhere" on Nexus Mods). [Add a Game...]`,
       'asked: Alba,Brin',
     ]);
   });

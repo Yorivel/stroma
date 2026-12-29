@@ -2207,6 +2207,7 @@
       return collections;
     },
     launch: (game) => launchFromHome(game),
+    addGame: (appId) => void addForLink(appId),
     takeLinks: () => void changeSetting('windows-nexus-links', true, true),
   });
 
@@ -2517,6 +2518,11 @@
   $effect(() => unlisten(listen('given', () => !loading && void links.takeGiven())));
   $effect(() => {
     if (!loading) untrack(() => void links.takeGiven());
+  });
+  // (a download for a game that wasn't here yet; not over the first start's card, which may be bringing its mods)
+  $effect(() => {
+    void games.map((g) => g.nexusDomain).join();
+    if (!loading && !welcome.shown) untrack(() => void links.gamesChanged());
   });
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
   // (what a game's mods need in Steam is known once they are ready, after the change that asked for it)
@@ -3487,6 +3493,14 @@
     }
     void (importing ? Promise.resolve() : lookAtFolder(game)).then(settleOutside);
     return game;
+  }
+
+  /** Adds the game a download waits for (added meanwhile: opens it), and the first start's card is done with. */
+  async function addForLink(appId?: number) {
+    if (appId === undefined) return void addGame();
+    const there = games.find((g) => g.appId === appId);
+    if (there) openProfile(there.id, there.profile);
+    if (there || (await addFound(appId))) welcome.close();
   }
 
   /** A new game's folder is looked at by itself (#125): only what Steam didn't put there is told, before the first launch. */

@@ -49,6 +49,8 @@ export interface Candidate {
   supported: boolean;
   /** It is in the library already. */
   managed: boolean;
+  /** Its name on Nexus Mods, for a game Stroma has a definition for. */
+  nexusDomain: string | null;
   /** The anti-cheat that may ban its players for mods (#59): its name, or "an anti-cheat" for a listed game. */
   antiCheat: string | null;
 }

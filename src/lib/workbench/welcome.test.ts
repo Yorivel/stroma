@@ -13,6 +13,7 @@ const candidate = (appId: number, more: Partial<Candidate> = {}): Candidate => (
   appId,
   supported: true,
   managed: false,
+  nexusDomain: null,
   antiCheat: null,
   ...more,
 });

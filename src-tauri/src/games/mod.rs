@@ -288,6 +288,8 @@ pub struct Candidate {
     pub supported: bool,
     /// Whether Stroma manages it already.
     pub managed: bool,
+    /// Its name on Nexus Mods, for a game Stroma has a definition for ("Mod Manager Download" links name it).
+    pub nexus_domain: Option<String>,
     /// The anti-cheat that may ban its players for mods (#59): its name, or "an anti-cheat" for a listed game.
     pub anti_cheat: Option<String>,
 }
@@ -878,6 +880,7 @@ pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> 
             app_id: app.app_id,
             supported: plugin_for(app.app_id).is_some(),
             managed: managed.contains(&app.app_id),
+            nexus_domain: plugin_for(app.app_id).map(|p| p.game().nexus_domain.to_owned()),
             anti_cheat: crate::anticheat::risk(app.app_id, &app.folder).map(|r| r.what),
         })
         .collect();
