@@ -33,7 +33,7 @@
     multiple
     {place}
     menu={(row, picked) => found.menu(game, row, picked)}
-    onopen={(row) => row.path !== undefined && found.reveal(game, row)}
+    onopen={(row) => row.path !== undefined && found.open(game, row)}
     onkey={(e, row, picked) => found.key(game, e, row, picked)}
     onaction={(_, picked) => void found.putBack(game, picked)}
   />

@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { deleteSaves, ownEntries, ownText, saveGroups, saveMenu, saveRows, type OwnHost } from './own';
+import {
+  deleteSaves,
+  openSave,
+  ownEntries,
+  ownText,
+  saveGroups,
+  saveMenu,
+  saveRows,
+  type OwnHost,
+  type SaveRow,
+} from './own';
 import { picks } from '#lib/picks.svelte.ts';
 import type { MenuEntry, Profile, SavesView } from '#lib/types.ts';
 
@@ -28,6 +38,7 @@ function host(profiles: Profile[], sure = true, there: string[] = []) {
     replaced: async () => there,
     edit: async (command, args) => void edits.push([command, args]),
     reveal: () => {},
+    openText: (target, name) => void edits.push(['open', { ...target, name }]),
     act: async (target, files, action, to) => void edits.push([action, { ...target, files, to }]),
   };
   return { h, edits, questions };
@@ -85,6 +96,22 @@ describe('a profile’s own saves and settings', () => {
       expect([questions.length, edits.length]).toEqual([asks, copies]);
       for (const name of there) expect(questions[0]).toContain(name);
     }
+  });
+
+  it('opens a settings text here, and shows anything else in File Explorer', () => {
+    const p = profile('P', true);
+    const { h, edits } = host([p]);
+    const row = (kind: 'saves' | 'settings', name: string, folder = false) =>
+      ({ kind, item: { name, path: `C:\\S\\${name}`, folder } }) as SaveRow;
+    openSave(h, row('settings', 'user.settings'));
+    openSave(h, row('settings', 'cache.bin'));
+    openSave(h, row('saves', 'notes.json'));
+    openSave(h, { kind: 'settings' } as SaveRow); // (the group)
+    expect(edits.map(([what]) => what)).toEqual(['open', 'reveal', 'reveal']);
+    expect(edits[0][1]).toMatchObject({ profile: 'P', name: 'user.settings' });
+    const labels = (r: SaveRow) => saveMenu(h, p, r, () => {}).map((e) => typeof e === 'object' && e.label);
+    expect(labels(row('settings', 'user.settings'))[0]).toBe('Open');
+    expect(labels(row('settings', 'cache.bin'))).not.toContain('Open');
   });
 
   it('deletes own ones only once confirmed', async () => {

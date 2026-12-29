@@ -220,7 +220,16 @@
   import { comeForward, confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
   import { listChanged } from '#lib/plugins.ts';
-  import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
+  import {
+    deleteSaves,
+    openSave,
+    ownEntries,
+    ownText,
+    revealSave,
+    saveMenu,
+    type OwnHost,
+    type SaveRow,
+  } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
     LaunchOptions,
@@ -3209,6 +3218,10 @@
     hasConflicts: (name) => !!conflictCounts[name],
     compareEntries,
     showConflicts: (name) => void showConflicts(name),
+    get textOpen() {
+      return openFile?.kind === 'mod' || openFile?.kind === 'in-game';
+    },
+    followMod,
     viewText: (path, name, preview) => current && fileTabs.inGame(current.game.id, path, name, preview),
     editText(name, path, preview) {
       if (!current) return;
@@ -3233,6 +3246,7 @@
     core,
     operations,
     makeMod: (game, folder) => storage.makeModFromFound(game, folder),
+    readText: (game, folder, path) => fileTabs.found(game, folder, path),
   });
   const FOUND = 'found-files';
   let foundTree = $state<FoundTree>();
@@ -3520,11 +3534,17 @@
     replaced: async (target, kind, from, to, paths) =>
       target && (await call<string[]>('replaced_saves', { game: target.game, kind, from, to, paths })),
     reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
+    openText: (target, name) => target && fileTabs.ownSettings(target, name),
     async act(target, files, action, to = null) {
       if (!target) return;
       const args = { ...target, files, action, to };
-      await (action === 'reveal' ? call('save_action', args) : inTurn<void>('save_action', args));
-      if (action !== 'reveal') void loadSaves();
+      if (action === 'reveal') return void (await call('save_action', args));
+      await inTurn<void>('save_action', args);
+      if (action === 'delete')
+        for (const { kind, path } of files)
+          if (kind === 'settings')
+            for (const id of fileTabs.settingsOf(target.game, target.profile, [baseName(path)])) closeTab(id);
+      void loadSaves();
     },
   };
   /** The Saves view's content (null: the game names no such folders). */
@@ -3566,13 +3586,11 @@
     const profile = savesProfile();
     return profile ? saveMenu(ownHost, profile, row, () => void loadSaves(), picked) : null;
   }
-  const revealSave = ({ kind, item }: SaveRow) =>
-    item && void ownHost.act(ownHost.target, [{ kind, path: item.path }], 'reveal');
   function savesKey(e: KeyboardEvent, row: SaveRow, picked: SaveRow[]): boolean {
     const press = pressOf(e);
     if (!row.item || (press !== 'delete' && press !== 'shift+alt+r')) return false;
     if (press === 'delete') void deleteSaves(ownHost, picked);
-    else revealSave(row);
+    else revealSave(ownHost, row);
     return true;
   }
   /** The profile `name`'s own-folder entries, after a separator (`separated`) where they follow others. */
@@ -3695,9 +3713,12 @@
     const view = await inTurn(command, { game, ...args });
     if (!view) return;
     const before = old && profileTabId(game, old);
-    if (before && renamed) renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));
-    else if (before) {
+    if (before && renamed) {
+      renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));
+      fileTabs.renameProfile(game, old, renamed);
+    } else if (before) {
       closeTab(before);
+      for (const id of fileTabs.settingsOf(game, old)) closeTab(id);
       recentProfiles = recentProfiles.filter((r) => r !== before);
       const { [before]: _, ...others } = listState.folded;
       listState.folded = others;
@@ -4677,7 +4698,7 @@
   const openGame = $derived(current?.game.id);
   $effect(() => {
     const file = openFile;
-    if (!file || !explorerShows || !('path' in file) || file.game !== openGame) return;
+    if (!file || !explorerShows || (file.kind !== 'mod' && file.kind !== 'in-game') || file.game !== openGame) return;
     void untrack(async () => {
       const key = await gameFolder.rowOf(file.kind === 'mod' ? file.mod : null, file.path);
       await tick();
@@ -7248,7 +7269,7 @@
             folder={gameFolder}
             place={`explorer|${profileTab}`}
             onopen={gameFolder.open}
-            onpreview={gameFolder.preview}
+            onactive={gameFolder.follow}
           />
         </div>
         {#if current?.game.found.length}
@@ -7307,7 +7328,7 @@
             menu={savesMenu}
             place={`saves|${profileTab}`}
             onkey={savesKey}
-            onopen={revealSave}
+            onopen={(row) => openSave(ownHost, row)}
           />{/if}
       {/if}
       {#if here && c === 'collections'}

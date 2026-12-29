@@ -42,13 +42,17 @@ function host(
     return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
   };
   core.call = call;
-  const open = { current: { game } as GameView };
+  const open = { current: { game } as GameView, text: false, followed: [] as string[] };
   const folder = new GameFolder({
     call,
     notify: () => {},
     get current() {
       return open.current;
     },
+    get textOpen() {
+      return open.text;
+    },
+    followMod: (name) => void open.followed.push(name),
     ask: () => {},
     showEntries: (name) => [{ label: 'Show Mod', run: () => void shown.push(name) }],
     hasConflicts: (name) => name === 'B',
@@ -124,6 +128,23 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(calls.map(([command]) => command)).toEqual(['game_folder', 'game_folders']);
     folder.collapseAll();
     expect(folder.allFolded).toBe(true);
+  });
+
+  it('opens nothing on a click, unless a text is open: then the next one shows in its place', async () => {
+    const { folder, texts, open } = host();
+    await folder.load();
+    await folder.expandAll();
+    const [, ini, log] = folder.rows;
+    folder.follow(ini);
+    expect([texts, open.followed]).toEqual([[], ['B']]);
+    folder.open(ini);
+    open.text = true;
+    folder.follow(ini);
+    folder.follow(log); // (Game Output's: in its window, on a double click)
+    expect(texts).toEqual([
+      ['B', 'data\\a.ini'],
+      ['B', 'data\\a.ini'],
+    ]);
   });
 
   it('leaves the folders as they are when one was opened or another game shown while all were read', async () => {

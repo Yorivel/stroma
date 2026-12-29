@@ -7,6 +7,7 @@
  */
 import { picks } from '#lib/picks.svelte.ts';
 import { bytes, fullTime, nameLines, plural, shortTime } from '#lib/format.ts';
+import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
@@ -35,6 +36,8 @@ export interface OwnHost {
   ): Promise<string[] | null>;
   /** Shows a folder in Explorer. */
   reveal(name: string, kind: OwnKind): void;
+  /** Opens a settings file, as the profile `target` has it, in an editor tab. */
+  openText(target: Target | null, name: string): void;
   /** A Saves view action on files of the profile `target` (core: commands::save_action): shown in Explorer, to the
    *  Recycle Bin, or copied to another profile (`to`; null: the shared saves). */
   act(
@@ -358,6 +361,20 @@ function needsEntries(host: OwnHost, rows: SaveRow[]): MenuEntry[] {
   return entries.length ? [...entries, 'separator'] : [];
 }
 
+/** Whether a row's file opens in Stroma's editor: a settings file that is a text. */
+const isText = ({ kind, item }: SaveRow) => kind === 'settings' && !!item && !item.folder && isTextFile(item.name);
+
+/** Enter, a double click: a text to edit here, else the file in File Explorer. */
+export function openSave(host: OwnHost, row: SaveRow) {
+  if (!row.item) return;
+  if (isText(row)) host.openText(host.target, row.item.name);
+  else revealSave(host, row);
+}
+
+/** Shows a row's file in File Explorer. */
+export const revealSave = (host: OwnHost, { kind, item }: SaveRow) =>
+  item && void host.act(host.target, [{ kind, path: item.path }], 'reveal');
+
 /** A Saves view row's right-click menu: a group's own-folder entries, a file's Reveal, Copy To (a save) and Delete. */
 export function saveMenu(
   host: OwnHost,
@@ -376,11 +393,14 @@ export function saveMenu(
     ];
   const from = saves.length && files.every((r) => r.copy) ? null : profile;
   return [
+    ...(isText(row)
+      ? [{ label: 'Open', keybinding: 'Enter', run: () => openSave(host, row) }, 'separator' as const]
+      : []),
     ...needsEntries(host, saves.length === files.length ? files : []),
     {
       label: 'Reveal in File Explorer',
       keybinding: 'Shift+Alt+R',
-      run: () => void host.act(host.target, [{ kind, path: item.path }], 'reveal'),
+      run: () => revealSave(host, row),
     },
     ...(saves.length === files.length
       ? [copyTo(host, from, 'Copy To', (to) => void copySome(host, profile.name, saves, to))]

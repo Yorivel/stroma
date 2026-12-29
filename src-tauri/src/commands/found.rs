@@ -140,14 +140,9 @@ pub fn delete_found(state: State, game: String, folder: String, paths: Vec<Strin
 /// Shows a file of the clean-up `folder` in Explorer, selected; no path: the folder itself.
 #[tauri::command]
 pub async fn reveal_found(state: State<'_>, game: String, folder: String, path: Option<String>) -> Answer<()> {
-    let file = answer(state.user_data().and_then(|data| {
-        let setup = ManagedGame::open(data, &game)?.setup;
-        let root = setup.found(&folder)?;
-        Ok(match path {
-            Some(path) => root.join(crate::library::mod_files::inside(&path)?),
-            None => root,
-        })
-    }))?;
+    let file = answer(
+        state.user_data().and_then(|data| ManagedGame::open(data, &game)?.setup.found_file(&folder, path.as_deref())),
+    )?;
     launch::reveal_in_windows(file).await
 }
 

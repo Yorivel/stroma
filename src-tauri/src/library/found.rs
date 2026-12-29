@@ -82,6 +82,12 @@ impl GameSetup {
         }
     }
 
+    /// The file `path` of the clean-up `folder` (none: the clean-up itself).
+    pub fn found_file(&self, folder: &str, path: Option<&str>) -> Result<PathBuf> {
+        let root = self.found(folder)?;
+        path.map_or(Ok(root.clone()), |path| Ok(root.join(super::mod_files::inside(path)?)))
+    }
+
     /// Puts `paths` of the clean-up `folder` back into the `game`'s folder. `taken`: the places Stroma's own files are at;
     /// `progress`: the bytes done and in all, told file by file.
     pub fn put_back(
@@ -173,17 +179,19 @@ mod tests {
         crate::testing::files(&setup.output_dir(), &[("bin/mod.asi", "asi"), ("bin/mod.ini", "new")]);
         crate::testing::files(&game, &[("0.paz", "Steam's"), ("version.dll", "Stroma's")]);
 
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
         let found = setup.found_files(&HashSet::from(["0.paz".to_owned()])).unwrap();
         let about: Vec<_> = found[0].files.iter().map(|f| (f.path.as_str(), f.steam)).collect();
         assert_eq!(about, [("0.paz", true), ("bin\\mod.asi", false), ("bin\\mod.ini", false), ("version.dll", false)]);
         assert_eq!(setup.found_in("2026-12-25", &paths(&["BIN\\mod.asi", "..\\x"])).unwrap(), ["bin\\mod.asi"]);
         assert!(setup.found("..").is_err() && setup.found("2020-01-01").is_err());
+        assert_eq!(read(setup.found_file("2026-12-25", Some("bin\\mod.ini")).unwrap()), "old");
+        assert!(setup.found_file("2026-12-25", Some("..\\x")).is_err(), "only what is in it");
 
         let all = setup.found_in("2026-12-25", &[]).unwrap();
         let done = setup.put_back("2026-12-25", &all, &game, &paths(&["Version.dll"]), &mut |_, _| {}).unwrap();
         assert_eq!((done.files.len(), done.failed.len()), (3, 1));
         assert_eq!(done.kept, ["bin\\mod.ini"]);
-        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
         assert_eq!(read(game.join("0.paz")), "changed");
         assert_eq!(read(game.join("version.dll")), "Stroma's");
         assert!(game.join("bin\\mod.asi").is_file() && !setup.output_dir().join("bin\\mod.asi").exists());

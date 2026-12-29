@@ -1650,7 +1650,7 @@ pub enum SaveAction {
 }
 
 /// The game's plugin, when it names folders for a profile's own saves or settings.
-fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::GamePlugin> {
+pub(super) fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::GamePlugin> {
     g.plugin()
         .filter(|p| crate::profile_folders::Kind::ALL.into_iter().any(|kind| crate::profile_folders::offered(*p, kind)))
         .ok_or_else(|| {

@@ -61,12 +61,28 @@ describe('the file tabs', () => {
     files.game(games[0]);
     files.inGame('l/G', 'engine\\config.ini', 'config.ini');
     files.inMod('l/G', 'Lights', 'r6\\a.ini', 'a.ini');
+    files.ownSettings({ game: 'l/G', profile: 'P' }, 'user.settings');
+    files.found('l/G', '2026-12-25', 'bin\\mod.ini');
     const next = host().files;
     expect(opened.map((t) => next.restored(t.id, games))).toEqual(opened);
     expect(Object.keys(next.tabs)).toEqual(opened.map((t) => t.id));
     expect(next.restored('file:mod:l/Gone:Lights:a.ini', games)).toBeNull();
     expect(next.restored('file:mod:l/G', games)).toBeNull();
     expect(next.restored('profile:l/G|Default', games)).toBeNull();
+  });
+
+  it('follows a renamed profile with its settings files, and knows them', () => {
+    const { files, opened } = host();
+    files.ownSettings({ game: 'l/G', profile: 'P' }, 'a.ini');
+    files.ownSettings({ game: 'l/G', profile: 'Q' }, 'a.ini');
+    files.renameProfile('l/G', 'P', 'New');
+    expect(opened.map((t) => [t.id, t.description])).toEqual([
+      ['file:own-settings:l/G:New:a.ini', 'New'],
+      ['file:own-settings:l/G:Q:a.ini', 'Q'],
+    ]);
+    expect(files.tabs[opened[0].id].note).toContain('New');
+    expect(files.settingsOf('l/G', 'New')).toEqual([opened[0].id]);
+    expect(files.settingsOf('l/G', 'New', ['b.ini'])).toEqual([]);
   });
 
   it('follows a renamed mod and a moved game with the editor and what was typed', () => {

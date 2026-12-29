@@ -1,6 +1,6 @@
 //! Where things are (`locations.rs`: the breadcrumb's pickers, the games' Open Folder), the Explorer view's game
-//! folder (#78, `virtual_folder.rs`), and the files Stroma's editor opens besides mods' texts: its own TOML files and the
-//! game's own files.
+//! folder (#78, `virtual_folder.rs`), and the files Stroma's editor opens besides mods' texts: its own TOML files, the
+//! game's own files, its settings files and what a clean-up took out.
 
 use super::*;
 
@@ -129,6 +129,18 @@ pub enum EditorFile {
         name: String,
         path: String,
     },
+    /// The settings file `name` the Saves view lists for `profile`: its own, or the shared one.
+    OwnSettings {
+        game: String,
+        profile: String,
+        name: String,
+    },
+    /// A file of Found Files (`path` in the clean-up `folder`).
+    Found {
+        game: String,
+        folder: String,
+        path: String,
+    },
 }
 
 impl EditorFile {
@@ -147,6 +159,15 @@ impl EditorFile {
                 let setup = ManagedGame::open(state.user_data()?, game)?.setup;
                 let inside = crate::library::mod_files::inside(path)?;
                 Ok(setup.mods_dir().join(setup.existing_mod(name)?).join(inside))
+            }
+            Self::OwnSettings { game, profile, name } => {
+                let game = ManagedGame::open(state.user_data()?, game)?;
+                let plugin = super::mod_list::own_folders_plugin(&game)?;
+                let dir = game.setup.profile_dir(&game.setup.existing_profile(profile)?);
+                crate::profile_folders::settings_file(plugin, &dir, name)
+            }
+            Self::Found { game, folder, path } => {
+                ManagedGame::open(state.user_data()?, game)?.setup.found_file(folder, Some(path))
             }
         }
     }
@@ -188,7 +209,8 @@ pub async fn editor_file(
 
 /// Saves a file of Stroma's editor, read with `stamp`: its new stamp; none: it changed on the disk since, and wasn't
 /// saved. Settings.toml and Keybindings.toml apply as they are watched; a Game.toml that wouldn't read is refused (the
-/// game would be lost to Stroma), and one the game can't open with is put back. The game's own files are only read.
+/// game would be lost to Stroma), and one the game can't open with is put back. A settings file isn't saved while its game
+/// runs, which writes it too. The game's own files and found ones are only read.
 #[tauri::command]
 pub fn save_editor_file(
     state: State,
@@ -203,6 +225,17 @@ pub fn save_editor_file(
         match &file {
             EditorFile::InGame { path: shown, .. } => {
                 Err(Error::refused("File", shown.as_str(), "the game's own files are only read"))
+            }
+            EditorFile::Found { path: shown, .. } => Err(Error::refused(
+                "File",
+                shown.as_str(),
+                "a found file is only read: put it back, or make a mod of it",
+            )),
+            EditorFile::OwnSettings { game, .. } => {
+                let data = state.user_data()?;
+                state.hold(data, &ManagedGame::open(data, game)?)?;
+                let saved = crate::library::mod_texts::save_text(&path, &text, encoding, stamp.as_deref())?;
+                Ok(saved.map(|(_, after)| after))
             }
             // (its own command keeps what was changed: save_mod_text)
             EditorFile::Mod { path: shown, .. } => {

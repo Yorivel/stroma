@@ -69,7 +69,7 @@ class Window:
 
 def main() -> int:
     exe = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'src-tauri/target/debug/Stroma.exe'
-    on_hidden_desktop(60)
+    on_hidden_desktop(150)
     shutil.rmtree(WORK, ignore_errors=True)
     shutil.copytree(DATA / 'update', WORK)
     moved_here(WORK / 'data' / 'User' / 'Libraries.toml', WORK / 'lib')

@@ -26,6 +26,8 @@ All notable changes to Stroma are recorded here. The format follows
 - A double-click or Enter on a mod opens its page from everywhere (#130), also while your mod list is open; before, it was only selected there. **Show in Mod List** in the right-click menu still does that
 - **One page for a mod, downloaded or installed** (#130): the views Download and Mod are one. An installed download opens its mod's page, at **Nexus Mods** with the description, changelog and files
 - Clicking a download or a collection only selects it (#130). A double-click or Enter opens it, and nothing moves before that. While a page is open beside the list, one click is enough and the page follows. Collections stay open in their tab
+- A click on a text file in the **Explorer** only selects it (#130), so your mod list stays. A double-click or Enter opens it, and while one is open the next click shows the next
+- Settings files in **Saves & Settings** and text files in **Found Files** open in Stroma with a double-click (#130), and no longer in File Explorer. Settings can be changed there while the game is closed
 - In a narrow list the names keep their room (#130): Notes gives way first, then Priority. They come back with the room
 - Games and tools that look through all their folders at the start do it faster with mods from Stroma (#137): folders to which a mod adds many files are listed about 7 times as fast as before
 - A save and the files that belong to it (its picture, the script extender's file) are one row in **Saves & Settings** (#128): **Delete** and **Copy To** take them together. Before, one could be left behind

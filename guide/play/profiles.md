@@ -58,7 +58,7 @@ Untick **Own Saves**. Stroma asks what happens to them:
 
 Not sure? **Keep Them Aside** is always safe.
 
-The **Saves & Settings** view shows the open profile's files, with a menu to copy, find or delete each one.
+The **Saves & Settings** view shows the open profile's files, with a menu to copy, find or delete each one. Double-click a settings file to change it in Stroma. Close the game first: it writes that file too.
 
 Each save remembers which mods it was made with. When some of them are off, gone or another version now, the view says so next to the save's name. Rest the pointer on it for the names. If mods are only off, the right-click menu turns them on.
 

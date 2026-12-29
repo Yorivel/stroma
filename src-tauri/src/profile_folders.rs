@@ -485,6 +485,19 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
     Ok(items)
 }
 
+/// The settings file `name` the profile at `profile` plays. An error when there is none, or more than one: which one is
+/// meant can't be told then.
+pub fn settings_file(plugin: &dyn GamePlugin, profile: &Path, name: &str) -> Result<PathBuf> {
+    let mut found = items(plugin, profile, Kind::Settings)?.into_iter().filter(|i| !i.folder && i.name == name);
+    match (found.next(), found.next()) {
+        (Some(item), None) => Ok(item.path),
+        (Some(_), Some(_)) => {
+            Err(crate::error::Error::refused("File", name.to_owned(), "the game has more than one of that name"))
+        }
+        (None, _) => Err(crate::error::Error::not_found("settings file", name.to_owned())),
+    }
+}
+
 /// Every save there is: the shared ones, and each of the `profiles`' own, those it kept aside too. A folder that can't be
 /// read is an error.
 pub fn every_save(plugin: &dyn GamePlugin, profiles: &[PathBuf]) -> Result<Vec<Item>> {
@@ -655,6 +668,9 @@ mod tests {
             listed(&game, profile, [(kind, path)].into_iter()).map(|mut items| items.remove(0))
         };
         assert!(one(&q, Kind::Settings, &real.join(r"Settings\b.ini")).is_err(), "(not one the game names)");
+        assert_eq!(settings_file(&game, &q, "a.ini").unwrap(), real.join(r"Settings\a.ini"));
+        assert!(settings_file(&game, &p, "a.ini").is_err(), "(its own: none yet)");
+        assert!(settings_file(&game, &q, "b.ini").is_err() && settings_file(&game, &q, r"..\Saves\1.sav").is_err());
         turn_on(&game, &p, Kind::Saves, Start::Empty).unwrap();
         mappings(&game, &p).unwrap(); // (makes its folders, as a start does)
         std::fs::write(p.join(r"Saves\Saves\2.sav"), "P's second").unwrap();

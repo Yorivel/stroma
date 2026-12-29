@@ -386,10 +386,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Keys: Shift+Alt+R reveals the real file, Shift+Alt+C and Ctrl+C copy its path, Ctrl+Shift+Alt+C the path in the game's folder
   (VS Code's Copy Relative Path). Right-click: Show Mod, Go to Mod List and Hide in Mod for a mod's file, then Reveal and the
   two Copy Paths, VS Code's order.
-- A click on a text file shows it in a preview tab, the tree keeping the focus; a double click, Enter or typing in it
-  keeps the tab (`listService.ts` ResourceNavigator, `workbench.editor.enablePreview`): a mod's file to edit, the
-  game's own read only (a lock icon, as VS Code's read-only editors). Game Output's open in its window, on a double
-  click or Enter only.
+- A double click or Enter opens a text file in a tab: a mod's to edit, the game's own read only (a lock icon, as VS Code's
+  read-only editors); Game Output's in its window; any other file shows in File Explorer. Differs (#130): a click only selects
+  (VS Code's opens a preview at once, `listService.ts` ResourceNavigator), since the tab would take the mod list's place. While
+  the open tab is one of these files, the selection is followed in a preview tab, as VS Code's; an open mod's page goes to
+  the file's mod.
+- The same in Saves & Settings (a settings file to edit, kept from saving while the game runs; saves show in File Explorer) and
+  in Found Files (read only).
 - Stroma's own files open in editor tabs (`FileEditor.svelte`), as VS Code opens settings.json, keybindings.json and
   the workspace's settings (Game.toml): a dot on the tab while there are changes (the close button on hover,
   `multieditortabscontrol.css`), VS Code's "Do you want to save the changes you made to ...?" before it closes.

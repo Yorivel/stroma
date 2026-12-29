@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { FoundFolder, Game, MenuEntry, PutBackDone } from '#lib/types.ts';
 import type { Workbench } from './context';
@@ -25,6 +26,8 @@ export interface FoundHost extends Pick<Workbench, 'call' | 'notify' | 'current'
   refresh(): Promise<void>;
   confirm(message: string, detail: string, button: string): Promise<boolean>;
   makeMod(game: Game, folder: string): Promise<void>;
+  /** Shows a text file of the clean-up `folder` in an editor tab, to read. */
+  readText(game: string, folder: string, path: string): void;
   /** Calls the core, a failure being the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   readonly operations: Operations;
@@ -177,11 +180,20 @@ export class Found {
     await this.#changed();
   }
 
+  /** Enter, a double click: a text to read here, else the file in File Explorer. */
+  open = (game: Game, row: FoundRow) => {
+    if (row.path !== undefined && isTextFile(row.path)) this.#host.readText(game.id, row.folder, row.path);
+    else this.reveal(game, row);
+  };
+
   reveal = (game: Game, row: FoundRow) =>
     void this.#host.call('reveal_found', { game: game.id, folder: row.folder, path: row.path });
 
   menu(game: Game, row: FoundRow, picked: FoundRow[]): MenuEntry[] {
     return [
+      ...(row.path !== undefined && isTextFile(row.path)
+        ? [{ label: 'Open', keybinding: 'Enter', run: () => this.open(game, row) }, 'separator' as const]
+        : []),
       { label: 'Put Back', run: () => void this.putBack(game, picked) },
       ...(row.path === undefined && picked.length === 1
         ? [{ label: 'Make a Mod', run: () => void this.#makeMod(game, row.folder) }]

@@ -10,13 +10,13 @@
   let {
     folder,
     onopen,
-    onpreview,
+    onactive,
     place,
   }: {
     folder: GameFolder;
     onopen: (row: FolderRow) => void;
-    /** A click on a row. */
-    onpreview: (row: FolderRow) => void;
+    /** The selection went to a row. */
+    onactive: (row: FolderRow) => void;
     /** The name its place is kept under (lib/place.ts). */
     place: string;
   } = $props();
@@ -47,7 +47,7 @@
     {place}
     menu={folder.menu}
     {onopen}
-    onpick={onpreview}
+    {onactive}
     onkey={folder.key}
   />
 {/if}

@@ -34,7 +34,7 @@ If something doesn't work later, clean up first.
 
 ## Get Files Back
 
-What was moved out is in **Found Files**, at the bottom of the **Explorer** view. It's folded at first, and only there if there is something in it. Right-click a file, or a whole clean-up:
+What was moved out is in **Found Files**, at the bottom of the **Explorer** view. It's folded at first, and only there if there is something in it. Double-click a text file to read it. For the rest, right-click a file, or a whole clean-up:
 
 - **Put Back** returns it to where it was. Stroma asks before it replaces anything
 - **Make a Mod**, for a whole clean-up, turns it into a mod you can switch on and off

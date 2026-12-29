@@ -26,6 +26,10 @@ export interface GameFolderHost extends Workbench {
   showConflicts(name: string): void;
   /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's, in its window. */
   editText(mod: string | null, path: string, preview: boolean): void;
+  /** The open tab is a text file the Explorer has. */
+  readonly textOpen: boolean;
+  /** The mod's page, where one is open, goes to this mod. */
+  followMod(name: string): void;
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
   viewText(path: string, name: string, preview: boolean): void;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
@@ -274,10 +278,11 @@ export class GameFolder {
     else this.#reveal(entry);
   };
 
-  /** A click on a text file shows it, the tree keeping the focus, in the tab the next one takes (listService.ts
-   *  ResourceNavigator). Game Output's open in its window: not on a click. */
-  preview = ({ entry }: FolderRow) => {
-    if (this.#editable(entry) && entry.mod !== OUTPUT) this.#edit(entry, true);
+  /** The selection went to a row (a click, the arrows): what is open follows (#130), a file's text while the open tab is one,
+   *  and the mod's page beside it. Game Output's texts open in its window: not by themselves. */
+  follow = ({ entry }: FolderRow) => {
+    if (this.#editable(entry) && entry.mod !== OUTPUT && this.#host.textOpen) this.#edit(entry, true);
+    if (entry.mod && entry.mod !== OUTPUT) this.#host.followMod(entry.mod);
   };
 
   #edit(entry: FolderEntry, preview = false) {
@@ -305,7 +310,9 @@ export class GameFolder {
         ]
       : [];
     return [
-      ...(this.#editable(entry) ? [{ label: 'Open', run: () => this.#edit(entry) }, 'separator' as const] : []),
+      ...(this.#editable(entry)
+        ? [{ label: 'Open', keybinding: 'Enter', run: () => this.#edit(entry) }, 'separator' as const]
+        : []),
       ...modEntries,
       {
         label: 'Reveal in File Explorer',
