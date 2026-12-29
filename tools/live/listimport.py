@@ -63,6 +63,15 @@ def ours(profile: Path) -> list[tuple[str, bool]]:
     return [(one['mod'], one.get('enabled', False)) for one in order['entry'] if 'mod' in one]
 
 
+def plugins(profile: Path) -> tuple[list[str], list[str]]:
+    """A profile's plugin files in their order, with a `*` where one is on: Mod Organizer 2's in the first place, or Stroma's in
+    the second, whichever the folder has."""
+    theirs, ours = profile / 'plugins.txt', profile / 'Load order.toml'
+    listed = theirs.read_text(encoding='utf-8').splitlines() if theirs.is_file() else []
+    kept = tomllib.loads(ours.read_text(encoding='utf-8')).get('plugin', []) if ours.is_file() else []
+    return [line.lower() for line in listed if line and line[0] != '#'], [('*' if one.get('enabled') else '') + one['name'].lower() for one in kept]
+
+
 def winners(order: list[tuple[str, bool]], files: dict[str, dict]) -> dict[str, str]:
     return {file: mod for mod, on in order if on for file in files.get(mod, ())}
 
@@ -88,6 +97,10 @@ def compare(given: Path, setup: Path, listed: dict, copied: dict) -> list[str]:
         if their != our or any(on for _, on in others):
             wrong.append(f'{profile.name}: another order or switch')
             print([pair for pair in zip(their, our) if pair[0] != pair[1]][:5], others[:5])
+        before, after = plugins(profile)[0], plugins(setup / 'Profiles' / profile.name)[1]
+        if before != after:
+            wrong.append(f'{profile.name}: other plugins')
+        print(f"{profile.name}: {len(before)} plugins, {'the same' if before == after else f'OTHERS: {len(after)}'}")
         first, second = winners(their, mods), winners(our, copies)
         differ = {file for file in first.keys() | second.keys() if first.get(file) != second.get(file)}
         contested = sum(len(files) for mod, files in mods.items() if (mod, True) in their) - len(first)

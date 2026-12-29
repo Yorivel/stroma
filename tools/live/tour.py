@@ -123,6 +123,23 @@ def did_the_same(results: list[dict]) -> bool:
     return all(min(values) >= 0.8 * max(values) for values in every.values())
 
 
+def documents_now() -> tuple[dict, dict]:
+    """The game's folder in the documents: what is in it, and its small files' contents."""
+    documents = fingerprint(DOCUMENTS)
+    return documents, {file: Path(file).read_bytes() for file in documents if os.path.getsize(file) < 1 << 22}
+
+
+def documents_back(documents: dict, copies: dict) -> None:
+    """Makes the game's folder in the documents as `documents_now` found it."""
+    differ = compared(documents, fingerprint(DOCUMENTS))
+    for file in differ['new']:
+        Path(file).unlink()
+    for file in differ['changed'] + differ['gone']:
+        if file in copies:
+            Path(file).write_bytes(copies[file])
+    print('put back in the documents:', {what: len(files) for what, files in differ.items()})
+
+
 def tour(where: Path, asked: float) -> dict:
     """Follows the game to the end of the tour, with pictures of the steps that ask for one. `asked`: when its start was asked for.
     The manager's part (until the game's process is there) and the game's own (from there to the loaded save) are told apart."""
@@ -197,8 +214,7 @@ def main() -> int:
     ini, order = MO2 / 'ModOrganizer.ini', PROFILE / 'Load order.toml'
     kept = {file: file.read_bytes() for file in (ini, order, *(PROFILE / 'Settings').rglob('*.ini'), *LOCAL.glob('*.txt'))}
     real, untouched = real_game(), fingerprint(real_game())
-    documents, saves = fingerprint(DOCUMENTS), {file.name for file in SAVES.iterdir()}
-    copies = {file: Path(file).read_bytes() for file in documents if os.path.getsize(file) < 1 << 22}
+    (documents, copies), saves = documents_now(), {file.name for file in SAVES.iterdir()}
     helper = MODS / skyrim.TOUR
     loose = [file for file in (MODS / 'SKSE64').iterdir() if file.is_file() and file.suffix in ('.exe', '.dll')]
     crashes = set((PROFILE / 'Settings').rglob('crash-*.log'))
@@ -295,13 +311,7 @@ def main() -> int:
         shutil.rmtree(helper, ignore_errors=True)
         for file, content in kept.items():
             file.write_bytes(content)
-        differ = compared(documents, fingerprint(DOCUMENTS))
-        for file in differ['new']:
-            Path(file).unlink()
-        for file in differ['changed'] + differ['gone']:
-            if file in copies:
-                Path(file).write_bytes(copies[file])
-        print('put back in the documents:', {what: len(files) for what, files in differ.items()})
+        documents_back(documents, copies)
         (TO / 'results.json').write_text(json.dumps(results, indent=1), encoding='utf-8')
     touched = compared(untouched, fingerprint(real))
     print('the real game folder is as before:', not any(touched.values()), {what: files[:5] for what, files in touched.items()})
