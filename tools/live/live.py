@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import psutil
@@ -197,8 +198,12 @@ def ran_before(data: Path) -> None:
     """Ends the test when Stroma would take this user data for a first start: it looks for libraries on every drive then,
     and so finds the user's own."""
     state = data / 'User' / 'State.toml'
-    if not state.is_file() or 'last-version' not in state.read_text(encoding='utf-8'):
-        sys.exit(f"{state} has no last-version: Stroma would add the user's own libraries to this test")
+    try:
+        known = 'last-version' in tomllib.loads(state.read_text(encoding='utf-8'))
+    except (OSError, ValueError):  # (one it can't read counts as none for Stroma)
+        known = False
+    if not known:
+        sys.exit(f"{state} is no file with a last-version: Stroma would add the user's own libraries to this test")
 
 
 class Live:
@@ -257,6 +262,32 @@ class Live:
         while time.time() < end and any(c.status == psutil.CONN_LISTEN and c.laddr.port == PORT for c in psutil.net_connections('tcp')):
             time.sleep(0.3)
         return 'closed'
+
+
+class Standstill:
+    """Notices that programs hang, sooner than a time limit does: for a while they, and those they started, read and wrote nothing
+    and hardly calculated (a window that only shows a turning wheel does a little)."""
+
+    def __init__(self, seconds: float = 45):
+        self.seconds, self.seen = seconds, []
+
+    def lasts(self, processes: list[psutil.Process]) -> bool:
+        spent, files = 0.0, 0
+        for process in processes:
+            try:
+                for one in [process, *process.children(recursive=True)]:
+                    times, counted = one.cpu_times(), one.io_counters()
+                    spent, files = spent + times.user + times.system, files + counted.read_count + counted.write_count
+            except psutil.Error:
+                pass  # (it ended just now)
+        now = time.time()
+        if not processes or self.seen and self.seen[-1][2] != files:
+            self.seen.clear()
+        self.seen.append((now, spent, files))
+        while len(self.seen) > 1 and now - self.seen[1][0] >= self.seconds:
+            self.seen.pop(0)
+        since, before, _ = self.seen[0]
+        return now - since >= self.seconds and spent - before < 0.1 * (now - since)
 
 
 def windows(pid: int, untitled: bool = False) -> list[int]:
