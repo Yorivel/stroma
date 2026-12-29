@@ -69,6 +69,7 @@ timer function StromaTour(passed : float, id : int)
 	{
 		case 1:
 			StromaTourSay("loaded");
+			SetImmortalityMode(AIM_Invulnerable, AIC_Scene);
 			stromaTourFrom = GetWorldPosition();
 			ActionMoveToAsync(StromaTourAhead(30), MT_Walk);
 			break;
@@ -86,10 +87,16 @@ timer function StromaTour(passed : float, id : int)
 			theGame.OnSpawnPlayerHorse();
 			break;
 		case 5:
-			StromaTourSay("horse " + (GetHorseWithInventory() != NULL));
+			if (GetHorseWithInventory())
+			{
+				StromaTourSay("horse here");
+			}
 			template = (CEntityTemplate)LoadResource("characters\npc_entities\monsters\wolf_lvl1.w2ent", true);
 			stromaTourWolf = (CActor)theGame.CreateEntity(template, StromaTourAhead(3), GetWorldRotation());
-			StromaTourSay("wolf " + (stromaTourWolf != NULL));
+			if (stromaTourWolf)
+			{
+				StromaTourSay("wolf here");
+			}
 			stromaTourWolf.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
 			break;
 		case 6:
@@ -108,18 +115,7 @@ timer function StromaTour(passed : float, id : int)
 			RequestWeatherChangeTo('WT_Clear', 1.0, false);
 			break;
 		case 9:
-			stromaTourFrom = GetWorldPosition();
-			place = StromaTourAhead(150);
-			if (theGame.GetWorld().NavigationFindSafeSpot(place, 0.5, 60, place))
-			{
-				Teleport(place);
-			}
-			break;
-		case 10:
-			StromaTourWent("travelled");
-			StromaTourSay("look elsewhere");
-			break;
-		case 11:
+			// (the game doesn't save in a fight, and what waits elsewhere may start one: first the save, then the way there)
 			if (theGame.GetInGameConfigWrapper().GetVarValue('Gameplay', 'CrossProgression') != "false")
 			{
 				StromaTourSay("cloud saves are on: not saved");
@@ -128,6 +124,18 @@ timer function StromaTour(passed : float, id : int)
 			{
 				theGame.RequestAutoSave("tour", true);
 			}
+			break;
+		case 11:
+			stromaTourFrom = GetWorldPosition();
+			place = StromaTourAhead(150);
+			if (theGame.GetWorld().NavigationFindSafeSpot(place, 0.5, 60, place))
+			{
+				Teleport(place);
+			}
+			break;
+		case 12:
+			StromaTourWent("travelled");
+			StromaTourSay("look elsewhere");
 			break;
 		case 13:
 			StromaTourSay("done");

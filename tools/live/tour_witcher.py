@@ -1,12 +1,13 @@
 """Plays The Witcher 3 by itself on a desktop nobody sees, on the test library's mods (#126).
 
-    python tools/live/tour_witcher.py <folder of saves> [mod,mod,...] [Stroma.exe]
+    python tools/live/tour_witcher.py <folder of saves> [mod,mod,... or all,-mod,...] [Stroma.exe]
 
-A helper (`savelab/witcher3_tour`) loads the last save, walks, runs, calls the horse, meets a wolf, changes time and weather, goes
-elsewhere and saves. Scripts can't write files: what it says goes through the game's settings, which are the test profile's own. The
+A helper (`savelab/witcher3_tour`) loads the last save, walks, runs, calls the horse, meets a wolf, changes time and weather, saves
+and goes elsewhere. Scripts can't write files: what it says goes through the game's settings, which are the test profile's own. The
 game's cloud saves are off there, and the game's folder may not change. Pictures go to `testing/runs/tour-witcher`. Ends with 1 when
 it wasn't whole.
 """
+import os
 import re
 import shutil
 import sys
@@ -14,12 +15,22 @@ import time
 from pathlib import Path
 
 import rough
-from live import HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, fingerprint, keeping_beside, mute, on_hidden_desktop, picture, running, windows
+from live import (HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, fingerprint, keeping_beside, mute, on_hidden_desktop, picture,
+                  running, texts, windows)
 from savelab import without_cloud
 
 NAME, PROFILE, HELPER, TO = rough.WITCHER, 'Stroma Tour', 'Stroma Tour Helper', RUNS / 'tour-witcher'
 #: The scripts are compiled at the start; then as long as nothing new is said the game is stuck.
 LONGEST, SILENT, STARTS = 600, 90, 300
+#: What the player's own add-ons beside the game's program write at every start.
+OF_ITS_ADDONS = re.compile(r'\\(ReShade\.log|\w+(\.prev)?\.log|rt_optimizer_state\.txt)$')
+
+
+def without_a_controller(settings: Path) -> None:
+    """A controller somebody plays another game with reaches this one too, hidden or not: its keys go from the test's copy."""
+    for file in settings.rglob('input.settings'):
+        lines = file.read_bytes().splitlines(keepends=True)
+        file.write_bytes(b''.join(line for line in lines if not line.startswith((b'IK_Pad_', b'IK_PS4_'))))
 
 
 def told(folders: list[Path]) -> list[str]:
@@ -48,13 +59,13 @@ def main() -> int:
     TO.mkdir(parents=True)
     for left in (helper, profile):  # (from a run that was cut short)
         shutil.rmtree(left, ignore_errors=True)
-    shutil.copytree(Path(__file__).parent / 'savelab/witcher3_tour', helper)
+    shutil.copytree(os.environ.get('STROMA_TOUR_HELPER') or Path(__file__).parent / 'savelab/witcher3_tour', helper)
     before, own = fingerprint(install), fingerprint(documents)
     mine = {str(file) for file in beside_the_game(install)}
     stroma = Live(exe, data, **{HIDDEN: '1'})
     stroma.page._socket().settimeout(300)
     game = next(game for game in stroma.ask('games') if game['name'] == NAME)
-    how, said, most, new = 'not started', [], 0, []
+    how, said, most, new, waited = 'not started', [], 0, [], 0
 
     def ask(command: str, **more):
         return stroma.ask(command, game=game['id'], profile=PROFILE, **more)
@@ -67,7 +78,11 @@ def main() -> int:
         shutil.rmtree(saves)
         shutil.copytree(first, saves)
         without_cloud(profile / 'Settings', NAME)
-        ask('set_mod_enabled', names=[mod.name for mod in (setup / 'Mods').iterdir()], enabled=False)
+        without_a_controller(profile / 'Settings')
+        every = [mod.name for mod in (setup / 'Mods').iterdir()]
+        if 'all' in mods:
+            mods = [name for name in every if f'-{name}' not in mods]
+        ask('set_mod_enabled', names=every, enabled=False)
         ask('set_mod_enabled', names=[HELPER, *mods], enabled=True)
         old, since = {save.name for save in saves.iterdir()}, time.time()
         last = since
@@ -98,6 +113,16 @@ def main() -> int:
                     for window in windows(process.pid, untitled=True)[:1]:
                         picture(window, TO / f'{line[5:]}.png')
             said = lines or said
+            errors = [] if said else [line for window in windows(process.pid, untitled=True) for line in texts(window).splitlines()
+                                      if line.startswith('Error [')]
+            if errors:
+                how = "stopped at scripts that don't compile"
+                print('\n'.join(errors[:20]), flush=True)
+                break
+            if not said and time.time() - since > 30 * (waited + 1):
+                waited += 1
+                for number, window in enumerate(windows(process.pid, untitled=True)):
+                    picture(window, TO / f'waiting-{waited * 30}-{number}.png')
             if said and said[-1] == 'done':
                 how = 'whole'
                 break
@@ -117,9 +142,14 @@ def main() -> int:
             shutil.copytree(profile / 'Settings', TO / 'Settings')
         for left in (profile, helper):
             shutil.rmtree(left, ignore_errors=True)
+    counts = documents / 'customUserData.json'  # (the game's own count of deaths, never in the profile)
+    if str(counts) not in own and counts.is_file():
+        counts.unlink()
+        print('removed: the count of deaths the game began in the documents')
     # (the DLL and the note beside the game's program are put back after this, by `keeping_beside`)
     ours = {str(file) for file in beside_the_game(install)} | mine
-    touched = {kind: [file for file in files if file not in ours] for kind, files in compared(before, fingerprint(install)).items()}
+    changes = compared(before, fingerprint(install))
+    touched = {kind: [file for file in files if file not in ours and not OF_ITS_ADDONS.search(file)] for kind, files in changes.items()}
     touched = {kind: files[:5] for kind, files in touched.items() if files}
     print("the game's folder is as before" if not touched else f"the game's folder CHANGED: {touched}")
     others = {kind: files[:5] for kind, files in compared(own, fingerprint(documents)).items() if files}
