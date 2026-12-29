@@ -818,7 +818,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 ### Several downloads and installs in one notification (#143)
 
 - From the source (main, 2026-12-29): VS Code shows three toasts at most, and of those that come within 800 ms only the first
-  three pop up, the others being in the centre (`notificationsToasts.ts` SPAM_PROTECTION); Stroma does the same. It never
+  three pop up, the others being in the centre (`notificationsToasts.ts` SPAM_PROTECTION); Stroma does the same,
+  but one that says the same as a toast in sight takes its place there, also as the fourth (several downloads clicked at
+  once give the same message; VS Code would show none). It never
   gathers notifications of separate work. For many files it has one progress from the start, "3 of 12 files"
   (`fileImportExport.ts`), and extension installs show in the Extensions view.
 - Deliberate, asked for by the user: from the second download or install on, they share one notification

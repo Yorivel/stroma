@@ -54,11 +54,13 @@ export class NotificationsModel {
     for (const n of notices) {
       if (this.all.some((m) => m.id === n.id)) continue;
       const same = this.all.find((m) => saysTheSame(m, n));
+      // (the one it replaces pops up still: it stays in sight, however many came at once)
+      const popped = !!same && this.toasts.includes(same.id);
       if (same) this.#take(same.id);
       this.all.push(n);
       if (this.centreVisible) continue;
       this.unseen++;
-      if ((!this.doNotDisturb || severityOf(n) === 'error') && this.#mayPop()) this.toasts.push(n.id);
+      if (popped || ((!this.doNotDisturb || severityOf(n) === 'error') && this.#mayPop())) this.toasts.push(n.id);
     }
   }
 

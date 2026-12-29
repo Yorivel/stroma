@@ -24,6 +24,12 @@ describe('NotificationsModel (VS Code notificationsStatus.ts, notificationsCente
     expect(m.bellTip).toBe('No New Notifications');
   });
 
+  it('keeps one in sight that says the same again, however many come at once', () => {
+    const m = new NotificationsModel();
+    for (const id of ['1', '2', '3', '4', '5']) m.add({ ...notice(id), message: 'the same' });
+    expect(m.toasts).toEqual(['5']);
+  });
+
   it('keeps a notification once its toast hides; the centre hides the toasts', () => {
     const m = new NotificationsModel();
     m.add(notice('a'), notice('b'));
