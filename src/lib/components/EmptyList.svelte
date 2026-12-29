@@ -102,4 +102,7 @@
   .place {
     margin-top: 16px;
   }
+  .place .link + .link {
+    margin-left: 12px;
+  }
 </style>

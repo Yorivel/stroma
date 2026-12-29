@@ -136,6 +136,9 @@
     margin: 12px 0 0;
     font-size: 11px;
   }
+  p + .terms {
+    margin-top: 0;
+  }
   a {
     color: var(--fg-link);
     text-decoration: none;
