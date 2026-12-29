@@ -873,8 +873,8 @@
     openMod: (mod, tab) => openMod(mod, tab),
   });
   $effect(() => {
-    void [current?.game.id, cardNexus.ownId];
-    untrack(() => cardNexus.reset());
+    const mod = `${current?.game.id}|${cardNexus.ownId}`;
+    untrack(() => cardNexus.opened(mod));
   });
   $effect(() => cardNexus.read());
 

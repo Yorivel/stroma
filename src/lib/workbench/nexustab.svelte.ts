@@ -36,6 +36,8 @@ export class NexusTabArea {
   /** Where each page was scrolled to. */
   readonly tops = new Map<string, number>();
   #host: NexusTabHost;
+  /** The mod it is open at (`opened`). */
+  #opened?: string;
 
   constructor(host: NexusTabHost) {
     this.#host = host;
@@ -51,8 +53,11 @@ export class NexusTabArea {
     return (!this.trail.length && this.#host.own?.download) || this.#host.downloads.rowOf(this.pageId);
   });
 
-  /** Another mod's page opened (not: the one that shows got installed): its own page, from the top. */
-  reset() {
+  /** The page of `mod` (its game and page id) is open. Another than before starts at its own page, from the top; the same
+   *  one stays where it is: it was installed, or the window came back and all was read again. */
+  opened(mod: string) {
+    if (mod === this.#opened) return;
+    this.#opened = mod;
     this.trail = [];
     this.tops.clear();
   }

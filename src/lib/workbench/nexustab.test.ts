@@ -46,9 +46,13 @@ describe('NexusTabArea', () => {
 
   it("starts at the next mod's own page, with the part of it that was open", () => {
     const tab = new NexusTabArea(host());
+    tab.opened('alba|1');
     tab.follow(page(7, 'files'));
     tab.tops.set('7|downloads', 90);
-    tab.reset();
+    // (read again, or installed: nothing moves)
+    tab.opened('alba|1');
+    expect([tab.pageId, tab.tops.size]).toEqual([7, 1]);
+    tab.opened('alba|2');
     expect([tab.pageId, tab.subTab, tab.tops.size]).toEqual([1, 'downloads', 0]);
   });
 

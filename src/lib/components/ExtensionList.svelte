@@ -391,7 +391,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .list:focus-within .row.selected .description {
+  .list:focus-within .row.selected :is(.description, .publisher, .tracked) {
     color: inherit;
   }
   /* (extension.css:185-206: 24 px under 2 px; the author in 11 px semi-bold) */
