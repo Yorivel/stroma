@@ -3,36 +3,30 @@ import { describe, expect, it, vi } from 'vitest';
 const asked = vi.hoisted(() => ({
   choice: null as number | null,
   confirmed: true,
-  saveAnswers: [] as (string | null)[],
+  detail: '',
   copied: { paths: [] as string[], at: 0 },
   files: [] as unknown[],
 }));
 vi.mock('#lib/tauri.ts', () => ({
   choose: async () => asked.choice,
-  confirm: async () => asked.confirmed,
+  confirm: async (_: string, detail: string) => ((asked.detail = detail), asked.confirmed),
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string) =>
-    command === 'save_mod_text'
-      ? asked.saveAnswers.shift()
-      : command === 'copied_files'
-        ? asked.copied
-        : command === 'mod_files'
-          ? [...asked.files]
-          : null,
+    command === 'copied_files' ? asked.copied : command === 'mod_files' ? [...asked.files] : null,
 }));
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { ModWindowArea, movesOf, type ModWindowHost } from './modwindow.svelte';
 import type { Tools } from './tools.svelte';
-import type { Entry, FileView, GameView, MenuEntry, TextView } from '#lib/types.ts';
+import type { Entry, FileView, GameView, MenuEntry } from '#lib/types.ts';
 import type { FileRow } from '#lib/tree.ts';
 
 const mod = (name: string) => ({ name, isSeparator: false, enabled: true }) as unknown as Entry;
 
 /** A workbench with Alba open and its window shown; `edits` gets the changes asked for. */
 function host(entries: Entry[], edits: [string, Record<string, unknown>][] = []) {
-  const state = { shown: false };
+  const state = { shown: true, texts: [] as [string | null, string][] };
   const h: ModWindowHost = {
     call: async <T>() => [] as T,
     notify: () => {},
@@ -41,13 +35,12 @@ function host(entries: Entry[], edits: [string, Record<string, unknown>][] = [])
     get shown() {
       return state.shown;
     },
-    show: () => (state.shown = true),
-    hide: () => (state.shown = false),
     running: false,
     unsavedTab: () => false,
     edit: async (command, args) => void edits.push([command, args]),
     tools: { problem: () => null, modProgram: async () => {} } as unknown as Tools,
     opened: () => {},
+    openText: (name, path) => void state.texts.push([name, path]),
   };
   return { h, state };
 }
@@ -60,12 +53,12 @@ describe('ModWindowArea', () => {
   it("offers a mod's program to run, its text to edit, and Game Output's files elsewhere", async () => {
     const { h } = host([mod('Alpha')]);
     const area = new ModWindowArea(h);
-    await area.show(mod('Alpha'));
+    area.turnTo(mod('Alpha'), 'files');
     const exe = row('tools\\Patcher.exe');
     expect(labels(area.fileMenu(exe, [exe])).slice(0, 2)).toEqual(['Run', 'Add to Tools']);
     const ini = row('Alpha.ini');
-    expect(labels(area.fileMenu(ini, [ini]))[0]).toBe('Edit');
-    await area.show(null);
+    expect(labels(area.fileMenu(ini, [ini]))[0]).toBe('Open');
+    area.turnTo(null, 'files');
     expect(labels(area.fileMenu(ini, [ini]))).toContain('Move Files to Mod...');
     expect(labels(area.fileMenu(exe, [exe]))).not.toContain('Run');
   });
@@ -74,71 +67,41 @@ describe('ModWindowArea', () => {
     const edits: [string, Record<string, unknown>][] = [];
     const { h } = host([], edits);
     const area = new ModWindowArea(h);
-    await area.show(null);
+    area.turnTo(null, 'files');
     await area.deleteRows([]);
     expect(edits).toEqual([]);
     await area.deleteRows([row('cache.bin'), row('logs', true)]);
+    expect(asked.detail).not.toContain('is lost');
+    h.unsavedTab = (mod, paths) => mod === null && paths.includes('logs');
+    await area.deleteOutput(['logs']);
+    expect(asked.detail).toContain("didn't save is lost");
+    edits.pop();
     expect(edits).toEqual([['delete_output', { paths: ['cache.bin', 'logs'] }]]);
     await new ModWindowArea({ ...h, running: true }).deleteRows([row('cache.bin')]);
     expect(edits).toHaveLength(1);
   });
 
-  it('closes when its mod is gone from the list', async () => {
-    const { h, state } = host([]);
-    const area = new ModWindowArea(h);
-    await area.show(mod('Gone'));
-    area.read();
-    expect(state.shown).toBe(false);
-  });
-
-  it('stays when the user cancels the question about unsaved texts, and goes when they give them up', async () => {
+  it('asks before it goes when notes could not be saved', async () => {
     const { h, state } = host([mod('Alpha')]);
     const area = new ModWindowArea(h);
-    await area.show(mod('Alpha'));
-    area.unsaved = ['Alpha.ini'];
-    asked.choice = null;
-    expect(await area.close()).toBe(false);
-    expect(state.shown).toBe(true);
-    asked.choice = 1;
-    expect(await area.close()).toBe(true);
-    expect(state.shown).toBe(false);
-    expect(area.unsaved).toEqual([]);
-  });
-
-  it('asks before another mod takes its place, and about notes that could not be saved', async () => {
-    const { h } = host([mod('Alpha'), mod('Beta')]);
-    const area = new ModWindowArea(h);
-    await area.show(mod('Alpha'));
+    area.turnTo(mod('Alpha'), 'notes');
     let kept = false;
+    let dropped = 0;
     area.view = {
-      saveAll: async () => true,
       saveNotes: async () => kept,
-      dropNotes: () => {},
-      openNext: () => {},
+      dropNotes: () => void dropped++,
       renameTitle: () => {},
       focusNotes: () => {},
     };
     asked.choice = null;
-    await area.show(mod('Beta'));
-    expect(area.open.name).toBe('Alpha');
-    await area.show(mod('Alpha'), 'notes'); // (its own tab: nothing goes)
-    expect(area.open.tab).toBe('notes');
+    expect([await area.canLeave(), dropped]).toEqual([false, 0]);
+    asked.choice = 1;
+    expect([await area.canLeave(), dropped]).toEqual([true, 1]);
+    asked.choice = null;
     kept = true;
-    await area.show(mod('Beta'));
-    expect(area.open.name).toBe('Beta');
-  });
-
-  it('overwrites a text changed meanwhile only when the user says so', async () => {
-    const area = new ModWindowArea(host([mod('Alpha')]).h);
-    const view = { stamp: 'old', encoding: 'utf-8' } as unknown as TextView;
-    asked.saveAnswers = [null, 'new'];
-    asked.confirmed = true;
-    expect(await area.writeText('Alpha.ini', 'x', view)).toBe('new');
-    expect(area.saved).toBe(1);
-    asked.saveAnswers = [null];
-    asked.confirmed = false;
-    expect(await area.writeText('Alpha.ini', 'x', view)).toBeNull();
-    expect(area.saved).toBe(1);
+    expect(await area.canLeave()).toBe(true);
+    [kept, state.shown] = [false, false]; // (nothing on the screen, nothing to lose)
+    expect(await area.canLeave()).toBe(true);
   });
 
   it('takes files dropped from Windows, and those copied there last', async () => {
@@ -148,7 +111,7 @@ describe('ModWindowArea', () => {
     h.call = async <T>() => there as T;
     h.edit = async (command, args) => (edits.push([command, args]), {});
     const area = new ModWindowArea(h);
-    await area.show(mod('A'));
+    area.turnTo(mod('A'), 'files');
     area.files = { state: 'there', value: [{ path: 'd', dir: true }] as FileView[] };
     expect(await area.addFiles(['C:\\x\\a.ini'], 'd')).toBe('d\\a.ini');
     expect(edits.pop()).toEqual([
@@ -182,11 +145,11 @@ describe('ModWindowArea', () => {
     asked.copied = { paths: [], at: 7 };
   });
 
-  it('opens a file made here once the list has it, never the first in its place', async () => {
-    const { h } = host([mod('A')]);
+  it('opens a file made here once the list has it, and only once', async () => {
+    const { h, state } = host([mod('A')]);
     h.edit = async () => ({});
     const area = new ModWindowArea(h);
-    await area.show(mod('A'));
+    area.turnTo(mod('A'), 'files');
     const files = (...paths: string[]) => paths.map((path) => ({ path, dir: false, hidden: false, size: 0 }));
     asked.files = files('a.txt');
     area.read();
@@ -194,18 +157,15 @@ describe('ModWindowArea', () => {
     area.startNew('file', '');
     area.typed = 'new.txt';
     expect(await area.endNaming(true)).toBe('new.txt');
-    expect(area.open).toMatchObject({ tab: 'files', file: null });
     area.read(); // (a reading from before it was made)
     await new Promise((r) => setTimeout(r));
-    expect(area.open.tab).toBe('files');
+    expect(state.texts).toEqual([]);
     asked.files = files('a.txt', 'new.txt');
     area.read();
-    await vi.waitFor(() => expect(area.open).toMatchObject({ tab: 'text', file: 'new.txt' }));
-    // (only once: back in the files, a reading leaves the tab alone)
-    area.open.tab = 'files';
+    await vi.waitFor(() => expect(state.texts).toEqual([['A', 'new.txt']]));
     area.read();
     await new Promise((r) => setTimeout(r));
-    expect(area.open.tab).toBe('files');
+    expect(state.texts).toHaveLength(1);
   });
 
   it('names, cuts and pastes files as the Explorer does', async () => {
@@ -213,7 +173,7 @@ describe('ModWindowArea', () => {
     const { h } = host([mod('A')], edits);
     h.edit = async (command, args) => (edits.push([command, args]), {});
     const area = new ModWindowArea(h);
-    await area.show(mod('A'));
+    area.turnTo(mod('A'), 'files');
     const file = (path: string, dir = false): FileView => ({ path, dir, hidden: false, size: 0 });
     const files = [file('data', true), file('data\\a.txt'), file('b.txt.stromahidden')];
     area.files = { state: 'there', value: files };
@@ -228,7 +188,6 @@ describe('ModWindowArea', () => {
     expect(area.typed).toBe('b.txt');
     area.typed = 'c.txt';
     expect(await area.endNaming(true)).toBe('c.txt');
-    expect(area.lastMove('b.txt.stromahidden')).toBe('c.txt');
     expect(edits.splice(0)).toEqual([
       ['new_mod_file', { name: 'A', path: 'data\\x\\y.ini', folder: false }],
       ['rename_mod_file', { name: 'A', path: 'b.txt.stromahidden', to: 'c.txt' }],

@@ -23,7 +23,7 @@ The game has `rain.dds`. Your mod **Better Rain** has one too.
 
 ## What the Game Writes
 
-Some mods write settings or logs while you play. Those files don't land in the game's folder either: they go to **Game Output**, a row in the mod list. You can leave them there. Or right-click the row:
+Some mods write settings or logs while you play. Those files don't land in the game's folder either: they go to **Game Output**, a row in the mod list. Double-click it to see them. You can leave them there, or right-click the row:
 
 - **Create Mod from Files...** makes a mod of them, which you can switch on and off
 - **Move Files to Mod...** puts them into a mod you have

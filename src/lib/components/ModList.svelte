@@ -241,7 +241,7 @@
     /** Ctrl+Enter: a mod's page in place of the list. */
     onlarge: (mod: Entry) => void;
     /** The user went to a mod. */
-    onactive: (mod: Entry) => void;
+    onactive: (mod: Entry | null) => void;
     /** How many files Game Output holds (none: no row), and its row's menu. */
     output: number;
     outputMenu: () => MenuEntry[];
@@ -543,7 +543,8 @@
     onopen: (key) => open(rowOf(key)!),
     onmoved(key) {
       const row = rowOf(key);
-      if (row && isListed(row) && !row.entry.isSeparator && row.entry !== OUTPUT) onactive(row.entry);
+      if (row?.entry === OUTPUT) onactive(null);
+      else if (row && isListed(row) && !row.entry.isSeparator) onactive(row.entry);
     },
     place: () => place,
   });

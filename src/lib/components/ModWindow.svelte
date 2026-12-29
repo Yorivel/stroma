@@ -4,14 +4,12 @@
    * is app.css's `.mod-page`). It is the Mod view (`card`, #101, #130): beside the list, or large in its place. Files: the
    * mod's files as a tree, with an eye on each that hides it from the game; a text opens in an editor tab. Conflicts: the
    * files it shares with other enabled mods, by mod. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
-   * Game Output (no `mod`) is a window over the workbench as the Settings are (Modal.svelte), without notes: its files can
-   * become a mod, go into one or be deleted; its texts are edited in it (TextFiles.svelte).
+   * Game Output's (no `mod`) has only Files and Conflicts: its files can become a mod, go into one or be deleted.
    */
   import LoadState from './LoadState.svelte';
   import { takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import NotesEditor from './NotesEditor.svelte';
-  import TextFiles from './TextFiles.svelte';
   import PageTabs from './PageTabs.svelte';
   import { tick, untrack, type Snippet } from 'svelte';
   import Tree from './Tree.svelte';
@@ -34,7 +32,7 @@
     type FileRow,
     type TreeLanding,
   } from '#lib/tree.ts';
-  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '#lib/types.ts';
+  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage } from '#lib/types.ts';
 
   let {
     mod,
@@ -45,11 +43,6 @@
     conflictsRead,
     running,
     tab = $bindable(),
-    textFile = $bindable(),
-    unsaved = $bindable(),
-    readText,
-    readTextAgain,
-    writeText,
     actions,
     manage,
     onlink,
@@ -66,11 +59,11 @@
     nameWrong,
     onnamed,
     isCut,
-    movedTo,
     conflictMenu,
     onreveal,
     nexus,
-    card,
+    place,
+    pairs,
     taken = [],
     onrename,
     ontext,
@@ -91,21 +84,15 @@
     tab: ModWindowTab;
     /** The Nexus Mods tab (NexusTab.svelte), for a mod that has a page there. */
     nexus?: Snippet;
-    /** It is the Mod view: what stands under the header's buttons, and what the Conflicts tab shows when there are any. */
-    card?: { place: Snippet; conflicts: Snippet };
+    /** What stands under the header's buttons. */
+    place?: Snippet;
+    /** What the Conflicts tab shows when there are any. */
+    pairs?: Snippet;
     /** Its new name, typed in the title (`renameTitle`), and the names it can't have. */
     onrename?: (name: string) => void;
     taken?: string[];
     /** Opens a text file. */
     ontext: (path: string) => void;
-    /** The text file open in the editor, by its path in the mod. */
-    textFile: string | null;
-    /** The text files with changes that aren't saved. */
-    unsaved: string[];
-    readText: (path: string) => Promise<TextView>;
-    /** Reads one once more, for Revert File; null: it couldn't be (the user knows why). */
-    readTextAgain: (path: string) => Promise<TextView | null>;
-    writeText: (path: string, text: string, view: TextView) => Promise<string | null>;
     /** The header's buttons (`prominent`: the one in the button colours). */
     actions: { label: string; prominent?: boolean; disabled?: boolean; why?: string; run: () => void }[];
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
@@ -132,8 +119,6 @@
     onnamed: (keep: boolean) => Promise<string | null>;
     /** Whether a file is cut. */
     isCut: (path: string) => boolean;
-    /** Where a file that isn't there any more is now (null: deleted). */
-    movedTo: (path: string) => string | null;
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
     /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
     onreveal: (row: FileRow | ConflictRow) => void;
@@ -144,20 +129,14 @@
   let foldedFiles = $state<Record<string, boolean>>({});
   let foldedConflicts = $state<Record<string, boolean>>({});
   let pictureFailed = $state(false);
-  let textFiles = $state<{ saveAll: () => Promise<boolean> }>();
-  /** The text editor was opened: it stays, with what was typed, while another tab shows. */
-  let edits = $state(false);
   let notesEditor = $state<{ save: () => Promise<boolean>; drop: () => void; focus: () => void }>();
-  /** The same for the notes. */
+  /** The notes were opened: they stay, with what was typed, while another tab shows. */
   let noted = $state(false);
-  /** The user picked a tab (as a mod comes into the Mod view, the keyboard stays where it is). */
-  let picked = $state(untrack(() => !card));
+  /** The user picked a tab (as a mod comes into the view, the keyboard stays where it is). */
+  let picked = $state(false);
   $effect(() => {
-    if (tab === 'text') edits = true;
     if (tab === 'notes') noted = true;
   });
-  /** Saves every changed text file; whether all are. */
-  export const saveAll = async (): Promise<boolean> => (await textFiles?.saveAll()) ?? true;
   /** Saves the notes; whether they are. */
   export const saveNotes = async (): Promise<boolean> => (await notesEditor?.save()) ?? true;
   export const dropNotes = () => notesEditor?.drop();
@@ -255,11 +234,6 @@
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
-  /** The next tab, or the one before, going round (Ctrl+PageDown, Ctrl+PageUp). */
-  export function openNext(by: -1 | 1) {
-    const at = tabs.findIndex(([id]) => id === tab);
-    tab = tabs[(at + by + tabs.length) % tabs.length][0];
-  }
   const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
     if (!(e.shiftKey && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'r')) return false;
     onreveal(row);
@@ -308,7 +282,7 @@
   />
 {/snippet}
 
-<div class={['mod-page window', { card }]}>
+<div class="mod-page page">
   <header>
     {#if page?.pictureUrl && !pictureFailed}
       <img
@@ -369,30 +343,14 @@
           </button>
         {/if}
       </div>
-      {@render card?.place()}
+      {@render place?.()}
     </div>
   </header>
   <PageTabs {tabs} bind:value={() => tab, (to) => ((picked = true), (tab = to))} label={mod ? 'Mod' : 'Game Output'} />
-  {#if edits && files}
-    <TextFiles
-      bind:this={textFiles}
-      {files}
-      bind:file={textFile}
-      bind:unsaved
-      active={tab === 'text'}
-      {running}
-      read={readText}
-      readAgain={readTextAgain}
-      write={writeText}
-      {onlink}
-      {movedTo}
-      {fileMenu}
-    />
-  {/if}
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
   <div
     class={['content', { notes: tab === 'notes' }]}
-    hidden={tab === 'text' || tab === 'nexus'}
+    hidden={tab === 'nexus'}
     {@attach scrollbar()}
     {@attach takesDrops(takesFiles)}
     {@attach contextmenu((target) => (tab === 'files' && isBlank(target) ? blankMenu(show) : null))}
@@ -404,7 +362,6 @@
           notes={mod.notes ?? ''}
           active={tab === 'notes'}
           focuses={picked}
-          leaves={!!card}
           onsave={onnotes}
           {onlink}
         />
@@ -416,8 +373,8 @@
       {#if mod?.enabled !== false}
         <LoadState of={conflictsRead} what="the conflicts" />
       {/if}
-      {#if card && conflicts}
-        {@render card.conflicts()}
+      {#if pairs && conflicts}
+        {@render pairs()}
       {:else if shared.length}
         <Tree
           rows={shared}
@@ -450,12 +407,11 @@
         folded={foldedFiles}
         onfold={(next) => (foldedFiles = next)}
         label="Files"
-        first={!card}
         multiple
         menu={(row, selected) => (row.key === NEW ? null : fileMenu(row, selected, show))}
         onopen={(row) => {
           if (row.foldable) return;
-          if (mod && isTextFile(shownPath(row.file.path))) ontext(row.file.path);
+          if (isTextFile(shownPath(row.file.path))) ontext(row.file.path);
           else onreveal(row);
         }}
         onkey={rowKey}
@@ -475,32 +431,38 @@
 </div>
 
 <style>
-  .window {
+  /* (beside the list, narrow: the picture across the top, as ModPage's; in a low window all of it scrolls) */
+  .page {
     height: 100%;
     display: flex;
     flex-direction: column;
+    overflow: hidden auto;
   }
   header {
     flex-shrink: 0;
     display: flex;
-    gap: 20px;
-    padding: 20px 20px 14px;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 20px;
     font-size: 14px;
   }
   .picture {
     flex-shrink: 0;
-    width: 176px;
-    height: 99px;
+    width: 100%;
+    max-width: 480px;
+    height: 104px;
     object-fit: cover;
     border-radius: var(--radius-s);
   }
   .about {
+    width: 100%;
     min-width: 0;
     user-select: text;
   }
   .content {
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: 200px;
+    height: 0;
     display: flex;
     flex-direction: column;
     padding: 8px 12px 0;
@@ -515,24 +477,7 @@
   .content.notes {
     padding: 12px 20px 20px;
   }
-  /* (the Mod view, narrow: the picture across the top, as ModPage's; in a low window all of it scrolls) */
-  .card {
-    overflow: hidden auto;
-  }
-  .card header {
-    flex-direction: column;
-    gap: 12px;
-    padding: 12px 20px;
-  }
-  .card .picture {
-    width: 100%;
-    max-width: 480px;
-    height: 104px;
-  }
-  .card .about {
-    width: 100%;
-  }
-  .card h1 {
+  h1 {
     font-size: 20px;
     line-height: 26px;
     white-space: normal;
@@ -549,11 +494,6 @@
   }
   .title-place > :global(.rename > .rename-message) {
     top: 26px;
-  }
-  .card .content {
-    flex-basis: auto;
-    min-height: 200px;
-    height: 0;
   }
   .message {
     margin: 4px 8px;

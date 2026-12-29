@@ -63,12 +63,28 @@ describe('the file tabs', () => {
     files.inMod('l/G', 'Lights', 'r6\\a.ini', 'a.ini');
     files.ownSettings({ game: 'l/G', profile: 'P' }, 'user.settings');
     files.found('l/G', '2026-12-25', 'bin\\mod.ini');
+    files.output('l/G', 'logs\\out.log');
     const next = host().files;
     expect(opened.map((t) => next.restored(t.id, games))).toEqual(opened);
     expect(Object.keys(next.tabs)).toEqual(opened.map((t) => t.id));
     expect(next.restored('file:mod:l/Gone:Lights:a.ini', games)).toBeNull();
     expect(next.restored('file:mod:l/G', games)).toBeNull();
     expect(next.restored('profile:l/G|Default', games)).toBeNull();
+  });
+
+  it('goes on in the mod a file of Game Output went into, with what was typed', () => {
+    const { files, opened } = host();
+    files.output('l/G', 'logs\\a.log');
+    files.output('l/G', 'b.ini');
+    files.dirty['file:output:l/G:logs\\a.log'] = true;
+    expect(files.outputAt('l/G', ['logs'])).toEqual(['file:output:l/G:logs\\a.log']);
+    expect(files.outputAt('l/G', [])).toHaveLength(2);
+    files.outputToMod('l/G', ['logs'], 'Logs');
+    expect(opened.map((t) => [t.id, t.description])).toEqual([
+      ['file:mod:l/G:Logs:logs\\a.log', 'Logs'],
+      ['file:output:l/G:b.ini', 'Game Output'],
+    ]);
+    expect(files.dirty['file:mod:l/G:Logs:logs\\a.log']).toBe(true);
   });
 
   it('follows a renamed profile with its settings files, and knows them', () => {

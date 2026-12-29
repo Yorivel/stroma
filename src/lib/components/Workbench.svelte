@@ -75,7 +75,7 @@
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Plugins } from '#lib/workbench/plugins.svelte.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
-  import { FileClip, ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
+  import { FileClip, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { ModUpdateCheck } from '#lib/workbench/modupdates.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
@@ -793,37 +793,14 @@
   }
 
   // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
-  let modal = $state<'settings' | 'keybindings' | 'storage' | 'mod' | null>(null);
-  // --- Game Output's window and files (#53, ModWindow.svelte; lib/workbench/modwindow.svelte.ts). A mod's page is the Mod
-  // view, beside the list (#130).
-  const unsavedTab = (mod: string, path: string) =>
-    !!current && fileTabs.at(current.game.id, mod, path).some((id) => fileTabs.dirty[id]);
+  let modal = $state<'settings' | 'keybindings' | 'storage' | null>(null);
+  const unsavedTab = (mod: string | null, paths: string[]) => {
+    const game = current?.game.id;
+    if (!game) return false;
+    const open = mod === null ? fileTabs.outputAt(game, paths) : paths.flatMap((path) => fileTabs.at(game, mod, path));
+    return open.some((id) => fileTabs.dirty[id]);
+  };
   const fileClip = new FileClip();
-  const modWindow: ModWindowArea = new ModWindowArea(
-    {
-      call,
-      notify,
-      get current() {
-        return current;
-      },
-      ask: (request) => (quick = request),
-      get shown() {
-        return modal === 'mod';
-      },
-      show: () => (modal = 'mod'),
-      hide: () => (modal = null),
-      get running() {
-        return isRunning;
-      },
-      edit,
-      unsavedTab,
-      get tools(): Tools {
-        return tools;
-      },
-      opened: () => {},
-    },
-    fileClip,
-  );
   // --- The Mod view (#101): a mod beside the open tab (lib/workbench/modcard.svelte.ts; ModWindow.svelte draws it too)
   const modCard: ModCard = new ModCard(
     {
@@ -852,7 +829,7 @@
         cardNexus.reset();
         if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
       },
-      openText: (mod, path) => current && fileTabs.inMod(current.game.id, mod, path, baseName(shownPath(path)), false),
+      openText: (mod, path) => void openText(mod, path),
       hasPage: (key) => !!downloads.row(key),
       went: (mod) => void modList?.activate(mod.name),
     },
@@ -863,14 +840,6 @@
     untrack(() => modCard.turn());
   });
   $effect(() => modCard.area.read());
-  const closeMod: () => Promise<boolean> = modWindow.close;
-  /** Shows another window in place of the one that is open, or none: every way there goes through here, as Game Output's
-   *  may have something to save. Whether it did. */
-  async function showModal(next: Exclude<typeof modal, 'mod'>): Promise<boolean> {
-    if (!(await modWindow.canLeave())) return false;
-    modal = next;
-    return true;
-  }
   // --- The page's Nexus Mods tab (NexusTab.svelte): lib/workbench/nexustab.svelte.ts
   const cardNexus: NexusTabArea = new NexusTabArea({
     call,
@@ -892,8 +861,6 @@
   });
   $effect(() => cardNexus.read());
 
-  // --- The mod window's files, read as it opens and after every change (#54, #53)
-  $effect(() => modWindow.read());
   // (closing Stroma asks too while there are texts to lose, and writes the layout a change hasn't written yet)
   $effect(() =>
     unlisten(
@@ -905,7 +872,6 @@
         }
         // (one question for all of them: a Cancel leaves everything as it is)
         const unsaved = joined([
-          await modWindow.unsavedTexts(),
           await modCard.area.unsavedTexts(),
           fileTabs.unsavedTexts(),
           modLists.unsavedTexts(Object.keys(views)),
@@ -930,14 +896,14 @@
   }
 
   const outputMenu = (): MenuEntry[] => [
-    { label: 'Show Files', keybinding: 'Enter', run: () => void modWindow.show(null) },
+    { label: 'Open', keybinding: 'Enter', run: () => void openOutput() },
     ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
     {
       label: 'Reveal in File Explorer',
       run: () => void call('reveal_mod_file', { game: current?.game.id, name: null, path: '' }),
     },
     'separator',
-    ...modWindow.outputEntries([]),
+    ...modCard.area.outputEntries([]),
   ];
 
   /** "Update to ..." of a mod with an update (its window, its menu, its flag in the list); empty without one. */
@@ -949,7 +915,7 @@
   }
 
   const outputActions = () =>
-    modWindow
+    modCard.area
       .outputEntries([])
       .flatMap((e) => (typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : []));
   /** The buttons of a mod's window and of the Mod view: what VS Code's extension page has for an installed extension. */
@@ -970,7 +936,7 @@
       [{ label: listShown ? 'Show in Mod List' : 'Go to Mod List', run: () => void showInModList(mod.name) }],
       [
         ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
-        ...modActions.filesEntry(mod, closeMod),
+        ...modActions.filesEntry(mod),
         ...modActions.nexusEntry(mod),
         ...gameMods.pageEntries(mod),
       ],
@@ -995,16 +961,14 @@
 
   // --- Showing a mod (#101): the open tab stays, as VS Code opens to the side what is asked for from a view. "Go to Mod
   // List" is the one that leaves; in the mod list itself the mod is selected there.
-  /** Brings the open profile's mod list to the front; whether it shows (a mod's window can stay, for its changes). */
-  async function showModList(): Promise<boolean> {
-    if (!(await closeMod())) return false;
+  /** Brings the open profile's mod list to the front. */
+  async function showModList() {
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
-    return true;
   }
   /** "Show in Mod List", "Go to Mod List": the mod selected in the mod list. */
   async function showInModList(name: string) {
-    if (!(await showModList())) return;
+    await showModList();
     await modList?.reveal(name);
     void modCard.follow(modOf(name));
   }
@@ -1013,7 +977,6 @@
   /** Opens a mod's page in the Mod view (#130): beside the open tab, which stays as it is and keeps the keyboard, so that the
    *  arrows go on through the list. Its notes are asked for to type in them. Whether it shows. */
   async function openMod(mod: Entry, tab?: ModWindowTab): Promise<boolean> {
-    if (!(await closeMod())) return false;
     if (!(await modCard.show(mod, tab))) return false;
     fitPage();
     if (tab === 'notes') {
@@ -1023,6 +986,18 @@
     say(`${mod.name} shown in the Mod view`);
     return true;
   }
+  /** Opens Game Output's page. */
+  async function openOutput(tab?: ModWindowTab) {
+    if (!(await modCard.showOutput(false, tab))) return;
+    fitPage();
+    say(`${OUTPUT} shown in the Mod view`);
+  }
+  /** Opens a text file of a mod (null: Game Output's) in an editor tab. */
+  const openText = (mod: string | null, path: string, preview = false) =>
+    current &&
+    (mod === null
+      ? fileTabs.output(current.game.id, path, preview)
+      : fileTabs.inMod(current.game.id, mod, path, baseName(shownPath(path)), preview));
   /** A page just opened is large where there is no room beside the list. */
   const fitPage = () => void (partOf('mod') === 'secondary' && !roomBeside && modLarge());
   /** Opens a download's page (#130): its mod's, at Nexus Mods, where it is installed. `passing`: the selection went to it, and
@@ -1031,7 +1006,7 @@
     const mod = modActions.profileModOf(d);
     const tab = mod?.nexusId == null ? undefined : 'nexus';
     if (!mod) {
-      if ((passing || (await closeMod())) && (await modCard.showPage(d.key, passing)) && !passing) fitPage();
+      if ((await modCard.showPage(d.key, passing)) && !passing) fitPage();
     } else if (!passing) await openMod(mod, tab);
     else {
       await modCard.follow(mod);
@@ -1098,7 +1073,6 @@
 
   /** Opens the target's profile with these mods selected, the first active, and the keyboard in the list. */
   async function showMods({ game, profile }: Target, names: string[]) {
-    if (!(await closeMod())) return;
     await openProfile(game, profile);
     await tick();
     await modList?.reveal(names[0]);
@@ -1744,9 +1718,8 @@
     launchGame: (game) => void launchGame(game),
     showOutput: () => void openView('output'),
     get openModName(): string | null {
-      return modal === 'mod' ? modWindow.open.name : (modCard.name ?? null);
+      return modCard.name ?? null;
     },
-    closeMod,
     showTools: () => void showGameSide('tools'),
   });
   $effect(() => {
@@ -1943,7 +1916,6 @@
   $effect(() => {
     // (not beside a game: the disk is its own then, and it is read as the game ends)
     const back = () => {
-      void modWindow.lookAtClipboard();
       void modCard.area.lookAtClipboard();
       if (!isRunning) void readAgain();
     };
@@ -1958,7 +1930,6 @@
     operations,
     showInstalled,
     showSaves: async ({ game, profile }) => {
-      if (!(await closeMod())) return;
       await openProfile(game, profile);
       await showGameSide('saves');
     },
@@ -2421,7 +2392,6 @@
     // (some may be gone, or have moved, before the one that couldn't)
     else if (['delete_mods', 'delete_mod_files', 'paste_mod_files', 'add_to_mod'].includes(command)) {
       await refresh();
-      modWindow.readAgain();
       modCard.area.readAgain();
       if (command !== 'delete_mods') await followMoved(command, args, target.game);
       else if (current?.game.id === target.game)
@@ -2475,6 +2445,8 @@
     if (command === 'delete_mod_files')
       for (const path of args.paths as string[])
         for (const id of fileTabs.at(game, String(args.name), path)) closeTab(id);
+    if (command === 'delete_output') for (const id of fileTabs.outputAt(game, args.paths as string[])) closeTab(id);
+    if (command === 'output_to_mod') fileTabs.outputToMod(game, args.paths as string[], String(args.name));
     if (command === 'rename_mod_file' || command === 'paste_mod_files')
       for (const { old, now } of movesOf(command, args)) fileTabs.movePath(game, old, now);
   }
@@ -2935,7 +2907,7 @@
     if (search || !files.length) return; // (a search's card asks how it went, again and again)
     const place = outputMod ? `the mod '${outputMod}'` : 'Game Output';
     const mod = outputMod && current?.entries.find((e) => !e.isSeparator && e.name === outputMod);
-    const show = { label: 'Show Files', run: () => void (mod ? openMod(mod, 'files') : modWindow.show(null)) };
+    const show = { label: 'Show Files', run: () => void (mod ? openMod(mod, 'files') : openOutput()) };
     notify(
       'info',
       `${name} ended. ${plural(files.length, 'file')} it wrote ${files.length === 1 ? 'is' : 'are'} in ${place}.`,
@@ -3185,7 +3157,8 @@
   });
 
   async function openStorage() {
-    if (await showModal('storage')) await storage.load();
+    modal = 'storage';
+    await storage.load();
   }
 
   // --- Where everything is (#48, core: locations.rs): every library, its games and their folders, and Stroma's own,
@@ -3219,18 +3192,11 @@
     compareEntries,
     showConflicts: (name) => void showConflicts(name),
     get textOpen() {
-      return openFile?.kind === 'mod' || openFile?.kind === 'in-game';
+      return ['mod', 'in-game', 'output'].includes(openFile?.kind ?? '');
     },
     followMod,
     viewText: (path, name, preview) => current && fileTabs.inGame(current.game.id, path, name, preview),
-    editText(name, path, preview) {
-      if (!current) return;
-      if (name !== null) return fileTabs.inMod(current.game.id, name, path, baseName(shownPath(path)), preview);
-      // (Game Output's own files: its window, which can make a mod of them)
-      void modWindow.show(null, 'text').then(() => {
-        if (modWindow.shown && modWindow.open.name === null) modWindow.open.file = path;
-      });
-    },
+    editText: openText,
     edit,
   });
   let gameFolderTree = $state<GameFolderTree>();
@@ -3252,7 +3218,6 @@
   let foundTree = $state<FoundTree>();
   /** Show Found Files: the game opened, the Explorer with the pane unfolded, at the newest clean-up. */
   async function showFound(game: Game) {
-    if (!(await closeMod())) return;
     if (modal === 'storage') modal = null;
     if (current?.game.id !== game.id || activeTab !== profileTab) openFromHome(game);
     sections = { ...sections, [FOUND]: true };
@@ -3298,7 +3263,6 @@
 
   /** VS Code's Reveal in Explorer View: the Explorer, unfolded down to file `path` of the game's folder, at it. */
   async function revealInExplorer(path: string) {
-    if (!(await closeMod())) return;
     await showGameSide('explorer');
     const key = await gameFolder.unfoldTo(path);
     await tick();
@@ -4175,7 +4139,7 @@
   /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
   // (from a window, that window closes: the Output is behind it)
   giveOutputOpener(async () => {
-    if (!(await showModal(null))) return;
+    modal = null;
     await openView('output', true);
   });
   async function openView(id: string, focus = false) {
@@ -4680,11 +4644,9 @@
     },
     ask: (request) => (quick = request),
     openTab(tab, preview) {
-      void showModal(null).then((shown) => {
-        if (!shown) return;
-        openTab(tab, preview);
-        if (preview) quietTab = tab.id; // (before the effects: its editor leaves the focus alone)
-      });
+      modal = null;
+      openTab(tab, preview);
+      if (preview) quietTab = tab.id; // (before the effects: its editor leaves the focus alone)
     },
     renameTabs,
     refresh,
@@ -4926,7 +4888,7 @@
     // (another game's tab: its mod is known once its list shows; a tab of no game leaves the card as it is)
     const waits = profileOf(activeTab) ? activeTab !== profileTab : !here || profileFor(activeTab) !== null;
     const open = modCard.opened && partVisible(partOf('mod'));
-    const shown = open && viewShowing('mod') && !!(modCard.mod ?? openDownload);
+    const shown = open && viewShowing('mod') && (modCard.output || !!(modCard.mod ?? openDownload));
     const mod = waits ? null : shown ? modCard.place : '';
     history.visit({ tab: shownIn(activeTab), mod }, modCard.passing, open && !shown);
   });
@@ -5046,7 +5008,8 @@
 
   /** Keyboard Shortcuts, at command `id` when one is asked for (the palette's gear). */
   async function openKeyboardShortcuts(id?: string) {
-    if (!(await showModal('keybindings')) || !id) return;
+    modal = 'keybindings';
+    if (!id) return;
     await tick();
     keybindingsEditor?.search(`@command:${id}`);
   }
@@ -5321,7 +5284,7 @@
       label: 'Mods: New Mod...',
       menuLabel: 'New Mod...',
       enabled: () => !!here && !isRunning,
-      run: () => void showModList().then((shown) => shown && modActions.newMod(null)),
+      run: () => void showModList().then(() => modActions.newMod(null)),
     },
     {
       id: 'update-all-mods',
@@ -5611,22 +5574,20 @@
       enabled: () => closedTabs.some(({ tab }) => !isOpen(tab.id) && hasGameStill(tab)),
       run: reopenTab,
     },
-    // (editorActions.ts: Open Next / Previous Editor; in a mod's window its own tabs)
+    // (editorActions.ts: Open Next / Previous Editor)
     {
       id: 'next-editor',
       label: 'View: Open Next Editor',
       keys: ['Ctrl+PageDown'],
-      inModal: true,
-      enabled: () => (modal === null ? tabs.length > 1 : modal === 'mod'),
-      run: () => (modal === 'mod' ? modWindow.view?.openNext(1) : editorTabs?.openNext(1)),
+      enabled: () => tabs.length > 1,
+      run: () => editorTabs?.openNext(1),
     },
     {
       id: 'previous-editor',
       label: 'View: Open Previous Editor',
       keys: ['Ctrl+PageUp'],
-      inModal: true,
-      enabled: () => (modal === null ? tabs.length > 1 : modal === 'mod'),
-      run: () => (modal === 'mod' ? modWindow.view?.openNext(-1) : editorTabs?.openNext(-1)),
+      enabled: () => tabs.length > 1,
+      run: () => editorTabs?.openNext(-1),
     },
     {
       id: 'recent-editor',
@@ -5863,14 +5824,14 @@
       label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
       keys: ['Ctrl+,'],
       inModal: true,
-      run: () => void showModal('settings'),
+      run: () => (modal = 'settings'),
     },
     {
       id: 'keyboard-shortcuts',
       label: 'Preferences: Open Keyboard Shortcuts', // (VS Code's workbench.action.openGlobalKeybindings)
       keys: ['Ctrl+K Ctrl+S'],
       inModal: true,
-      run: () => void showModal('keybindings'),
+      run: () => (modal = 'keybindings'),
     },
     {
       id: 'keybindings-file',
@@ -6261,8 +6222,7 @@
     oncancel={() => {
       contextMenu.close();
       // (Escape goes on to an open window, as in VS Code)
-      if (modal === 'mod') void closeMod();
-      else modal = null;
+      modal = null;
     }}
   />
 {/if}
@@ -6509,43 +6469,6 @@
         const game = games.find((g) => g.id === id);
         if (game) openFromStorage(game);
       }}
-    />
-  </Modal>
-{:else if modal === 'mod'}
-  <Modal title={OUTPUT} icon="output" bind:place={modalPlace} onclose={() => void closeMod()}>
-    <ModWindow
-      bind:this={modWindow.view}
-      mod={null}
-      pageUrl={null}
-      files={modWindow.files}
-      conflicts={conflicts.find((m) => m.name === OUTPUT)}
-      {conflictsRead}
-      running={isRunning}
-      bind:tab={modWindow.open.tab}
-      bind:textFile={modWindow.open.file}
-      bind:unsaved={modWindow.unsaved}
-      readText={modWindow.readText}
-      readTextAgain={modWindow.readTextAgain}
-      writeText={modWindow.writeText}
-      actions={outputActions()}
-      onlink={openLink}
-      onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
-      onnotes={async () => true}
-      fileMenu={modWindow.fileMenu}
-      fileKey={modWindow.fileKey}
-      canMove={modWindow.canMove}
-      onmovefiles={modWindow.moveInto}
-      onaddfiles={modWindow.addFiles}
-      blankMenu={modWindow.blankMenu}
-      naming={modWindow.naming}
-      bind:typed={modWindow.typed}
-      nameWrong={modWindow.nameWrong}
-      onnamed={modWindow.endNaming}
-      isCut={modWindow.isCut}
-      movedTo={modWindow.lastMove}
-      {conflictMenu}
-      onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
-      ontext={modWindow.openText}
     />
   </Modal>
 {:else if modal === 'keybindings'}
@@ -6873,12 +6796,12 @@
             onconflicts={(e) => void showConflicts(e.name)}
             onrules={(e) => openConflicts('all', e.name)}
             onupdate={(e) => modUpdate(e.name)[0]?.run()}
-            onopen={(mod, tab) => void (mod ? openMod(mod, tab) : modWindow.show(null, tab))}
+            onopen={(mod, tab) => void (mod ? openMod(mod, tab) : openOutput(tab))}
             onlarge={(mod) => void openLarge(mod)}
-            onactive={(mod) => void modCard.follow(mod)}
+            onactive={(mod) => void (mod ? modCard.follow(mod) : modCard.showOutput(true))}
             output={current.output}
             {outputMenu}
-            ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
+            ondeleteoutput={() => !isRunning && void modCard.area.deleteOutput([])}
             flags={modFlags}
             {conflicts}
             looked={lookedAt?.marks}
@@ -7501,13 +7424,49 @@
   {#snippet modView()}
     {const mod = $derived(modCard.mod)}
     {const target = $derived(targetOf(current))}
-    {#if mod && target && current}
+    {#if modCard.output && current}
+      {@render outputPage()}
+    {:else if mod && target && current}
       {#key `${target.profile}|${modCard.place}`}
         {@render modViewOf(mod, target, current)}
       {/key}
     {:else}
       <p class="view-message">Select a mod in the mod list to see it here.</p>
     {/if}
+  {/snippet}
+  {#snippet outputPage()}
+    {const { area } = modCard}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="mod-view" onkeydown={modViewKey}>
+      <ModWindow
+        bind:this={area.view}
+        mod={null}
+        pageUrl={null}
+        files={area.files}
+        conflicts={conflicts.find((m) => m.name === OUTPUT)}
+        {conflictsRead}
+        running={isRunning}
+        bind:tab={area.open.tab}
+        actions={outputActions()}
+        onlink={openLink}
+        onhide={() => {}}
+        onnotes={async () => true}
+        fileMenu={area.fileMenu}
+        fileKey={area.fileKey}
+        canMove={area.canMove}
+        onmovefiles={area.moveInto}
+        onaddfiles={area.addFiles}
+        blankMenu={area.blankMenu}
+        naming={area.naming}
+        bind:typed={area.typed}
+        nameWrong={area.nameWrong}
+        onnamed={area.endNaming}
+        isCut={area.isCut}
+        {conflictMenu}
+        onreveal={(row) => ('file' in row ? area.revealFile(row.file.path) : revealConflict(row))}
+        ontext={area.openText}
+      />
+    </div>
   {/snippet}
   {#snippet modViewOf(mod: Entry, target: Target, view: GameView)}
     {const { area } = modCard}
@@ -7527,11 +7486,6 @@
         {conflictsRead}
         running={isRunning}
         bind:tab={modCard.tab}
-        bind:textFile={area.open.file}
-        bind:unsaved={area.unsaved}
-        readText={area.readText}
-        readTextAgain={area.readTextAgain}
-        writeText={area.writeText}
         actions={modButtons(mod)}
         manage={(at) => (cardGear = at)}
         onlink={openLink}
@@ -7548,12 +7502,12 @@
         nameWrong={area.nameWrong}
         onnamed={area.endNaming}
         isCut={area.isCut}
-        movedTo={area.lastMove}
         {conflictMenu}
         onreveal={(row) => ('file' in row ? area.revealFile(row.file.path) : revealConflict(row))}
         nexus={cardNexus.download && nexusDomain ? cardNexusPage : undefined}
         ontext={area.openText}
-        card={{ place: cardPlace, conflicts: cardConflicts }}
+        place={cardPlace}
+        pairs={cardConflicts}
         taken={modNames(mod)}
         onrename={(to) => modActions.rename(mod, to)}
       />

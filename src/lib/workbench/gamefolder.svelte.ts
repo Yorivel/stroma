@@ -24,7 +24,7 @@ export interface GameFolderHost extends Workbench {
   compareEntries(path: string, mod: string, others: string[]): MenuEntry[];
   /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
   showConflicts(name: string): void;
-  /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's, in its window. */
+  /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's. */
   editText(mod: string | null, path: string, preview: boolean): void;
   /** The open tab is a text file the Explorer has. */
   readonly textOpen: boolean;
@@ -279,9 +279,9 @@ export class GameFolder {
   };
 
   /** The selection went to a row (a click, the arrows): what is open follows (#130), a file's text while the open tab is one,
-   *  and the mod's page beside it. Game Output's texts open in its window: not by themselves. */
+   *  and the mod's page beside it. */
   follow = ({ entry }: FolderRow) => {
-    if (this.#editable(entry) && entry.mod !== OUTPUT && this.#host.textOpen) this.#edit(entry, true);
+    if (this.#editable(entry) && this.#host.textOpen) this.#edit(entry, true);
     if (entry.mod && entry.mod !== OUTPUT) this.#host.followMod(entry.mod);
   };
 

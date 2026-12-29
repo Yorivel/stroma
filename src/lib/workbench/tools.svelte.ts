@@ -25,8 +25,6 @@ export interface ToolsHost extends Workbench {
   showOutput(): void;
   /** The mod open in the mod window: its programs can run or join the tools. */
   readonly openModName: string | null;
-  /** Closes the mod window; whether it closed. */
-  closeMod(): Promise<boolean>;
   /** Shows the Tools view. */
   showTools(): void;
 }
@@ -250,7 +248,7 @@ export class Tools {
     await this.#append(tool);
     this.#host.notify('info', `${tool.name} was added to ${current.game.name}'s tools.`, '', {
       label: 'Show Tools',
-      run: () => void this.#host.closeMod().then((closed) => void (closed && this.#host.showTools())),
+      run: () => this.#host.showTools(),
     });
   }
 

@@ -1,17 +1,16 @@
 /*
  * The Mod view (#101, #85): an installed mod beside the open tab, in the right card, so that showing a mod doesn't take the
  * user away from what they are doing. Which mod it shows (one for each game), and its files, which are the mod window's
- * (modwindow.svelte.ts) a second time. A download that isn't installed has its page in it as well (#130). It opens only when asked for; while it is open it follows the lists' active row.
+ * (modwindow.svelte.ts) a second time. A download that isn't installed has its page in it as well, and Game Output (#130). It opens only when asked for; while it is open it follows the lists' active row.
  */
 import type { Entry, ModWindowTab } from '#lib/types.ts';
 import { ModWindowArea, type FileClip, type ModWindowHost } from './modwindow.svelte';
 
-export interface ModCardHost extends Omit<ModWindowHost, 'shown' | 'show' | 'hide' | 'openText'> {
+export interface ModCardHost extends Omit<ModWindowHost, 'shown'> {
   /** The view is on the screen. */
   readonly visible: boolean;
   /** Brings the view to the screen. */
   open(): Promise<void>;
-  openText(mod: string, path: string): void;
   /** Whether the download or page with this key is still known. */
   hasPage(key: string): boolean;
   /** Previous or Next went to a mod: the list follows. */
@@ -20,6 +19,8 @@ export interface ModCardHost extends Omit<ModWindowHost, 'shown' | 'show' | 'hid
 
 /** Before the key of a download that isn't installed, where a mod's name stands (no name has a colon). */
 const PAGE = 'page:';
+/** What stands there for Game Output's page. */
+const OUTPUT = 'output:';
 
 export class ModCard {
   /** The mod's files, and the tab that shows. */
@@ -38,7 +39,7 @@ export class ModCard {
 
   constructor(host: ModCardHost, clipboard: FileClip) {
     this.#host = host;
-    const shown = () => host.visible && !!this.mod;
+    const shown = () => host.visible && (!!this.mod || this.output);
     this.area = new ModWindowArea(
       {
         call: host.call,
@@ -60,8 +61,6 @@ export class ModCard {
         get shown() {
           return shown();
         },
-        show: () => {},
-        hide: () => {},
       },
       clipboard,
     );
@@ -69,7 +68,11 @@ export class ModCard {
 
   /** The name of the open game's mod in it. */
   get name(): string | undefined {
-    return this.page === undefined ? this.#shown : undefined;
+    return this.page === undefined && !this.output ? this.#shown : undefined;
+  }
+  /** It shows Game Output's page. */
+  get output(): boolean {
+    return this.#shown === OUTPUT;
   }
   /** The key of the download whose page it shows instead. */
   get page(): string | undefined {
@@ -141,6 +144,21 @@ export class ModCard {
     return true;
   }
 
+  /** Opens Game Output's page, or an open view follows the selection to it (`passing`); whether it shows. */
+  async showOutput(passing = false, tab?: ModWindowTab): Promise<boolean> {
+    if (!passing) await this.#host.open();
+    else if (!this.opened || !this.#host.visible) return false;
+    const game = this.#host.current?.game.id;
+    if (!game) return false;
+    if (!this.output) {
+      if (!(await this.area.canLeave()) || game !== this.#host.current?.game.id) return false;
+      this.passing = passing;
+      this.put(`${game}|${OUTPUT}`);
+    }
+    if (tab) this.area.open.tab = tab;
+    return true;
+  }
+
   /** The selection went to `mod`: an open view follows. */
   async follow(mod: Entry | undefined) {
     if (mod && this.opened && this.#host.visible && mod.name !== this.name) await this.#turn(mod, true);
@@ -172,6 +190,7 @@ export class ModCard {
     const { current } = this.#host;
     if (place.slice(0, bar) !== current?.game.id) return true; // (found out as its game opens)
     const shown = place.slice(bar + 1);
+    if (shown === OUTPUT) return true;
     if (shown.startsWith(PAGE)) return this.#host.hasPage(shown.slice(PAGE.length));
     return current.entries.some((e) => !e.isSeparator && e.name === shown);
   }
@@ -183,9 +202,10 @@ export class ModCard {
 
   /** The files follow the mod shown (also an effect's body, of its name and of the game: it can change without `put`). */
   turn() {
-    const { mod, place } = this;
-    if (mod && place === this.#turned) return;
-    this.#turned = mod && place;
+    const { mod, output, place } = this;
+    if ((mod || output) && place === this.#turned) return;
+    this.#turned = mod || output ? place : undefined;
+    if (output) return this.area.turnTo(null, 'files');
     if (!mod) return;
     const tab = this.#tab === 'nexus' && mod.nexusId == null ? 'conflicts' : this.#tab;
     this.area.turnTo(mod, tab);

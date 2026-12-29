@@ -135,6 +135,11 @@ pub enum EditorFile {
         profile: String,
         name: String,
     },
+    /// A file of `Game Output` (`path` in it).
+    Output {
+        game: String,
+        path: String,
+    },
     /// A file of Found Files (`path` in the clean-up `folder`).
     Found {
         game: String,
@@ -165,6 +170,10 @@ impl EditorFile {
                 let plugin = super::mod_list::own_folders_plugin(&game)?;
                 let dir = game.setup.profile_dir(&game.setup.existing_profile(profile)?);
                 crate::profile_folders::settings_file(plugin, &dir, name)
+            }
+            Self::Output { game, path } => {
+                let setup = ManagedGame::open(state.user_data()?, game)?.setup;
+                Ok(setup.output_dir().join(crate::library::mod_files::inside(path)?))
             }
             Self::Found { game, folder, path } => {
                 ManagedGame::open(state.user_data()?, game)?.setup.found_file(folder, Some(path))
@@ -209,8 +218,8 @@ pub async fn editor_file(
 
 /// Saves a file of Stroma's editor, read with `stamp`: its new stamp; none: it changed on the disk since, and wasn't
 /// saved. Settings.toml and Keybindings.toml apply as they are watched; a Game.toml that wouldn't read is refused (the
-/// game would be lost to Stroma), and one the game can't open with is put back. A settings file isn't saved while its game
-/// runs, which writes it too. The game's own files and found ones are only read.
+/// game would be lost to Stroma), and one the game can't open with is put back. A settings file and one of `Game
+/// Output` aren't saved while the game runs, which writes them too. The game's own files and found ones are only read.
 #[tauri::command]
 pub fn save_editor_file(
     state: State,
@@ -231,7 +240,7 @@ pub fn save_editor_file(
                 shown.as_str(),
                 "a found file is only read: put it back, or make a mod of it",
             )),
-            EditorFile::OwnSettings { game, .. } => {
+            EditorFile::OwnSettings { game, .. } | EditorFile::Output { game, .. } => {
                 let data = state.user_data()?;
                 state.hold(data, &ManagedGame::open(data, game)?)?;
                 let saved = crate::library::mod_texts::save_text(&path, &text, encoding, stamp.as_deref())?;

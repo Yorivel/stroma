@@ -1,6 +1,6 @@
 /**
  * The text editor: Monaco, the editor inside VS Code (MIT), with the parts a mod's text files need and the colours of
- * Stroma's themes. Large, so only ever loaded with `import()` as an editor opens (TextFiles.svelte, FileEditor.svelte).
+ * Stroma's themes. Large, so only ever loaded with `import()` as an editor opens (FileEditor.svelte).
  * Both make theirs here, with its right-click menu, so they work alike.
  */
 import * as monaco from 'monaco-editor/editor/editor.api.js';

@@ -656,7 +656,7 @@ export interface FileView {
 }
 
 /** A tab of a mod's window (ModWindow.svelte). */
-export type ModWindowTab = 'files' | 'text' | 'conflicts' | 'nexus' | 'notes';
+export type ModWindowTab = 'files' | 'conflicts' | 'nexus' | 'notes';
 /** What its Nexus Mods tab shows of the page (NexusTab.svelte). */
 export type NexusSubTab = 'description' | 'changelog' | 'files';
 

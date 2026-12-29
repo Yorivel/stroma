@@ -8,7 +8,7 @@
   /*
    * A file in an editor tab (#78): Stroma's Settings.toml, Keybindings.toml, a game's Game.toml (VS Code's settings and
    * keybindings JSON files, opened in its own editor), or a file of the game's folder, read only. VS Code's editor
-   * (editor/monaco.ts), as the mod window's Text Files has it; Ctrl+S saves, the tab shows a dot while there are
+   * (editor/monaco.ts); Ctrl+S saves, the tab shows a dot while there are
    * changes, and closing it asks (Workbench).
    */
   import { onDestroy, onMount } from 'svelte';
@@ -179,7 +179,6 @@
   .file-editor[hidden] {
     display: none;
   }
-  /* (as the mod window's Text Files' note line) */
   .note {
     flex-shrink: 0;
     display: flex;

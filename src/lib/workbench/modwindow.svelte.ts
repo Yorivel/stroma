@@ -1,8 +1,7 @@
 /*
- * The mod window's area (#54, ModWindow.svelte) and Game Output's files (#53): which mod is open and on which tab, its
- * files, its text files (saved, or asked about before the window goes), and what a file's menu does. Its Nexus Mods
- * tab, its buttons and its Manage menu stay in Workbench.svelte for now: they are the downloads' and the mod list's.
- * Moved out of Workbench.svelte in #66.
+ * What a mod's page and Game Output's have of files (#54, #53, ModWindow.svelte): whose page it is and on which tab, its files,
+ * and what a file's menu does; a text opens in an editor tab. Its Nexus Mods tab, its buttons and its Manage menu are in
+ * Workbench.svelte: they are the downloads' and the mod list's.
  */
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
@@ -12,30 +11,29 @@ import { copyText } from '#lib/dom.ts';
 import { byPath, nameLines, nameProblem, type NameProblem } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { isTextFile } from '#lib/textfiles.ts';
-import { baseName, folderOf, isAt, movedPath, pathIn, shownPath, type FileRow } from '#lib/tree.ts';
-import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
+import { baseName, folderOf, isAt, pathIn, shownPath, type FileRow } from '#lib/tree.ts';
+import type { Entry, FileView, MenuEntry, ModWindowTab } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
-import { fromBin, leaveTexts, saveText, TO_BIN, type UnsavedTexts } from './texts';
+import { fromBin, leaveTexts, TO_BIN, type UnsavedTexts } from './texts';
 import { targetOf, type Target, type Workbench } from './context';
 
-/** What the mod window needs of the workbench besides the shared context. */
+/** What the page needs of the workbench besides the shared context. */
 export interface ModWindowHost extends Workbench {
-  /** Whether a file of a mod has text not saved in a tab of its own. */
-  unsavedTab: (mod: string, path: string) => boolean;
-  /** The window is the open modal. */
+  /** Whether one of the files at `paths` of a mod, or in those folders, has text not saved in a tab (`mod` null: Game
+   *  Output's; no paths: all of them). */
+  unsavedTab: (mod: string | null, paths: string[]) => boolean;
+  /** The page is on the screen. */
   readonly shown: boolean;
-  show(): void;
-  hide(): void;
   /** The open game is running: its files stay as they are. */
   readonly running: boolean;
   /** A change to the open game, or to `target` (the core answers with the new view). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
   /** A mod's programs run as tools, or join them. */
   readonly tools: Tools;
-  /** The window opened at a mod (null: Game Output): its Nexus Mods tab starts over. */
+  /** The page came to a mod (null: Game Output): its Nexus Mods tab starts over. */
   opened(mod: Entry | null): void;
-  /** Where a text file opens, when not in the window's own Text Files tab. */
-  openText?(mod: string, path: string): void;
+  /** Opens a text file (`mod` null: Game Output's) in an editor tab. */
+  openText(mod: string | null, path: string): void;
 }
 
 /** What was cut or copied: one for every place a mod's files show. */
@@ -95,27 +93,17 @@ export interface Naming {
 }
 
 export class ModWindowArea {
-  /** The mod whose window is open (null: Game Output's), the open tab, and the text file in it. */
-  open = $state<{ name: string | null; tab: ModWindowTab; file: string | null }>({
-    name: null,
-    tab: 'files',
-    file: null,
-  });
+  /** The mod whose page it is (null: Game Output's), and the open tab. */
+  open = $state<{ name: string | null; tab: ModWindowTab }>({ name: null, tab: 'files' });
   /** Its files. */
   files = $state.raw<Loaded<FileView[]>>(READING);
   /** Counts the readings asked for by Try Again. */
   #again = $state(0);
-  /** Its text files with changes that aren't saved. */
-  unsaved = $state<string[]>([]);
-  /** How often a text file was saved: its size in the list is read again. */
-  saved = $state(0);
-  /** The window itself (saving all its texts). */
+  /** The page itself. */
   view = $state<{
-    saveAll: () => Promise<boolean>;
     saveNotes: () => Promise<boolean>;
     /** Gives up notes that couldn't be saved. */
     dropNotes: () => void;
-    openNext: (by: -1 | 1) => void;
     renameTitle: () => void;
     focusNotes: () => void;
   }>();
@@ -123,9 +111,7 @@ export class ModWindowArea {
   naming = $state.raw<Naming | null>(null);
   typed = $state('');
   #clipboard: FileClip;
-  /** The last file that went by another name (null: it is gone), for the text open in the window. */
-  lastMove = $state.raw<(path: string) => string | null>((path) => path);
-  /** A file made here that opens as text once the window's files have it. */
+  /** A file made here that opens as text once the page's files have it. */
   #made: string | null = null;
   #host: ModWindowHost;
 
@@ -141,50 +127,37 @@ export class ModWindowArea {
     this.#clipboard.clip = clip;
   }
 
-  /** The window is open. */
+  /** The page is on the screen. */
   get shown(): boolean {
     return this.#host.shown;
   }
 
-  /** The open mod as the list has it (null: Game Output's window, or the window is shut). */
+  /** The page's mod as the list has it (null: Game Output's page, or the page doesn't show). */
   get mod(): Entry | null {
     const { name } = this.open;
     if (!this.#host.shown) return null;
     return this.#host.current?.entries.find((e) => !e.isSeparator && e.name === name) ?? null;
   }
 
-  /** Opens the window of `mod` (null: Game Output's); one that is open goes first, if it can. */
-  async show(mod: Entry | null, tab: ModWindowTab = 'files') {
-    const name = mod?.name ?? null;
-    if (this.#host.shown) {
-      if (this.open.name === name) return void (this.open.tab = tab);
-      if (!(await this.canLeave())) return;
-    }
-    this.turnTo(mod, tab);
-    this.#host.show();
-    void this.lookAtClipboard();
-  }
-
-  /** Starts over with `mod` (null: Game Output): what was open has been left. */
+  /** The page of `mod` (null: Game Output's): the one before has been left. */
   turnTo(mod: Entry | null, tab: ModWindowTab) {
-    this.open = { name: mod?.name ?? null, tab, file: null };
+    this.open = { name: mod?.name ?? null, tab };
     this.files = READING;
-    this.unsaved = [];
     this.naming = null;
     this.#made = null;
     this.#host.opened(mod);
   }
 
-  /** Reads the window's files (as it opens, and after every change); a mod gone closes it. A cleanup, which drops
-   *  the answer once the window has moved on. */
+  /** Reads the page's files (as it opens, and after every change). A cleanup, which drops the answer once the page has moved
+   *  on. */
   read(): (() => void) | undefined {
     const host = this.#host;
     if (!host.shown || !host.current) return;
-    void [this.saved, this.#again];
+    void this.#again;
     const { name } = this.open;
-    if (name !== null && !this.mod) return void host.hide();
+    if (name !== null && !this.mod) return;
     // (Game Output's header counts them on every tab)
-    if (name !== null && !['files', 'text'].includes(this.open.tab)) return;
+    if (name !== null && this.open.tab !== 'files') return;
     let gone = false;
     const { id: game } = host.current.game;
     const again = () => {
@@ -198,8 +171,7 @@ export class ModWindowArea {
     });
     return () => (gone = true);
   }
-  /** The file just made opens (fileActions.ts openExplorerAndCreate): not before the list has it, or the Text Files tab
-   *  would show the list's first instead. */
+  /** The file just made opens (fileActions.ts openExplorerAndCreate), once the list has it. */
   #openMade() {
     const made = this.#made?.toLowerCase();
     const file = made && valueOf(this.files)?.find((f) => !f.dir && shownPath(f.path).toLowerCase() === made)?.path;
@@ -208,71 +180,25 @@ export class ModWindowArea {
     if (this.open.tab === 'files') this.openText(file);
   }
 
-  /** Opens a text file of the mod: in the Text Files tab, or where the host has them. */
-  openText = (path: string) => {
-    const { name } = this.open;
-    if (name !== null && this.#host.openText) this.#host.openText(name, path);
-    else this.open = { ...this.open, tab: 'text', file: path };
-  };
+  openText = (path: string) => this.#host.openText(this.open.name, path);
 
   /** Reads the files again: something was done to them that the core doesn't tell. */
   readAgain = () => void (this.#again += 1);
 
-  readText = (path: string) =>
-    invoke<TextView>('mod_text', { game: this.#host.current?.game.id, name: this.open.name, path });
-
-  /** Reads a file once more for its Revert File; one that can't be is told. */
-  readTextAgain = (path: string) =>
-    this.readText(path).catch((e) => {
-      this.#host.notify('error', `Couldn't revert '${fileName(path)}': ${e}`);
-      return null;
-    });
-
-  /** Saves a text file of the window's mod; changed by something else since it was read: only if the user says so.
-   *  Its new stamp; null: not saved. */
-  writeText = async (path: string, text: string, view: TextView): Promise<string | null> => {
-    const host = this.#host;
-    // (not `call`: its null is an error, the core's is a file changed meanwhile)
-    const file = { game: host.current?.game.id, name: this.open.name, path };
-    const save = (stamp: string | null) =>
-      invoke<string | null>('save_mod_text', { ...file, text, encoding: view.encoding, stamp });
-    try {
-      const stamp = await saveText(fileName(path), view.stamp, save);
-      if (stamp !== null) this.saved += 1;
-      return stamp;
-    } catch (e) {
-      host.notify('error', String(e));
-      return null;
-    }
-  };
-
-  /** What would be lost with the window: text files with changes, and notes that couldn't be saved (they are saved
-   *  first). */
+  /** What would be lost with the page: notes that couldn't be saved (they are saved first). */
   async unsavedTexts(): Promise<UnsavedTexts> {
-    if (!this.#host.shown) return { names: [], save: async () => true };
-    const view = this.view;
-    const notes = !view || (await view.saveNotes());
-    return {
-      names: [...this.unsaved.map(fileName), ...(notes ? [] : ['Notes'])],
-      save: async () => !!view && (await view.saveAll()) && (await view.saveNotes()),
-    };
+    const view = this.#host.shown ? this.view : undefined;
+    const kept = !view || (await view.saveNotes());
+    return { names: kept ? [] : ['Notes'], save: async () => !view || (await view.saveNotes()) };
   }
 
-  /** Before the window goes: what isn't saved is saved or given up, as the user says (VS Code's question). Whether it
+  /** Before the page goes: what isn't saved is saved or given up, as the user says (VS Code's question). Whether it
    *  can go. */
   async canLeave(): Promise<boolean> {
     if (!(await leaveTexts(await this.unsavedTexts()))) return false;
-    this.unsaved = [];
     this.view?.dropNotes(); // (saved, or given up: going, they aren't saved after all)
     return true;
   }
-
-  /** Closes the window, if it can go; whether it did. */
-  close = async (): Promise<boolean> => {
-    if (!(await this.canLeave())) return false;
-    if (this.#host.shown) this.#host.hide();
-    return true;
-  };
 
   hideFiles = (files: FileView[], hidden: boolean) =>
     void this.#host.edit('hide_mod_files', { name: this.open.name, paths: files.map((f) => f.path), hidden });
@@ -327,8 +253,6 @@ export class ModWindowArea {
     }
     if (to === fileName(naming.path)) return null;
     const path = pathIn(shownPath(naming.parent), to);
-    const from = shownPath(naming.path);
-    this.lastMove = (at) => movedPath(shownPath(at), from, path);
     return (await this.#host.edit('rename_mod_file', { name, path: naming.path, to })) ? path : null;
   };
 
@@ -340,7 +264,7 @@ export class ModWindowArea {
     void this.lookAtClipboard().then(() => (this.#clipboard.takenAt = this.#clipboard.copied.at));
   }
 
-  /** Looks whether files were copied in Windows: as the window opens, and whenever Stroma's gets the focus back. */
+  /** Looks whether files were copied in Windows: as the page opens, and whenever Stroma's gets the focus back. */
   lookAtClipboard = async () => {
     if (!this.#host.shown) return;
     try {
@@ -460,10 +384,6 @@ export class ModWindowArea {
     if (cut) {
       const there = to.filter((path, i) => before.has(path) && !(source === name && path === shownPath(paths[i])));
       if (!(await this.#mayReplace(there))) return undefined;
-      if (source === name) {
-        const from = paths.map(shownPath);
-        this.lastMove = (at) => from.reduce((path, f, i) => movedPath(path, f, to[i]), shownPath(at));
-      }
     }
     const files = { source, paths, cut };
     const view = await this.#host.edit('paste_mod_files', { name, into, files, replace: cut });
@@ -471,26 +391,24 @@ export class ModWindowArea {
     return cut ? to[0] : (now) => now.find((path) => !before.has(path));
   }
 
+  /** What the question before a deletion says of text that isn't saved. */
+  #lost = (mod: string | null, paths: string[]) =>
+    this.#host.unsavedTab(mod, paths) ? "What you typed there and didn't save is lost. " : '';
+
   /** Deletes a mod's files and folders, asked first. */
   async deleteFiles(files: FileView[]) {
     const { name } = this.open;
     if (!files.length || name === null || this.#host.running) return;
     const paths = files.map((f) => f.path);
     const [first] = files;
-    const unsaved =
-      this.unsaved.some((path) => paths.some((p) => isAt(path, p))) ||
-      paths.some((p) => this.#host.unsavedTab(name, p));
     const sure = await confirm(
       files.length > 1
         ? `Are you sure you want to delete the following ${files.length} files or folders?`
         : `Are you sure you want to delete '${fileName(first.path)}'${first.dir ? ' and its contents' : ''}?`,
-      `${files.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}${
-        unsaved ? "What you typed there and didn't save is lost. " : ''
-      }${fromBin(files.length)}`,
+      `${files.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}${this.#lost(name, paths)}${fromBin(files.length)}`,
       TO_BIN,
     );
     if (!sure) return;
-    this.lastMove = (at) => (paths.some((p) => isAt(at, p)) ? null : at);
     await this.#host.edit('delete_mod_files', { name, paths });
   }
 
@@ -556,7 +474,7 @@ export class ModWindowArea {
     const files = selected.map((r) => r.file);
     const hidden = files.every((f) => f.hidden);
     const { path, dir } = row.file;
-    const text = open.name !== null && open.tab !== 'text' && !dir && isTextFile(shownPath(path));
+    const text = !dir && isTextFile(shownPath(path));
     // (a program among a mod's files: run beside the game as a tool, seeing the mods)
     const program = open.name !== null && !dir && !row.file.hidden && PROGRAM.test(path);
     const cannot = program ? tools.problem(MOD_PROGRAM) : null;
@@ -566,7 +484,6 @@ export class ModWindowArea {
       label: 'Copy Relative Path',
       run: () => void copyText(files.map((f) => shownPath(f.path)).join('\r\n')),
     };
-    // (the list of texts beside the editor has no folders and no names to type in)
     const edits: MenuEntry[] =
       open.name === null || !show
         ? []
@@ -594,7 +511,7 @@ export class ModWindowArea {
           ]
         : []),
       ...(text && one
-        ? [{ label: 'Edit', keybinding: 'Enter', run: () => this.openText(path) }, 'separator' as const]
+        ? [{ label: 'Open', keybinding: 'Enter', run: () => this.openText(path) }, 'separator' as const]
         : []),
       ...(open.name === null
         ? this.outputEntries(files.map((f) => f.path))
@@ -688,7 +605,7 @@ export class ModWindowArea {
         : paths.length
           ? `Are you sure you want to delete the following ${paths.length} files or folders?`
           : 'Are you sure you want to delete all files in Game Output?',
-      `${paths.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}The files the game and its mods wrote can include mods' settings. ${fromBin(paths.length)}`,
+      `${paths.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}The files the game and its mods wrote can include mods' settings. ${this.#lost(null, paths)}${fromBin(paths.length)}`,
       TO_BIN,
     );
     if (sure) await this.#host.edit('delete_output', { paths });

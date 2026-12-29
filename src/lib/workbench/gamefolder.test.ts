@@ -140,11 +140,13 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     folder.open(ini);
     open.text = true;
     folder.follow(ini);
-    folder.follow(log); // (Game Output's: in its window, on a double click)
+    folder.follow(log);
     expect(texts).toEqual([
       ['B', 'data\\a.ini'],
       ['B', 'data\\a.ini'],
+      [null, 'data\\out.log'],
     ]);
+    expect(open.followed).toEqual(['B', 'B']); // (Game Output is no mod)
   });
 
   it('leaves the folders as they are when one was opened or another game shown while all were read', async () => {

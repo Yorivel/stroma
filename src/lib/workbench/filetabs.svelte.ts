@@ -28,6 +28,8 @@ export type EditorFile =
   | { kind: 'in-game'; game: string; path: string }
   /** A settings file of the game, as the Saves view lists it for the profile: its own, or the shared one. */
   | { kind: 'own-settings'; game: string; profile: string; name: string }
+  /** A file of Game Output. */
+  | { kind: 'output'; game: string; path: string }
   /** A file a clean-up (`folder`) took out of the game's folder. */
   | { kind: 'found'; game: string; folder: string; path: string }
   /** `against`: another mod's file it is compared with. */
@@ -48,6 +50,7 @@ function tabId(file: EditorFile): string {
   if (file.kind === 'game') return `file:game:${file.game}`;
   if (file.kind === 'in-game') return `file:in-game:${file.game}:${file.path}`;
   if (file.kind === 'own-settings') return `file:own-settings:${file.game}:${file.profile}:${file.name}`;
+  if (file.kind === 'output') return `file:output:${file.game}:${file.path}`;
   if (file.kind === 'found') return `file:found:${file.game}:${file.folder}:${file.path}`;
   if (file.kind === 'mod') {
     const against = file.against ? `:${file.against.mod}:${file.against.path}` : '';
@@ -110,6 +113,13 @@ function describe(
         note: `The game's settings, as ${file.profile} has them. While the game runs they can't be saved here.`,
         readOnly: false,
         description: file.profile,
+      };
+    case 'output':
+      return {
+        name: baseName(file.path),
+        note: "Written while the game or a tool ran. While the game runs it can't be saved here.",
+        readOnly: false,
+        description: 'Game Output',
       };
     case 'found':
       return {
@@ -186,6 +196,7 @@ export class FileTabs {
     if (kind === 'in-game' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
     if (kind === 'own-settings' && rest.length === 2)
       return this.#take({ kind, game: at, profile: rest[0], name: rest[1] });
+    if (kind === 'output' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
     if (kind === 'found' && rest.length === 2) return this.#take({ kind, game: at, folder: rest[0], path: rest[1] });
     if (kind === 'mod' && (rest.length === 2 || rest.length === 4)) {
       const against = rest.length === 4 ? { mod: rest[2], path: rest[3] } : undefined;
@@ -206,6 +217,9 @@ export class FileTabs {
 
   /** A settings file of the game, as the profile has it (Saves & Settings). */
   ownSettings = ({ game, profile }: Target, name: string) => this.#open({ kind: 'own-settings', game, profile, name });
+
+  /** A text file of Game Output. */
+  output = (game: string, path: string, preview = false) => this.#open({ kind: 'output', game, path }, {}, preview);
 
   /** A file of Found Files, to read. */
   found = (game: string, folder: string, path: string) => this.#open({ kind: 'found', game, folder, path });
@@ -334,6 +348,22 @@ export class FileTabs {
       if (file.kind !== 'mod' || !open.has(tabId(file)) || !isAt(file.path, old.path)) return file;
       return { ...file, mod: now.mod, path: movedPath(file.path, old.path, now.path) };
     });
+  }
+
+  /** The open files of Game Output at `paths`, or in one of those folders (none: all of them), by tab id. */
+  outputAt = (game: string, paths: string[]) =>
+    Object.entries(this.tabs).flatMap(([id, { file }]) =>
+      file.kind === 'output' && file.game === game && (!paths.length || paths.some((p) => isAt(file.path, p)))
+        ? [id]
+        : [],
+    );
+
+  /** Files of Game Output went into the mod `mod`: those open go on there. */
+  outputToMod(game: string, paths: string[], mod: string) {
+    const open = new Set(this.outputAt(game, paths));
+    this.follow((file) =>
+      file.kind === 'output' && open.has(tabId(file)) ? { kind: 'mod', game, mod, path: file.path } : file,
+    );
   }
 
   /** The files open of a game's mod, by tab id. */

@@ -215,25 +215,22 @@ export class ModListActions {
     );
   }
 
-  /** The Files submenu: what is done with a mod's own files, wherever a mod has a menu. `leave`: closes the mod's window
-   *  first (false: it stays, and nothing happens), for what opens a dialog about files the window may have changed. */
-  filesEntry(mod: Entry, leave: () => Promise<boolean> = () => Promise.resolve(true)): MenuEntry[] {
+  /** The Files submenu: what is done with a mod's own files, wherever a mod has a menu. */
+  filesEntry(mod: Entry): MenuEntry[] {
     if (mod.missing) return [];
     const { installing, running } = this.#host;
-    const left = (e: MenuEntry): MenuEntry =>
-      e === 'separator' ? e : { ...e, run: () => void leave().then((gone) => gone && e.run()) };
     return [
       {
         label: 'Files',
         run: () => {},
         submenu: [
-          left({
+          {
             label: CHOOSE_PLACES,
             disabled: running,
             run: () => void installing.sortFiles({ name: mod.name }),
-          }),
+          },
           ...(mod.parts ? [entryOf(this.commands.chooseParts, mod)] : []),
-          ...installing.optionsEntries(mod).map(left),
+          ...installing.optionsEntries(mod),
           ...this.reinstallEntry(mod),
           ...this.versionEntry(mod),
           this.#toolEntry(mod),

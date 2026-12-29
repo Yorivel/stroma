@@ -28,6 +28,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Clicking a download or a collection only selects it (#130). A double-click or Enter opens it, and nothing moves before that. While a page is open beside the list, one click is enough and the page follows. Collections stay open in their tab
 - A click on a text file in the **Explorer** only selects it (#130), so your mod list stays. A double-click or Enter opens it, and while one is open the next click shows the next
 - Settings files in **Saves & Settings** and text files in **Found Files** open in Stroma with a double-click (#130), and no longer in File Explorer. Settings can be changed there while the game is closed
+- **Game Output** opens beside the list like a mod, no longer in a window (#130), and its text files open in tabs. A file you have open there stays open when it goes into a mod
 - In a narrow list the names keep their room (#130): Notes gives way first, then Priority. They come back with the room
 - Games and tools that look through all their folders at the start do it faster with mods from Stroma (#137): folders to which a mod adds many files are listed about 7 times as fast as before
 - Skyrim's main menu comes sooner when your library is on a hard disk (#137): the list of plugins Stroma makes for a start is no longer forced onto the disk each time the game writes it

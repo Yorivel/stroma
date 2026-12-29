@@ -387,7 +387,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (VS Code's Copy Relative Path). Right-click: Show Mod, Go to Mod List and Hide in Mod for a mod's file, then Reveal and the
   two Copy Paths, VS Code's order.
 - A double click or Enter opens a text file in a tab: a mod's to edit, the game's own read only (a lock icon, as VS Code's
-  read-only editors); Game Output's in its window; any other file shows in File Explorer. Differs (#130): a click only selects
+  read-only editors); Game Output's to edit too; any other file shows in File Explorer. Differs (#130): a click only selects
   (VS Code's opens a preview at once, `listService.ts` ResourceNavigator), since the tab would take the mod list's place. While
   the open tab is one of these files, the selection is followed in a preview tab, as VS Code's; an open mod's page goes to
   the file's mod.
@@ -480,7 +480,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   page in the side bar (app.css `.mod-page`).
 - Opened by a double-click on the mod or Enter, as an extension's page is from the Extensions view, but beside the list, in the
   Mod view (below), not over it. **On purpose (#130, the user's OK of 2026-12-29):** the order of the list decides who wins, so
-  list and page are needed together. Only Game Output is still a window.
+  list and page are needed together. Game Output has a page of the same kind, with Files and Conflicts.
 - Large (Ctrl+Enter, Maximize Secondary Side Bar; by itself when a list and a page don't fit side by side) it has Previous and
   Next with "3 of 12" in its title, as VS Code's modal editor (`modalEditorPart.ts:301-331`, `:418-427`; Alt+Up / Alt+Down,
   `editorCommands.ts:1687-1725`): through the mods as the list shows them, or all of the profile's when the open one is

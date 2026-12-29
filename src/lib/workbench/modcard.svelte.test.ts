@@ -68,6 +68,18 @@ describe('ModCard', () => {
     expect([c.page, c.mod?.name, c.area.open.name]).toEqual([undefined, 'Alpha', 'Alpha']);
   });
 
+  it("shows Game Output's page like a mod's: asked for, then following the selection", async () => {
+    const { c, show } = card();
+    expect(await c.showOutput(true)).toBe(false);
+    expect(await c.showOutput()).toBe(true);
+    expect([c.output, c.name, c.mod, c.place]).toEqual([true, undefined, undefined, 'lib/Alba|output:']);
+    expect([c.area.open.name, c.area.shown, c.has('lib/Alba|output:')]).toEqual([null, true, true]);
+    await show(alpha);
+    expect([c.output, c.area.open.name]).toEqual([false, 'Alpha']);
+    expect(await c.showOutput(true)).toBe(true);
+    expect([c.output, c.area.open]).toEqual([true, { name: null, tab: 'files' }]);
+  });
+
   it('keeps a mod for each game, and its name when it is renamed', async () => {
     const { c, state, show } = card();
     await show(alpha);
@@ -130,10 +142,8 @@ describe('ModCard', () => {
     const { c, show } = card();
     await show(alpha);
     c.area.view = {
-      saveAll: async () => true,
       saveNotes: async () => false,
       dropNotes: () => {},
-      openNext: () => {},
       renameTitle: () => {},
       focusNotes: () => {},
     };

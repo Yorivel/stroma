@@ -37,7 +37,6 @@ function host(runs: RunningGame[] = [], saved: Tool[][] = []): ToolsHost {
     launchGame: () => {},
     showOutput: () => {},
     openModName: null,
-    closeMod: async () => true,
     showTools: () => {},
   };
 }
