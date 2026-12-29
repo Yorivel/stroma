@@ -23,7 +23,7 @@ or mod lists, private paths or unreleased matters of others in it.
 ## 2026-12-29, imported mods compared with their archives (#121)
 
 - After an import a background task compares each mod with its archive; the report names what differs. Only installer answers are written by themselves, and only where a single set fits. Vortex's archives and installer choices are read from its state.
-- **TESTED** on a copy of the real Cyberpunk 2077 list (395 of 397 mods have an archive, 0.7 GB): 392 the same, one really changed, two installers' answers found, in 34 s with a debug build. A left-out readme or licence doesn't count: that was 16 of the first 20 finds.
+- **TESTED** on a copy of the real Cyberpunk 2077 list (395 of 397 mods have an archive, 0.7 GB): 392 the same, one really changed, two installers' answers found, in 34 s with a debug build. A left-out file the game has no use for (a readme, a licence) doesn't count: that was 16 of the first 20 finds. Four real Skyrim mods from Mod Organizer 2, whole in `Data`: the same. The folder of the archive that the other manager took for the mod is found from its files.
 - **NOT tried:** a real Vortex setup, a list of hundreds of gigabytes, a game played meanwhile.
 
 ## 2026-12-29, a first Wabbajack list imported (#63)

@@ -105,7 +105,7 @@ impl Staged {
     }
 
     /// Where the archive's files are.
-    fn all(&self) -> PathBuf {
+    pub(super) fn all(&self) -> PathBuf {
         self.staging.join(ALL)
     }
 

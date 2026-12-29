@@ -3,12 +3,14 @@
 //! update would replace the edits as if they were the author's files, and Change Options... couldn't start from what was
 //! picked. The comparison changes nothing; what it found is written down by [`GameSetup::keep_found`] alone.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
+use stroma_game_api::{GamePlugin, Use};
 
 use super::fomod::{Answer, FileState, Guess};
 use super::install::Unpacker;
@@ -17,7 +19,7 @@ use super::mod_files::{list, shown_path};
 use super::mod_info::{Edited, ModInfo, Moved};
 use super::{mod_texts, GameSetup};
 use crate::error::{io, Error, Result};
-use crate::files::{same_name, Document, FolderName};
+use crate::files::{name_key, same_name, Document, FolderName};
 
 /// What the comparison of a mod with its archive found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +128,21 @@ pub(super) fn same_content(a: &Path, b: &Path) -> Result<bool> {
     }
 }
 
+/// The folder of an archive (`whole`: its files) that the most of a mod's files (`there`, by `key`) are in as they are in
+/// the mod, written as its paths start with it, and how many those are.
+fn folder_taken(whole: &[String], there: &HashSet<String>, key: impl Fn(&str) -> String) -> Option<(String, usize)> {
+    let mut fits: HashMap<&str, usize> = HashMap::new();
+    for path in whole {
+        let starts = std::iter::once(0).chain(path.match_indices('\\').map(|(at, _)| at + 1));
+        for start in starts.filter(|&start| there.contains(&key(&path[start..]))) {
+            *fits.entry(&path[..start]).or_default() += 1;
+        }
+    }
+    // (of two that fit as well, the outer one: then nothing of the archive is overlooked)
+    let best = fits.into_iter().max_by_key(|(folder, fit)| (*fit, std::cmp::Reverse((folder.len(), *folder))));
+    best.map(|(folder, fit)| (folder.to_owned(), fit))
+}
+
 impl GameSetup {
     /// Compares the mod `name` with its archive. None: the archive is gone or was never known, so nothing can be said.
     /// `state`: what the files are in the game that its installer asks about.
@@ -161,8 +178,26 @@ impl GameSetup {
         }
         let root = staged.root();
         apply(&root, &still_held(&dir, &info))?;
-        let own: Vec<String> = list(&root, &[])?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
-        let theirs = |path: &str| own.iter().find(|p| same_name(p, path));
+        // (a file is the same one in the folder the game's mods start in and beside it: managers differ in that)
+        let start = judge.plugin.and_then(GamePlugin::mods_start_in).map(|s| format!("{}\\", name_key(s)));
+        let key = |path: &str| {
+            let key = name_key(path);
+            start.as_ref().and_then(|start| key.strip_prefix(start.as_str())).map_or(key.clone(), str::to_owned)
+        };
+        let there: HashSet<String> = files.iter().map(|(shown, _)| key(shown)).collect();
+        let laid: Vec<String> = list(&root, &[])?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        let whole: Vec<String> = staged.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        // (the other manager may have taken another folder of the archive for the mod, or the user did there)
+        let as_laid = laid.iter().filter(|path| there.contains(&key(path))).count();
+        let (own, root, as_it_is): (Vec<(String, String)>, _, bool) = match folder_taken(&whole, &there, key) {
+            Some((folder, fit)) if fit > as_laid => {
+                let inside = whole.iter().filter_map(|path| Some((path.get(folder.len()..)?, path)));
+                let inside = inside.filter(|(_, path)| path.starts_with(&folder));
+                (inside.map(|(shown, path)| (shown.to_owned(), path.clone())).collect(), staged.all(), true)
+            }
+            _ => (laid.into_iter().map(|path| (path.clone(), path)).collect(), root, false),
+        };
+        let theirs: HashMap<String, &str> = own.iter().map(|(shown, path)| (key(shown), path.as_str())).collect();
         for (shown, path) in &files {
             if stop.load(Ordering::Relaxed) {
                 return Err(Error::Stopped);
@@ -170,17 +205,30 @@ impl GameSetup {
             if info.edited.iter().any(|e| same_name(&e.file, shown)) {
                 continue;
             }
-            let original = match theirs(shown).map(|p| root.join(p)) {
+            let original = match theirs.get(&key(shown)).map(|p| root.join(p)) {
                 Some(there) if same_content(&there, &dir.join(path))? => continue,
                 Some(there) => mod_texts::hash_of(&there)?,
                 None => String::new(),
             };
             found.edited.push(Edited { file: shown.clone(), original });
         }
-        // (a readme or licence left out is how the other manager installed it, not the user's work)
-        let left_out = |path: &str| !path.contains('\\') && (stroma_game_api::is_document(path) || !path.contains('.'));
-        let is_there = |path: &str| files.iter().any(|(shown, _)| same_name(shown, path));
-        found.missing = own.into_iter().filter(|p| !is_there(p) && !left_out(p)).collect();
+        // (what the game has no use for was left out by the other manager, not by the user: a readme, a program's source)
+        let of_use = |shown: &str, file: &str| {
+            if !shown.contains('\\') && (stroma_game_api::is_document(shown) || !shown.contains('.')) {
+                return false;
+            }
+            let used = |path: &str| {
+                judge
+                    .plugin
+                    .is_none_or(|p| matches!(p.uses(path, &root.join(file), judge.game), Use::Used | Use::Broken(_)))
+            };
+            // (in a folder of the archive that isn't laid out for the game, it is meant for where the mods start)
+            let start = judge.plugin.and_then(GamePlugin::mods_start_in).filter(|_| as_it_is);
+            used(shown) || start.is_some_and(|start| used(&super::layout::join(start, shown)))
+        };
+        let known = |path: &str| info.moved.iter().any(|m| same_name(&m.from, path));
+        let gone = own.iter().filter(|(shown, _)| !there.contains(&key(shown)) && !known(shown));
+        found.missing = gone.filter(|(shown, file)| of_use(shown, file)).map(|(shown, _)| shown.clone()).collect();
         Ok(Some(found))
     }
 
@@ -253,6 +301,30 @@ mod tests {
             &[("a.txt.mohidden", "1"), ("d/b.txt", "2")],
         );
         assert_eq!(compare(&setup, &name), Some(Found::default()));
+    }
+
+    #[test]
+    fn the_folder_another_manager_took_is_found() {
+        let archive = [
+            ("Pack/1 Light/Weathers/a.png", "light"),
+            ("Pack/1 Light/w.esp", "light"),
+            ("Pack/2 Full/Weathers/a.png", "full"),
+            ("Pack/2 Full/Weathers/b.png", "b"),
+            ("Pack/2 Full/w.esp", "full"),
+        ];
+        let judge = Judge { plugin: crate::games::plugin_for(489_830), game: None };
+        let compare = |files: &[(&str, &str)]| {
+            let (_tmp, setup, name, _) = imported(&archive, files);
+            setup.compare_with_archive(&name, judge, Unpacker::default(), |_| FileState::Missing).unwrap().unwrap()
+        };
+        // (picked by hand in Mod Organizer 2, and brought into the game's `Data` whole)
+        let full = [("Data/Weathers/a.png", "full"), ("Data/Weathers/b.png", "b"), ("Data/w.esp", "full")];
+        assert_eq!(compare(&full), Found::default());
+        let mine = [("Data/Weathers/a.png", "mine"), ("Data/Weathers/b.png", "b"), ("Data/w.esp", "full")];
+        let edited: Vec<String> = compare(&mine).edited.into_iter().map(|e| e.file).collect();
+        assert_eq!(edited, [r"Data\Weathers\a.png"]);
+        let less = [("Data/Weathers/a.png", "full"), ("Data/Weathers/b.png", "b")];
+        assert_eq!(compare(&less).missing, ["w.esp"]);
     }
 
     #[test]
