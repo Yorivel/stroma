@@ -145,12 +145,6 @@ pub fn said_to_go(setup: &crate::library::GameSetup) -> String {
     }
 }
 
-/// Whether a profile of the game plays with its own saves or settings now.
-pub fn in_use(setup: &crate::library::GameSetup) -> bool {
-    let profiles = setup.profile_names().unwrap_or_default();
-    profiles.iter().any(|name| Kind::ALL.into_iter().any(|kind| has(&setup.profile_dir(name), kind)))
-}
-
 /// What the game opens in place of the real ones while the profile at `profile` plays: each kind it has its own of.
 /// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one. An optional
 /// file ([`ProfileFolders::optional`]) that the profile has none of stays the shared one.
@@ -483,6 +477,17 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
     }
     items.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
     Ok(items)
+}
+
+/// The profile's own files of `kind`, by the game's place each is a copy of: as [`items`] has them, none when it shares the
+/// game's.
+pub fn own_items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<(Pair, Vec<Item>)>> {
+    let form = plugin.profile_folders().save.filter(|_| kind == Kind::Saves);
+    let of = |pair: Pair| {
+        let items = saves_in(&pair.own, pair.file)?.into_iter().filter_map(Item::of).collect();
+        Ok((pair, together(form, items)))
+    };
+    pairs(plugin, kind, profile).into_iter().map(of).collect()
 }
 
 /// The settings file `name` the profile at `profile` plays. An error when there is none, or more than one: which one is

@@ -91,6 +91,11 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         (crate::storage::count(&managed.setup.mods_dir()), crate::storage::count(&managed.setup.profiles_dir()));
     let name = managed.name.to_string();
     let own = crate::profile_folders::said_to_go(&managed.setup);
+    let own_saves = {
+        let managed = managed.clone();
+        let found = tauri::async_runtime::spawn_blocking(move || crate::own_saves::of(vec![managed])).await;
+        found.map_err(|e| e.to_string())?
+    };
     let message = format!("Remove {name} from Stroma?");
     let detail = format!(
         "Its {mods} {} and {profiles} {} in {} go to the Recycle Bin{}.{}{} The game itself stays installed.",
@@ -101,7 +106,9 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         if own.is_empty() {
             String::new()
         } else {
-            format!("{own} They go too: to keep playing with them, untick Own Saves in the profile's menu first.")
+            let offer =
+                if own_saves.is_empty() { "" } else { " You can copy the saves to the game first: Stroma asks." };
+            format!("{own} They go too.{offer}")
         },
         match (managed.setup.output_files().map_or(0, |files| files.len()), managed.setup.found_folders().len()) {
             (0, 0) => "",
@@ -123,6 +130,14 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .await
     .map_err(|e| e.to_string())?;
     let Some(choice) = asked else { return Ok(false) };
+    let asked = tauri::async_runtime::spawn_blocking({
+        let user = user.clone();
+        move || crate::own_saves::offer(&user, &own_saves)
+    });
+    // (saves that weren't copied, though the user wanted it, are only here: the game stays)
+    if asked.await.map_err(|e| e.to_string())?.is_none_or(|left| !left.is_empty()) {
+        return Ok(false);
+    }
     // (nothing could take it out later: only the games in Stroma are looked at)
     let asked = tauri::async_runtime::spawn_blocking({
         let (user, data, managed) = (user.clone(), data.clone(), managed.clone());

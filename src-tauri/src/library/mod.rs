@@ -20,6 +20,7 @@
 //! - [`archive_check`] compares a mod with the archive it came from.
 //! - [`downloads`] lists the archives in the game's downloads folder.
 //! - [`downloaded_saves`] puts saved games from an archive into a profile's own saves.
+//! - [`saves_back`] copies a profile's own saves to the game's, for when Stroma goes.
 //! - [`undo`] takes back the last changes to a profile's load order.
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
@@ -60,6 +61,7 @@ pub mod rules;
 pub mod save_copies;
 pub mod save_notes;
 pub mod saved_order;
+pub mod saves_back;
 pub mod tools;
 pub mod undo;
 

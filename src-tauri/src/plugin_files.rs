@@ -177,6 +177,12 @@ fn fixed(files: &PluginFiles, folder: &Path) -> Vec<String> {
     names
 }
 
+/// Whether any of `plugins` (a save's) isn't one of the game's own; `folder`: where these are.
+pub fn any_of_mods(files: &PluginFiles, folder: &Path, plugins: &[String]) -> bool {
+    let own: HashSet<String> = fixed(files, folder).iter().map(|name| name_key(name)).collect();
+    plugins.iter().any(|name| !own.contains(&name_key(name)))
+}
+
 /// The plugins `found` in the order the game loads them, with the profile's `saved` order: the game's own first, then the
 /// master files, then the others. One the order doesn't have yet is on, and comes last among its kind, or right before the
 /// first that needs it.

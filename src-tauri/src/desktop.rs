@@ -883,6 +883,11 @@ pub fn copied_files() -> CopiedFiles {
 /// Where one of the user's folders is on this PC, by its name in a game's profile folders
 /// (`stroma_game_api::PROFILE_ROOTS`: `%SAVEDGAMES%`): Windows' known folder, wherever the user moved it.
 pub fn known_folder(name: &str) -> Option<PathBuf> {
+    // (a build for tests can have them all elsewhere, so that no test comes near the user's own saves)
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("STROMA_USER_FOLDERS") {
+        return Some(PathBuf::from(dir).join(name.trim_matches('%')));
+    }
     #[cfg(windows)]
     {
         use windows::Win32::System::Com::CoTaskMemFree;

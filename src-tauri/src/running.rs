@@ -185,6 +185,11 @@ pub fn is_running(id: &str) -> bool {
     games().iter().any(|g| g.game == id && g.phase == Phase::Running)
 }
 
+/// Whether the Steam game `app` runs, as Steam notes it: for the uninstaller, which watches no games.
+pub fn steam_runs(app: u32) -> bool {
+    steam::runs(app)
+}
+
 /// What holds the game `name` (id `id`) while it, or a tool seeing its mods, is being started or runs, in words.
 pub fn busy(id: &str, name: &str) -> Option<String> {
     busy_in(&games(), id, name)
@@ -1018,6 +1023,12 @@ mod steam {
             // SAFETY: as above.
             unsafe { WaitForSingleObject(changed, INFINITE) };
         }
+    }
+
+    /// Whether Steam notes `app` as running now.
+    pub fn runs(app: u32) -> bool {
+        let app = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(format!(r"{APPS}\{app}"), KEY_READ);
+        app.and_then(|app| app.get_value::<u32, _>("Running")).is_ok_and(|running| running != 0)
     }
 
     /// The apps whose `Running` is set.

@@ -10,7 +10,7 @@ use stroma_game_api::{GamePlugin, SaveForm};
 use super::mod_files::{self, FileView};
 use crate::error::{io, Error, Result};
 use crate::files;
-use crate::profile_folders::{self, Kind};
+use crate::profile_folders::{self, Item, Kind};
 
 /// Where saves are copied to before they get their place: in the profile, beside its saves.
 const ADDING: &str = "Saves.adding";
@@ -134,7 +134,7 @@ impl Found {
     }
 
     /// Whether what is called `name` in `into` is this save, file by file.
-    fn is(&self, from: &Path, into: &Path, name: &str) -> Result<bool> {
+    pub(super) fn is(&self, from: &Path, into: &Path, name: &str) -> Result<bool> {
         for (path, name) in self.paths.iter().zip(self.named(name)) {
             if !same(&at(from, path)?, &into.join(name))? {
                 return Ok(false);
@@ -143,8 +143,26 @@ impl Found {
         Ok(true)
     }
 
+    /// The save `item` of a save folder, when it has the form the game's saves have.
+    pub(super) fn of(form: SaveForm, item: &Item) -> Option<Self> {
+        let main = match form {
+            SaveForm::Files(kinds) => {
+                let kind = kinds.first().filter(|kind| item.name.to_ascii_lowercase().ends_with(*kind))?;
+                (!item.folder).then(|| item.name.len() - kind.len())?
+            }
+            SaveForm::Folder { with, .. } => item.path.join(with).is_file().then_some(item.name.len())?,
+        };
+        let (name, ending) = item.name.split_at_checked(main)?;
+        let mut found = Self { paths: vec![item.name.clone()], name: name.into(), endings: vec![ending.into()] };
+        for part in &item.parts {
+            found.endings.push(format!(".{}", part.extension()?.to_string_lossy()));
+            found.paths.push(part.file_name()?.to_string_lossy().into_owned());
+        }
+        Some(found)
+    }
+
     /// Copies it into `into`, by way of `adding`: what it is called there, and whether it is new.
-    fn add(&self, from: &Path, into: &Path, adding: &Path) -> Result<(String, bool)> {
+    pub(super) fn add(&self, from: &Path, into: &Path, adding: &Path) -> Result<(String, bool)> {
         let free = |name: &str| self.named(name).iter().all(|n| std::fs::symlink_metadata(into.join(n)).is_err());
         let mut name = self.name.clone();
         while !free(&name) {
@@ -163,8 +181,8 @@ impl Found {
                 std::fs::copy(&source, &to).map_err(io("copy", &source))?;
             }
         }
-        // (whole before the game can see it)
-        for name in &names {
+        // (whole before the game can see it, the save itself last)
+        for name in names.iter().rev() {
             files::rename(&adding.join(name), &into.join(name)).map_err(io("move into place", into.join(name)))?;
         }
         Ok((name, true))
@@ -198,7 +216,7 @@ fn next(name: &str, folder: bool) -> String {
 }
 
 /// Whether two files, or all in two folders, are the same.
-fn same(one: &Path, other: &Path) -> Result<bool> {
+pub(super) fn same(one: &Path, other: &Path) -> Result<bool> {
     if !one.is_dir() {
         return Ok(files::same_file(one, other));
     }

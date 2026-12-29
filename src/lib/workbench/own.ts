@@ -144,7 +144,9 @@ async function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean
       {
         id: 'merge',
         label: `Move Them into the Shared ${title}`,
-        description: 'Asks first when some there have the same names.',
+        description:
+          'Asks first when some there have the same names.' +
+          (kind === 'saves' ? ' Without the mods it was made with, a save may not load, or miss things.' : ''),
       },
       { id: 'delete', label: 'Delete Them', description: 'To the Recycle Bin.' },
     ],

@@ -42,6 +42,7 @@ mod net;
 mod nexus;
 mod notice;
 mod other_managers;
+mod own_saves;
 mod plugin_files;
 mod plugin_saves;
 mod plugins;

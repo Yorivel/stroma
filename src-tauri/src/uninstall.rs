@@ -14,6 +14,8 @@ use crate::error::{io, Result};
 use crate::games::{ManagedGame, Outside};
 use crate::libraries::{self, Library};
 use crate::library::GameSetup;
+use crate::own_saves::Wanted;
+use crate::profile_folders::Kind;
 use crate::question::{Asker, ForGood};
 use crate::user_data::{UserData, OVERRIDE_VAR};
 
@@ -35,18 +37,21 @@ pub const CANCELLED: i32 = 10;
 /// data folder: nothing to ask about.)
 pub fn run(data: Option<&UserData>) -> bool {
     let Some(data) = data.filter(|d| d.dir.exists()) else { return true };
-    // (with a profile's own saves, the games can't reach them without Stroma: said while there is a way back)
-    let playing: Vec<GameSetup> = libraries::available(data).iter().flat_map(games).collect();
-    let playing: Vec<&GameSetup> = playing.iter().filter(|game| crate::profile_folders::in_use(game)).collect();
-    let own = own_saves(playing.into_iter());
-    let own = if own.is_empty() {
-        own
+    // (their own saves have a question of their own; the shared ones stay where the games find them)
+    let own = crate::own_saves::of(crate::games::all(data));
+    let saves = if own.is_empty() {
+        " Your saves stay where the games keep them; one that was made with mods may not load without them, or miss things."
     } else {
-        format!(
-            "\n\n{} Without Stroma the games don't look there: to keep playing with them, cancel, and untick Own Saves in \
-             the profile's menu first (Move Them into the Shared Saves).",
-            own.trim_start()
-        )
+        ""
+    };
+    let settings = |game: &ManagedGame| {
+        let profiles = game.setup.profile_names().unwrap_or_default();
+        profiles.iter().any(|name| crate::profile_folders::has(&game.setup.profile_dir(name), Kind::Settings))
+    };
+    let settings = if crate::games::all(data).iter().any(settings) {
+        " The settings that a profile has of its own aren't used without Stroma."
+    } else {
+        ""
     };
     let in_steam = crate::steam_options::ours(data);
     let through = through_stroma(data, &in_steam);
@@ -56,7 +61,7 @@ pub fn run(data: Option<&UserData>) -> bool {
         &format!(
             "Your settings, your Nexus Mods sign-in and your libraries (the games' mods, profiles and downloads) stay \
              on this PC unless you remove them here, so installing Stroma again finds them. The games themselves are \
-             never touched.{own}{through}"
+             never touched.{saves}{settings}{through}"
         ),
         &["&Keep Them", "Remove &Settings and Sign-In", "Remove Settings, Sign-In and &Libraries..."],
         Some(0),
@@ -67,15 +72,28 @@ pub fn run(data: Option<&UserData>) -> bool {
         Some(_) => Extra::Nothing,
         None => return false,
     };
-    match ask_about_steam(&Asker::WINDOWS, data, &in_steam, true) {
-        Some(true) => take_out_of_steam(&Asker::WINDOWS, data, &in_steam),
-        Some(false) => {}
-        None => return false,
+    let Some(wanted) = crate::own_saves::ask(&Asker::WINDOWS, &own) else { return false };
+    let Some(from_steam) = ask_about_steam(&Asker::WINDOWS, data, &in_steam, true) else { return false };
+    // (the copies first: they are made before anything else changes, so Cancel still leaves Stroma whole)
+    let keep = match wanted {
+        Wanted::Copy => match crate::own_saves::copy(&Asker::WINDOWS, &own) {
+            Some(keep) => keep,
+            None => return false,
+        },
+        Wanted::Leave => Vec::new(),
+    };
+    if from_steam {
+        take_out_of_steam(&Asker::WINDOWS, data, &in_steam);
     }
     remove_folder_dlls(data);
     if extra == Extra::SettingsAndLibraries {
         for library in libraries::available(data) {
-            ask_library(&library);
+            // (saves that couldn't be copied are only there)
+            if keep.iter().any(|game| game.starts_with(&library.dir)) {
+                log::info!("{} stays: it has saves that weren't copied", library.dir.display());
+            } else {
+                ask_library(&library);
+            }
         }
     }
     if extra != Extra::Nothing {
