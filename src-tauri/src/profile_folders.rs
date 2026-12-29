@@ -410,18 +410,26 @@ pub struct Item {
 }
 
 impl Item {
-    fn of(path: PathBuf) -> Option<Self> {
-        let meta = std::fs::metadata(&path).ok()?;
+    /// The one at `path`; none when it is gone meanwhile. One that can't be read is an error, as in [`saves_in`].
+    fn of(path: PathBuf) -> Result<Option<Self>> {
+        let Some(meta) = files::missing_ok(std::fs::metadata(&path)).map_err(io("read", &path))? else {
+            return Ok(None);
+        };
         let modified =
             meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
-        Some(Self {
-            name: path.file_name()?.to_string_lossy().into_owned(),
+        Ok(Some(Self {
+            name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             folder: meta.is_dir(),
             size: if meta.is_dir() { files::size_of(&path) } else { meta.len() },
             modified: if meta.is_dir() { files::written_in(&path).or(modified) } else { modified },
             path,
             parts: Vec::new(),
-        })
+        }))
+    }
+
+    /// Those at `paths`.
+    fn all(paths: Vec<PathBuf>) -> Result<Vec<Self>> {
+        paths.into_iter().filter_map(|path| Self::of(path).transpose()).collect()
     }
 
     /// Its own path and its parts'.
@@ -470,7 +478,7 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
     let mut items = Vec::new();
     for pair in pairs(plugin, kind, profile) {
         let at = if own { pair.own } else { pair.real };
-        items.extend(saves_in(&at, pair.file)?.into_iter().filter_map(Item::of));
+        items.extend(Item::all(saves_in(&at, pair.file)?)?);
     }
     if kind == Kind::Saves {
         items = together(plugin.profile_folders().save, items);
@@ -484,7 +492,7 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<
 pub fn own_items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<(Pair, Vec<Item>)>> {
     let form = plugin.profile_folders().save.filter(|_| kind == Kind::Saves);
     let of = |pair: Pair| {
-        let items = saves_in(&pair.own, pair.file)?.into_iter().filter_map(Item::of).collect();
+        let items = Item::all(saves_in(&pair.own, pair.file)?)?;
         Ok((pair, together(form, items)))
     };
     pairs(plugin, kind, profile).into_iter().map(of).collect()
@@ -518,7 +526,7 @@ pub fn every_save(plugin: &dyn GamePlugin, profiles: &[PathBuf]) -> Result<Vec<I
     }
     let mut saves = Vec::new();
     for (place, file) in &places {
-        saves.extend(saves_in(place, *file)?.into_iter().filter_map(Item::of));
+        saves.extend(Item::all(saves_in(place, *file)?)?);
     }
     Ok(together(plugin.profile_folders().save, saves))
 }

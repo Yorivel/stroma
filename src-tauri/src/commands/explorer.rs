@@ -242,7 +242,16 @@ pub fn save_editor_file(
             )),
             EditorFile::OwnSettings { game, .. } | EditorFile::Output { game, .. } => {
                 let data = state.user_data()?;
-                state.hold(data, &ManagedGame::open(data, game)?)?;
+                let managed = ManagedGame::open(data, game)?;
+                state.hold(data, &managed)?;
+                if let Some(busy) = crate::running::busy(&managed.id.to_string(), managed.name.as_str()) {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    return Err(Error::refused(
+                        "File",
+                        name,
+                        format!("{busy} and may write it too: save it after that"),
+                    ));
+                }
                 let saved = crate::library::mod_texts::save_text(&path, &text, encoding, stamp.as_deref())?;
                 Ok(saved.map(|(_, after)| after))
             }

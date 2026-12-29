@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::desktop::DialogKind;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::files::FolderName;
 use crate::games::ManagedGame;
 use crate::library::load_order::LoadOrder;
@@ -16,7 +16,10 @@ use crate::question::Asker;
 /// A profile with saves of its own.
 pub struct Own {
     game: ManagedGame,
-    profile: FolderName,
+    /// None: the game's profiles can't be read ([`Own::unread`]), so nobody knows which have some.
+    profile: Option<FolderName>,
+    /// Why its saves can't be read now. They are offered like the others: copying tries again, and says it when it fails.
+    unread: Option<String>,
     /// How many, and when the newest was written (in seconds since 1970).
     saves: usize,
     newest: u64,
@@ -25,16 +28,45 @@ pub struct Own {
     unknown: usize,
 }
 
-/// The profiles of `games` that play with saves of their own and have some.
+impl Own {
+    fn unread(game: &ManagedGame, profile: Option<FolderName>, why: &Error) -> Self {
+        log::warn!("the saves of {} ({}) can't be read: {why}", quoted(profile.as_ref()), game.name);
+        let unread = Some(why.to_string());
+        Self { game: game.clone(), profile, unread, saves: 0, newest: 0, with_mods: 0, unknown: 0 }
+    }
+
+    /// The profiles to copy from, read anew.
+    fn profiles(&self) -> Result<Vec<FolderName>> {
+        if let Some(profile) = &self.profile {
+            return Ok(vec![profile.clone()]);
+        }
+        let setup = &self.game.setup;
+        Ok(setup.profile_names()?.into_iter().filter(|name| has(&setup.profile_dir(name), Kind::Saves)).collect())
+    }
+}
+
+/// `'Default'`, or words for all of a game's.
+fn quoted(profile: Option<&FolderName>) -> String {
+    profile.map_or_else(|| "its profiles".to_owned(), |name| format!("'{name}'"))
+}
+
+/// The profiles of `games` that play with saves of their own and have some, or may have: those that can't be read too.
 pub fn of(games: Vec<ManagedGame>) -> Vec<Own> {
     let apps = crate::games::steam::installed_apps();
     let mut all = Vec::new();
     for game in games {
-        for profile in game.setup.profile_names().unwrap_or_default() {
+        let profiles = match game.setup.profile_names() {
+            Ok(profiles) => profiles,
+            Err(e) => {
+                all.push(Own::unread(&game, None, &e));
+                continue;
+            }
+        };
+        for profile in profiles {
             let folder = apps.iter().find(|app| game.steam_app_id() == Some(app.app_id)).map(|app| app.folder.clone());
             match own_of(&game, &profile, folder) {
                 Ok(own) => all.extend(own),
-                Err(e) => log::warn!("the saves of '{profile}' ({}) can't be read: {e}", game.name),
+                Err(e) => all.push(Own::unread(&game, Some(profile), &e)),
             }
         }
     }
@@ -66,7 +98,8 @@ fn own_of(game: &ManagedGame, profile: &FolderName, folder: Option<PathBuf>) -> 
         }
     }
     let newest = saves.iter().filter_map(|save| save.modified).max().unwrap_or(0);
-    Ok(Some(Own { game: game.clone(), profile: profile.clone(), saves: saves.len(), newest, with_mods, unknown }))
+    let (game, profile, saves) = (game.clone(), Some(profile.clone()), saves.len());
+    Ok(Some(Own { game, profile, unread: None, saves, newest, with_mods, unknown }))
 }
 
 /// What the user wants done with them.
@@ -101,9 +134,13 @@ fn detail(all: &[Own], now: u64) -> String {
         1 => "a day old".to_owned(),
         n => format!("{n} days old"),
     };
-    let line = |own: &Own| match own.saves {
-        1 => format!("{}, '{}': 1 save, {}", own.game.name, own.profile, ago(own)),
-        n => format!("{}, '{}': {n} saves, the newest {}", own.game.name, own.profile, ago(own)),
+    let line = |own: &Own| {
+        let saves = match (&own.unread, own.saves) {
+            (Some(why), _) => format!("can't be read now ({why})"),
+            (None, 1) => format!("1 save, {}", ago(own)),
+            (None, n) => format!("{n} saves, the newest {}", ago(own)),
+        };
+        format!("{}, {}: {saves}", own.game.name, quoted(own.profile.as_ref()))
     };
     let lines: Vec<String> = all.iter().map(line).collect();
     format!(
@@ -144,20 +181,26 @@ pub fn copy(user: &Asker, all: &[Own]) -> Option<Vec<PathBuf>> {
     let mut aside: Vec<(PathBuf, Vec<String>)> = Vec::new();
     for own in all {
         let Some(plugin) = own.game.plugin() else { continue };
-        let what = format!("the saves of '{}' to {}", own.profile, own.game.name);
+        let what = format!("the saves of {} to {}", quoted(own.profile.as_ref()), own.game.name);
         let beside = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default().join("Saves from Stroma");
-        let beside = beside.join(own.game.name.as_str()).join(own.profile.as_str());
+        let beside = beside.join(own.game.name.as_str());
+        let copy_all = || -> Result<Vec<(PathBuf, Vec<String>)>> {
+            let copy_one = |profile: FolderName| {
+                let beside = beside.join(profile.as_str());
+                let Copied { aside, .. } = saves_back::copy(plugin, &own.game.setup.profile_dir(&profile), &beside)?;
+                Ok((beside, aside))
+            };
+            own.profiles()?.into_iter().map(copy_one).collect()
+        };
         loop {
             let done = if own.game.steam_app_id().is_some_and(crate::running::steam_runs) {
                 Err(format!("{} is running. Close it first.", own.game.name))
             } else {
-                saves_back::copy(plugin, &own.game.setup.profile_dir(&own.profile), &beside).map_err(|e| e.to_string())
+                copy_all().map_err(|e| e.to_string())
             };
             let why = match done {
-                Ok(Copied { aside: names, .. }) => {
-                    if !names.is_empty() {
-                        aside.push((beside, names));
-                    }
+                Ok(copied) => {
+                    aside.extend(copied.into_iter().filter(|(_, names)| !names.is_empty()));
                     break;
                 }
                 Err(why) => why,
@@ -211,7 +254,8 @@ mod tests {
         };
         let own = |game: &ManagedGame, saves, with_mods, unknown| Own {
             game: game.clone(),
-            profile: FolderName::new("Default").unwrap(),
+            profile: Some(FolderName::new("Default").unwrap()),
+            unread: None,
             saves,
             newest: 10 * DAY,
             with_mods,
@@ -230,6 +274,17 @@ mod tests {
         for part in expected {
             assert!(text.contains(&part), "{part}\n---\n{text}");
         }
+
+        // (saves that can't be read are named, not left out: the only copy may be there)
+        assert!(of(vec![plain.clone()]).is_empty(), "no saves of its own");
+        let profiles = plain.setup.profiles_dir();
+        std::fs::remove_dir_all(&profiles).unwrap();
+        std::fs::write(&profiles, "no folder").unwrap();
+        let unread = of(vec![plain.clone()]);
+        assert_eq!(unread.len(), 1);
+        assert!(unread[0].profiles().is_err(), "copying them says why");
+        let named = format!("{}, its profiles: can't be read now (", plain.name);
+        assert!(detail(&unread, 0).contains(&named), "{}", detail(&unread, 0));
 
         assert_eq!(warning(&[own(&plain, 3, 0, 0)]), "", "nothing to warn of");
         assert!(warning(&[own(&plain, 3, 0, 2)]).contains("may have been made with mods"));

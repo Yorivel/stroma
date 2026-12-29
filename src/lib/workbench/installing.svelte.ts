@@ -218,7 +218,7 @@ export class Installing {
     const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames }, tools: [...done.tools] };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
-      const placed = await this.#answer(target, pending, { place });
+      const placed = await this.#answer(target, pending, { place, install: id });
       if (!placed) continue;
       view = placed.view;
       installed.push(...placed.installed);
@@ -514,12 +514,12 @@ export class Installing {
   }
 
   /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from
-   *  them (#55), and which parts to use. `sortAsked`: the user asked to sort them. Null: cancelled (its unpacked files
+   *  them (#55), and which parts to use. `sortAsked`: the user asked to sort them; `install`: the install that found it waiting. Null: cancelled (its unpacked files
    *  are dropped), or the game or profile is gone (told). */
   async #answer(
     target: Target,
     pending: PendingInstall,
-    { sortAsked = false, place }: { sortAsked?: boolean; place?: ListPlace } = {},
+    { sortAsked = false, place, install }: { sortAsked?: boolean; place?: ListPlace; install?: string } = {},
   ): Promise<InstallReport | null> {
     const host = this.#host;
     const { id } = pending;
@@ -531,7 +531,8 @@ export class Installing {
     const { title } = pending;
     const placed = await host.operations.run(
       {
-        id: `install:${++count}`,
+        id: install ?? `install:${++count}`,
+        goesOn: !!install,
         title: `Installing '${title}'`,
         about: {
           game: target.game,

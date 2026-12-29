@@ -84,6 +84,8 @@ export interface OperationOptions {
   pause?: () => void;
   /** It has a question of its own first (a file picker): shown from its first word on. */
   asksFirst?: boolean;
+  /** The install `id` goes on with it, after a question: the same row among several, not another. */
+  goesOn?: boolean;
   /** A step of other work: its progress is told there, with no notification of its own, and it stops with it. */
   within?: Within;
 }

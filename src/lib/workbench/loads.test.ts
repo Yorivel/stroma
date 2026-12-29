@@ -193,6 +193,26 @@ describe('Downloads and installs in one notification (#143)', () => {
     expect(notifications.all).toEqual([]);
   });
 
+  it('keeps an install that asks something in its row, and tells what failed after the question', async () => {
+    const about = { game: 'Alba', doing: 'Installing' as const };
+    const other = download('Third');
+    const id = 'install:1';
+    const step = (title: string, more: Partial<OperationOptions>, work = async () => 'report') =>
+      operations.run({ id, title, failed: '', about: { ...about, files: ['a.zip', 'b.zip'] }, ...more }, work);
+    await operations.loads.gather(async () => {
+      await step('Installing 2 mods', { about: { ...about, name: '2 mods', files: ['a.zip', 'b.zip'] } });
+      await step('b', { goesOn: true, about: { ...about, files: ['b.zip'] } });
+      await step('c', { goesOn: true, about: { ...about, name: 'c', files: ['c.zip'] } }, () => Promise.reject('bad'));
+      expect(rows()?.[1]).toBe('2 mods: Bad');
+      const mods = ['A', 'B'].map((name) => ({ name, new: true }) as InstalledMod);
+      expect(operations.loads.came(id, { target, installed: mods, view: {} as GameView }, [], words)).toBe(true);
+    });
+    expect(rows()).toHaveLength(2);
+    await other.end();
+    operations.loads.arrived('Alba', 'D:\\dl\\Third.zip');
+    expect(only().message).toBe('2 installed, 1 failed');
+  });
+
   it('pauses and resumes all of them, and keeps the paused ones for the next round', async () => {
     const [a, b] = [download('A'), download('B')];
     a.tell(30);

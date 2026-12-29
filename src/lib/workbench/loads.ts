@@ -125,6 +125,12 @@ export class Loads {
   // --- What Operations says of each
 
   start(options: OperationOptions, now: Operation) {
+    const same = options.goesOn && this.#of(options.id);
+    if (same) {
+      const { name, files } = same.options.about ?? {};
+      Object.assign(same, { options: { ...options, about: { ...options.about, name, files } }, now, stand: 'runs' });
+      return this.#show(true);
+    }
     const { game, files = [] } = options.about ?? {};
     // (one of several installed together is tried again: the others' row stays)
     for (const l of this.#rows)
@@ -210,7 +216,7 @@ export class Loads {
       return false;
     }
     load.stand = 'failed';
-    load.missed = [missed];
+    load.missed = [...load.missed, missed];
     this.#show(false);
     return true;
   }
@@ -234,6 +240,7 @@ export class Loads {
     const load = this.#of(id);
     if (!load) return false;
     const some = came.installed.length > 0;
+    missed = [...load.missed, ...missed]; // (what failed after its question)
     if (this.#rows.length === 1 && !(some && missed.length)) {
       this.#remove(load);
       return false;

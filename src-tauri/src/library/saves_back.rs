@@ -3,7 +3,7 @@
 //! have a meaning Stroma doesn't know (the game's own records beside its saves, a game whose saves it can't tell), the
 //! second one goes into a folder aside, for the user to choose.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use stroma_game_api::GamePlugin;
 
@@ -57,7 +57,8 @@ pub fn copy(plugin: &dyn GamePlugin, profile: &Path, aside: &Path) -> Result<Cop
     Ok(copied)
 }
 
-/// Copies `item`, whose name has to stay: into `into` when that has none of the name, else to `aside`.
+/// Copies `item`, whose name has to stay: into `into` when that has none of the name, else to `aside`. What is there from
+/// another account's folder, or from an earlier time, stays too: the next one's name gets a number.
 fn copy_named(item: &Item, into: &Path, aside: &Path, copied: &mut Copied) -> Result<()> {
     for path in item.paths() {
         let name = path.file_name().unwrap_or_default();
@@ -66,17 +67,34 @@ fn copy_named(item: &Item, into: &Path, aside: &Path, copied: &mut Copied) -> Re
             copied.there += 1;
             continue;
         }
-        let is_free = std::fs::symlink_metadata(&to).is_err();
-        let to = if is_free { to } else { aside.join(name) };
+        let is_free = is_free_at(&to);
+        let to = if is_free { to } else { place_aside(path, aside)? };
         files::copy_in_place_of(path, &to)?;
         check(same(path, &to)?, item)?;
         if is_free {
             copied.new += 1;
         } else {
-            copied.aside.push(name.to_string_lossy().into_owned());
+            copied.aside.push(to.file_name().unwrap_or_default().to_string_lossy().into_owned());
         }
     }
     Ok(())
+}
+
+fn is_free_at(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err()
+}
+
+/// Where `path` goes in `aside`: by its name, with a number when another one has it. One that is there just so is its place.
+fn place_aside(path: &Path, aside: &Path) -> Result<PathBuf> {
+    let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let ending = path.extension().map_or_default(|ending| format!(".{}", ending.to_string_lossy()));
+    let mut to = aside.join(part(path.file_name()));
+    let mut number = 1_u32;
+    while !is_free_at(&to) && !same(path, &to)? {
+        number = number.saturating_add(1);
+        to = aside.join(format!("{} ({number}){ending}", part(path.file_stem())));
+    }
+    Ok(to)
 }
 
 fn check(is_same: bool, item: &Item) -> Result<()> {
@@ -128,6 +146,22 @@ mod tests {
         // (again, as after Try Again: nothing comes twice)
         assert_eq!(copy(&game, &profile, &aside).unwrap(), Copied { new: 0, there: 3, aside: vec!["list.dat".into()] });
         assert!(!saves.join("1 (3).ess").exists());
+    }
+
+    #[test]
+    fn what_goes_aside_replaces_nothing_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (own, shared) = ([("list.dat", "mine")], [("list.dat", "theirs")]);
+        let Some(game) = game(tmp.path(), Some(SaveForm::Files(&[".ess"])), &shared, &own) else { return };
+        let (profile, aside) = (tmp.path().join("P"), tmp.path().join("Aside"));
+        // (as another account's file of the name leaves it)
+        files(&aside, &[("list.dat", "the other account's")]);
+        for _ in 0..2 {
+            assert_eq!(copy(&game, &profile, &aside).unwrap().aside, ["list (2).dat"]);
+        }
+        assert_eq!(read(&aside.join("list.dat")), "the other account's");
+        assert_eq!(read(&aside.join("list (2).dat")), "mine");
+        assert!(!aside.join("list (3).dat").exists());
     }
 
     #[test]
