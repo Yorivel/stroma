@@ -162,6 +162,7 @@
   import { gameTint, ownTint, type Tint } from '#lib/tint.ts';
   import { elsewhere, gameSettings } from '#lib/workbench/gamesettings.ts';
   import TitleBar from '#lib/components/TitleBar.svelte';
+  import EmptyList from '#lib/components/EmptyList.svelte';
   import GetStartedPage from '#lib/components/GetStarted.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
   import ImportReport from '#lib/components/ImportReport.svelte';
@@ -5062,7 +5063,7 @@
     launch: () => command('launch-game').run(),
   });
   $effect(() => {
-    if (activeTab !== GET_STARTED.id) return;
+    if (activeTab !== GET_STARTED.id && (activeTab !== profileTab || mods.length)) return;
     void [current?.game.id, mods.length];
     untrack(() => void getStarted.look());
   });
@@ -6904,7 +6905,6 @@
           </Breadcrumbs>
           <ModList
             bind:this={modList}
-            emptyActions={entries(['browse-nexus', 'install-mod', 'open-mods-folder'])}
             entries={current.entries}
             there={thereMods}
             onopenthere={(mod) => gameMods.open(mod)}
@@ -6964,7 +6964,21 @@
             getLabel={downloads.getLabel}
             doing={downloads.doing}
             onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
-          />
+          >
+            {#snippet empty()}
+              {#if current}
+                {const game = $derived(current.game)}
+                <EmptyList
+                  guide={getStarted}
+                  launched={explained.includes('launch')}
+                  folder={`${game.library}\\${game.name}`}
+                  oncollections={nexusDomain ? () => void showCollections() : undefined}
+                  onfolder={() => command('open-mods-folder').run()}
+                  onplace={isRunning ? undefined : () => void storage.changePlace(game.id)}
+                />
+              {/if}
+            {/snippet}
+          </ModList>
           {#if losesFirst}
             {const loser = $derived(losesFirst)}
             <Banner

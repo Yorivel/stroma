@@ -97,14 +97,15 @@ export class GetStarted {
             title: 'Get your first mod',
             text:
               game?.nexusDomain === null
-                ? 'Pick a file you downloaded.'
-                : "Pick one you like. Once it's here, press Install.",
+                ? 'Pick a file you downloaded. Stroma puts its files in the right place.'
+                : 'Pick one you like. Stroma puts its files in the right place.',
             done: host.mods > 0,
             actions: [
-              game?.nexusDomain === null
-                ? { label: 'Install Mod from File...', run: host.installFile, enabled: true }
-                : // (not before it is known whether this step is an import)
-                  { label: 'Browse Nexus Mods', run: host.browse, enabled: looked || host.mods > 0 },
+              // (not before it is known whether this step is an import)
+              ...(game?.nexusDomain === null
+                ? []
+                : [{ label: 'Browse Nexus Mods', run: host.browse, enabled: looked || host.mods > 0 }]),
+              { label: 'Install Mod from File...', run: host.installFile, enabled: !!game },
             ],
             learn: 'mods/install.md',
           },

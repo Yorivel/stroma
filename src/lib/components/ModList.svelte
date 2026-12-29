@@ -56,12 +56,11 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
-  import Welcome from './Welcome.svelte';
   import { say } from '#lib/aria.ts';
   import { finds } from '#lib/finds.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import FindWidget from './FindWidget.svelte';
   import WorkButton from './WorkButton.svelte';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
@@ -152,7 +151,7 @@
     onparts,
     onconfigure,
     menu,
-    emptyActions,
+    empty,
     onrename,
     onnotes,
     onnewmod,
@@ -217,8 +216,8 @@
     onconfigure: (entry: Entry) => void;
     /** The right-click menu: for the row `at` (null: the empty area) with the rows selected (`at` among them). */
     menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
-    /** What an empty list offers. */
-    emptyActions: MenuEntry[];
+    /** What shows in place of a list with nothing in it. */
+    empty: Snippet;
     /** A mod or separator renamed in place (the name checked here first, and changed). */
     onrename: (entry: Entry, name: string) => void;
     /** A mod's note typed in its cell. */
@@ -1465,10 +1464,7 @@
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
   {#if shownEntries.length === 0 && !there.length && !output && !arriving.length}
     <div class="empty" {@attach takesDrops(emptyDrops)} {@attach contextmenu(() => menu(null, []))}>
-      <Welcome actions={emptyActions}>
-        No mods in this profile yet. Get one from Nexus Mods, install one from its archive (or drop it here), or put mod
-        folders into this game's Mods folder.
-      </Welcome>
+      {@render empty()}
     </div>
   {:else}
     <ModListHeader
@@ -1586,8 +1582,9 @@
     overflow-anchor: none; /* (the find box's room moves the scroll itself) */
   }
   .empty {
-    padding: 19px 12px;
-    max-width: 460px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
   .muted {
     color: var(--fg-description);

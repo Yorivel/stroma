@@ -350,6 +350,14 @@ export class Storage {
     { label: 'Remove Library from List...', run: () => void this.#forget(library) },
   ];
 
+  /** `move` for a game known by its id only (the empty list's "Change..."). */
+  async changePlace(id: string) {
+    await this.load(true);
+    for (const library of this.libraries) {
+      const game = library.games.find((g) => g.id === id);
+      if (game) return this.move(game, library);
+    }
+  }
   /** "Remove Library from List...": the core asks first; then the page and the games are read again. */
   async #forget(library: LibraryView) {
     if (await this.#host.call<boolean>('forget_library', { library: library.id })) await this.#reread();

@@ -801,6 +801,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   button to the last game, as VS Code's Explorer does with no folder open. The game's status bar items go, its commands are off, and
   Ctrl+P has the games. The panel is the same on every tab.
 
+### The empty mod list (#125)
+
+- Deliberate: not VS Code's full-width welcome buttons but a block of 560 px in the editor's place (`EmptyList.svelte`, the user's
+  choice from a mockup of 2026-12-28): Get Started's steps, a heading, the step's buttons, then as links a collection, the folder and
+  **Change...**. The steps go once a game ran with its mods. The side bar's empty views keep VS Code's look.
+
 ### A line under the mod list, once (#125)
 
 - Deliberate: the first time the list's order decides between two mods, a row under the list says that the lower one wins (`Banner.svelte`
