@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import rough
-from live import DATA, HIDDEN, ROOT, RUNS, Live, beside_the_game, on_hidden_desktop, picture, put_back_beside, windows
+from live import DATA, HIDDEN, ROOT, RUNS, Live, beside_the_game, on_hidden_desktop, picture, put_back_beside, user32, windows
 from rough import check, until
 
 NAME, PROFILE, OTHER = 'The Witcher 3', 'Save View', 'Save View Two'
@@ -107,10 +107,14 @@ def main() -> int:
                 time.sleep(1)
         check('all three are deleted', bool(until(lambda: not there(PROFILE), 10)), list(there(PROFILE)))
         check('the copy stays', there(OTHER) == trio)
-        # (else Stroma asks about the changed mod list when it closes)
-        ask('save_mod_list')
     finally:
         shot('end')
+        # (it asks about the mod list the test changed, and closes once that is answered)
+        for window in windows(stroma.process.pid):
+            user32.PostMessageW(window, 0x10, 0, 0)
+        if until(lambda: page.js("!!document.querySelector('[role=alertdialog]')"), 5):
+            page.js("[...document.querySelectorAll('[role=alertdialog] .dialog-buttons button')].find(b => b.innerText.trim() === \"Don't Save\")?.click()")
+            time.sleep(2)
         print('Stroma:', stroma.close())
         for profile in (PROFILE, OTHER):
             shutil.rmtree(setup / 'Profiles' / profile, ignore_errors=True)
