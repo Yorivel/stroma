@@ -580,6 +580,23 @@ pub(crate) fn merging(path: &str, bytes: &[u8]) -> std::result::Result<Doc, Stri
     packages::read(bytes).ok_or_else(|| "one isn't laid out as this version of Stroma knows".into())
 }
 
+/// [`merging`] for a mod's whole copy that is merged with others. A look (`.app_xml`) or a model's cover (`.pac_xml`) says all
+/// there is to its character or model; of the game's other XML files a copy may only be older than some entries it lacks. (Lists
+/// of packages have no comments that could tell.)
+pub(crate) fn copy_merging(path: &str, bytes: &[u8]) -> std::result::Result<Doc, String> {
+    let mut doc = merging(path, bytes)?;
+    if extension(path) == "xml" {
+        doc.lacks_by_comment(bytes);
+    }
+    Ok(doc)
+}
+
+/// The documents to merge: the game's, if it has the file, and the mods' `copies`.
+fn documents(key: &str, game: Option<&[u8]>, copies: &[Vec<u8>]) -> std::result::Result<Vec<Doc>, String> {
+    let Some(game) = game else { return copies.iter().map(|copy| merging(key, copy)).collect() };
+    std::iter::once(merging(key, game)).chain(copies.iter().map(|copy| copy_merging(key, copy))).collect()
+}
+
 /// Whether it is one of the interface's pages by its name.
 pub(crate) fn is_page(path: &str) -> bool {
     ["html", "thtml"].contains(&extension(path).as_str())
@@ -810,9 +827,7 @@ pub(crate) fn content(
         } else {
             let game = own.map(Packed::read).transpose()?;
             from_game |= game.is_some();
-            let docs: std::result::Result<Vec<Doc>, String> =
-                game.iter().chain(&copies).map(|copy| merging(key, copy)).collect();
-            let all = docs.and_then(|docs| {
+            let all = documents(key, game.as_deref(), &copies).and_then(|docs| {
                 let all = crate::merge::merge(&docs[0], &docs[1..]);
                 if is_xml(key) {
                     return Ok(all.write().into_bytes());

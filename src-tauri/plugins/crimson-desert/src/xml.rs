@@ -21,11 +21,13 @@ struct Element {
 #[derive(Debug, Clone)]
 pub struct Doc {
     elements: Vec<Element>,
+    /// What its comments say, lower case, when only that tells what is taken out on purpose ([`Doc::lacks_by_comment`]).
+    comments: Option<String>,
 }
 
 impl Default for Doc {
     fn default() -> Self {
-        Self { elements: vec![Element::default()] }
+        Self { elements: vec![Element::default()], comments: None }
     }
 }
 
@@ -82,6 +84,19 @@ impl Doc {
             TOP => Ok(doc),
             _ => Err(format!("<{}> isn't closed", doc.name(open))),
         }
+    }
+
+    /// Takes this document, read from `bytes`, for a copy of a file the game adds to with its updates: what it lacks may only be
+    /// newer than it, and is taken out on purpose where a comment still has it.
+    pub fn lacks_by_comment(&mut self, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let comments = text.split("<!--").skip(1).filter_map(|rest| rest.split_once("-->"));
+        self.comments = Some(comments.map(|(comment, _)| comment.to_lowercase() + "\n").collect());
+    }
+
+    /// Whether an element called `name` (lower case) that isn't in it is taken out on purpose.
+    pub fn takes_out(&self, name: &str) -> bool {
+        self.comments.as_ref().is_none_or(|said| ['"', '\''].iter().any(|q| said.contains(&format!("{q}{name}{q}"))))
     }
 
     fn add(&mut self, element: Element) -> Id {

@@ -6,7 +6,8 @@
 //!
 //! - changed attributes and texts are made, the last mod's winning;
 //! - added elements go after the one they follow in that mod (one that an earlier mod added too gets this one's attributes and
-//!   elements over its own), and removed ones go;
+//!   elements over its own);
+//! - what it lacks goes, but for what it may only be too old to have ([`takes_out`]);
 //! - a list it put in another order takes that order, what other mods added staying behind the element it followed;
 //! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it;
 //! - a list that says how many it has says the real number after it ([`Doc::recount`]).
@@ -63,6 +64,13 @@ pub(crate) fn is_other_list(game: &[Key], its: &[Key]) -> bool {
     !nameless(game).eq(nameless(its))
 }
 
+/// Whether `copy` takes out the game's element `key`, which it doesn't have, on purpose. Of a list whose elements share a name
+/// it does: which of them it lacks can't be told.
+pub(crate) fn takes_out(copy: &Doc, key: &Key, game: &[Key]) -> bool {
+    let is_shared = || game.iter().any(|k| k.2 > 1 && k.0 == key.0 && k.1 == key.1);
+    key.1.as_ref().is_none_or(|(_, name)| copy.takes_out(name)) || is_shared()
+}
+
 /// Makes the changes from the game's element `g` to the mod's `m` in `merged`'s `r`.
 fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
     for (name, value) in copy.attributes(m) {
@@ -98,10 +106,11 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
         match in_mod.get(key) {
             Some(&is) if game.same(was, copy, is) => {}
             Some(&is) => change(game, was, copy, is, merged, now),
-            None => {
+            None if takes_out(copy, key, &game_keys) => {
                 merged.remove(now);
                 in_merged.remove(key);
             }
+            None => {}
         }
     }
     let (mut before, nothing) = (None, Doc::default());
@@ -135,6 +144,36 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_copy_is_too_old_for_stays() {
+        let merged = |mods: &[&str], is_shared: bool| {
+            let read = |text: &&str| {
+                let mut doc = Doc::parse(text.as_bytes()).unwrap();
+                if is_shared {
+                    doc.lacks_by_comment(text.as_bytes());
+                }
+                doc
+            };
+            let game =
+                Doc::parse(b"<L><i Name='A'/><i Name='b'/><i Name='new'/><p Type='x' v='1'/><p Type='x' v='2'/></L>");
+            let mods: Vec<Doc> = mods.iter().map(read).collect();
+            merge(&game.unwrap(), &mods).write().replace(['\n', '\t'], "").replace('"', "'")
+        };
+        let two = "<p Type='x' v='1'/><p Type='x' v='2'/>";
+        // (one still has what it took out as a comment, and no mod knows the new one)
+        let mods = [
+            format!("<L><!-- <i Name='A'/> --><i Name='b' v='1'/>{two}</L>"),
+            format!("<L><i Name='A'/><i Name='b'/><i Name='c'/>{two}</L>"),
+        ];
+        let mods = [&mods[0][..], &mods[1][..]];
+        assert_eq!(merged(&mods, true), format!("<L><i Name='b' v='1'/><i Name='c'/><i Name='new'/>{two}</L>"));
+        // (a look says all there is)
+        assert_eq!(merged(&mods, false), format!("<L><i Name='b' v='1'/><i Name='c'/>{two}</L>"));
+        // (of two with one name, one is gone, and none is there twice)
+        let one = "<L><i Name='A'/><i Name='b'/><i Name='new'/><p Type='x' v='2'/></L>";
+        assert_eq!(merged(&[one], true), one);
+    }
 
     #[test]
     fn mods_changes_come_together() {

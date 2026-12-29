@@ -264,7 +264,10 @@ fn of_target(key: &str, target: &Target, places: &Places) -> Result<Vec<Clash>> 
     let copies = used.iter().map(|f| places.whole(key, f.0, &mut Vec::new())).collect::<Result<Vec<_>>>()?;
     found.extend(of_patches(target, game.as_deref().or(copies.last().map(Vec::as_slice)), whole.last().copied()));
     let game_doc = game.as_deref().and_then(|bytes| doc(key, bytes));
-    let mut docs: Vec<Option<Doc>> = copies.iter().map(|c| doc(key, c)).collect();
+    // (a copy that isn't merged with others is in the game as it is, and all it lacks isn't)
+    let merged = game.is_some() && copies.iter().any(|copy| Some(copy) != copies.last());
+    let read = |copy: &Vec<u8>| if merged { make::copy_merging(key, copy).ok() } else { doc(key, copy) };
+    let mut docs: Vec<Option<Doc>> = copies.iter().map(read).collect();
     if make::merges(key) && (docs.iter().any(Option::is_none) || game.is_some() && game_doc.is_none()) {
         // (one that can't be read can't be merged: the last one's copy is used whole)
         let unlike = whole.iter().zip(&copies).filter(|(_, copy)| Some(*copy) != copies.last());
@@ -459,7 +462,8 @@ fn changes((game, g): (&Doc, Option<Id>), (copy, m): (&Doc, Id), at: &mut Vec<Ke
     if !other_list && order != kept(&game_keys, &|k| in_mod.contains(k)) {
         edit(at, What::Order(order));
     }
-    for key in game_keys.iter().filter(told).filter(|k| !in_mod.contains(k)) {
+    let taken_out = |key: &&Key| !in_mod.contains(key) && crate::merge::takes_out(copy, key, &game_keys);
+    for key in game_keys.iter().filter(told).filter(taken_out) {
         at.push(key.clone());
         edit(at, What::Gone);
         at.pop();
