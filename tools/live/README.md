@@ -14,6 +14,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `gameupdate.py`     | An update of Crimson Desert, rehearsed with an older version of it: the question, the mods, what is made anew                      |
 | `saves.py`          | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                                  |
 | `tour.py`           | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns                 |
+| `launch_steps.py`   | How long each step before a large list's game starts takes, from Stroma's log (#150)                                               |
 | `tour_cyberpunk.py` | Plays Cyberpunk 2077 by itself with a list `listimport.py` brought in: moves, travels, meets somebody, saves                       |
 | `tour_list.py`      | The tour through Skyrim with a whole Wabbajack list, in Stroma and in the list's own Mod Organizer 2                               |
 | `tour_witcher.py`   | Plays The Witcher 3 by itself: moves, calls the horse, fights, sees night and rain, saves, travels; with one mod or a whole list   |

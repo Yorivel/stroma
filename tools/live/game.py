@@ -164,9 +164,11 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
             print('launch again:', json.dumps(answer)[:600])
     if answer['kind'] != 'started':
         return Run(False, f'Stroma asked: {answer["kind"]}')
-    run = watch(name, seconds, acts)
-    print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
-    end_game(name, hard)
+    try:
+        run = watch(name, seconds, acts)
+        print('Stroma says:', json.dumps(stroma.ask('running_games'))[:600])
+    finally:  # (a game left running holds its files, and nothing could be put back)
+        end_game(name, hard)
     return run
 
 
@@ -220,8 +222,10 @@ def play_outside(command: list, app: int, data: Path, seconds: int, acts: list[t
     exe = command[-1]
     more = {'SteamAppId': str(app), 'SteamGameId': str(app), 'STROMA_USER_DATA': str(data)}
     subprocess.Popen(command, cwd=exe.parent, env=os.environ | more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    run = watch(exe.name, seconds, acts)
-    end_game(exe.name, hard)
+    try:
+        run = watch(exe.name, seconds, acts)
+    finally:
+        end_game(exe.name, hard)
     return run
 
 
@@ -308,6 +312,8 @@ def main() -> int:
     for every, _, what in (act.partition('=') for act in args.every):
         acts += [(at, what) for at in range(int(every), args.seconds, int(every))]
     acts.sort()
+    if unknown := {what for _, what in acts if what not in (*KEYS, 'level', 'size', 'picture', 'text') and len(what) != 1}:
+        sys.exit(f'no such key: {unknown}. By name: {list(KEYS)}')
     if busy := [name for name in ('Stroma.exe', args.exe) if running(name)]:
         sys.exit(f'runs already: {busy}')
 
