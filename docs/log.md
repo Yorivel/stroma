@@ -4,10 +4,10 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-29, 02:00)
+## Where things stand (2026-12-29, 03:15)
 
 - **0.65.0 is released and installed** (`main`, tag v0.65.0): the VFS under Skyrim's other tools, crash logs, saves and plugins, a tool's result made into a mod. The review before it found six faults, all fixed with tests. TESTED with the release's own files, hidden: the update from 0.64.0, Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3 (the user's list without Beardmo's mod, in a profile of its own), DynDOLOD whole with a file left over from before.
-- **Games and tests (#135):** on `main`, unreleased: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma. Next: the rehearsal of a Crimson Desert update (#110; 2.04 is being downloaded to `testing/games/cd204`, a link to a drive with more speed), an hour's session for #126 and #116, then #128.
+- **Games and tests (#135):** on `main`, unreleased: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma, saves that remember their mods (#128). In work: the rehearsal of a Crimson Desert update (#110), where packed files aren't served with 2.04 (below), and what mods leave in saves (#128, `tools/live/savelab.py`; its helper for The Witcher 3 doesn't save yet). Then an hour's session with Skyrim (#126).
 - The test setup for Skyrim (`testing/data/skytools`) has Pandora and Pandora Output switched off; the order with them is in `testing/runs/skytools/order.keep`.
 - **The app's session (branch `app`, #135):** on `main`, unreleased: #134, #108, #119, the release workflow (#27), the repo pass (#120), the question cards (#109) and #129 (names, menus, lists on cards, names typed in place). Next: #130 and #131, which begin with pictures for the user's OK, then #125 and #132. It makes the releases from 0.66.0 on; the first built by GitHub is to be watched step by step (`docs/RULES.md`, Releasing).
 - **#116, Skyrim:** parts 1, 2 and 4 are done but for hard links in the import (the decision is the user's, comment in the issue). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: groups in the Plugins view, which plugins change the same record.
@@ -19,6 +19,13 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-29, saves remember their mods, and an older Crimson Desert (#128, #110)
+
+- **A save remembers the mods it was made with** (`library/save_notes.rs`, `Save Notes.toml` in the game's library): Stroma notes at a start which mods are on, and which saves came of it. Saves & Settings says what is off, gone, another version or in another order now, and turns the mods on again from the save's menu. The Witcher 3 names its mods in a file beside the save, which counts before the note.
+- **A save and its files are one row** (`Item.parts`): copying and deleting take all of them.
+- TESTED live, hidden (`tools/live/saves.py`, Skyrim): a note for the run's own save only, a mod off, renamed and in another version, a run that ended while Stroma was closed, the menu. The save was laid in by the test, not written by the game. NOT tried live: The Witcher 3's names in the view, copying and deleting a save of several files. A start from Steam while Stroma isn't open leaves no note.
+- **The update of Crimson Desert, rehearsed** (`tools/live/gameupdate.py`): 2.04 starts with the list and runs, saves as before. FOUND: the loader knows the game's lookup by its exact bytes, which 2.04 compiled differently, so 910 packed files weren't served (Stroma said so). Several tables aren't laid out as known either. The step to the new version is still to run.
 
 ## 2026-12-29, names, menus and cards (#129)
 
