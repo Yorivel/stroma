@@ -64,6 +64,7 @@ All notable changes to Stroma are recorded here. The format follows
 - With that, a few things in the tab are different: a search looks at a mod's name and author, not its description. **Last Downloaded** is an order of the Download History only. Adult mods that your account hides aren't counted any more
 - Where Stroma asks for your Personal API Key it says that the key is only for the test versions, and where it is kept (#134). Once Nexus Mods has registered Stroma, you sign in on their site instead
 - A release has one program to download, **StromaSetup.exe** (#119). GitHub builds it from the public code, and anybody can check that (#27): `gh attestation verify StromaSetup.exe --repo Yorivel/stroma`
+- **Back Up...** reads a finished backup again before it says it is done (#133), so a file that was written badly is told at once and not when you need it. It takes longer for that
 
 ### Fixed
 

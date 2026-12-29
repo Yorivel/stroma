@@ -166,7 +166,7 @@ export class Storage {
     const what = one ? game.name : `${list.length} games`;
     const task = {
       id,
-      title: `Backing up ${what}`,
+      title: `Backing up and checking ${what}`,
       failed: `Couldn't back up ${what}`,
       again: () => void this.#backUp(list, include),
       cancel: () => void host.call('cancel_task', { id }),

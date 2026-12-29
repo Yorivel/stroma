@@ -3,7 +3,8 @@
 //! wherever they are on this PC. Files are stored as they are: mods are mostly archives already, and a 100 GB backup
 //! stays a copy's speed. Import puts such a `.zip` back into a library as the game's folder.
 //!
-//! A backup is written as `<name>.partial` beside the file asked for and renamed when complete, so a cancelled or
+//! A backup is written as `<name>.partial` beside the file asked for, read again whole, and renamed when each file in it
+//! is as it was written: a bad write is told now, not when the backup is needed. So a cancelled or
 //! failed one never leaves a broken `.zip` under the real name. Several games back up at once into one folder, one
 //! `.zip` each, named as a single backup is ([`back_up_all`], #43).
 
@@ -70,7 +71,7 @@ fn walk(path: &Path, name: &str, list: &mut Vec<(PathBuf, String)>) -> Result<()
 }
 
 /// Backs `game` up into the `.zip` at `to` (replaced if there). `cancel` set stops it (nothing is left behind then);
-/// `progress` is told the bytes copied and the bytes to copy. Whether it completed (false: cancelled).
+/// `progress` is told the bytes done and to do; half of a file counts when it is copied, half when it is checked. Whether it completed (false: cancelled).
 pub fn back_up(
     data: &UserData,
     game: &ManagedGame,
@@ -128,7 +129,9 @@ fn write_backup(
     progress: Progress,
 ) -> Result<bool> {
     let partial = to.with_extension("zip.partial");
-    let written = write_zip(list, total, &partial, cancel, progress);
+    let written = write_zip(list, &partial, cancel, &mut |done| progress(done / 2, total)).and_then(|whole| {
+        Ok(whole && check_zip(&partial, list, cancel, &mut |done| progress(total / 2 + done.div_ceil(2), total))?)
+    });
     if let Ok(true) = written {
         files::rename(&partial, to).map_err(io_error("rename", &partial))?;
         log::info!("backup: {} -> {} ({total} bytes)", game.name, to.display());
@@ -141,13 +144,8 @@ fn write_backup(
     written
 }
 
-fn write_zip(
-    list: &[(PathBuf, String)],
-    total: u64,
-    to: &Path,
-    cancel: &AtomicBool,
-    progress: Progress,
-) -> Result<bool> {
+/// Writes `list` as the `.zip` at `to`; `told`: the bytes copied. Whether it completed (false: cancelled).
+fn write_zip(list: &[(PathBuf, String)], to: &Path, cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     let file = File::create(to).map_err(io_error("create", to))?;
     let mut zip = ZipWriter::new(BufWriter::new(file));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored).large_file(true);
@@ -172,13 +170,46 @@ fn write_zip(
             }
             zip.write_all(&buffer[..n]).map_err(io_error("write", to))?;
             done += n as u64;
-            progress(done, total);
+            told(done);
             if cancel.load(Ordering::Relaxed) {
                 return Ok(false);
             }
         }
     }
-    zip.finish().map_err(zip_error)?.flush().map_err(io_error("write", to))?;
+    let file = zip.finish().map_err(zip_error)?.into_inner().map_err(|e| io_error("write", to)(e.into_error()))?;
+    file.sync_all().map_err(io_error("write", to))?;
+    Ok(true)
+}
+
+/// Reads the `.zip` just written at `path` again: each file of `list` has to be in it, and to give what its checksum says
+/// (an error names the first that doesn't); `told`: the bytes read. Whether it completed (false: cancelled).
+fn check_zip(path: &Path, list: &[(PathBuf, String)], cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
+    let bad = |what: &str, why: String| {
+        let reason = format!("{what} can't be read back as it was written ({why}). Try another drive");
+        Error::refused("Backup", path.with_extension("").display().to_string(), reason)
+    };
+    let file = File::open(path).map_err(io_error("read", path))?;
+    let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|e| bad("it", e.to_string()))?;
+    if zip.len() != list.len() {
+        return Err(bad("it", format!("{} of {} files are in it", zip.len(), list.len())));
+    }
+    let mut done = 0;
+    let mut buffer = vec![0u8; 1 << 20];
+    for (at, (_, name)) in list.iter().enumerate() {
+        let mut entry = zip.by_index(at).map_err(|e| bad(name, e.to_string()))?;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            // (at a file's end the reader compares the checksum)
+            let n = entry.read(&mut buffer).map_err(|e| bad(name, e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            done += n as u64;
+            told(done);
+        }
+    }
     Ok(true)
 }
 
@@ -389,6 +420,25 @@ mod tests {
         let with_dll = tmp.path().join("with dll.zip");
         assert!(back_up(&data, &game, include, &with_dll, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
         assert!(game_of(&with_dll).unwrap().1);
+    }
+
+    #[test]
+    fn a_backup_that_was_written_badly_is_told() {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::testing::files(tmp.path(), &[("a.bin", "as it was written"), ("b.bin", "b")]);
+        let list: Vec<_> = ["a.bin", "b.bin"].iter().map(|n| (tmp.path().join(n), format!("Game/{n}"))).collect();
+        let (to, go) = (tmp.path().join("b.zip.partial"), AtomicBool::new(false));
+        assert!(write_zip(&list, &to, &go, &mut |_| {}).unwrap());
+        assert!(check_zip(&to, &list, &go, &mut |_| {}).unwrap());
+        let whole = std::fs::read(&to).unwrap();
+        let at = whole.windows(5).position(|w| w == b"as it").unwrap();
+        let mut bad = whole.clone();
+        bad[at] ^= 1; // (one bit, as a failing drive has it)
+        std::fs::write(&to, &bad).unwrap();
+        let told = check_zip(&to, &list, &go, &mut |_| {}).unwrap_err().to_string();
+        assert!(told.contains("Game/a.bin") && told.contains("read back"), "{told}");
+        std::fs::write(&to, &whole[..whole.len() / 2]).unwrap();
+        assert!(check_zip(&to, &list, &go, &mut |_| {}).is_err(), "cut off");
     }
 
     #[test]
