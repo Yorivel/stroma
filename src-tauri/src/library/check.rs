@@ -45,6 +45,8 @@ pub enum Kind {
     Archive,
     /// A file of it can't be used.
     Broken,
+    /// Its files are still to come: it was restored from a Lite backup.
+    ToRestore,
     /// It needs the game's DLC, which isn't there.
     Dlc,
     /// It is an add-on of a mod that isn't on ([`super::relations`]).
@@ -74,6 +76,10 @@ impl Judge<'_> {
     /// Why the mod in `dir` is broken, if it is. (Reads no further than the first file of use.) A tool mod never is:
     /// the game needn't get anything from it.
     pub fn trouble(&self, dir: &Path, info: &ModInfo) -> Option<Trouble> {
+        if info.to_restore.is_some() {
+            let why = "It was restored from a Lite backup, and its files aren't downloaded again yet.".into();
+            return Some(Trouble { kind: Kind::ToRestore, why });
+        }
         if info.tool.is_some() {
             return None;
         }

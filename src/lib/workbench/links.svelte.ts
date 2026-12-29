@@ -13,6 +13,7 @@ import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
 import type { Operations } from './operations.svelte';
 import type { SignInReason } from './nexusaccount.svelte';
+import type { Restores } from './restores.svelte';
 
 /** What the links need of the workbench besides the shared context. */
 export interface LinksHost extends Workbench {
@@ -21,6 +22,8 @@ export interface LinksHost extends Workbench {
   readonly installing: Installing;
   /** Asks for a sign-in where there is none; whether the download can go on. */
   signInFor(reason: SignInReason): Promise<boolean>;
+  /** The mods of a Lite backup that wait for their files. */
+  readonly restores: Pick<Restores, 'arrived'>;
   readonly collections: Collections;
   readonly operations: Operations;
   /** Launches a game as Home's Launch does. */
@@ -175,6 +178,7 @@ export class Links {
     // that waits for the file comes first)
     const fileId = Number(/\/files\/(\d+)/i.exec(link)?.[1]);
     const awaited = host.downloads.awaited(game.id, modId, true);
+    if (!awaited && (await host.restores.arrived(game, path))) return loads.arrived(game.id, path);
     if (!awaited?.place && fileId && (await host.collections.arrived(game, fileId, path)))
       return loads.arrived(game.id, path);
     if (awaited) {

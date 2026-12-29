@@ -770,6 +770,40 @@ pub(super) async fn seven_zip_for(
     }
 }
 
+/// 7-Zip for many archives, one after the other: that it can't be had is found out once, and keeps only those that need
+/// it from being unpacked.
+pub(super) struct SevenZip<'a> {
+    app: &'a tauri::AppHandle,
+    task: &'a Cancellable,
+    failed: Option<String>,
+}
+
+impl<'a> SevenZip<'a> {
+    pub fn new(app: &'a tauri::AppHandle, task: &'a Cancellable) -> Self {
+        Self { app, task, failed: None }
+    }
+
+    /// Its `7z.exe`.
+    pub fn get(&mut self) -> Answer<std::path::PathBuf> {
+        use tauri::Manager;
+        if let Some(why) = &self.failed {
+            return Err(why.clone());
+        }
+        let tools = self.app.state::<crate::tools::Tools>();
+        let got = answer(tauri::async_runtime::block_on(tools.seven_zip(self.app, Some(&self.task.1))));
+        got.inspect_err(|why| self.failed = Some(why.clone()))
+    }
+
+    /// The same if `archive` needs it, or has one inside that does (then without an error when it can't be had).
+    pub fn for_archive(&mut self, archive: &std::path::Path) -> Answer<Option<std::path::PathBuf>> {
+        use crate::library::install;
+        if install::needs_seven_zip(archive) {
+            return self.get().map(Some);
+        }
+        Ok(if install::holds_one_for_seven_zip(archive) { self.get().ok() } else { None })
+    }
+}
+
 /// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
 /// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces. `as_tool`: they
 /// aren't sorted but as a tool of its own folder has them; none when the mod's are so already.

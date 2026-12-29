@@ -60,6 +60,7 @@ function host(
           `install ${files}${options?.target ? ` into ${options.target.game}` : ''}${options?.replace ? ` over ${options.replace}` : ''}`,
         ),
     } as unknown as Installing,
+    restores: { arrived: async () => false },
     collections: {
       arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),
       openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),

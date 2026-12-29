@@ -63,6 +63,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     } as unknown as Tools,
     running: false,
     premium: false,
+    showRestore: () => {},
     nexusDomain: 'alba',
     modList: undefined,
     edit: async (command, args) => {

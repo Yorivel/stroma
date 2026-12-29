@@ -887,12 +887,13 @@ pub fn known_folder(name: &str) -> Option<PathBuf> {
     {
         use windows::Win32::System::Com::CoTaskMemFree;
         use windows::Win32::UI::Shell::{
-            FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles,
+            FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles,
             FOLDERID_RoamingAppData, FOLDERID_SavedGames, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
         };
         let id = match name.to_ascii_uppercase().as_str() {
             "%SAVEDGAMES%" => FOLDERID_SavedGames,
             "%DOCUMENTS%" => FOLDERID_Documents,
+            "%DOWNLOADS%" => FOLDERID_Downloads,
             "%LOCALAPPDATA%" => FOLDERID_LocalAppData,
             "%APPDATA%" => FOLDERID_RoamingAppData,
             "%USERPROFILE%" => FOLDERID_Profile,

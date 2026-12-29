@@ -8,6 +8,10 @@
 //! failed one never leaves a broken `.zip` under the real name. Several games back up at once into one folder, one
 //! `.zip` each, named as a single backup is ([`back_up_all`], #43).
 
+pub mod lite;
+pub mod restore;
+
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +21,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{io as io_error, Error, Result};
-use crate::files::{self, FolderName};
+use crate::files::{self, Document as _, FolderName};
 use crate::games::{ManagedGame, GAME_FILE};
 use crate::libraries::Library;
 use crate::library::GameSetup;
@@ -33,8 +37,22 @@ pub struct Include {
 /// How far a backup or an import is, in bytes.
 pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
 
-/// The files to copy: where each is and its name in the `.zip` (`/`-separated), with the total size.
-fn plan(data: &UserData, game: &ManagedGame, include: Include) -> Result<(Vec<(PathBuf, String)>, u64)> {
+/// Where a file of the `.zip` comes from.
+#[derive(Debug)]
+enum From {
+    Disk(PathBuf),
+    /// Made for the backup: its content.
+    Made(Vec<u8>),
+}
+
+/// The files to copy: where each is and its name in the `.zip` (`/`-separated), with the total size. `lite`: what goes in
+/// as recipes, without the files they make.
+fn plan(
+    data: &UserData,
+    game: &ManagedGame,
+    include: Include,
+    lite: Option<&lite::Lite>,
+) -> Result<(Vec<(From, String)>, u64)> {
     let top = game.name.to_string();
     let (downloads_dir, _) = game.downloads_dir(data);
     let own_downloads = game.setup.downloads_dir();
@@ -52,8 +70,30 @@ fn plan(data: &UserData, game: &ManagedGame, include: Include) -> Result<(Vec<(P
     if include.downloads && downloads_dir.is_dir() {
         walk(&downloads_dir, &format!("{top}/Downloads"), &mut list)?;
     }
-    let total = list.iter().map(|(path, _)| path.metadata().map_or(0, |m| m.len())).sum();
+    let mut list: Vec<_> = list.into_iter().map(|(path, name)| (From::Disk(path), name)).collect();
+    if let Some(lite) = lite {
+        let made_again = |mods: &lite::Lite| -> HashSet<String> {
+            let of = |m: &crate::library::recipe::Recipe| {
+                let files = m.file.iter().map(|part| format!("{top}/Mods/{}/{}", m.name, part.path.replace('\\', "/")));
+                files.collect::<Vec<_>>()
+            };
+            mods.mods.iter().flat_map(of).collect()
+        };
+        let left_out = made_again(lite);
+        list.retain(|(_, name)| !left_out.contains(name));
+        list.push((From::Made(lite.to_text(Path::new(lite::FILE))?.into_bytes()), lite::FILE.to_owned()));
+    }
+    let size = |from: &From| match from {
+        From::Disk(path) => path.metadata().map_or(0, |m| m.len()),
+        From::Made(content) => content.len() as u64,
+    };
+    let total = list.iter().map(|(from, _)| size(from)).sum();
     Ok((list, total))
+}
+
+/// How large a backup of `game` gets, in bytes.
+pub fn size(data: &UserData, game: &ManagedGame, include: Include, lite: Option<&lite::Lite>) -> Result<u64> {
+    Ok(plan(data, game, include, lite)?.1)
 }
 
 /// `path` (a file, or a folder and everything in it) as `name` in the `.zip`.
@@ -70,37 +110,39 @@ fn walk(path: &Path, name: &str, list: &mut Vec<(PathBuf, String)>) -> Result<()
     Ok(())
 }
 
-/// Backs `game` up into the `.zip` at `to` (replaced if there). `cancel` set stops it (nothing is left behind then);
-/// `progress` is told the bytes done and to do; half of a file counts when it is copied, half when it is checked. Whether it completed (false: cancelled).
+/// Backs `game` up into the `.zip` at `to` (replaced if there); `lite`: as a Lite backup, with these recipes. `cancel`
+/// set stops it (nothing is left behind then); `progress` is told the bytes done and to do; half of a file counts when it
+/// is copied, half when it is checked. Whether it completed (false: cancelled).
 pub fn back_up(
     data: &UserData,
     game: &ManagedGame,
     include: Include,
+    lite: Option<&lite::Lite>,
     to: &Path,
     cancel: &AtomicBool,
     progress: Progress,
 ) -> Result<bool> {
-    let (list, total) = plan(data, game, include)?;
+    let (list, total) = plan(data, game, include, lite)?;
     write_backup(game, &list, total, to, cancel, progress)
 }
 
 /// Backs each of `games` up into `folder`, one `.zip` each named `<game> <day>.zip` (with ` (2)`... when that name
 /// is taken: nothing is replaced). `progress` is told the bytes of them all. The files written, in order, and whether
-/// all were (false: cancelled; the ones complete before stay).
+/// all were (false: cancelled; the ones complete before stay). With each game, its recipes for a Lite one.
 pub fn back_up_all(
     data: &UserData,
-    games: &[ManagedGame],
+    games: &[(&ManagedGame, Option<&lite::Lite>)],
     include: Include,
     folder: &Path,
     day: &str,
     cancel: &AtomicBool,
     progress: Progress,
 ) -> Result<(Vec<PathBuf>, bool)> {
-    let plans = games.iter().map(|game| plan(data, game, include)).collect::<Result<Vec<_>>>()?;
+    let plans = games.iter().map(|(game, lite)| plan(data, game, include, *lite)).collect::<Result<Vec<_>>>()?;
     let all: u64 = plans.iter().map(|(_, total)| total).sum();
     let (mut written, mut before) = (Vec::new(), 0);
-    for (game, (list, total)) in games.iter().zip(&plans) {
-        let to = free_name(folder, &format!("{} {day}", game.name));
+    for ((game, lite), (list, total)) in games.iter().zip(&plans) {
+        let to = free_name(folder, &format!("{}{} {day}", game.name, if lite.is_some() { " Lite" } else { "" }));
         let mut told = |done: u64, _: u64| progress(before + done, all);
         if !write_backup(game, list, *total, &to, cancel, &mut told)? {
             return Ok((written, false));
@@ -122,7 +164,7 @@ fn free_name(folder: &Path, stem: &str) -> PathBuf {
 /// Writes `list` (`total` bytes) as `game`'s backup at `to`, through `<to>.partial`. Whether it completed.
 fn write_backup(
     game: &ManagedGame,
-    list: &[(PathBuf, String)],
+    list: &[(From, String)],
     total: u64,
     to: &Path,
     cancel: &AtomicBool,
@@ -145,7 +187,7 @@ fn write_backup(
 }
 
 /// Writes `list` as the `.zip` at `to`; `told`: the bytes copied. Whether it completed (false: cancelled).
-fn write_zip(list: &[(PathBuf, String)], to: &Path, cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
+fn write_zip(list: &[(From, String)], to: &Path, cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     let file = File::create(to).map_err(io_error("create", to))?;
     let mut zip = ZipWriter::new(BufWriter::new(file));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored).large_file(true);
@@ -153,7 +195,7 @@ fn write_zip(list: &[(PathBuf, String)], to: &Path, cancel: &AtomicBool, told: &
         |e: zip::result::ZipError| Error::Io { action: "write", path: to.to_owned(), source: io::Error::other(e) };
     let mut done = 0;
     let mut buffer = vec![0u8; 1 << 20];
-    for (path, name) in list {
+    for (from, name) in list {
         if cancel.load(Ordering::Relaxed) {
             return Ok(false);
         }
@@ -162,7 +204,10 @@ fn write_zip(list: &[(PathBuf, String)], to: &Path, cancel: &AtomicBool, told: &
             continue;
         }
         zip.start_file(name.as_str(), options).map_err(zip_error)?;
-        let mut source = File::open(path).map_err(io_error("read", path))?;
+        let (mut source, path): (Box<dyn Read>, &Path) = match from {
+            From::Disk(path) => (Box::new(File::open(path).map_err(io_error("read", path))?), path),
+            From::Made(content) => (Box::new(content.as_slice()), to),
+        };
         loop {
             let n = source.read(&mut buffer).map_err(io_error("read", path))?;
             if n == 0 {
@@ -183,7 +228,7 @@ fn write_zip(list: &[(PathBuf, String)], to: &Path, cancel: &AtomicBool, told: &
 
 /// Reads the `.zip` just written at `path` again: each file of `list` has to be in it, and to give what its checksum says
 /// (an error names the first that doesn't); `told`: the bytes read. Whether it completed (false: cancelled).
-fn check_zip(path: &Path, list: &[(PathBuf, String)], cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
+fn check_zip(path: &Path, list: &[(From, String)], cancel: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     let bad = |what: &str, why: String| {
         let reason = format!("{what} can't be read back as it was written ({why}). Try another drive");
         Error::refused("Backup", path.with_extension("").display().to_string(), reason)
@@ -223,6 +268,7 @@ pub fn game_in(archive: &Path) -> Result<FolderName> {
         let name = name.map_err(|e| bad(&e.to_string()))?;
         let first = name.split(['/', '\\']).next().unwrap_or_default();
         match &top {
+            _ if name == lite::FILE => {}
             None => top = Some(first.to_owned()),
             Some(t) if t != first => return Err(bad("it isn't a Stroma backup (it holds more than one folder)")),
             Some(_) => {}
@@ -258,7 +304,8 @@ pub fn game_of(archive: &Path) -> Result<(crate::games::GameFile, bool)> {
 
 /// Imports the backup `archive` into `library` as the folder of the game it holds, refused when the library has a
 /// folder of that name with more in it than the downloads kept when the game was removed: those stay, the backup's
-/// beside them. `cancel` and `progress` as for [`back_up`]. The game's folder name, or None if cancelled.
+/// beside them. The mods a Lite one left out wait for their files ([`restore`]). `cancel` and `progress` as for
+/// [`back_up`]. The game's folder name, or None if cancelled.
 pub fn import(
     archive: &Path,
     library: &Library,
@@ -266,6 +313,7 @@ pub fn import(
     progress: Progress,
 ) -> Result<Option<FolderName>> {
     let name = game_in(archive)?;
+    let lite = restore::lite_in(archive)?;
     let target = library.dir.join(name.as_str());
     let kept = target.exists();
     if kept && !crate::games::is_left_behind(&target) {
@@ -273,7 +321,10 @@ pub fn import(
     }
     let partial = library.dir.join(format!("{name}.importing"));
     let _ = std::fs::remove_dir_all(&partial);
-    let extracted = extract(archive, &partial, cancel, progress);
+    let mut extracted = extract(archive, &partial, cancel, progress);
+    if let (Ok(true), Some(lite)) = (&extracted, &lite) {
+        extracted = restore::wait_for(&GameSetup::at(&partial), lite).map(|()| true);
+    }
     if let Ok(true) = extracted {
         if kept {
             let joined = join(&partial, &target);
@@ -339,6 +390,9 @@ fn extract(archive: &Path, into: &Path, cancel: &AtomicBool, progress: Progress)
             .enclosed_name()
             .ok_or_else(|| bad(format!("{} points outside its folder", entry.name().unwrap_or_default())))?;
         let relative: PathBuf = inside.components().skip(1).collect();
+        if inside == Path::new(lite::FILE) {
+            continue; // (read already)
+        }
         let path = into.join(relative);
         if entry.is_dir() {
             std::fs::create_dir_all(&path).map_err(io_error("create", &path))?;
@@ -387,8 +441,9 @@ mod tests {
         let to = tmp.path().join("backup.zip");
         let mut seen = (0, 0);
         let include = Include { profiles: true, downloads: false };
-        assert!(back_up(&data, &game, include, &to, &AtomicBool::new(false), &mut |done, total| seen = (done, total))
-            .unwrap());
+        assert!(back_up(&data, &game, include, None, &to, &AtomicBool::new(false), &mut |done, total| seen =
+            (done, total))
+        .unwrap());
         assert!(seen.0 == seen.1 && seen.0 > 3000, "{seen:?}");
         let names: Vec<String> =
             ZipArchive::new(File::open(&to).unwrap()).unwrap().file_names().map(|n| n.unwrap().into_owned()).collect();
@@ -399,7 +454,7 @@ mod tests {
 
         // (cancelled: nothing left)
         let stopped = tmp.path().join("stopped.zip");
-        assert!(!back_up(&data, &game, include, &stopped, &AtomicBool::new(true), &mut |_, _| {}).unwrap());
+        assert!(!back_up(&data, &game, include, None, &stopped, &AtomicBool::new(true), &mut |_, _| {}).unwrap());
         assert!(!stopped.exists() && !stopped.with_extension("zip.partial").exists());
 
         // Into another library; the same library refuses (the folder is there).
@@ -418,7 +473,7 @@ mod tests {
         std::fs::create_dir_all(game.setup.generated_dir()).unwrap();
         std::fs::write(game.setup.generated_dir().join(crate::folder_dll::RECORD), "").unwrap();
         let with_dll = tmp.path().join("with dll.zip");
-        assert!(back_up(&data, &game, include, &with_dll, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
+        assert!(back_up(&data, &game, include, None, &with_dll, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
         assert!(game_of(&with_dll).unwrap().1);
     }
 
@@ -426,7 +481,8 @@ mod tests {
     fn a_backup_that_was_written_badly_is_told() {
         let tmp = tempfile::tempdir().unwrap();
         crate::testing::files(tmp.path(), &[("a.bin", "as it was written"), ("b.bin", "b")]);
-        let list: Vec<_> = ["a.bin", "b.bin"].iter().map(|n| (tmp.path().join(n), format!("Game/{n}"))).collect();
+        let list: Vec<_> =
+            ["a.bin", "b.bin"].iter().map(|n| (From::Disk(tmp.path().join(n)), format!("Game/{n}"))).collect();
         let (to, go) = (tmp.path().join("b.zip.partial"), AtomicBool::new(false));
         assert!(write_zip(&list, &to, &go, &mut |_| {}).unwrap());
         assert!(check_zip(&to, &list, &go, &mut |_| {}).unwrap());
@@ -455,7 +511,7 @@ mod tests {
         let to = tmp.path().join("backup.zip");
         let import = || super::import(&to, &library, &AtomicBool::new(false), &mut |_, _| {});
         let include = Include { profiles: true, downloads: true };
-        assert!(back_up(&data, &game, include, &to, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
+        assert!(back_up(&data, &game, include, None, &to, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
         game.remove(&data, true, &crate::games::delete_for_good).unwrap();
         crate::testing::files(&dir, &[("Downloads\\a.zip", "kept"), ("Downloads\\c.zip", "c")]);
         std::fs::remove_file(dir.join("Downloads\\b.zip")).unwrap();
@@ -491,8 +547,9 @@ mod tests {
         std::fs::write(folder.join("Alba 2026-12-19.zip"), "the user's own").unwrap();
         let mut seen = Vec::new();
         let include = Include { profiles: false, downloads: false };
+        let what: Vec<_> = games.iter().map(|game| (game, None)).collect();
         let (written, all) =
-            back_up_all(&data, &games, include, &folder, "2026-12-19", &AtomicBool::new(false), &mut |done, total| {
+            back_up_all(&data, &what, include, &folder, "2026-12-19", &AtomicBool::new(false), &mut |done, total| {
                 seen.push((done, total));
             })
             .unwrap();
@@ -504,7 +561,7 @@ mod tests {
         assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "it only goes up");
 
         let (written, all) =
-            back_up_all(&data, &games, include, &folder, "2026-12-19", &AtomicBool::new(true), &mut |_, _| {}).unwrap();
+            back_up_all(&data, &what, include, &folder, "2026-12-19", &AtomicBool::new(true), &mut |_, _| {}).unwrap();
         assert!(!all && written.is_empty(), "cancelled: nothing more");
     }
 }

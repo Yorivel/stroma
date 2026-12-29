@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::backups::{progress_to, Cancellable};
-use super::downloads::seven_zip_for;
+use super::downloads::SevenZip;
 use super::*;
 use crate::library::archive_check::{Checks, Found as Compared, Options};
 use crate::library::install::Unpacker;
@@ -137,23 +137,13 @@ fn compare_all(
     let judge = super::mod_list::judge(apps, game);
     let order = game.load_order().map_or_else(|_| LoadOrder::default(), |(order, _)| order);
     let mods = game.setup.mods_dir();
-    // (that it can't be had is found out once, not once for each archive)
-    let mut no_seven_zip: Option<String> = None;
-    let mut unpacker = |archive: &std::path::Path| match &no_seven_zip {
-        Some(why) if crate::library::install::needs_seven_zip(archive) => Err(why.clone()),
-        Some(_) => Ok(None),
-        None => {
-            tauri::async_runtime::block_on(seven_zip_for(app, [archive].into_iter(), Some(task))).inspect_err(|e| {
-                no_seven_zip = Some(e.clone());
-            })
-        }
-    };
+    let mut seven_zip = SevenZip::new(app, task);
 
     let (mut done, mut written, mut failed) = (0, Instant::now(), Vec::new());
     for (name, info, size) in todo {
         told(done, total);
         let Some(archive) = archive_of(&info) else { continue };
-        let compared = unpacker(archive).map_err(|why| (why, false)).and_then(|seven_zip| {
+        let compared = seven_zip.for_archive(archive).map_err(|why| (why, false)).and_then(|seven_zip| {
             let unpacker = Unpacker { seven_zip: seven_zip.as_deref(), stop: Some(&task.1), told: None };
             let files = fomod::file_state(judge, &order, &mods);
             let found = game.setup.compare_with_archive(&name, judge, unpacker, files);

@@ -321,6 +321,18 @@ export interface LibraryView {
   games: StorageGame[];
 }
 
+/** What a Lite backup would be (core: commands/backups.rs `LiteCheck`). */
+export interface LiteCheck {
+  /** How many mods are left out, and how much is downloaded for them when it is restored. */
+  leftOut: number;
+  download: number;
+  /** The mods that go in whole: the game, the mod and why. */
+  whole: [game: string, mod: string, why: 'no-archive' | 'not-offered' | 'other' | 'unreadable' | 'waiting'][];
+  /** How large it gets, and how large a full one does. */
+  size: number;
+  full: number;
+}
+
 /** A game imported from a backup (core: commands::backups::Imported). `notOutside`: why a start outside Stroma has no
  *  mods yet though it should. */
 export interface ImportedGame {
@@ -614,13 +626,13 @@ export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is 
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {
-  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken' | 'dlc' | 'needs';
+  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken' | 'to-restore' | 'dlc' | 'needs';
   /** It in words for the user: a sentence about the mod. */
   why: string;
 }
 
 /** Whether it isn't the mod's files that are wrong, but what is there besides: sorting them helps nothing. */
-export const isOutside = (trouble: Trouble): boolean => ['dlc', 'needs'].includes(trouble.kind);
+export const isOutside = (trouble: Trouble): boolean => ['to-restore', 'dlc', 'needs'].includes(trouble.kind);
 
 /** What the game gets from a mod (core: library::check::Look): how many files, the first few, or why none. */
 export interface Look {

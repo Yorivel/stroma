@@ -1,6 +1,9 @@
 //! Backups (#39, backup.rs).
 
+use std::collections::BTreeMap;
+
 use super::*;
+use crate::backup::lite::{self, Decided, Why};
 
 /// The long tasks the interface can cancel (a backup, an import), by id: each one's flag.
 static CANCELS: Mutex<Vec<(String, Arc<std::sync::atomic::AtomicBool>)>> = Mutex::new(Vec::new());
@@ -113,8 +116,145 @@ fn note_made(data: &UserData, games: &[&ManagedGame], files: &[std::path::PathBu
     }
 }
 
+/// What a Lite backup would leave out of the games that were checked in this run, by game: made for the dialog that says so,
+/// used by the backup after it, and by its Retry.
+static DECIDED: Mutex<BTreeMap<String, Decided>> = Mutex::new(BTreeMap::new());
+
+/// What a Lite backup of some games would be.
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiteCheck {
+    /// How many mods are left out.
+    left_out: usize,
+    /// How much is downloaded for them when it is restored.
+    download: u64,
+    /// The mods that go in whole: the game, the mod and why.
+    whole: Vec<(String, String, Why)>,
+    /// How large it gets, and how large a full one does.
+    size: u64,
+    full: u64,
+}
+
+/// Finds out for each mod of `games` whether a Lite backup can leave it out (task id `lite`, the archives' bytes on
+/// `progress`): its archive is on this PC and offered on Nexus Mods, and the mod can be made again from it. No mod is
+/// changed.
+#[tauri::command]
+pub async fn check_lite(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    games: Vec<String>,
+    profiles: bool,
+    downloads: bool,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<LiteCheck> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(games.iter().map(|g| ManagedGame::open(&data, g)).collect::<Result<Vec<_>>>())?;
+    // (the archives are unpacked in the games' own folders, which another Stroma may be using)
+    answer(managed.iter().try_for_each(|game| state.hold(&data, game)))?;
+    let _at_work = answer(managed.iter().map(|g| state.work_on(g)).collect::<Result<Vec<_>>>())?;
+    let task = Cancellable::start("lite".to_owned());
+    tauri::async_runtime::spawn_blocking(move || -> Answer<LiteCheck> {
+        let include = crate::backup::Include { profiles, downloads };
+        let mut told = progress_to(progress);
+        let (mut check, mut archives) = (LiteCheck::default(), HashMap::new());
+        let share = 1000 / managed.len().max(1) as u64;
+        for (at, game) in managed.iter().enumerate() {
+            let before = share * at as u64;
+            let decided = decide(&app, game, &task, &mut |part| told(before + part * share / 1000, 1000))?;
+            let lite = decided.lite(&game.setup, None);
+            check.left_out += decided.count();
+            archives.extend(decided.archives().map(|(md5, size)| (md5.to_owned(), size)));
+            let whole = decided.whole.iter().map(|(name, why)| (game.name.to_string(), name.to_string(), *why));
+            check.whole.extend(whole);
+            check.size += answer(crate::backup::size(&data, game, include, Some(&lite)))?;
+            check.full += answer(crate::backup::size(&data, game, include, None))?;
+            lock(&DECIDED).insert(game.id.to_string(), decided);
+        }
+        check.download = archives.values().sum();
+        log::info!(
+            "a Lite backup leaves out {} mods and holds {} whole: {} bytes, not {}",
+            check.left_out,
+            check.whole.len(),
+            check.size,
+            check.full
+        );
+        Ok(check)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What of `game`'s mods can be left out; `told`: how much of 1000 is done.
+fn decide(
+    app: &tauri::AppHandle,
+    game: &ManagedGame,
+    task: &Cancellable,
+    told: &mut dyn FnMut(u64),
+) -> Answer<Decided> {
+    use crate::nexus::lookup;
+    /// The archives are read once for their checksums, and then unpacked, which takes the most time.
+    const READING: u64 = 200;
+    let part = |done: u64, total: u64, of: u64| (done * of).checked_div(total).unwrap_or(of);
+    let mut read = |done, total| told(part(done, total, READING));
+    let (candidates, mut decided) = answer(lite::candidates(&game.setup, &task.1, &mut read))?;
+    let domain = game.nexus_domain().unwrap_or_default();
+    let md5s: Vec<String> = candidates.iter().map(|c| c.archive.md5.clone()).collect();
+    let nexus: tauri::State<crate::nexus::Nexus> = tauri::Manager::state(app);
+    let hits = if domain.is_empty() || md5s.is_empty() {
+        vec![Vec::new(); md5s.len()]
+    } else {
+        answer(tauri::async_runtime::block_on(lookup::all_by_hashes(nexus.client(), &md5s, domain)))?
+    };
+    let (mut offered, mut total) = (Vec::new(), 0);
+    for (mut candidate, hits) in candidates.into_iter().zip(hits) {
+        let info = game.setup.mod_info(&candidate.mod_name);
+        let places = || hits.iter().filter(|hit| hit.offered).filter_map(|hit| Some((hit.mod_id, hit.file_id?)));
+        // (one file can be on several pages: the mod's own first)
+        let own = places().find(|(page, file)| info.nexus_id == Some(*page) && info.nexus_file_id == Some(*file));
+        let Some((page, file)) =
+            own.or_else(|| places().find(|(page, _)| info.nexus_id == Some(*page))).or_else(|| places().next())
+        else {
+            decided.whole.push((candidate.mod_name, Why::NotOffered));
+            continue;
+        };
+        (candidate.archive.nexus_id, candidate.archive.nexus_file_id) = (page, file);
+        total += candidate.archive.size;
+        offered.push(candidate);
+    }
+    let mut seven_zip = super::downloads::SevenZip::new(app, task);
+    let mut done = 0;
+    for candidate in offered {
+        told(READING + part(done, total, 1000 - READING));
+        done += candidate.archive.size;
+        // (without it a rar can't be unpacked: that mod goes in whole)
+        let seven_zip = seven_zip.for_archive(&candidate.path).ok().flatten();
+        let unpacker =
+            crate::library::install::Unpacker { seven_zip: seven_zip.as_deref(), stop: Some(&task.1), told: None };
+        answer(decided.add(&game.setup, candidate, unpacker))?;
+    }
+    told(1000);
+    Ok(decided)
+}
+
+/// The version of `game` that Steam has, as it numbers its builds.
+fn build_of(state: &AppState, game: &ManagedGame) -> Option<String> {
+    let app = game.steam_app_id();
+    state.steam_apps(false).iter().find(|a| app == Some(a.app_id)).and_then(|a| a.build_id.clone())
+}
+
+/// The recipes for a Lite backup of `game`, as it was checked before; an error when it wasn't. Asked for only once the
+/// place to save it is chosen: a mod changed while that was open goes in whole.
+fn checked_lite(game: &ManagedGame, build: Option<String>) -> Result<lite::Lite> {
+    let decided = lock(&DECIDED);
+    let decided = decided
+        .get(&*game.id.to_string())
+        .ok_or_else(|| Error::not_found("Lite backup's check", game.name.to_string()))?;
+    Ok(decided.lite(&game.setup, build))
+}
+
 /// "Back Up...": Windows' save dialog (`<game> <date>.zip` in Documents to start), then the backup (task id
-/// `backup:<game>`, its progress on `progress`). The file written; None when not saved or cancelled.
+/// `backup:<game>`, its progress on `progress`); `lite`: as a Lite one, after [`check_lite`]. The file written; None when
+/// not saved or cancelled.
 #[tauri::command]
 pub async fn back_up_game(
     window: tauri::WebviewWindow,
@@ -122,24 +262,29 @@ pub async fn back_up_game(
     game: String,
     profiles: bool,
     downloads: bool,
+    lite: bool,
     progress: tauri::ipc::Channel<(u64, u64)>,
 ) -> Answer<Option<String>> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
     let _at_work = answer(state.work_on(&managed))?;
+    let build = build_of(&state, &managed);
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::clock::today();
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
         let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
-        let name = format!("{} {today}.zip", managed.name);
+        let kind = if lite { " Lite" } else { "" };
+        let name = format!("{}{kind} {today}.zip", managed.name);
         let title = format!("Back Up {}", managed.name);
         let Some(to) = crate::desktop::save_file(hwnd, &title, &start, &name, ("Zip Archives", &["zip"])) else {
             return Ok(None);
         };
+        let lite = lite.then(|| checked_lite(&managed, build)).transpose()?;
         let task = Cancellable::start(format!("backup:{game}"));
         let include = crate::backup::Include { profiles, downloads };
-        let done = crate::backup::back_up(&data, &managed, include, &to, &task.1, &mut progress_to(progress))?;
+        let done =
+            crate::backup::back_up(&data, &managed, include, lite.as_ref(), &to, &task.1, &mut progress_to(progress))?;
         if done {
             note_made(&data, &[&managed], std::slice::from_ref(&to));
         }
@@ -160,6 +305,7 @@ pub async fn back_up_games(
     games: Vec<String>,
     profiles: bool,
     downloads: bool,
+    lite: bool,
     progress: tauri::ipc::Channel<(u64, u64)>,
 ) -> Answer<Option<Vec<String>>> {
     let data = answer(state.user_data())?.clone();
@@ -168,16 +314,20 @@ pub async fn back_up_games(
         answer(state.hold(&data, game))?;
     }
     let _at_work = answer(managed.iter().map(|g| state.work_on(g)).collect::<Result<Vec<_>>>())?;
+    let builds: Vec<_> = managed.iter().map(|g| build_of(&state, g)).collect();
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::clock::today();
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<Vec<String>>> {
         let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
         let title = format!("Back Up {} Games To", managed.len());
         let Some(folder) = crate::desktop::pick_folder(hwnd, &title, &start) else { return Ok(None) };
+        let lite = managed.iter().zip(builds).map(|(g, build)| lite.then(|| checked_lite(g, build)).transpose());
+        let lite = lite.collect::<Result<Vec<_>>>()?;
         let task = Cancellable::start("backup:all".to_owned());
         let include = crate::backup::Include { profiles, downloads };
         let mut told = progress_to(progress);
-        let (written, _) = crate::backup::back_up_all(&data, &managed, include, &folder, &today, &task.1, &mut told)?;
+        let games: Vec<_> = managed.iter().zip(lite.iter().map(Option::as_ref)).collect();
+        let (written, _) = crate::backup::back_up_all(&data, &games, include, &folder, &today, &task.1, &mut told)?;
         note_made(&data, &managed.iter().collect::<Vec<_>>(), &written);
         Ok(Some(written.iter().map(|f| f.display().to_string()).collect()))
     })

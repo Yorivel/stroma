@@ -54,6 +54,7 @@ pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
 pub mod put_right;
+pub mod recipe;
 pub mod relations;
 pub mod rules;
 pub mod save_copies;

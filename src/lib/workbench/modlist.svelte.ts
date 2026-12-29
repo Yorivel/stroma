@@ -46,6 +46,8 @@ export interface ModListHost extends Workbench {
   /** The open game runs: what changes its mods' files waits. */
   readonly running: boolean;
   readonly premium: boolean;
+  /** Shows the open game's mods that wait for their files. */
+  showRestore(): void;
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
   /** The list, once shown (renaming and new separators happen in its rows). */
@@ -224,11 +226,13 @@ export class ModListActions {
         label: 'Files',
         run: () => {},
         submenu: [
-          {
-            label: CHOOSE_PLACES,
-            disabled: running,
-            run: () => void installing.sortFiles({ name: mod.name }),
-          },
+          mod.trouble?.kind === 'to-restore'
+            ? { label: 'Get Its Files...', run: () => this.#host.showRestore() }
+            : {
+                label: CHOOSE_PLACES,
+                disabled: running,
+                run: () => void installing.sortFiles({ name: mod.name }),
+              },
           ...(mod.parts ? [entryOf(this.commands.chooseParts, mod)] : []),
           ...installing.optionsEntries(mod),
           ...this.reinstallEntry(mod),

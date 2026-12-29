@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { entryOf, type TargetCommand } from '#lib/commands.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import { copyText } from '#lib/dom.ts';
+import { choose } from '#lib/tauri.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
 import type {
@@ -18,13 +19,16 @@ import type {
   GameSizes,
   ImportedGame,
   LibraryView,
+  LiteCheck,
   MenuEntry,
   Place,
   StorageGame,
 } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { playEntries, type GameCommands } from './gamecommands';
-import { bytesTold, type Operations } from './operations.svelte';
+import { liteQuestion, LITE } from './litebackup';
+import type { Restores } from './restores.svelte';
+import { bytesTold, shareTold, type Operations } from './operations.svelte';
 
 /** What the libraries need of the workbench besides the shared context. */
 export interface StorageHost extends Workbench {
@@ -50,6 +54,8 @@ export interface StorageHost extends Workbench {
   confirmSteam(game: Game, on: boolean): Promise<boolean>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   readonly operations: Operations;
+  /** What a Lite backup needs besides the import. */
+  readonly restores: Pick<Restores, 'prepare' | 'imported'>;
 }
 
 /** A library as the move and import picks list it: its folder, and what is known of its drive. */
@@ -146,8 +152,14 @@ export class Storage {
     const profiles = list.reduce((n, g) => n + g.profiles, 0);
     const picked = await picks.many({
       title: one ? `Back Up ${game.name}` : `Back Up ${list.length} Games`,
-      detail: `${one ? 'Its' : 'Their'} mods always go in. What else?`,
+      detail: 'Your own mods and the files you changed always go in. What else?',
       rows: [
+        {
+          id: 'mods',
+          label: 'Mods You Can Download Again',
+          description: 'Without them it is a Lite backup: much smaller, and restoring it downloads them.',
+          picked: true,
+        },
         { id: 'profiles', label: 'Profiles', aside: plural(profiles, 'profile'), picked: true },
         { id: 'downloads', label: 'Downloads', aside: downloads === undefined ? undefined : bytes(downloads) },
       ],
@@ -155,10 +167,35 @@ export class Storage {
       none: true,
     });
     if (!picked) return;
-    await this.#backUp(list, { profiles: picked.includes('profiles'), downloads: picked.includes('downloads') });
+    const include = { profiles: picked.includes('profiles'), downloads: picked.includes('downloads') };
+    if (picked.includes('mods')) await this.#backUp(list, { ...include, lite: false });
+    else await this.#backUpLite(list, include);
   };
 
-  async #backUp(list: StorageGame[], include: { profiles: boolean; downloads: boolean }) {
+  /** A Lite backup: which mods can be left out is found out first, and told with the sizes before anything is written. */
+  async #backUpLite(list: StorageGame[], include: { profiles: boolean; downloads: boolean }) {
+    const host = this.#host;
+    const what = list.length === 1 ? list[0].name : `${list.length} games`;
+    const id = 'lite';
+    if (host.operations.runs(id)) return host.notify('info', 'Stroma is already checking mods for a Lite backup.');
+    const check = await host.operations.run(
+      {
+        id,
+        title: `Checking which mods of ${what} can be downloaded again`,
+        failed: `Couldn't check the mods of ${what} for a Lite backup`,
+        again: () => void this.#backUpLite(list, include),
+        cancel: () => void host.call('cancel_task', { id }),
+      },
+      (tell) =>
+        invoke<LiteCheck>('check_lite', { games: list.map((g) => g.id), ...include, progress: shareTold(tell) }),
+    );
+    if (!check) return;
+    const { message, detail, buttons } = liteQuestion(what, check);
+    const chosen = await choose(message, detail, buttons);
+    if (chosen !== null) await this.#backUp(list, { ...include, lite: buttons[chosen] === LITE });
+  }
+
+  async #backUp(list: StorageGame[], include: { profiles: boolean; downloads: boolean; lite: boolean }) {
     const host = this.#host;
     const [game] = list;
     const one = list.length === 1;
@@ -270,13 +307,16 @@ export class Storage {
   async #import(file: string, name: string, into?: LibraryView) {
     const host = this.#host;
     const run = async (library: LibraryView) => {
+      const again = () => void run(library);
+      const prepared = await host.restores.prepare({ file, name, library: library.id, again });
+      if (!prepared) return;
       const task = `import:${file}`;
       const imported = await host.operations.run(
         {
           id: task,
           title: `Importing ${name}`,
           failed: `Couldn't import ${name}`,
-          again: () => void run(library),
+          again,
           cancel: () => void host.call('cancel_task', { id: task }),
         },
         (tell) =>
@@ -287,6 +327,7 @@ export class Storage {
       const { id, notOutside } = imported;
       if (notOutside === null) host.notify('info', `Imported ${name} into ${library.dir}.`);
       else this.#notOutside(id, name, `Imported ${name} into ${library.dir}, but`, notOutside);
+      if (prepared.lite) await host.restores.imported(id, prepared);
     };
     if (into) return void run(into);
     // (read now: the first thing done on a new PC may be an import, before anything has asked for the libraries)

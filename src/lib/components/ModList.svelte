@@ -920,7 +920,7 @@
     [
       entry.brokenRecord && `${entry.brokenRecord}.\nOpen Mod.toml in its menu opens it.`,
       entry.trouble &&
-        `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Files > Choose Where Its Files Go... in its menu sorts them.'}`,
+        `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Files > Choose Where Its Files Go... in its menu sorts them.'}${entry.trouble.kind === 'to-restore' ? ' Files > Get Its Files... in its menu shows what is needed.' : ''}`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
       flagsOf(entry).unfit &&

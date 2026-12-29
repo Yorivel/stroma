@@ -127,6 +127,8 @@
   import LootMessages from '#lib/components/LootMessages.svelte';
   import { ArchiveChecks } from '#lib/workbench/archivechecks.svelte.ts';
   import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
+  import { Restores, tabId as restoreTabId } from '#lib/workbench/restores.svelte.ts';
+  import type { RestoreCheck, RestoreLink } from '#lib/restore.ts';
   import { importTask, OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { Found } from '#lib/workbench/found.svelte.ts';
@@ -169,6 +171,8 @@
   import EmptyList from '#lib/components/EmptyList.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
   import ImportReport from '#lib/components/ImportReport.svelte';
+  import RestoreCard from '#lib/components/RestoreCard.svelte';
+  import RestorePage from '#lib/components/RestorePage.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
   import { GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused, takesFocus } from '#lib/focus.ts';
@@ -617,8 +621,9 @@
     const of = profileOf(tab)?.game ?? collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : undefined);
     return (
       of ??
-      games.find((g) => [browseTabId, conflictTabId, importReportTabId, lootTabId].some((idOf) => tab === idOf(g.id)))
-        ?.id
+      games.find((g) =>
+        [browseTabId, conflictTabId, importReportTabId, lootTabId, restoreTabId].some((idOf) => tab === idOf(g.id)),
+      )?.id
     );
   }
   /** The profile that comes along with a tab of another game than the shown one, as the active editor's repository does in
@@ -1919,6 +1924,17 @@
     loading = false;
   }
 
+  /** Said once, as the first page opens for a free account. */
+  function pageOpened() {
+    if (explained.includes('nexus-page')) return;
+    explained = [...explained, 'nexus-page'];
+    notify(
+      'info',
+      "Press 'Mod Manager Download' on the page that opened: the file comes to Stroma by itself.",
+      'Nexus Mods lets only Premium accounts download without the page.',
+    );
+  }
+
   /** Refresh: the games and the open profile, and what the open view reads for itself. */
   async function refreshAll() {
     await refresh();
@@ -2032,15 +2048,7 @@
     showUpdates: () => void showGameSide('downloads'),
     cardName: (game, modId) => browse.cardName(game, modId),
     moveTo: (names, place) => modActions.moveTo(names, place),
-    pageOpened: () => {
-      if (explained.includes('nexus-page')) return;
-      explained = [...explained, 'nexus-page'];
-      notify(
-        'info',
-        "Press 'Mod Manager Download' on the page that opened: the file comes to Stroma by itself.",
-        'Nexus Mods lets only Premium accounts download without the page.',
-      );
-    },
+    pageOpened,
   });
 
   /** What a mod needs, asked before it is installed: lib/workbench/needed.ts */
@@ -2187,6 +2195,9 @@
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   // --- Nexus Mods' links and "Install with Stroma" on archives (#10, #36, #46): lib/workbench/links.svelte.ts
   const links: Links = new Links({
+    get restores(): Restores {
+      return restores;
+    },
     call,
     notify,
     signInFor: (reason) => nexus.signInFor(reason),
@@ -2216,6 +2227,7 @@
 
   // --- The mod list's menu and its actions (#42): lib/workbench/modlist.svelte.ts
   const modActions: ModListActions = new ModListActions({
+    showRestore: () => current && restores.show(current.game),
     isOutdated: (mod) => outdated.some((o) => o.mod === mod),
     async dismissOutdated(name) {
       const target = targetOf(current);
@@ -3150,7 +3162,50 @@
 
   // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
   // (lib/workbench/storage.svelte.ts: the libraries, the games' sizes, backups, moves, imports and their menus)
+  // --- The mods of Lite backups: lib/workbench/restores.svelte.ts
+  const restores: Restores = new Restores({
+    call,
+    get activeTab() {
+      return activeTab;
+    },
+    notify,
+    get games() {
+      return games;
+    },
+    get operations() {
+      return operations;
+    },
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    signInFor: (reason) => nexus.signInFor(reason),
+    refresh: refreshAll,
+    openTab: (tab) => {
+      openTab(tab);
+      void tick().then(() => focusContent());
+    },
+    pageOpened,
+  });
+  // (one that came back with the start: read when it shows)
+  $effect(() => {
+    const game = restores.tabs[activeTab];
+    // (again when mods that wait were deleted, installed or restored meanwhile)
+    void (current?.game.id === game && current?.entries.filter((e) => e.trouble?.kind === 'to-restore').length);
+    if (game) untrack(() => restores.runs(game) || void restores.look(game));
+  });
+  function openRestoreLink(game: Game, check: RestoreCheck, to: RestoreLink) {
+    if (to.to === 'mod') return void showMod(to.name);
+    if (to.to === 'files') return void restores.chooseFiles(game);
+    if (to.to !== 'get') return void restores.fill(game, { download: to.to === 'all' });
+    const wanted = check.download.find((m) => m.nexusFileId === to.file);
+    if (wanted) void restores.get(game, wanted);
+  }
+
   const storage: Storage = new Storage({
+    restores,
     call,
     notify,
     get current() {
@@ -3782,12 +3837,14 @@
       if (tab === conflictTabId(old)) return conflictTabId(id);
       if (tab === importReportTabId(old)) return importReportTabId(id);
       if (tab === lootTabId(old)) return lootTabId(id);
+      if (tab === restoreTabId(old)) return restoreTabId(id);
       const open = collections.tabs[tab];
       if (open?.game === old) return collectionTabId(id, open.card.slug);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
     conflictTabs.moved(old, id);
     importReports.moved(old, id);
+    restores.moved(old, id);
     archiveChecks.moved(old, id);
     loot.moved(old, id);
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
@@ -4687,6 +4744,7 @@
           browse.restored(id, games) ??
           conflictTabs.restored(id, games) ??
           importReports.restored(id, games) ??
+          restores.restored(id, games) ??
           loot.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
@@ -4762,6 +4820,7 @@
       browse.tabs[id] ??
       conflictTabs.tabs[id] ??
       importReports.tabs[id] ??
+      restores.tabs[id] ??
       loot.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
@@ -5319,6 +5378,13 @@
       icon: 'checklist',
       enabled: () => !!games.length,
       run: () => pickImportReport(),
+    },
+    {
+      id: 'mods-to-restore',
+      label: 'Show Mods to Restore',
+      icon: 'history',
+      enabled: () => !!current?.entries.some((e) => e.trouble?.kind === 'to-restore'),
+      run: () => current && restores.show(current.game),
     },
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
@@ -6607,6 +6673,10 @@
     onanswer={answer}
   />
 {/if}
+{#if restores.asks.now}
+  {const ask = $derived(restores.asks.now)}
+  <RestoreCard {ask} onanswer={(answer) => void restores.asks.answer(ask, answer)} onlink={openLink} />
+{/if}
 {#if installing.dialog}
   <InstallDialog
     title={installing.dialog.title}
@@ -7177,6 +7247,23 @@
             <p class="view-message">The report of the last import isn't there any more.</p>
           {:else}
             <LoadState of={report} what="the import report" />
+          {/if}
+        {:else if !loading && restores.tabs[activeTab]}
+          {const game = $derived(games.find((g) => g.id === restores.tabs[activeTab]))}
+          {const read = $derived(restores.checks[restores.tabs[activeTab]] ?? READING)}
+          {const check = $derived(valueOf(read))}
+          {#if game && check}
+            <RestorePage
+              {check}
+              premium={!!nexus.account?.account?.premium}
+              running={restores.runs(game.id)}
+              troubles={restores.troubles[game.id]}
+              game={game.name}
+              onopen={(to) => openRestoreLink(game, check, to)}
+              onlink={openLink}
+            />
+          {:else}
+            <LoadState of={read} what="the mods that wait for their files" />
           {/if}
         {:else if !loading && collections.tabs[activeTab]}
           {const open = $derived(collections.tabs[activeTab])}

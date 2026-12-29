@@ -104,6 +104,13 @@ export function bytesTold(tell: Tell): Channel<[number, number]> {
   return channel;
 }
 
+/** A `progress` channel whose numbers mean nothing to the user: how much of it is done, no more. */
+export function shareTold(tell: Tell): Channel<[number, number]> {
+  const channel = new Channel<[number, number]>();
+  channel.onmessage = ([done, total]) => tell('', total ? done / total : null);
+  return channel;
+}
+
 /** An install's `progress` channel: the archive when it is one of several, and how much of all of them is done. */
 export function stepsTold(tell: Tell): Channel<InstallStep> {
   const channel = new Channel<InstallStep>();

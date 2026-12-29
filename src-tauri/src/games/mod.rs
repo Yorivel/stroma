@@ -89,7 +89,7 @@ impl GameFile {
     }
 
     /// Its name on Nexus Mods: its plugin's, or else the one kept here.
-    fn nexus_domain(&self) -> Option<&str> {
+    pub fn nexus_domain(&self) -> Option<&str> {
         self.plugin().map(|p| p.game().nexus_domain).or(self.nexus_name.as_deref())
     }
 }

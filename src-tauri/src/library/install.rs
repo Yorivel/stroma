@@ -986,7 +986,7 @@ impl GameSetup {
     }
 
     /// A staging folder of its own for `archive`, with nothing in it yet.
-    fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
+    pub(super) fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
         let staged = Staged {
             staging: self.staging_place(),
             archive: archive.to_owned(),
@@ -1089,8 +1089,13 @@ fn own_place(path: &str, for_the_game: &[String], own: &[String]) -> String {
 
 /// Unpacks an archive into `into`, by its type. (Both crates and 7-Zip keep every entry inside `into`: names that
 /// would leave it, `..`, a drive or an alternate data stream, are refused or made safe.)
-fn unpack(archive: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
-    if needs_seven_zip(archive) {
+pub(super) fn unpack(archive: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
+    unpack_as(archive, archive, into, unpacker)
+}
+
+/// [`unpack`] for an archive that may have another name by now: `named` has the ending that says its type.
+pub(super) fn unpack_as(archive: &Path, named: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
+    if needs_seven_zip(named) {
         let seven_zip = unpacker.seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
         return crate::tools::extract(seven_zip, archive, into, unpacker.stop);
     }
@@ -1098,7 +1103,7 @@ fn unpack(archive: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
     let size = file.metadata().map_or(0, |m| m.len());
     let file = Watched { file, size, read: 0, unpacker };
-    match extension(archive).as_deref() {
+    match extension(named).as_deref() {
         Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| bad(e.to_string())),
         _ => zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(|e| bad(e.to_string())),
     }

@@ -25,6 +25,7 @@ All notable changes to Stroma are recorded here. The format follows
 - **A download or an install that fails keeps a row in the mod list** (#125), where the mod would be: with why, **Retry** and **Remove**. Before, only its notification said so
 - **Mods you bring over keep your edits** (#121): after an import, Stroma compares the mods with the archives they came from, in the background. The import report names the files that differ, and **Keep as My Edits** has updates ask before they replace them. What you chose in a mod's installer is found from its files where only one answer fits, or read from Vortex; for the others there is **Choose Again...**
 - Mods from Vortex know the archive they came from (#121), so they can be installed again from it
+- **Lite backups** (#133): untick **Mods You Can Download Again** in **Back Up...**, and the backup leaves out what Nexus Mods still offers. 767 MB of Cyberpunk 2077 mods became 3 MB. Stroma tells you both sizes first, and your own mods and changed files always go in. Restoring takes the files from your PC or downloads them, and puts every mod together as it was. If a file is nowhere to be found, Stroma stops before it changes anything and names the mod: give it the file, or restore anyway without it
 
 ### Changed
 

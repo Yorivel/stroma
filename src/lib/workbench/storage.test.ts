@@ -8,6 +8,7 @@ import { gameCommands } from './gamecommands';
 import { Storage, type StorageHost } from './storage.svelte';
 import { bytes } from '#lib/format.ts';
 import { picks, type PickRequest } from '#lib/picks.svelte.ts';
+import { questions } from '#lib/questions.svelte.ts';
 import type { Game, GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
 
 const game = (id: string, profiles = 1) => ({ id, name: id.split('/')[1], profiles }) as StorageGame;
@@ -43,6 +44,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
       stopWaiting: () => {},
     }),
     showFound: () => {},
+    restores: { prepare: async () => ({ lite: false, given: [] }), imported: async () => {} },
     confirmOutside: async () => true,
     confirmSteam: async () => true,
     operations: {
@@ -86,10 +88,36 @@ describe('Storage', () => {
     const [a, b] = [game('l/A', 2), game('l/B', 1)];
     storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': undefined };
     void storage.backUp([a, b]);
-    expect(asked[0].rows.map((r) => r.aside)).toEqual(['3 profiles', undefined]);
+    expect(asked[0].rows.map((r) => r.aside)).toEqual([undefined, '3 profiles', undefined]);
     storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': { downloads: 4 } as GameSizes };
     void storage.backUp([a, b]);
-    expect(asked[1].rows[1].aside).toBe(bytes(7));
+    expect(asked[1].rows[2].aside).toBe(bytes(7));
+  });
+
+  it('makes a Lite backup once its sizes were seen, or the full one after all', async () => {
+    const question = vi.spyOn(questions, 'ask');
+    const files: unknown[] = [];
+    const check = { leftOut: 1, download: 5, whole: [], size: 1, full: 9 };
+    invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === 'back_up_game') files.push(args);
+      return command === 'check_lite' ? check : null;
+    });
+    const storage = new Storage(host());
+    const make = async (ticked: string[], chosen: number | null) => {
+      vi.spyOn(picks, 'ask').mockResolvedValue(ticked);
+      question.mockResolvedValue({ chosen, checked: false });
+      await storage.backUp([game('l/A')]);
+    };
+    await make(['mods', 'profiles'], 0);
+    expect(question).not.toHaveBeenCalled();
+    await make(['profiles'], 0);
+    await make([], 1);
+    await make([], null);
+    expect(files).toMatchObject([
+      { profiles: true, lite: false },
+      { profiles: true, lite: true },
+      { profiles: false, lite: false },
+    ]);
   });
 
   it("keeps a running game's launch off, and one-game actions off for several", () => {

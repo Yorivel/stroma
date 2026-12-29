@@ -149,6 +149,13 @@ pub trait Document: Serialize + DeserializeOwned {
         let notes: Vec<(&str, &str)> = notes.iter().map(|(key, note)| (*key, note.as_str())).collect();
         write_toml(path, self, Self::HEADER, &notes)
     }
+
+    /// The file's text, for one that is written elsewhere than on the disk (`path`: its name in an error).
+    fn to_text(&self, path: &Path) -> Result<String> {
+        let notes = Self::notes();
+        let notes: Vec<(&str, &str)> = notes.iter().map(|(key, note)| (*key, note.as_str())).collect();
+        toml_text(path, self, Self::HEADER, &notes)
+    }
 }
 
 /// Reads a TOML file into `T`. A missing file is `Ok(None)`; a broken one is an error naming the file.
@@ -160,6 +167,11 @@ fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 /// Writes `value` as TOML with `header` as comment lines at the top and each note above the first line that sets its
 /// key (`key = ...`, or a table's `[key]` or `[[key]]` header).
 pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
+    write_atomic(path, toml_text(path, value, header, notes)?.as_bytes())
+}
+
+/// What [`write_toml`] writes.
+fn toml_text<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<String> {
     let body = toml::to_string_pretty(value)
         .map_err(|e| Error::Serialize { path: path.to_owned(), message: e.to_string() })?;
     let mut text = String::new();
@@ -185,7 +197,7 @@ pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, not
         text.push_str(line);
         text.push('\n');
     }
-    write_atomic(path, text.as_bytes())
+    Ok(text)
 }
 
 /// Appends `comment` as `# ` lines with the given indent.
