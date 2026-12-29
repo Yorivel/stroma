@@ -126,6 +126,10 @@ listing's sizes and times are read from the mods' folders, a folder at a time (`
 | 50 files of a mod in one folder     | 0.024 s                   | 0.96 s     | 0.13 s  |
 | 2 or 3 files of a mod in one folder | 0.024 s                   | 0.96 s     | 0.72 s  |
 
+**A program's start, measured** (#137; same build, 25,000 files): 69 ms through the VFS, 13 ms without. Reading and checking the index takes
+under 3 ms. About 50 ms are MinHook's: before it switches the hooks on it stops the program's other threads, and finds them by going through all threads
+on the PC (6,767 here). Left as it is: it is once per program, and asking only for the program's own threads would mean a MinHook of our own.
+
 To measure again: `cargo test --release -p stroma-vfs-hook --test inject -- --ignored --nocapture how_fast` in `src-tauri`.
 
 ### Expected, not measured

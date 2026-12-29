@@ -640,6 +640,29 @@ fn how_fast_folders_are_listed() {
     }
 }
 
+/// How long a program takes to start and end, plainly and through the VFS (#137), with the mods of
+/// [`how_fast_folders_are_listed`]: `cargo test --release -p stroma-vfs-hook --test inject -- --ignored --nocapture how_fast`.
+#[test]
+#[ignore = "a measurement"]
+fn how_fast_a_program_starts() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let modded: Vec<String> = (0..25_000).map(|n| format!("data\\folder{}\\file{n}.txt", n % 200)).collect();
+    let modded: Vec<(&str, &str)> = modded.iter().map(|path| (path.as_str(), "some text")).collect();
+    let (game, index) = game_and_mod(root, &[("game.exe", "")], &modded);
+    for (what, index) in [("plain", None), ("VFS", Some(index.as_path()))] {
+        let mut took: Vec<f64> = (0..21)
+            .map(|_| {
+                let since = std::time::Instant::now();
+                probe(&game, &[], index);
+                since.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        took.sort_by(f64::total_cmp);
+        println!("{what}: {:.1} ms (median of 21), fastest {:.1} ms", took[10], took[0]);
+    }
+}
+
 #[test]
 fn a_mods_file_is_named_by_its_place_in_the_games_folder() {
     // (Cyber Engine Tweaks loads a mod's init.lua only when std::filesystem::relative finds it inside the mod's
