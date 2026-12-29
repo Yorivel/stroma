@@ -27,3 +27,18 @@ Noise: none in the stored values and names, one stored place more or less. So a 
 - The game writes each save's mods into the `.json` beside it, and `wasEverModded`.
 - INFERRED: whatever a mod added is lost with the first save made without it, and the saves from before keep it. So what helps is a copy of those saves, not a repair.
 - NOT tried: items that are worn or in the stash, a quest or a place of a mod, another version of a mod, another order.
+
+## Skyrim Special Edition (1.7.104)
+
+Noise: every save has some 10 to 35 changed forms of the game more or less, and a few running scripts. A mod's own are told apart by its plugin's and its scripts' names.
+
+| What the mod is                                                                                     | With it                         | After one save without it                                                                                    | With it again on that save                                            | Runs |
+| --------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ---- |
+| An item and a script that remembers a number (made up for this), three of the item in the inventory | both stay from save to save     | **the items are gone**, and what the script remembered; the script itself stays in the save, without its mod | **no items, and the script starts anew**: only an older save has them | 1    |
+| A menu mod with a plugin (SkyUI)                                                                    | its plugin, 7 forms and scripts | all of it is gone                                                                                            | all of it is back, as it keeps nothing the player made                | 1    |
+| 22 plugins of a list turned off                                                                     |                                 | loads and plays. All their changed forms are gone                                                            | not run                                                               | 1    |
+
+- The save always loaded. The game asked nothing on the hidden desktop: whether it warns of missing plugins on the screen wasn't looked at.
+- The save Stroma had copied before the start without the mod, put back, is byte for byte the one with the items.
+- INFERRED: as in The Witcher 3, what helps is a copy of the saves from before.
+- NOT tried: items that are worn or in a chest, a quest or a place of a mod, another version of a mod, another order.

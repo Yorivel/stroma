@@ -20,6 +20,11 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-29, packed files a game update changed, and Skyrim's saves (#139, #128)
+
+- **An update's mark for packed files** (`games/packed_marks.rs`, `GamePlugin::packed_marks`): each start with mods notes a mark of the game's own copy of the packed files they bring; once the build is another one, the mods whose file changed get the warning flag. Only for mods played before the update. Tested on made-up packs; the marks of a real list's 187 files take 0.1 to 0.15 s.
+- **What mods leave in Skyrim's saves** ([SAVES.md](SAVES.md)), TESTED with a made-up mod (`tools/live/savelab/skyrim`): its item and what its script remembers are gone after one save without it, for good. The copy Stroma made before that start has both, byte for byte. A menu mod (SkyUI) comes back whole.
+
 ## 2026-12-29, copies of saves, what mods leave in them, and the loader (#128, #110)
 
 - **What mods leave in a save** ([SAVES.md](SAVES.md)), The Witcher 3 TESTED: an item of a mod is gone after one save without the mod, and stays gone when the mod is on again. Mods of scripts only leave nothing.
