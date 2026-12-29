@@ -5,7 +5,8 @@ read, the saves and settings are a profile's own.
     python tools/live/gameupdate.py --root <folder> --library <a Crimson Desert folder in a library> [--profile Default]
         --only old --only new     only these: old, swap, new, outside, back
 
-<root> has the older version in `steamapps/common/Crimson Desert`, fetched with DepotDownloader.
+<root> has the older version in `steamapps/common/Crimson Desert`, fetched with DepotDownloader, and in `depotcache` the lists of both
+builds' files: DepotDownloader's `.DepotDownloader/<depot>_<manifest>.manifest` and Steam's own are the same.
 
 old       the older version starts with the mods, without a question
 swap      what the installed version has otherwise goes in, the older files to <root>/old; and Steam's note of the build
@@ -16,6 +17,7 @@ back      the older version again, for another round
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -23,12 +25,14 @@ from pathlib import Path
 
 from live import DATA, HIDDEN, ROOT, RUNS, Live, compared, fingerprint, mute, on_hidden_desktop, picture, running, windows
 
-NAME, EXE, APP = 'Crimson Desert', 'CrimsonDesert.exe', 3321460
+NAME, EXE, APP, DEPOT = 'Crimson Desert', 'CrimsonDesert.exe', 3321460, 3321461
 WORK, KEPT = DATA / 'gameupdate', RUNS / 'gameupdate'
 LIBRARY = WORK / 'lib' / NAME
 ID = 'e5f0a1b2c3d44e5f8a9b0c1d2e3f4a5b'
 OWN = Path(os.environ['LOCALAPPDATA']) / 'Pearl Abyss/CD/save'
 #: What isn't Steam's in the installed game's folder, or not of the game itself.
+#: A mod made up for the mark an update leaves, and the file of the game it replaces.
+MARKED, REPLACED = 'Rehearsal - replaces a file of the game', Path('meta/0.paver')
 NOT_THE_GAMES = {'stromavfs.toml', 'pdh.dll'}
 WAYS = {}
 wrong = []
@@ -50,14 +54,18 @@ def toml_path(path: Path) -> str:
     return f"'{path}'"
 
 
-def steam_says(root: Path, build: str) -> None:
-    """The library as Steam has it, with the game's build."""
+def steam_says(root: Path, installed: Path, build: str) -> None:
+    """The library as Steam has it, with the game's build and which list of files is the build's."""
+    record = (installed.parents[1] / f'appmanifest_{APP}.acf').read_text(encoding='utf-8')
+    new = re.search(rf'"{DEPOT}"\s*\{{\s*"manifest"\s*"(\d+)"', record)[1]
+    lists = [path.stem.split('_')[1] for path in (root / 'depotcache').glob(f'{DEPOT}_*.manifest')]
+    manifest = new if build == 'new' else next(one for one in lists if one != new)
     apps = root / 'steamapps'
     path = str(root).replace('\\', '\\\\')
     (apps / 'libraryfolders.vdf').write_text(f'"libraryfolders"\n{{\n\t"0"\n\t{{\n\t\t"path"\t\t"{path}"\n\t\t"apps"\n\t\t{{\n\t\t\t"{APP}"\t\t"1"\n\t\t}}\n\t}}\n}}\n')
     (apps / f'appmanifest_{APP}.acf').write_text(
         f'"AppState"\n{{\n\t"appid"\t\t"{APP}"\n\t"name"\t\t"{NAME}"\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"{NAME}"\n'
-        f'\t"buildid"\t\t"{build}"\n\t"InstalledDepots"\n\t{{\n\t}}\n}}\n')
+        f'\t"buildid"\t\t"{build}"\n\t"InstalledDepots"\n\t{{\n\t\t"{DEPOT}"\n\t\t{{\n\t\t\t"manifest"\t\t"{manifest}"\n\t\t}}\n\t}}\n}}\n')
 
 
 def make_data(library: Path, profile: str, game: Path) -> None:
@@ -150,6 +158,9 @@ class Rehearsal:
 
 @way
 def old(it: Rehearsal) -> None:
+    # (never turned on: the game wouldn't start with it, and a mod that is off gets the mark too)
+    (LIBRARY / 'Mods' / MARKED / REPLACED).parent.mkdir(parents=True, exist_ok=True)
+    (LIBRARY / 'Mods' / MARKED / REPLACED).write_text('made up')
     it.open()
     it.own_folders()
     got = it.launch()
@@ -157,6 +168,8 @@ def old(it: Rehearsal) -> None:
         it.watch('old')
     (KEPT / 'old.made').write_text(json.dumps(it.made()))
     (KEPT / 'old.view').write_text(json.dumps(it.stroma.ask('game_view', game=it.id, profile='Default'), indent=1))
+    marks = LIBRARY / 'Update notes.toml'
+    check('no mod is marked before the update', not marks.exists() or MARKED not in marks.read_text(encoding='utf-8'))
     it.close()
 
 
@@ -183,7 +196,7 @@ def swap(it: Rehearsal) -> None:
         (it.game / rel).replace(kept / rel)
         moved.append(str(rel))
     (it.root / 'swapped.json').write_text(json.dumps(moved))
-    steam_says(it.root, 'new')
+    steam_says(it.root, it.installed, 'new')
     print(len(moved), 'files are the installed version\'s:', moved[:12], len(gone), 'of them gone:', [str(rel) for rel in gone[:8]])
 
 
@@ -202,6 +215,12 @@ def new(it: Rehearsal) -> None:
     before = json.loads((KEPT / 'old.made').read_text())
     it.open()
     (KEPT / 'new.view').write_text(json.dumps(it.stroma.ask('game_view', game=it.id, profile='Default'), indent=1))
+    marks = LIBRARY / 'Update notes.toml'
+    end = time.time() + 60
+    while time.time() < end and not marks.exists():
+        time.sleep(1)
+    print('     marked:', marks.read_text(encoding='utf-8').split('[mods', 1)[-1][:600] if marks.exists() else 'none')
+    check('the mod with a file the update changed is marked', marks.exists() and MARKED in marks.read_text(encoding='utf-8'))
     for _ in range(2):
         got = it.launch(unfit=False)
         check('it asks about the update, and starts nothing', got.get('kind') == 'updated' and not running(EXE), got.get('kind'))
@@ -242,7 +261,7 @@ def back(it: Rehearsal) -> None:
         (it.game / rel).unlink(missing_ok=True)
         if (it.root / 'old' / rel).is_file():
             (it.root / 'old' / rel).replace(it.game / rel)
-    steam_says(it.root, 'old')
+    steam_says(it.root, it.installed, 'old')
 
 
 def main() -> int:
@@ -258,7 +277,7 @@ def main() -> int:
     KEPT.mkdir(parents=True, exist_ok=True)
     it = Rehearsal(args.stroma, args.root, args.installed)
     if not (args.root / 'steamapps/libraryfolders.vdf').exists():
-        steam_says(args.root, 'old')
+        steam_says(args.root, args.installed, 'old')
     make_data(args.library, args.profile, it.game)
     if not (KEPT / 'saves').exists():
         shutil.copytree(OWN, KEPT / 'saves')

@@ -4,6 +4,7 @@ desktop. Each step starts from a copy of that one save, so the steps don't depen
     python tools/live/savelab.py "The Witcher 3" --step noise1: --step noise2: --step "with:+Some Mod" --from <folder of saves>
         --step <name>:+<mod>,-<mod>        a step: its name, the mods to turn on and off for it ("noise1:": none)
         --start <step>                     the steps after it start from what that one saved, not from the first save
+        --item <name> --give <step>        whether the player has this item in each step, and the step that hands one out
         --seconds 200                      how long a step waits for the game to save
 
 The game loads and saves by itself through a small mod of ours (`savelab/<game>`), as it takes no keys on a hidden desktop. What
@@ -18,18 +19,28 @@ import time
 from pathlib import Path
 
 import rough
+import savelab_skyrim as skyrim
 from live import HIDDEN, RUNS, ROOT, Live, beside_the_game, mute, on_hidden_desktop, picture, put_back_beside, running, windows
 
 PROFILE = 'Save Lab'
 HELPER = 'Stroma Save Lab'
 #: Our mod that makes the game load and save by itself, the ending of the game's saves, and mods that are on in every step.
-GAMES = {'The Witcher 3': ('witcher3', '*.sav', ['Skip Movies'])}
+GAMES = {
+    'The Witcher 3': ('witcher3', '*.sav', ['Skip Movies']),
+    # (Start On Save loads the last save; now and then the game crashes in its own menu over that, so a step is tried again)
+    'Skyrim Special Edition': ('skyrim', '*.ess', ['SKSE64', 'Address Library', 'Start On Save']),
+}
+TRIES = 3
+HERE = Path(__file__).parent / 'savelab'
 #: Where a game's settings say whether it sends saves to an account of the player's: the files, and the line that must be off.
+#: (Skyrim has none of its own, and Steam's looks at the folder the profile's saves stand in for, which stays as it is.)
 CLOUD = {'The Witcher 3': ('*user.settings', 'CrossProgression')}
 
 
 def without_cloud(settings: Path, game: str) -> None:
     """Turns the game's own cloud saves off in the profile's copy of its settings: no save of a step may leave this PC."""
+    if game not in CLOUD:
+        return
     files, name = CLOUD[game]
     changed = 0
     for path in settings.rglob(files):
@@ -47,6 +58,8 @@ def main() -> int:
     parser.add_argument('--step', action='append', default=[])
     parser.add_argument('--start', action='append', default=[])
     parser.add_argument('--from', dest='first', type=Path, required=True)
+    parser.add_argument('--item', default='none')
+    parser.add_argument('--give', action='append', default=[])
     parser.add_argument('--seconds', type=int, default=200)
     parser.add_argument('--stroma', type=lambda path: Path(path).resolve(), default=ROOT / 'src-tauri/target/release/Stroma.exe')
     args = parser.parse_args()
@@ -56,21 +69,58 @@ def main() -> int:
     exe, setup, out = rough.EXES[args.game], library / args.game, RUNS / 'savelab' / args.game
     out.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
-    shutil.copytree(Path(__file__).parent / 'savelab' / helper, setup / 'Mods' / HELPER)
     stroma = Live(args.stroma, data, **{HIDDEN: '1'})
     stroma.page._socket().settimeout(300)
     game = next(game for game in stroma.ask('games') if game['name'] == args.game)
     beside, install = beside_the_game(Path(game['install'])), Path(game['install'])
     first, missing = args.first, []
+    (setup / 'Mods' / HELPER).mkdir()
 
     def ask(command: str, **more):
         return stroma.ask(command, game=game['id'], profile=PROFILE, **more)
+
+    def make_helper(name: str) -> None:
+        """Our mod for the step `name`: its script says which step it is in."""
+        if helper == 'skyrim':
+            skyrim.make(install, setup / 'Mods' / HELPER, skyrim.SCRIPT.read_text(encoding='utf-8'))
+            return
+        shutil.copytree(HERE / helper, setup / 'Mods' / HELPER, dirs_exist_ok=True)
+        for script in (setup / 'Mods' / HELPER).rglob('*.ws'):
+            text = script.read_text(encoding='utf-8').replace('"step"', f'"{name}"').replace("'none'", f"'{args.item}'")
+            script.write_text(text.replace('return 0;', f'return {int(name in args.give)};'), encoding='utf-8')
+
+    def played(name: str, saves: Path) -> tuple[list[Path], dict]:
+        """Starts the game and waits for a save of its own: that, and what Stroma said to the start."""
+        before = {save: save.stat().st_mtime for save in saves.glob(pattern)}
+        since = time.time()
+        answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
+        new, shots, ran = [], 0, False
+        while time.time() < since + args.seconds and not new and answer['kind'] == 'started':
+            time.sleep(1)
+            processes = running(exe)
+            if ran and not processes:
+                print(f'     {name}: the game ended by itself after {time.time() - since:.0f} s', flush=True)
+                break
+            ran = ran or bool(processes)
+            for process in processes:
+                mute(process.pid)
+                if shots < 3 and time.time() > since + args.seconds - 15 + 5 * shots:
+                    shots += 1
+                    for window in windows(process.pid, untitled=True):
+                        picture(window, out / f'{name}-{shots}.png')
+            new = [save for save in saves.glob(pattern) if before.get(save) != save.stat().st_mtime]
+        time.sleep(4 if new else 0)  # (its picture and list come after it)
+        for process in running(exe):
+            process.kill()
+        rough.until(lambda: not stroma.ask('running_games'), 60)
+        return new, answer
 
     try:
         stroma.ask('create_profile', game=game['id'], profile=game['profile'], name=PROFILE, copyOf=None)
         for kind in ('saves', 'settings'):
             ask('set_own_folders', name=PROFILE, kind=kind, on=True, start='copy', off=None)
         saves = next(folder for folder in (setup / 'Profiles' / PROFILE / 'Saves').iterdir() if folder.is_dir())
+        make_helper('')
         mods = [mod.name for mod in (setup / 'Mods').iterdir()]
         for step in args.step:
             name, _, wanted = step.partition(':')
@@ -78,31 +128,20 @@ def main() -> int:
             on = [HELPER, *always] + [mod[1:] for mod in wanted if mod[0] == '+']
             ask('set_mod_enabled', names=mods, enabled=False)
             ask('set_mod_enabled', names=on, enabled=True)
-            shutil.rmtree(saves)
-            shutil.copytree(first, saves)
-            without_cloud(setup / 'Profiles' / PROFILE / 'Settings', args.game)
-            before = {save: save.stat().st_mtime for save in saves.glob(pattern)}
+            make_helper(name)
             since = time.time()
-            answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
-            new, shots = [], 0
-            while time.time() < since + args.seconds and not new and answer['kind'] == 'started':
-                time.sleep(1)
-                for process in running(exe):
-                    mute(process.pid)
-                    if shots < 3 and time.time() > since + args.seconds - 15 + 5 * shots:
-                        shots += 1
-                        for window in windows(process.pid, untitled=True):
-                            picture(window, out / f'{name}-{shots}.png')
-                new = [save for save in saves.glob(pattern) if before.get(save) != save.stat().st_mtime]
+            for _ in range(TRIES):
+                shutil.rmtree(saves)
+                shutil.copytree(first, saves)
+                without_cloud(setup / 'Profiles' / PROFILE / 'Settings', args.game)
+                new, answer = played(name, saves)
+                if new or answer['kind'] != 'started':
+                    break
             if new:
-                time.sleep(4)  # (its picture and list come after it)
                 shutil.rmtree(out / name, ignore_errors=True)
                 shutil.copytree(saves, out / name)
             else:
                 missing.append(name)
-            for process in running(exe):
-                process.kill()
-            rough.until(lambda: not stroma.ask('running_games'), 60)
             print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)
             if name in args.start and new:
                 first = out / name

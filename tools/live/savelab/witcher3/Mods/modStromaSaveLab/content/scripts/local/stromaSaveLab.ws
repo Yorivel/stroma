@@ -3,6 +3,11 @@
  * game takes no keys. It doesn't save while the game's cloud saves are on, which would send the save to an account.
  */
 
+// (savelab.py puts the step's name here, the item it asks about, and how many of it Geralt is to get)
+function StromaSaveLabStep() : string { return "step"; }
+function StromaSaveLabItem() : name { return 'none'; }
+function StromaSaveLabGift() : int { return 0; }
+
 @wrapMethod(CR4IngameMenu)
 function OnConfigUI()
 {
@@ -29,6 +34,12 @@ timer function StromaSaveLab(passed : float, id : int)
 	}
 	else
 	{
+		// (a fact of the save: savelab.py reads there how many of the item were left when it was loaded)
+		FactsAdd("stroma_lab_" + StromaSaveLabStep() + "_had_" + inv.GetItemQuantityByName(StromaSaveLabItem()));
+		if (StromaSaveLabGift() > 0)
+		{
+			inv.AddAnItem(StromaSaveLabItem(), StromaSaveLabGift());
+		}
 		theGame.GetGuiManager().ShowNotification("Save lab: saving, locked: " + theGame.AreSavesLocked(), 14000);
 		theGame.RequestAutoSave("save lab", true);
 	}
