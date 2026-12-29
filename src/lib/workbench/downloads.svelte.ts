@@ -50,6 +50,7 @@ import {
   type Within,
   type Work,
 } from './operations.svelte';
+import type { SignInReason } from './nexusaccount.svelte';
 
 /** An installed mod's update that waits: found, and not ignored. */
 export const isWaiting = (u?: DownloadUpdate): boolean => u?.update.kind === 'available' && u.updates !== 'ignore';
@@ -61,6 +62,8 @@ export interface DownloadsHost extends Workbench {
   pagesRead(game: string, changed: boolean): void;
   /** The account is Premium: files download from here (a free one gets them on their page). */
   readonly premium: boolean;
+  /** Asks for a sign-in where there is none; whether the download can go on. */
+  signInFor(reason: SignInReason): Promise<boolean>;
   /** What the account shows of adult content. */
   readonly adult: AdultContent;
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
@@ -537,6 +540,7 @@ export class Downloads {
     const { into = this.openPlace(), replace, answers, within, name, place } = options;
     if (!into) return null;
     const { game, target, domain } = into;
+    if (!(await host.signInFor({ name: this.#nameOf(game.id, modId) ?? name, from: 'page' }))) return null;
     if (fileId !== undefined && host.premium) {
       const what = `'${this.#nameOf(game.id, modId) ?? name ?? 'The mod'}'`;
       if (!within && !replace && !options.asked && !(await host.needed.before(into, { what, modIds: [modId], place })))
@@ -645,7 +649,10 @@ export class Downloads {
       const fresh = usable.filter((d) => !d.installed.length);
       const files = fresh.filter((d) => d.archives.length).map((d) => this.archivePath(d));
       if (files.length) await host.installing.install(files, { target, place });
-      for (const d of fresh) if (!d.archives.length) await this.getMod(d.modId!, { place, name: d.name });
+      const missing = fresh.filter((d) => !d.archives.length);
+      // (asked once for all of them)
+      if (!missing.length || !(await host.signInFor({ name: name(missing[0]), from: 'page' }))) return;
+      for (const d of missing) await this.getMod(d.modId!, { place, name: d.name });
     };
     const name = (d: Download) => (d.modId === null ? undefined : this.#nameOf(target.game, d.modId)) ?? d.name;
     return {
@@ -683,6 +690,7 @@ export class Downloads {
     const host = this.#host;
     const into = this.openPlace();
     if (!into) return;
+    if (!(await host.signInFor({ name: this.#nameOf(into.game.id, modId) ?? name, from: 'page' }))) return;
     const asking = `${into.game.id}|${modId}`;
     if (this.#asking.includes(asking)) return;
     this.#asking = [...this.#asking, asking];

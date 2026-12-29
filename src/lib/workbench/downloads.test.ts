@@ -67,6 +67,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     moveTo: async (names, place) => void log.push(`move ${names} above ${place.above?.name}`),
     pagesRead: (game, changed) => void (changed && noted.push(game)),
     premium,
+    signInFor: async () => true,
     adult: { shown: false, blurred: false },
     nexusDomain: 'alba',
     installing: {
@@ -207,6 +208,21 @@ describe('Downloads', () => {
     const entries = host().current!.entries;
     expect(d.arriving.map((a) => [a.name, a.place])).toEqual([['New', placeAt(entries, entries.length)]]);
     expect(d.awaited('lib/Alba', 9)).toMatchObject({ fileId: 90, replace: 'Alpha' });
+  });
+
+  it('asks for a sign-in once for several dragged mods, and opens no page without one', async () => {
+    const log: string[] = [];
+    const asked: unknown[] = [];
+    const at = { ...host([], log), signInFor: async (reason: object) => (asked.push(reason), false) };
+    const d = new Downloads(at);
+    const rows = [download('c', 7), download('d', 8)].map((r) => ({ ...r, archives: [] }));
+    const { dragged } = d.dragged(rows)!;
+    if (dragged.kind === 'mods') dragged.put({ above: null, group: null });
+    await vi.waitFor(() => expect(asked).toEqual([{ name: 'c', from: 'page' }]));
+    await d.getMod(9, { name: 'New' });
+    await d.getFile(9, 90, { name: 'New' });
+    expect(asked).toHaveLength(3);
+    expect([log, d.arriving]).toEqual([[], []]);
   });
 
   it('puts a mod a free account fetches before the one that needs it, once that is there', async () => {
@@ -373,7 +389,7 @@ describe('Downloads', () => {
     }
   });
 
-  it('auto-updates each found file once, and only for Premium', () => {
+  it('auto-updates each found file once, and only for Premium', async () => {
     const log: string[] = [];
     const d = new Downloads(host([], log, true));
     d.learn('lib/Alba', {
@@ -387,6 +403,7 @@ describe('Downloads', () => {
     d.learn('lib/Alba', { updates });
     d.autoUpdate([found as unknown as DownloadUpdate]);
     d.autoUpdate([found as unknown as DownloadUpdate]);
+    await vi.waitFor(() => expect(log).not.toEqual([]));
     expect(log.filter((l) => l.startsWith('download'))).toHaveLength(1);
     const free: string[] = [];
     new Downloads(host([], free, false)).autoUpdate([found as unknown as DownloadUpdate]);

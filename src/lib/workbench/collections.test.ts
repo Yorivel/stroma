@@ -92,6 +92,7 @@ function host({
       for (const f of files) await put(Number(/(\d+)\.zip$/.exec(f)![1]), target);
       return { installed: [], failed: [] };
     },
+    signInFor: async () => true,
     getFile: async (modId, fileId, { answers: given, into }) => {
       const { target } = into!;
       log.push(`${at(target)} get ${modId}/${fileId}${given ? ' with its choices' : ''}`);

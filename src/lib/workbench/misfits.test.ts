@@ -11,13 +11,20 @@ const target = { game: 'Skyrim', profile: 'Main' };
 const missing = (fix: Misfit['fix']): Misfit => ({ mod: null, file: 'SKSE', why: "isn't among the mods", fix });
 const get = (replace: string | null = null) => missing({ kind: 'get', page: 1, replace });
 
-function setup({ premium = true, file = { fileId: 7 } as object | null, installs = true, open = true } = {}) {
+function setup({
+  premium = true,
+  file = { fileId: 7 } as object | null,
+  installs = true,
+  open = true,
+  signedIn = true,
+} = {}) {
   const log: string[] = [];
   const host: MisfitsHost = {
     premium,
     call: async <T>() => ({ 1: file }) as T,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
     placeOf: () => (open ? ({ target } as Place) : null),
+    signInFor: async () => signedIn,
     getFile: async (modId, fileId, { replace, asked }) => {
       log.push(`get ${modId} ${fileId} for ${replace} ${asked}`);
       return premium && installs ? { installed: [{ name: 'SKSE64', new: true }], failed: [] } : null;
@@ -30,6 +37,12 @@ it('switches on a mod that is there already', async () => {
   const { host, log } = setup();
   expect(await putMisfitRight(host, target, missing({ kind: 'switchOn', mod: 'SKSE64' }))).toBe('on');
   expect(log).toEqual(['set_mod_enabled {"names":["SKSE64"],"enabled":true}']);
+});
+
+it('leaves it as it is without a sign-in', async () => {
+  const { host, log } = setup({ premium: false, signedIn: false });
+  expect(await putMisfitRight(host, target, get())).toBeUndefined();
+  expect(log).toEqual([]);
 });
 
 it("installs the file for the game's version, in place of the wrong one", async () => {

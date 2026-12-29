@@ -143,6 +143,37 @@ describe('NexusAccount', () => {
     expect(log).toEqual(['offer links']);
   });
 
+  it('lets a download wait for the sign-in, and goes on with it instead of showing the account', async () => {
+    const { h, log } = host({ nexus_account: signedOut });
+    const nexus = new NexusAccount(h);
+    expect(await nexus.signInFor({ from: 'link' })).toBe(true); // (not known yet: Nexus says)
+    await nexus.load();
+    const goes = nexus.signInFor({ name: 'Better Minimap', from: 'page' });
+    expect(nexus.waiting?.reason.name).toBe('Better Minimap');
+    expect(await nexus.signInFor({ name: 'Another', from: 'page' })).toBe(false);
+    await nexus.signIn();
+    nexus.keyAsk!.key = 'good';
+    invoke.mockResolvedValueOnce(signedIn);
+    await nexus.useKey();
+    expect(await goes).toBe(true);
+    expect([nexus.waiting, nexus.shown, log]).toEqual([null, false, ['offer links']]);
+    expect(await nexus.signInFor({ from: 'page' })).toBe(true); // (asked no more)
+  });
+
+  it('leaves the download with Not Now, and ends a sign-in begun for it', async () => {
+    const available = { ...signedOut, available: true };
+    const { h, calls } = host({ nexus_account: available });
+    const nexus = new NexusAccount(h);
+    await nexus.load();
+    const goes = nexus.signInFor({ from: 'page' });
+    invoke.mockReturnValueOnce(new Promise(() => {}));
+    void nexus.signIn();
+    expect(nexus.account?.signingIn).toBe(true); // (the card says that it waits for the browser)
+    nexus.notNow();
+    expect(await goes).toBe(false);
+    expect([nexus.waiting, calls.at(-1)?.[0]]).toEqual([null, 'nexus_cancel_sign_in']);
+  });
+
   it('signs out only when the user says so', async () => {
     const { h, calls } = host({ nexus_account: signedIn, nexus_sign_out: signedOut });
     const nexus = new NexusAccount(h);

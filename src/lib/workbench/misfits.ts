@@ -9,12 +9,15 @@ import type { Misfit, ModFile } from '#lib/types.ts';
 import type { Target, Workbench } from './context';
 import type { GetOptions, Place } from './downloads.svelte';
 import type { Installed } from './installing.svelte';
+import type { SignInReason } from './nexusaccount.svelte';
 
 export interface MisfitsHost extends Pick<Workbench, 'call'> {
   readonly premium: boolean;
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<unknown>;
   /** The profile to download into (null: its game isn't on Nexus Mods). */
   placeOf(target: Target): Place | null;
+  /** Asks for a sign-in where there is none; whether the download can go on. */
+  signInFor(reason: SignInReason): Promise<boolean>;
   getFile(modId: number, fileId: number | undefined, options: GetOptions): Promise<Installed | null>;
 }
 
@@ -40,6 +43,7 @@ export async function putMisfitRight(host: MisfitsHost, target: Target, misfit: 
   if (fix.kind === 'switchOn')
     return (await host.edit('set_mod_enabled', { names: [fix.mod], enabled: true }, target)) ? 'on' : undefined;
   const { page, replace } = fix;
+  if (!(await host.signInFor({ name: misfit.file, from: 'page' }))) return undefined;
   const found = await host.call<Record<number, ModFile | null>>('fitting_files', { game: target.game, modIds: [page] });
   const into = host.placeOf(target);
   if (!found || !into) return undefined;

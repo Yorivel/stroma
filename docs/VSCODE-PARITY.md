@@ -1449,6 +1449,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
+- Sign-in at the first download (#125; `SignInFirst.svelte`, `NexusAccount.signInFor`): VS Code asks for an account when a feature needs
+  one ("The extension 'X' wants to sign in using GitHub.", a modal). Here the first start's card in a small form (520 px, as tall as its
+  text), as the user approved it: it names the mod, says what a free account and Premium do next, and has Create an Account, Not Now and
+  Continue with Nexus Mods. Every download from Nexus goes through it: a mod's page, a dragged download, a collection (asked once), a
+  link from the site, a file for the game's version. Signed in, the download goes on and the account dialog stays away.
 - Mod lists as documents (the user's wish, 2026-12-25; `library/saved_order.rs`, `workbench/modlists.ts`): VS Code's text files. What
   Undo covers is a change (order, on and off, separators, parts, winners, ignored conflicts): the tab's dot, Save (Ctrl+S), Save All
   (Ctrl+K S), Revert File, the question before the tab closes; undone back to the saved list it is clean again. Launching saves first

@@ -12,12 +12,15 @@ import type { Target, Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
 import type { Operations } from './operations.svelte';
+import type { SignInReason } from './nexusaccount.svelte';
 
 /** What the links need of the workbench besides the shared context. */
 export interface LinksHost extends Workbench {
   readonly games: Game[];
   readonly downloads: Downloads;
   readonly installing: Installing;
+  /** Asks for a sign-in where there is none; whether the download can go on. */
+  signInFor(reason: SignInReason): Promise<boolean>;
   readonly collections: Collections;
   readonly operations: Operations;
   /** Launches a game as Home's Launch does. */
@@ -108,6 +111,8 @@ export class Links {
     if (!game) return;
     const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
     if (collection) return void host.collections.openLink(game, collection);
+    const name = host.downloads.awaited(game.id, modId)?.name;
+    if (!(await host.signInFor({ name, from: 'link' }))) return;
     await host.operations.loads.gather(() => this.#get(game, link, modId));
   }
 

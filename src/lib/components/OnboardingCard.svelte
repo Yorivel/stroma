@@ -18,6 +18,7 @@
   let {
     label,
     closable = true,
+    small = false,
     card = $bindable(),
     header,
     children,
@@ -29,6 +30,8 @@
     label: string;
     /** Whether Escape, the close button and the backdrop close it (not while it locks the window). */
     closable?: boolean;
+    /** One question: narrower, and as tall as what is in it. */
+    small?: boolean;
     /** The card element (for a page that moves the focus inside it). */
     card?: HTMLElement;
     header?: Snippet;
@@ -88,13 +91,13 @@
   {ontransitionend}
   onmousedown={(e) => closable && e.target === e.currentTarget && dismiss()}
 >
-  <div class="onboarding-a-card" bind:this={card}>
+  <div class={['onboarding-a-card', { small }]} bind:this={card}>
     {#if closable}
       <button class="onboarding-a-close-btn" type="button" aria-label="Close" onclick={dismiss}>
         <span class="codicon codicon-close"></span>
       </button>
     {/if}
-    <div class="onboarding-a-header">{@render header?.()}</div>
+    {#if !small}<div class="onboarding-a-header">{@render header?.()}</div>{/if}
     <div class="onboarding-a-body">{@render children()}</div>
     <div class="onboarding-a-footer">
       <div class="onboarding-a-footer-left">{@render footerLeft?.(dismiss)}</div>
@@ -144,6 +147,18 @@
       position: relative;
       transform: scale(0.96) translateY(8px);
       transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .onboarding-a-card.small {
+      width: min(520px, 92vw);
+      height: auto;
+      max-height: 85vh;
+    }
+    .onboarding-a-card.small .onboarding-a-body {
+      padding: 32px 40px 24px;
+      overflow: auto;
+    }
+    .onboarding-a-card.small .onboarding-a-footer {
+      padding: 16px 40px 20px;
     }
     .visible .onboarding-a-card {
       transform: scale(1) translateY(0);
@@ -246,6 +261,10 @@
     .onboarding-a-close-btn:focus-visible {
       outline: 2px solid var(--focus);
       outline-offset: 2px;
+    }
+    .onboarding-a-card.small .onboarding-a-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
     .onboarding-a-btn-primary {
       background: var(--button-bg);

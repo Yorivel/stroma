@@ -25,6 +25,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- **Stroma asks you to sign in when you first download something** (#125), and says which mod it is for. After signing in, the download goes on by itself. Before, a download without an account only opened the mod's page, or failed
 - **An empty mod list says what to do** (#125): **Browse Nexus Mods**, a file you have, a collection, or the mods another manager has for this game. Until you played with mods for the first time, the three steps to get there stand above it. It also shows where your mods live, with **Change...**
 - **Several downloads share one notification** (#143) instead of filling the corner: how far all of them are, with **Pause All** and **Cancel All**. It opens to a row for each mod, from its download until it is installed. At the end one message says what came in, and if something failed, which, why and with **Retry**. Downloads that wait for **Install** share one too, with **Install All**. When many other notifications come at once, three show and the rest are behind the bell
 - **The settings are easier to find** (#131): plain names in six groups, and a search that knows everyday words such as "dark mode", "popup" or "vanilla". It also finds what is set elsewhere in Stroma, such as the columns of the mod list, with a button that takes you there. Your settings stay as they are

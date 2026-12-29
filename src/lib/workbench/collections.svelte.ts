@@ -31,12 +31,15 @@ import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads, GetOptions, Place } from './downloads.svelte';
 import type { Installed, InstallOptions } from './installing.svelte';
 import type { Operations, Tell, Within } from './operations.svelte';
+import type { SignInReason } from './nexusaccount.svelte';
 
 /** What the Collections area needs of the workbench besides the shared context. */
 export interface CollectionsHost extends Workbench {
   readonly games: Game[];
   readonly account: AccountView | null;
   readonly downloads: Downloads;
+  /** Asks for a sign-in where there is none; whether the download can go on. */
+  signInFor(reason: SignInReason): Promise<boolean>;
   openTab(tab: Tab): void;
   openProfile(game: string, profile: string): void;
   /** An edit of the target's list (its command, with the game and profile added); null when it failed. */
@@ -269,6 +272,8 @@ export class Collections {
     const into = this.#place(game);
     if (!into) return;
     const state = this.memberState(m);
+    // (before the collection's choices are read: they need the account too)
+    if (state.kind !== 'downloaded' && !(await this.#host.signInFor({ name: m.name, from: 'page' }))) return;
     const answers = (await this.#plan(game, slug))?.answers[m.fileId];
     if (state.kind === 'downloaded')
       await this.#host.installMods([state.file], {
@@ -286,6 +291,7 @@ export class Collections {
     const { current } = this.#host;
     const into = this.#place(game);
     if (!current || !into) return;
+    if (!(await this.#host.signInFor({ name: details.name, from: 'collection' }))) return;
     const plan = await this.#plan(game, details.slug);
     const names = new Set(current.profiles.map((p) => p.name.toLowerCase()));
     let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
@@ -412,6 +418,8 @@ export class Collections {
     const archives = new Map(view.downloads.flatMap((d) => d.archives.map((a) => [a.fileId, a.file])));
     const wanted = members.filter((x) => waiting.includes(x.fileId));
     const here = wanted.filter((m) => archives.has(m.fileId));
+    // (not now: what is downloaded still goes in)
+    if (here.length < wanted.length) await host.signInFor({ name, from: 'collection' });
     const premium = !!host.account?.account?.premium;
     const missing = premium ? wanted.filter((m) => !archives.has(m.fileId)) : [];
     const steps = [...here, ...missing];

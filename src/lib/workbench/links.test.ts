@@ -21,7 +21,13 @@ const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, 
 /** Alba (open) and Brin both on Nexus's "alba"; Cyra on "cyra". `pick` answers the game question. */
 function host(
   log: string[] = [],
-  options: { open?: boolean; pick?: string | null; links?: NexusLinks; awaited?: Record<string, object> } = {},
+  options: {
+    open?: boolean;
+    pick?: string | null;
+    links?: NexusLinks;
+    awaited?: Record<string, object>;
+    signedIn?: boolean;
+  } = {},
 ) {
   vi.spyOn(picks, 'ask').mockImplementation(async ({ rows }) => {
     log.push(`asked: ${rows.map((r) => r.id).join(',')}`);
@@ -56,6 +62,7 @@ function host(
       arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),
       openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),
     } as unknown as Collections,
+    signInFor: async () => options.signedIn ?? true,
     launch: async (g) => void log.push(`launch ${g.id}`),
     takeLinks: () => void log.push('take links'),
   };
@@ -69,6 +76,12 @@ describe('Links', () => {
     await new Links(host(log, { open: false })).takeGiven();
     expect(log).toEqual(['launch Cyra']);
     core.given = { links: [], archives: [], games: [] };
+  });
+
+  it('downloads nothing without a sign-in', async () => {
+    const log: string[] = [];
+    await new Links(host(log, { signedIn: false })).download('nxm://cyra/mods/1/files/2?key=x');
+    expect(log).toEqual([]);
   });
 
   it("downloads a link's file into the game it is for, asking which when several are, and offers to install it", async () => {

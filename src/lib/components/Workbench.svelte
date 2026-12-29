@@ -42,6 +42,7 @@
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
   import { aboutMod, rivalsOf, ruleInWords, rulePicks, ruleWhere } from '#lib/rules.ts';
+  import SignInFirst from './SignInFirst.svelte';
   import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
   import ModList from '#lib/components/ModList.svelte';
@@ -1738,6 +1739,7 @@
   const collections: Collections = new Collections({
     call,
     notify,
+    signInFor: (reason) => nexus.signInFor(reason),
     get current() {
       return current;
     },
@@ -1972,6 +1974,7 @@
   const downloads: Downloads = new Downloads({
     call,
     notify,
+    signInFor: (reason) => nexus.signInFor(reason),
     get current() {
       return current;
     },
@@ -2039,6 +2042,7 @@
   /** What a mod that doesn't fit the game's version is put right with (a launch's question): lib/workbench/misfits.ts */
   const misfitsHost: MisfitsHost = {
     call,
+    signInFor: (reason) => nexus.signInFor(reason),
     get premium() {
       return !!nexus.account?.account?.premium;
     },
@@ -2157,6 +2161,7 @@
   const links: Links = new Links({
     call,
     notify,
+    signInFor: (reason) => nexus.signInFor(reason),
     operations,
     get current() {
       return current;
@@ -6497,7 +6502,17 @@
     </div>
   </Dialog>
 {/if}
-{#if nexus.keyAsk && !onboarding}
+{#if nexus.waiting}
+  <SignInFirst
+    reason={nexus.waiting.reason}
+    account={nexus.account}
+    bind:keyAsk={nexus.keyAsk}
+    onsignin={() => void nexus.signIn()}
+    onkeysubmit={() => void nexus.useKey()}
+    onlink={openLink}
+    onclose={() => nexus.notNow()}
+  />
+{:else if nexus.keyAsk && !onboarding}
   <Dialog
     title="Sign in with Nexus Mods"
     width={480}

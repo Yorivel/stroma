@@ -33,6 +33,20 @@ export const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=ap
 /** The account's settings on Nexus Mods, with Content Blocking in them. */
 export const ACCOUNT_PAGE = 'https://www.nexusmods.com/users/myaccount';
 
+/** Where an account is made. */
+export const REGISTER_PAGE = 'https://users.nexusmods.com/register';
+
+/** Nexus Mods' terms and privacy statement, linked under each sign-in as VS Code links GitHub's. */
+export const NEXUS_TERMS = 'https://help.nexusmods.com/article/18-terms-of-service';
+export const NEXUS_PRIVACY = 'https://help.nexusmods.com/article/20-privacy-policy';
+
+/** What a sign-in is asked for: the mod or collection (`name`, where it is known), and how a free account goes on: on
+ *  the mod's page, on each mod's of a collection, or at once with a link that came from the site. */
+export interface SignInReason {
+  name?: string;
+  from: 'page' | 'collection' | 'link';
+}
+
 /** "<n> of <total>" with Nexus's count, as written. */
 const ofTotal = (left: number, total: number | null) =>
   total === null ? left.toLocaleString() : `${left.toLocaleString()} of ${total.toLocaleString()}`;
@@ -57,6 +71,8 @@ export class NexusAccount {
   account = $state<AccountView | null>(null);
   /** The API key asked for (ApiKeyForm's state, in the welcome step or the dialog), null when not. */
   keyAsk = $state<{ key: string; error: string | null; busy: boolean } | null>(null);
+  /** A download waits for a sign-in (its card: SignInFirst.svelte); `answer`: whether to go on. */
+  waiting = $state.raw<{ reason: SignInReason; answer: (signedIn: boolean) => void } | null>(null);
   /** The account dialog (AccountTiers) shows. */
   shown = $state(false);
   /** The API's requests left (core: nexus/client.rs Limits): read once, then from each answer that changes them.
@@ -181,6 +197,8 @@ export class NexusAccount {
 
   async signIn() {
     if (this.account?.available) {
+      if (this.account.signingIn) return;
+      this.account = { ...this.account, signingIn: true };
       // (VS Code's "Signing in to github.com...": the browser has the sign-in; Cancel ends the wait)
       const view = await this.#host.operations.run(
         {
@@ -192,6 +210,7 @@ export class NexusAccount {
         },
         () => invoke<AccountView>('nexus_sign_in'),
       );
+      if (this.account) this.account = { ...this.account, signingIn: false };
       this.#connected(view);
       return;
     }
@@ -216,18 +235,42 @@ export class NexusAccount {
     }
   }
 
+  /** Whether a download can go on: at once when someone is signed in (or it isn't known yet), else after the sign-in
+   *  the card asks for. False: not now. */
+  signInFor(reason: SignInReason): Promise<boolean> {
+    if (!this.account || this.account.account) return Promise.resolve(true);
+    if (this.waiting) return Promise.resolve(false); // (one is asked about already)
+    return new Promise((resolve) => {
+      this.waiting = {
+        reason,
+        answer: (signedIn) => {
+          this.waiting = null;
+          resolve(signedIn);
+        },
+      };
+    });
+  }
+
+  /** Not Now: a sign-in begun in the card ends with it. */
+  notNow() {
+    this.keyAsk = null;
+    if (this.account?.signingIn) void this.#host.call('nexus_cancel_sign_in');
+    this.waiting?.answer(false);
+  }
+
   async signOut() {
     const name = this.account?.account?.name;
     if (!name || !(await confirm(`Sign out of '${name}'?`, '', '&Sign Out'))) return;
     this.account = (await this.#host.call<AccountView>('nexus_sign_out')) ?? this.account;
   }
 
-  /** The account after a sign-in: once connected, Stroma says what it can do with it (the welcome step shows that
-   *  itself, else the account dialog) and offers to open its links (#46). */
+  /** The account after a sign-in: once connected, a download that waited goes on, else Stroma says what it can do with
+   *  the account (the welcome step shows that itself, else the account dialog). It offers to open Nexus's links (#46). */
   #connected(view: AccountView | null) {
     this.account = view ?? this.account;
     if (!view?.account) return;
-    if (!this.#host.onboarding) this.shown = true;
+    if (this.waiting) this.waiting.answer(true);
+    else if (!this.#host.onboarding) this.shown = true;
     this.#host.offerLinks();
   }
 }

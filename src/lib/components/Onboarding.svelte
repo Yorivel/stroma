@@ -23,6 +23,7 @@
   import { roveItems } from '#lib/keys.ts';
   import { tabbable } from '#lib/dom.ts';
   import type { AccountView, ColorTheme } from '#lib/types.ts';
+  import { NEXUS_PRIVACY, NEXUS_TERMS } from '#lib/workbench/nexusaccount.svelte.ts';
   import AccountTiers from './AccountTiers.svelte';
   import ApiKeyForm from './ApiKeyForm.svelte';
   import Logo from './Logo.svelte';
@@ -70,9 +71,6 @@
     ['Sharper Shadows', '0.9.1', false],
     ['Calm Weather', '1.0.0', true],
   ];
-  /** Nexus Mods' terms and privacy statement, linked under the sign-in as VS Code links GitHub's. */
-  const NEXUS_TERMS = 'https://help.nexusmods.com/article/18-terms-of-service';
-  const NEXUS_PRIVACY = 'https://help.nexusmods.com/article/20-privacy-policy';
   /** A link opens in the browser, never in Stroma's window. */
   function link(e: MouseEvent) {
     e.preventDefault();
