@@ -65,6 +65,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- **Mod Manager Download** for a game you haven't added yet no longer comes to nothing (#125): Stroma opens, offers to add the game, and downloads the file once it is there. Another mod manager that had the links before Stroma still gets those
+- Stroma's log no longer holds the key in a download link
 - In the lists with pictures (Downloads and others), the author under the selected mod could hardly be read on the blue (#144)
 - Skyrim: no terminal window flashes up any more when the game starts with SKSE (#126)
 - Deleting several saves while Windows' Recycle Bin is off (or doesn't take them) asks once and deletes them all (#128). Before, it stopped after the first

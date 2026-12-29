@@ -66,6 +66,7 @@ function host(
     } as unknown as Collections,
     signInFor: async () => options.signedIn ?? true,
     launch: async (g) => void log.push(`launch ${g.id}`),
+    takeBack: () => {},
     addGame: (appId) => void log.push(`add ${appId ?? 'which?'}`),
     takeLinks: () => void log.push('take links'),
   };
@@ -148,6 +149,7 @@ describe('Links', () => {
     const links = new Links(h);
     await links.download('nxm://dorne/mods/1/files/2?key=old');
     await links.download('nxm://Dorne/mods/1/files/2?key=new'); // (clicked again)
+    expect(links.waitingFor).toEqual(['Dorne']);
     actions[0]();
     await links.gamesChanged(); // (another game was added)
     expect(log).toEqual([
@@ -156,10 +158,13 @@ describe('Links', () => {
       'add 7',
     ]);
     log.length = 0;
-    h.games.push(game('Dorne', 'dorne'));
+    (h.games as Game[]).push(game('Dorne', 'dorne'));
+    h.takeBack = (message) => void log.push(`gone: ${message}`);
     await links.gamesChanged();
     await links.gamesChanged(); // (once)
+    expect(links.waitingFor).toEqual([]);
     expect(log).toEqual([
+      "gone: The download is for Dorne, which isn't in Stroma yet.",
       'download nxm://Dorne/mods/1/files/2?key=new for Dorne',
       'ready: D:\\dl\\got.zip for Dorne (Dorne)',
     ]);

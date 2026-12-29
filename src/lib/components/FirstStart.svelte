@@ -20,9 +20,12 @@
 
   let {
     welcome,
+    downloadsFor,
     copying,
   }: {
     welcome: Welcome;
+    /** The games that downloads wait for, clicked on Nexus Mods before the game was here; undefined: one Stroma can't name. */
+    downloadsFor: (string | undefined)[];
     /** The copy that runs. */
     copying?: Operation;
   } = $props();
@@ -44,6 +47,7 @@
       )?.focus(),
     );
   });
+  const names = $derived(downloadsFor.filter((name) => name !== undefined));
   function oncoverkey(e: KeyboardEvent) {
     roveItems(e, [...(covers?.querySelectorAll<HTMLElement>('.cover') ?? [])], { orientation: 'both' });
   }
@@ -84,6 +88,14 @@
           <h1>Welcome to Stroma</h1>
           <p>Get mods, switch them on and play. Your mods stay out of your games' folders.</p>
         </div>
+      </div>
+      <div role="status">
+        {#if downloadsFor.length}
+          {@render fact(
+            'cloud-download',
+            `Your download from Nexus Mods starts once you add ${names.length === downloadsFor.length ? list.format(names) : 'its game'}.`,
+          )}
+        {/if}
       </div>
       {#if looking}
         <p class="looking" role="status">
@@ -139,7 +151,7 @@
             <span class="codicon codicon-error" aria-hidden="true"></span>
             <div class="grow">
               <strong>Your games couldn't be looked for</strong>
-              <p>The message at the bottom right says why.</p>
+              <p>Skip this for now, and the message at the bottom right says why.</p>
             </div>
             {@render button('Look Again', () => void welcome.look(), !setups?.length)}
           </div>

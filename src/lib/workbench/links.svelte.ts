@@ -27,12 +27,21 @@ export interface LinksHost extends Workbench {
   launch(game: Game): Promise<void>;
   /** Adds the installed game with this Steam id; without one, asks which. */
   addGame(appId?: number): void;
+  /** Takes back the notification with this message: it is no longer true. */
+  takeBack(message: string): void;
   /** Switches Settings' Mod Manager Download Opens Stroma on (the user said yes already). */
   takeLinks(): void;
 }
 
 /** The game a link is for, by its name on Nexus Mods. */
 const domainOf = (link: string) => /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
+
+/** A link whose game isn't here yet: the game's name, if it is installed, and what was said about it. */
+interface Waiting {
+  link: string;
+  name?: string;
+  said: string;
+}
 
 export class Links {
   #host: LinksHost;
@@ -117,20 +126,24 @@ export class Links {
   }
 
   /** The links whose game isn't in Stroma yet (#125), until it is or Stroma closes. */
-  #waiting: string[] = [];
+  #waiting = $state.raw<Waiting[]>([]);
+
+  /** Their games' names, as far as they are installed here; the first start's card says that a download waits. */
+  waitingFor = $derived([...new Set(this.#waiting.map((w) => w.name))]);
 
   /** Keeps a link until its game is added, and offers to add it. */
   async #wait(link: string, domain: string) {
     const host = this.#host;
     // (the same file clicked again has a new key: the newer one counts)
     const file = (of: string) => of.split('?')[0].toLowerCase();
-    this.#waiting = [...this.#waiting.filter((l) => file(l) !== file(link)), link];
     const game = (await host.call<Candidate[]>('game_candidates'))?.find((c) => c.nexusDomain === domain);
+    const said = game
+      ? `The download is for ${game.name}, which isn't in Stroma yet.`
+      : `The download is for a game that isn't in Stroma yet ("${domain}" on Nexus Mods).`;
+    this.#waiting = [...this.#waiting.filter((w) => file(w.link) !== file(link)), { link, name: game?.name, said }];
     host.notify(
       'info',
-      game
-        ? `The download is for ${game.name}, which isn't in Stroma yet.`
-        : `The download is for a game that isn't in Stroma yet ("${domain}" on Nexus Mods).`,
+      said,
       'It starts once you add the game.',
       game
         ? { label: `Add ${game.name}`, run: () => host.addGame(game.appId) }
@@ -141,11 +154,12 @@ export class Links {
   /** The games in Stroma, or what is known of them, changed: the links that waited for one of them go on. */
   async gamesChanged() {
     const { games } = this.#host;
-    const here = (link: string) => games.some((g) => g.nexusDomain === domainOf(link));
+    const here = ({ link }: Waiting) => games.some((g) => g.nexusDomain === domainOf(link));
     const ready = this.#waiting.filter(here);
     if (!ready.length) return;
-    this.#waiting = this.#waiting.filter((link) => !here(link));
-    for (const link of ready) await this.download(link);
+    this.#waiting = this.#waiting.filter((w) => !here(w));
+    for (const { said } of ready) this.#host.takeBack(said);
+    for (const { link } of ready) await this.download(link);
   }
 
   /** Downloads `game`'s file and goes on with it. */

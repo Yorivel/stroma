@@ -2208,6 +2208,8 @@
     },
     launch: (game) => launchFromHome(game),
     addGame: (appId) => void addForLink(appId),
+    takeBack: (message) =>
+      notifications.all.filter((n) => n.message === message).forEach((n) => notifications.clear(n.id)),
     takeLinks: () => void changeSetting('windows-nexus-links', true, true),
   });
 
@@ -6456,7 +6458,11 @@
   />
 {/if}
 {#if welcome.shown}
-  <FirstStart {welcome} copying={welcome.bringing ? operations.find(importTask(welcome.bringing.game)) : undefined} />
+  <FirstStart
+    {welcome}
+    downloadsFor={links.waitingFor}
+    copying={welcome.bringing ? operations.find(importTask(welcome.bringing.game)) : undefined}
+  />
 {/if}
 <QuickInput bind:this={quickInput} bind:request={quick} bind:place={palettePlace} />
 {#if nexus.shown && nexus.account?.account}
