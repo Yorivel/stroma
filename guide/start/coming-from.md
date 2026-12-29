@@ -8,12 +8,14 @@ Stroma can copy your setup from Mod Organizer 2 or Vortex. The other manager's o
 
 ## Bring Your Setup In
 
+The first time you start Stroma, press **Bring My Mods Over** beside your setup, tick your profiles and press **Copy**. **Get Started** in the Help menu opens that card again. Any other time:
+
 1. Choose **Import from Another Mod Manager...** in the File menu
 2. Pick the setup. Is it not in the list? Use **Choose Folder...** and show Stroma where Mod Organizer 2 or its instance is
 3. Tick the profiles you want and confirm
 4. Press **Show Report** in the message at the end. It names what needs a look, what didn't come along and why. **Show Import Report** in the File menu opens it again later
 
-When you add a game that one of them has mods for, Stroma offers this by itself.
+When you add a game that one of them has mods for, its empty mod list offers this too.
 
 | Comes along                                                         | Doesn't                           |
 | ------------------------------------------------------------------- | --------------------------------- |

@@ -795,7 +795,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Menus and the Quick Input close as the focus leaves them (`contextMenuHandler.ts:105`,
   `quickInputController.ts:373-377`); a tab of another game (its Nexus Mods tab, a collection, a file) brings that game
   along, as the active editor's repository does (`scmViewService.ts:311-333`).
-- A tab of no game (Home, Release Notes, Get Started, the guide, Stroma's own files) shows no game's data (#102, as the user asked;
+- A tab of no game (Home, Release Notes, the guide, Stroma's own files) shows no game's data (#102, as the user asked;
   VS Code's keep the last repository): `here` in Workbench.svelte is null there, and `current` stays the last game for the work that
   runs. The side bars show apart for these tabs (`without-game` in State.toml): hidden at first; opened, a view says so with a
   button to the last game, as VS Code's Explorer does with no folder open. The game's status bar items go, its commands are off, and
@@ -1436,7 +1436,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   running Stroma, a message-only window takes the arguments (`WM_COPYDATA`), the sender lets it take the foreground
   (`AllowSetForegroundWindow`). A Stroma taking over in Restart to Update claims the mark without handing over.
   Tested 2026-12-13 on a hidden desktop: the second start quit in 0.1 s and the first logged it.
-- First start (#36): VS Code's "Welcome Onboarding 2026" (`contrib/welcomeOnboarding`), what a new VS Code install
+- First start until 0.65.0 (#36; the card now: the entry after the next): VS Code's "Welcome Onboarding 2026" (`contrib/welcomeOnboarding`), what a new VS Code install
   shows (`workbench.welcomePage.experimentalOnboarding`, on by default, replaced opening the Get Started walkthrough:
   `gettingStarted.ts` skips the walkthrough while it is on), over Home. Shown when no version ran before
   with this user data (VS Code: its storage `isNew`), once: ending it any way counts. A card over the blurred window
@@ -1466,12 +1466,14 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     included), renaming, deleting.
   - A list changed from another view while no tab has it open is saved at once: there is no tab for a dot.
   - Auto Save is for mod lists alone (`auto-save-mod-lists`), off as `files.autoSave` is.
-- Get Started (`GetStarted.svelte`, `workbench/getstarted.svelte.ts`; the user's choice of two mockups, `docs/mockups/get-started.html`,
-  2026-12-25): VS Code's walkthrough page (`contrib/welcomeGettingStarted`): steps at the left, one open at a time, a circle that
-  becomes a tick, the open step's picture at the right. Opened after the onboarding on a first start without games, and by Help > Get
-  Started. Stroma's differences: three steps and no list of walkthroughs (a newcomer isn't to be flooded); a step is ticked by what is
-  there, not by its button having been pressed; a game added from the page leaves the page in front, with the next step; another
-  manager's setup turns the second step into the import.
+- First start (#125; `FirstStart.svelte`, `workbench/welcome.svelte.ts`; the user's choice from a clickable preview, 2026-12-28): VS Code's
+  onboarding card (`OnboardingCard.svelte`: the same box, corners, blur, fade and footer), with something of the user's own in it: the setups
+  other mod managers have on this PC, then the games found, as covers. A setup leads on to what comes along and to the copy (three steps
+  with VS Code's dots); a cover adds its game. Differences on purpose: no sign-in (it comes at the first download, when it is needed),
+  no theme (Settings has it), and no page of its own for Get Started (its three steps stand where they happen, over the empty mod list
+  and under the first mods). Closed with a copy under way, that goes on in its notification. Help > Get Started opens it again.
+- Adding a game asks nothing (#125): its mods go to the library on the game's drive, which the empty list shows with **Change...**; its
+  folder is looked at by itself, and only what Steam didn't put there is told, in a notification with **Clean Up...**.
 - The guide (`src/lib/guide.ts`, `GuidePage.svelte`): Help > Guide is VS Code's Help > Documentation, in a tab instead of the browser (the
   user's wish: nobody is sent away, it needs no network, and it is this version's). The tab is VS Code's Markdown preview: its styles
   (`Markdown.svelte`, shared with the release notes), links to pages turn the same tab, Ctrl+F. Stroma's own: breadcrumbs to the

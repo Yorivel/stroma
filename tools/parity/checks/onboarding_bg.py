@@ -1,15 +1,14 @@
-"""The first start's onboarding, in the background (#36): Stroma with new user data, and the sandbox VS Code's
+"""The first start's onboarding, in the background (#36): Stroma without a game, and the sandbox VS Code's
 "Welcome Onboarding 2026" (what a new install of VS Code shows while `workbench.welcomePage.experimentalOnboarding`
 is on, its default), opened through its Developer command.
 
-Both steps, per app: the card, its close button, the progress dots, the step's title and subtitle (with the key
-labels), the theme section, the first theme card and its label, the footer and its buttons (box, type, colours,
-border, corners). Stroma is signed in when this PC has a Nexus key and VS Code isn't, so the sign-in step's own
-buttons differ; everything else should match but where noted (Stroma's four themes in one row, as VS Code's four
-when it leaves out Solarized; VS Code's six in two rows of three). Writes captures to out/onboarding_<step>.png.
+The parts both cards share: the card, its close button, the footer and its secondary button (box, type, colours, border,
+corners). What is in Stroma's card is its own since #125 (setups and games instead of a sign-in and a theme), so the
+button's width differs. Writes a capture to out/onboarding.png.
 
 Stroma: the debug build (`npx tauri build --debug --no-bundle`, or the dev server with `npm run dev:parity`), started
-with empty user data of its own and closed again at the end. VS Code's onboarding is closed again (Escape).
+with user data of its own and closed again at the end. That data counts as used before and the card is opened through its
+command: a real first start looks for libraries on every drive, and so would work in the user's own. VS Code's onboarding is closed again (Escape).
 
     python tools/parity/checks/onboarding_bg.py
 """
@@ -23,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
-PORT = 9336  # (the DevTools of the Stroma with new user data)
+PORT = 9336  # (the DevTools of the Stroma of this check)
 REPO = Path(__file__).resolve().parents[3]
 
 SNAPSHOT = r"""(() => {
@@ -32,19 +31,9 @@ SNAPSHOT = r"""(() => {
   const look = s => { const e = at(s); if (!e) return null; const b = e.getBoundingClientRect(), c = getComputedStyle(e);
     return { box: [b.x - card.x, b.y - card.y, b.width, b.height].map(Math.round), type: `${c.fontSize} ${c.fontWeight} ${c.lineHeight}`,
              colour: c.color, bg: c.backgroundColor, border: `${c.borderTopWidth} ${c.borderTopColor}`, radius: c.borderTopLeftRadius }; };
-  return Object.fromEntries(['.onboarding-a-card', '.onboarding-a-close-btn', '.onboarding-a-progress-dot.active',
-    '.onboarding-a-progress-dot:not(.active)', '.onboarding-a-signin-brand-icon', '.onboarding-a-signin-title',
-    '.onboarding-a-signin-subtitle', '.onboarding-a-signin-footer', '.onboarding-a-signin-disclaimer',
-    '.onboarding-a-signin-disclaimer a', '.onboarding-a-step-title', '.onboarding-a-step-subtitle', '.onboarding-a-kbd',
-    '.onboarding-a-section-label', '.onboarding-a-theme-hint', '.onboarding-a-theme-card', '.onboarding-a-theme-label',
-    '.onboarding-a-footer', '.onboarding-a-footer-right .onboarding-a-btn-secondary',
-    '.onboarding-a-footer-right .onboarding-a-btn-primary'].map(s => [s, look(s)]));
+  return Object.fromEntries(['.onboarding-a-card', '.onboarding-a-close-btn', '.onboarding-a-footer', '.onboarding-a-footer-right',
+    '.onboarding-a-footer-right .onboarding-a-btn-secondary'].map(s => [s, look(s)]));
 })()"""
-NEXT = "document.querySelector('.onboarding-a-footer-right .onboarding-a-btn:last-child')"
-
-
-def centre(page: Page, js: str) -> tuple[float, float]:
-    return page.js(f'(() => {{ const b = {js}.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }})()')
 
 
 def wait_for(page: Page, js: str, what: str, seconds: float = 40) -> None:
@@ -61,6 +50,8 @@ def wait_for(page: Page, js: str, what: str, seconds: float = 40) -> None:
 
 
 folder = Path(tempfile.mkdtemp(prefix='stroma-onboarding-'))
+(folder / 'data' / 'User').mkdir(parents=True)
+(folder / 'data' / 'User' / 'State.toml').write_text('last-version = "0.0.0"\n', encoding='utf-8')
 env = {k: v for k, v in os.environ.items() if not k.startswith('STROMA_')}
 env.update(STROMA_USER_DATA=str(folder / 'data'), WEBVIEW2_USER_DATA_FOLDER=str(folder / 'webview'),
            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} --disable-features=CalculateNativeWinOcclusion '
@@ -69,6 +60,14 @@ proc = subprocess.Popen([str(REPO / 'src-tauri/target/debug/stroma.exe')], env=e
                         stderr=subprocess.DEVNULL)
 try:
     stroma = Page(PORT)
+    wait_for(stroma, "!!document.querySelector('.monaco-workbench, main')", "Stroma's window didn't come up")
+    time.sleep(2)
+    if games := stroma.js("window.__TAURI_INTERNALS__.invoke('games').then(all => all.length)"):
+        sys.exit(f"{games} games in this check's own user data: stopped")
+    stroma.keys('Ctrl+Shift+P', settle=0.8)
+    stroma.send('Input.insertText', text='Help: Get Started')
+    time.sleep(0.8)
+    stroma.keys('Enter')
     wait_for(stroma, "!!document.querySelector('.onboarding-a-overlay.visible')", "Stroma didn't show its onboarding")
 
     sandbox = CodeSandbox()
@@ -86,27 +85,18 @@ try:
     wait_for(code, "!!document.querySelector('.onboarding-a-overlay.visible')", "VS Code didn't show its onboarding")
     time.sleep(0.6)  # (both cards' entrance transitions: 300 ms)
 
-    results = {}
-    for step in ('signin', 'personalize'):
-        for name, page in (('stroma', stroma), ('code', code)):
-            results[(step, name)] = page.js(SNAPSHOT)
-        w, h = stroma.js('[innerWidth, innerHeight]')
-        side_by_side([stroma.capture(0, 0, w, h), code.capture(0, 0, w, h)], ['stroma', 'code'], OUT / f'onboarding_{step}.png')
-        if step == 'signin':
-            for page in (stroma, code):
-                page.click(*centre(page, NEXT), settle=0.8)
+    wait_for(stroma, "!!document.querySelector('.first-start :is(.box, .cover)')", "Stroma didn't show what it found")
+    s, c = stroma.js(SNAPSHOT), code.js(SNAPSHOT)
+    w, h = stroma.js('[innerWidth, innerHeight]')
+    side_by_side([stroma.capture(0, 0, w, h), code.capture(0, 0, w, h)], ['stroma', 'code'], OUT / 'onboarding.png')
     code.keys('Escape')
 finally:
     proc.kill()
     proc.wait(10)
 
-for step in ('signin', 'personalize'):
-    print(f'=== {step}')
-    s, c = results[(step, 'stroma')], results[(step, 'code')]
-    for key in s:
-        mark = '  ' if s[key] == c[key] else '!='
-        print(f'{mark} {key}')
-        if s[key] != c[key]:
-            print(f'     stroma: {s[key]}')
-            print(f'     code:   {c[key]}')
-print('captures:', [str(OUT / f'onboarding_{s}.png') for s in ('signin', 'personalize')])
+for key in s:
+    print('  ' if s[key] == c[key] else '!=', key)
+    if s[key] != c[key]:
+        print(f'     stroma: {s[key]}')
+        print(f'     code:   {c[key]}')
+print('capture:', OUT / 'onboarding.png')

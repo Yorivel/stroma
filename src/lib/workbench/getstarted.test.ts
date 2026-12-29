@@ -34,7 +34,7 @@ function guide(
   return { guide, run, mod, labels: () => mod().actions.map((a) => a.label) };
 }
 
-describe('Get Started, also in the empty mod list (#125)', () => {
+describe('The steps to a first modded game (#125)', () => {
   it('offers Nexus Mods first and a file second, once it is known that there is nothing to bring', async () => {
     const { guide: g, mod, labels } = guide();
     expect(mod().actions.map((a) => a.enabled)).toEqual([false, true]);
@@ -42,7 +42,6 @@ describe('Get Started, also in the empty mod list (#125)', () => {
     expect(mod().title).toBe('Get your first mod');
     expect(labels()).toEqual(['Browse Nexus Mods', 'Install Mod from File...']);
     expect(mod().actions[0].enabled).toBe(true);
-    expect(g.open).toBe('mod');
   });
 
   it('offers only the file for a game that is not on Nexus Mods', () => {
@@ -81,7 +80,7 @@ describe('Get Started, also in the empty mod list (#125)', () => {
 
   it('ticks what is there', () => {
     expect(guide({ game: null }).guide.steps.map((s) => s.done)).toEqual([false, false, false]);
-    expect(guide({ mods: 1 }).guide.open).toBe('play');
-    expect(guide({ mods: 1, launched: true }).guide.done).toBe(3);
+    expect(guide({ mods: 1 }).guide.steps.map((s) => s.done)).toEqual([true, true, false]);
+    expect(guide({ mods: 1, launched: true }).guide.steps.every((s) => s.done)).toBe(true);
   });
 });

@@ -18,7 +18,7 @@ const labels = (entries: MenuEntry[]): string[] =>
       : ['-'],
   );
 
-function host(answers: Record<string, unknown> = {}, onboarding = false) {
+function host(answers: Record<string, unknown> = {}) {
   const [calls, log, cancels] = [[] as [string, unknown][], [] as string[], [] as (() => void)[]];
   invoke.mockClear().mockImplementation(async (command: string) => answers[command] ?? null);
   const h: NexusAccountHost = {
@@ -29,7 +29,6 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
     notify: () => {},
     current: null,
     ask: () => {},
-    onboarding,
     offerLinks: () => void log.push('offer links'),
     showTracked: () => void log.push('tracked'),
     showWhatFor: () => void log.push('what for'),

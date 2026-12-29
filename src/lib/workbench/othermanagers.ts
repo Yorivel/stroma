@@ -27,7 +27,7 @@ export interface OtherSetup {
 }
 
 /** What an import would do (core: commands::ImportPlan). */
-interface ImportPlan {
+export interface ImportPlan {
   profiles: { name: string; enabled: number; main: boolean }[];
   mods: number;
   bytes: number;
@@ -40,8 +40,8 @@ export interface OtherManagersHost extends Workbench {
   /** The games Stroma has. */
   readonly games: Game[];
   readonly operations: Operations;
-  /** Adds the game (asking where its mods live), then goes on with it. */
-  addGame(appId: number, name: string, then: (game: Game) => void): Promise<void>;
+  /** Adds the game; null: it wasn't. */
+  addGame(appId: number): Promise<Game | null>;
   /** The games, and the open one's profiles and mods, read again. */
   refresh(): Promise<void>;
   openProfile(game: string, profile: string): void;
@@ -51,8 +51,9 @@ export interface OtherManagersHost extends Workbench {
 }
 
 /** A setup in a few words: "Mod Organizer 2 · Night City". */
-const whose = (s: OtherSetup) => (s.name === s.manager ? s.manager : `${s.manager} · ${s.name}`);
-const task = (game: Game) => `import-setup:${game.id}`;
+export const whose = (s: OtherSetup) => (s.name === s.manager ? s.manager : `${s.manager} · ${s.name}`);
+/** The running work of an import into `game`. */
+export const importTask = (game: Game) => `import-setup:${game.id}`;
 
 export class OtherManagers {
   #host: OtherManagersHost;
@@ -108,18 +109,20 @@ export class OtherManagers {
     await this.#into(setup);
   }
 
-  /** The game it is for, added first when Stroma doesn't have it. */
-  async #into(setup: OtherSetup) {
-    const game = this.#host.games.find((g) => g.appId === setup.appId);
-    if (game) return this.#pickProfiles(setup, game);
-    await this.#host.addGame(setup.appId!, setup.game, (added) => void this.#pickProfiles(setup, added));
+  /** The game it is for, added first when Stroma doesn't have it, and what an import into it would copy. */
+  async plan(setup: OtherSetup): Promise<{ game: Game; plan: ImportPlan } | null> {
+    const host = this.#host;
+    const game = host.games.find((g) => g.appId === setup.appId) ?? (await host.addGame(setup.appId!));
+    const plan = game && (await host.call<ImportPlan>('plan_import', { game: game.id, at: setup.at }));
+    return plan ? { game, plan } : null;
   }
 
   /** The profiles to bring in, all ticked; the title says what is copied where. */
-  async #pickProfiles(setup: OtherSetup, game: Game) {
+  async #into(setup: OtherSetup) {
     const host = this.#host;
-    const plan = await host.call<ImportPlan>('plan_import', { game: game.id, at: setup.at });
-    if (!plan) return;
+    const found = await this.plan(setup);
+    if (!found) return;
+    const { game, plan } = found;
     if (plan.free !== null && plan.bytes > plan.free)
       return host.notify(
         'error',
@@ -139,25 +142,27 @@ export class OtherManagers {
       })),
       accept: (n) => (n ? `Import ${plural(n, 'Profile')}` : 'Import'),
     });
-    if (picked) await this.#run(setup, game, picked);
+    if (picked) await this.bring(setup, game, picked);
   }
 
-  async #run(setup: OtherSetup, game: Game, profiles: string[]) {
+  /** Copies them in; null: it failed. `quiet`: whether nothing is said of one that was stopped. */
+  async bring(setup: OtherSetup, game: Game, profiles: string[], quiet = () => false): Promise<Imported | null> {
     const host = this.#host;
-    const again = () => void this.#run(setup, game, profiles);
+    const again = () => void this.bring(setup, game, profiles);
     const done = await host.operations.run(
       {
-        id: task(game),
+        id: importTask(game),
         title: `Importing ${game.name} from ${setup.manager}`,
         failed: `Couldn't import ${game.name} from ${setup.manager}`,
         again,
-        cancel: () => void host.call('cancel_task', { id: task(game) }),
+        cancel: () => void host.call('cancel_task', { id: importTask(game) }),
       },
       (tell) => invoke<Imported>('import_setup', { game: game.id, at: setup.at, profiles, progress: bytesTold(tell) }),
     );
     // (what came in before it failed is there too)
     await host.refresh();
-    if (done) this.#tell(setup, game, done, again);
+    if (done && !(done.stopped && quiet())) this.#tell(setup, game, done, again);
+    return done ?? null;
   }
 
   /** One message; the report has the rest. */

@@ -1,12 +1,10 @@
 /**
- * Get Started (GetStarted.svelte): the three steps to a first modded game, shown after the first start's welcome and from
- * the Help menu. A step is ticked by what is there (a game, a mod, a launch whose mods came in), never by its button.
+ * The three steps to a first modded game (#125): over the empty mod list and under its first mods (EmptyList, ReadyToPlay).
+ * A step is ticked by what is there (a game, a mod, a launch whose mods came in), never by its button.
  */
 import { launchProblem } from '#lib/home.ts';
-import type { Game, Tab } from '#lib/types.ts';
+import type { Game } from '#lib/types.ts';
 import type { OtherSetup } from './othermanagers';
-
-export const GET_STARTED: Tab = { id: 'get-started', label: 'Get Started', logo: true };
 
 export interface StepAction {
   label: string;
@@ -23,8 +21,6 @@ export interface Step {
   done: boolean;
   /** Its buttons, the main one first. */
   actions: StepAction[];
-  /** Where the guide says more. */
-  learn: string;
 }
 
 interface GetStartedHost {
@@ -52,8 +48,6 @@ export class GetStarted {
   #found = $state.raw<{ game: string; managers: string[] } | null>(null);
   /** The game Start Fresh was pressed for. */
   #fresh = $state<string | null>(null);
-  /** The step opened by hand, for as long as as many are done. */
-  #picked = $state<{ id: Step['id']; done: number } | null>(null);
 
   constructor(host: GetStartedHost) {
     this.#host = host;
@@ -95,7 +89,6 @@ export class GetStarted {
         text: 'Stroma finds the ones you have on Steam.',
         done: !!game,
         actions: [{ label: 'Add a Game...', run: host.addGame, enabled: true }],
-        learn: 'start/quick-setup.md#id-3.-add-your-game',
       },
       managers.length && !host.mods
         ? {
@@ -108,7 +101,6 @@ export class GetStarted {
               { label: 'Import...', run: () => host.importMods(game!), enabled: true },
               { label: 'Start Fresh', run: () => (this.#fresh = game!.id), enabled: true },
             ],
-            learn: 'start/coming-from.md',
           }
         : {
             id: 'mod',
@@ -126,7 +118,6 @@ export class GetStarted {
                 : [{ label: 'Browse Nexus Mods', run: host.browse, enabled: looked || host.mods > 0 }]),
               { label: 'Install Mod from File...', run: host.installFile, enabled: !!game },
             ],
-            learn: 'mods/install.md',
           },
       {
         id: 'play',
@@ -142,22 +133,7 @@ export class GetStarted {
           { label: game ? `Play ${game.name}` : 'Play', run: host.launch, enabled: !!game && !problem },
           ...(ready ? [another] : []),
         ],
-        learn: 'play/launch.md',
       },
     ];
-  }
-
-  get done(): number {
-    return this.steps.filter((s) => s.done).length;
-  }
-
-  /** The step that is open: the one picked, else the first still to do. */
-  get open(): Step['id'] {
-    const picked = this.#picked;
-    if (picked?.done === this.done) return picked.id;
-    return this.steps.find((s) => !s.done)?.id ?? 'play';
-  }
-  set open(id: Step['id']) {
-    this.#picked = { id, done: this.done };
   }
 }

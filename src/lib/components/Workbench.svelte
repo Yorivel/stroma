@@ -125,7 +125,7 @@
   import type { LootLink } from '#lib/loot.ts';
   import LootMessages from '#lib/components/LootMessages.svelte';
   import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
-  import { OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
+  import { importTask, OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { Found } from '#lib/workbench/found.svelte.ts';
   import { GameMods } from '#lib/workbench/gamemods.ts';
@@ -165,11 +165,10 @@
   import { elsewhere, gameSettings } from '#lib/workbench/gamesettings.ts';
   import TitleBar from '#lib/components/TitleBar.svelte';
   import EmptyList from '#lib/components/EmptyList.svelte';
-  import GetStartedPage from '#lib/components/GetStarted.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
   import ImportReport from '#lib/components/ImportReport.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
-  import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
+  import { GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused, takesFocus } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import FoldButton from '#lib/components/FoldButton.svelte';
@@ -195,7 +194,8 @@
   import FaultSearchCard from '#lib/components/FaultSearch.svelte';
   import GameCheck from '#lib/components/GameCheck.svelte';
   import GameRunning from '#lib/components/GameRunning.svelte';
-  import Onboarding from '#lib/components/Onboarding.svelte';
+  import FirstStart from '#lib/components/FirstStart.svelte';
+  import { Welcome } from '#lib/workbench/welcome.svelte.ts';
   import {
     entryOf,
     grouped,
@@ -258,7 +258,6 @@
     ModConflicts,
     Rule,
     RuleFile,
-    GamePlace,
     ColorTheme,
     Download,
     DownloadsSort,
@@ -2506,7 +2505,7 @@
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
-    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(settleOutside);
+    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(welcomed).then(settleOutside);
     // (Restart to Update: the Stroma taken over from has quit, its games are free: read them again, the active tab's
     // too when it was refused meanwhile)
     void listen('handed-over', async () => {
@@ -2535,14 +2534,6 @@
     }
     await refresh();
   }
-
-  /** It waits for the check of a new game's files, which may find another mod loader in its folder. */
-  let settleNext = $state(false);
-  $effect(() => {
-    if (!settleNext || gameCheck) return;
-    settleNext = false;
-    void settleOutside();
-  });
 
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
   $effect(() => {
@@ -2742,9 +2733,6 @@
       return current;
     },
     ask: (request) => (quick = request),
-    get onboarding() {
-      return onboarding;
-    },
     offerLinks: () => void links.offer(),
     showTracked: () => {
       if (!here || !nexusDomain) return openLink('https://www.nexusmods.com/mods/trackingcentre');
@@ -3454,61 +3442,35 @@
             .join(' · ') || undefined,
         disabled: c.managed,
       })),
-      onpick: (item) => askPlace(Number(item.id), item.label),
+      onpick: (item) => void addFound(Number(item.id)),
     };
   }
 
-  /** Add Game's second question: where the game's mods live, its drive's library (the default) or a folder of the
-   *  user's own (core: libraries::own_folder), which another PC has to add by hand (its notice says so once). */
-  async function askPlace(appId: number, name: string, then?: (game: Game) => void) {
-    // (added from Get Started: that stays in front, with its next step)
-    const guided = activeTab === GET_STARTED.id;
-    const place = await call<GamePlace>('game_place', { appId });
-    if (!place) return;
-    const free = place.free === null ? '' : ` · ${bytes(place.free)} free`;
-    quick = {
-      title: `Where should ${name}'s mods live?`,
-      placeholder: 'Pick a place',
-      items: [
-        { id: 'default', label: place.dir, icon: 'library', description: `Recommended: the game's drive${free}` },
-        {
-          id: 'own',
-          label: 'Choose a Folder of Your Own...',
-          icon: 'folder-opened',
-          description: 'Another PC has to add it by hand',
-        },
-      ],
-      onpick: async (item) => {
-        let own: string | null = null;
-        if (item.id === 'own') {
-          own = (await call<string | null>('pick_own_folder', { game: name })) ?? null;
-          if (!own) return;
-        }
-        const game = await call<Game | null>('add_game', { appId, own });
-        if (!game) return;
-        const list = await call<Game[]>('games');
-        if (list) games = list;
-        const view = await call<GameView>('game_view', { game: game.id });
-        if (view) {
-          views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
-          openProfile(game.id, view.game.profile);
-          if (guided) {
-            await tick(); // (its game is the one shown)
-            openTab(GET_STARTED);
-          }
-        }
-        if (then) then(game);
-        // (its folder checked at once: a game modded by other means is told before its first launch)
-        // (Get Started has the import as its next step)
-        else void checkGameFiles(game).then(() => (guided ? undefined : offerImport(game)));
-        settleNext = settlesOutside(game);
-        // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
-        if (own) {
-          const found = await call<Notice[]>('library_notices');
-          notifications.add(...(found ?? []).filter((n) => n.message.includes(game.library)));
-        }
-      },
-    };
+  /** Adds the game and opens its mod list; null: it wasn't added. Its mods live on the game's drive: the empty list shows
+   *  where, with Change (#125). `importing`: its mods come next, so its folder isn't looked at now. */
+  async function addFound(appId: number, importing = false): Promise<Game | null> {
+    const game = await call<Game | null>('add_game', { appId, own: null });
+    if (!game) return null;
+    const list = await call<Game[]>('games');
+    if (list) games = list;
+    const view = await call<GameView>('game_view', { game: game.id });
+    if (view) {
+      views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
+      openProfile(game.id, view.game.profile);
+    }
+    void (importing ? Promise.resolve() : lookAtFolder(game)).then(settleOutside);
+    return game;
+  }
+
+  /** A new game's folder is looked at by itself (#125): only what Steam didn't put there is told, before the first launch. */
+  async function lookAtFolder(game: Game) {
+    const report = await call<VanillaReport | null>('check_game_files', { game: game.id, full: false });
+    const found = report ? report.extra.length + report.changed.length + report.missing.length : 0;
+    if (!found) return;
+    notify('warning', `${game.name}'s folder isn't as Steam installed it: ${plural(found, 'file')}.`, '', {
+      label: 'Clean Up...',
+      run: () => void checkGameFiles(game),
+    });
   }
 
   // --- Setups of Mod Organizer 2 and Vortex: lib/workbench/othermanagers.ts
@@ -3525,12 +3487,13 @@
     get operations() {
       return operations;
     },
-    addGame: askPlace,
+    addGame: (appId) => addFound(appId, true),
     refresh: refreshAll,
     openProfile,
     imported: (game, report) => {
       importReports.done(game.id, report);
       tools.changed(game.id);
+      if (!report.stopped && !explained.includes(CAME_OVER)) cameOver = { game: game.id, from: report.manager };
     },
     showReport: (game) => void showImportReport(game),
   });
@@ -3579,17 +3542,6 @@
     else if (to.to === 'again') void otherManagers.start(game);
     else openGuide('start/coming-from.md');
   }
-  /** Says that another manager has mods for a game that was just added. */
-  async function offerImport(game: Game) {
-    const found = (await call<OtherSetup[]>('other_setups'))?.filter((s) => s.appId === game.appId);
-    if (!found?.length) return;
-    const from = [...new Set(found.map((s) => s.manager))].join(' and ');
-    notify('info', `${from} ${from.includes(' and ') ? 'have' : 'has'} mods for ${game.name}.`, '', {
-      label: 'Import...',
-      run: () => void otherManagers.start(game),
-    });
-  }
-
   /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
   const newProfile = () => showSide('mods', () => sideBar?.newProfile());
   let sideBar = $state<ReturnType<typeof SideBar>>();
@@ -4360,6 +4312,14 @@
   const losesFirst = $derived(
     explained.includes(ORDER_EXPLAINED) || !inLoadOrder(listSort) ? undefined : losesByOrder(conflicts, OUTPUT),
   );
+  /** Said once after an import, in the other manager's words (#125): what goes by another name here. */
+  const CAME_OVER = 'came-over';
+  let cameOver = $state.raw<{ game: string; from: string } | null>(null);
+  function cameOverExplained() {
+    cameOver = null;
+    explained = [...explained, CAME_OVER];
+    focusContent();
+  }
   function orderExplained() {
     explained = [...explained, ORDER_EXPLAINED];
     focusContent();
@@ -4390,8 +4350,31 @@
   /** This build's version, and the one that ran last (State.toml): a major or minor change opens the release notes. */
   let appVersion = $state('');
   let lastVersion: string | undefined;
-  /** The first start's onboarding is open (Onboarding.svelte). */
-  let onboarding = $state(false);
+  /** No version ran before with this user data: a new install (VS Code: its storage's isNew). */
+  let firstStart = false;
+  /** The first start's card; Help > Get Started opens it again. */
+  const welcome: Welcome = new Welcome({
+    setups: () => call<OtherSetup[]>('other_setups'),
+    candidates: () => call<Candidate[]>('game_candidates'),
+    known: () => call<string[]>('known_games'),
+    add: (game) => addFound(game.appId),
+    plan: (setup) => otherManagers.plan(setup),
+    bring: async (setup, game, profiles) => {
+      const done = await otherManagers.bring(setup, game, profiles, () => welcome.shown);
+      // (their own list, as they left it)
+      if (done && !done.stopped && done.main) openProfile(game.id, done.main);
+      return done;
+    },
+    cancel: (id) => operations.cancel(id),
+  });
+  /** On the first start: the libraries already on this PC's drives (a reinstall, or brought from another PC) come in, and
+   *  without a game in them the card asks for the first one. */
+  async function welcomed() {
+    if (!firstStart) return;
+    await findLibraries(true);
+    await refresh();
+    if (!games.length) welcome.open();
+  }
 
   async function restoreUiState() {
     appVersion = await getVersion().catch(() => '');
@@ -4441,10 +4424,7 @@
         listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '', names: ui['tab-names'] ?? {} };
       lastVersion = ui['last-version'];
-      // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
-      onboarding = !lastVersion;
-      // (and the libraries already on this PC's drives: a reinstall, or libraries brought from another PC)
-      if (onboarding) void findLibraries(true);
+      firstStart = !lastVersion;
       appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
       modUpdates.checked = ui['mod-updates'] ?? {};
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
@@ -4632,7 +4612,6 @@
         if (isHome(id)) return { ...HOME, id };
         if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
-        if (id === GET_STARTED.id) return GET_STARTED;
         if (id === GUIDE_TAB.id) return GUIDE_TAB;
         return (
           fileTabs.restored(id, games) ??
@@ -4835,7 +4814,7 @@
   // (read as it shows, and while it does when the games or what runs change)
   $effect(() => {
     void [games, runs.length];
-    if (homeShown || activeTab === GET_STARTED.id) untrack(() => void loadHome());
+    if (homeShown) untrack(() => void loadHome());
   });
 
   /** How many of each game's mods have an update, by game: asked once a run, then as Downloads has the open
@@ -5080,7 +5059,7 @@
     launch: () => command('launch-game').run(),
   });
   $effect(() => {
-    if (activeTab !== GET_STARTED.id && (activeTab !== profileTab || mods.length)) return;
+    if (activeTab !== profileTab || mods.length) return;
     void [current?.game.id, mods.length];
     untrack(() => void getStarted.look());
   });
@@ -6048,8 +6027,7 @@
       enabled: () => appUpdate.enabled && (appUpdate.state.state === 'none' || appUpdate.state.state === 'available'),
       run: () => appUpdate.check(),
     },
-    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) },
-    { id: 'get-started', label: 'Help: Get Started', menuLabel: 'Get Started', run: () => openTab(GET_STARTED) }, // (workbench.action.openWalkthrough)
+    { id: 'get-started', label: 'Help: Get Started', menuLabel: 'Get Started', run: () => welcome.open() }, // (workbench.action.openWalkthrough)
     { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openGuide() }, // (openDocumentationUrl: VS Code's is a web page)
     { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
     { id: 'about', label: 'About Stroma', run: about },
@@ -6293,7 +6271,6 @@
       ...(here ? storage.outsideEntry(here.game) : []),
     ]),
     menu('Help', [
-      'welcome',
       'get-started',
       '-',
       'guide',
@@ -6431,23 +6408,8 @@
     onclose={() => (gameCheck = null)}
   />
 {/if}
-{#if onboarding}
-  <Onboarding
-    account={nexus.account}
-    theme={colorTheme}
-    onsignin={() => nexus.signIn()}
-    bind:keyAsk={nexus.keyAsk}
-    onkeysubmit={() => nexus.useKey()}
-    onopenkeypage={() => openLink(API_ACCESS_PAGE)}
-    onpicktheme={(theme) => changeSetting('color-theme', theme)}
-    onlink={openLink}
-    ondone={() => {
-      onboarding = false;
-      nexus.keyAsk = null; // (skipped while the key was asked: no dialog takes over)
-      // (the first start: on to the first game, unless a library with games was found)
-      if (!lastVersion && !games.length) openTab(GET_STARTED);
-    }}
-  />
+{#if welcome.shown}
+  <FirstStart {welcome} copying={welcome.bringing ? operations.find(importTask(welcome.bringing.game)) : undefined} />
 {/if}
 <QuickInput bind:this={quickInput} bind:request={quick} bind:place={palettePlace} />
 {#if nexus.shown && nexus.account?.account}
@@ -6521,7 +6483,7 @@
     onlink={openLink}
     onclose={() => nexus.notNow()}
   />
-{:else if nexus.keyAsk && !onboarding}
+{:else if nexus.keyAsk}
   <Dialog
     title="Sign in with Nexus Mods"
     width={480}
@@ -7004,7 +6966,20 @@
               {/if}
             {/snippet}
           </ModList>
-          {#if losesFirst}
+          {#if cameOver && cameOver.game === current?.game.id}
+            <Banner
+              below
+              message={cameOver.from === 'Vortex'
+                ? 'There is no Deploy here: the game gets your mods when it starts.'
+                : 'What Mod Organizer 2 calls Overwrite is Game Output here, and your executables are in Tools.'}
+              actions={[
+                ...(cameOver.from === 'Vortex'
+                  ? []
+                  : [{ label: 'Show Me', run: () => (cameOverExplained(), void showTools()) }]),
+                { label: 'Got It', run: cameOverExplained },
+              ]}
+            />
+          {:else if losesFirst}
             {const loser = $derived(losesFirst)}
             <Banner
               below
@@ -7045,7 +7020,7 @@
             onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
             onattention={({ game }, what) => void attend(game, what)}
             onoutside={({ game }) => void storage.toggleOutside(game)}
-            onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
+            onadd={(c) => void (c ? addFound(c.appId) : addGame())}
             menu={homeMenu}
             launchMenu={homeLaunchMenu}
             onkey={(e, { game }) => places.key(e, homeRow(game))}
@@ -7161,16 +7136,6 @@
           <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
         {:else if !loading && activeTab === GUIDE_TAB.id}
           <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
-        {:else if !loading && activeTab === GET_STARTED.id}
-          <GetStartedPage
-            guide={getStarted}
-            game={current?.game ?? null}
-            {mods}
-            {candidates}
-            onadd={(c) => void askPlace(c.appId, c.name)}
-            onlearn={openGuide}
-            onclose={() => closeTab(GET_STARTED.id)}
-          />
         {/if}
       </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->

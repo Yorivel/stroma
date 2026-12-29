@@ -68,7 +68,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
     operations: { run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
     imported: (_game: Game, report: Imported) => void reports.push(report),
     showReport: () => {},
-    addGame: async (appId: number, _name: string, then: (g: Game) => void) => (added.push(appId), then(game)),
+    addGame: async (appId: number) => (added.push(appId), game),
     refresh: async () => {},
     openProfile: () => {},
   } as unknown as OtherManagersHost;

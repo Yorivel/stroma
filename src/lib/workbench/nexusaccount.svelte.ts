@@ -3,7 +3,7 @@
  * requests left in the status bar. Without Nexus's sign-in (until Nexus registers Stroma) signing in takes a personal
  * API key instead, as VS Code's GitHub sign-in falls back to a personal access token (github-authentication flows.ts
  * PatFlow): Nexus's page in the browser, then the key's form where the user looks on coming back (ApiKeyForm: in the
- * welcome step, else a dialog; the quick input at the window's top edge was easy to miss, the user found, 12-15).
+ * first download's card, else a dialog; the quick input at the window's top edge was easy to miss, the user found, 12-15).
  * Nexus tolerates personal keys while an app is in testing or for personal use only (API Acceptable Use Policy): the
  * key path goes before Stroma is public (docs/ROADMAP.md). Moved out of Workbench.svelte in #66.
  */
@@ -16,8 +16,6 @@ import type { Operations } from './operations.svelte';
 
 /** What the account needs of the workbench besides the shared context. */
 export interface NexusAccountHost extends Workbench {
-  /** The welcome steps show (they tell what the account can do themselves, and ask for the key in place). */
-  readonly onboarding: boolean;
   /** Shows the account's tracked mods: the open game's, or the page on the site. */
   showTracked(): void;
   /** Shows what signing in is for (the guide's page). */
@@ -69,7 +67,7 @@ const ADULT_HIDDEN: AdultContent = { shown: false, blurred: false };
 export class NexusAccount {
   /** Null until the core answers. */
   account = $state<AccountView | null>(null);
-  /** The API key asked for (ApiKeyForm's state, in the welcome step or the dialog), null when not. */
+  /** The API key asked for (ApiKeyForm's state, in the first download's card or the dialog), null when not. */
   keyAsk = $state<{ key: string; error: string | null; busy: boolean } | null>(null);
   /** A download waits for a sign-in (its card: SignInFirst.svelte); `answer`: whether to go on. */
   waiting = $state.raw<{ reason: SignInReason; answer: (signedIn: boolean) => void } | null>(null);
@@ -265,12 +263,12 @@ export class NexusAccount {
   }
 
   /** The account after a sign-in: once connected, a download that waited goes on, else Stroma says what it can do with
-   *  the account (the welcome step shows that itself, else the account dialog). It offers to open Nexus's links (#46). */
+   *  the account. It offers to open Nexus's links (#46). */
   #connected(view: AccountView | null) {
     this.account = view ?? this.account;
     if (!view?.account) return;
     if (this.waiting) this.waiting.answer(true);
-    else if (!this.#host.onboarding) this.shown = true;
+    else this.shown = true;
     this.#host.offerLinks();
   }
 }

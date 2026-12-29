@@ -15,40 +15,31 @@ Download [StromaSetup.exe](https://github.com/Yorivel/stroma/releases/latest/dow
 - **Open Nexus Mods download links with Stroma** — _Mod Manager Download_ on Nexus Mods then goes straight to Stroma
 - **Add "Install with Stroma" to the right-click menu** — for `.zip`, `.7z` and `.rar` files you already have
 
-## 2. Sign in
+## 2. Pick your game
 
-![The first start](../.gitbook/assets/first-start.png)
+The first time, Stroma shows the games it found on your PC. Click the one you want to mod first; you can add the others at any time with **Add a Game...** on Home. Did you use Mod Organizer 2 or Vortex before? Then **Bring My Mods Over** stands above them.
 
-Press **Continue with Nexus Mods**. Your browser opens; copy your **Personal API Key** there, paste it into Stroma and press **Sign In**. Then pick a theme and press **Get Started**: Stroma walks you through the next steps.
+Your game's mod list opens, still empty. It shows where your mods live, with **Change...** if you want them somewhere else.
+
+Stroma compares the game's folder with what Steam installed, and only says something when it finds other files there. **Clean Up...** then moves the ones you tick to **Found Files**, where you can get them back. [A Clean Game Folder](../play/clean-folder.md) explains the other choices.
+
+Your mods also load when you start the game from Steam or a shortcut. For a game you play online, [turn that off](../play/outside.md).
+
+## 3. Sign in at your first download
+
+Press **Browse Nexus Mods** in the empty list and pick a mod. The first time, Stroma asks you to sign in: press **Continue with Nexus Mods**. Your browser opens; copy your **Personal API Key** there, paste it into Stroma and press **Sign In**. The download then goes on.
 
 The key is only for Stroma's test versions. Once Nexus Mods has registered Stroma, you sign in on their site in your browser instead.
-
-No account yet? **Continue without Signing In** works too.
 
 {% hint style="warning" %}
 **Your API key works like a password.** Stroma keeps it in Windows' credential store and sends it only to Nexus Mods. Paste it only into Stroma, never into a chat, a screenshot or a bug report.
 {% endhint %}
 
-## 3. Add your game
-
-Press your game's button on Home, or **Add a Game...** for every Steam game you have.
-
-![Where the mods live](../.gitbook/assets/add-game.png)
-
-Stroma asks where its mods should live. The first answer is right for most people. Then it compares the game's folder with what Steam installed:
-
-| Stroma says                     | What to do                                                                                                                              |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Is as Steam Installed It**    | Press **Continue**                                                                                                                      |
-| **Isn't as Steam Installed It** | Press **Clean Up**. The files Stroma ticked move to **Found Files**, where you can get them back. Or press **Not Now** and decide later |
-
-[A Clean Game Folder](../play/clean-folder.md) explains the other choices.
-
-Your mods also load when you start the game from Steam or a shortcut. For a game you play online, [turn that off](../play/outside.md).
-
 ## 4. Install a mod
 
-Press **Mod Manager Download** on a mod's Nexus Mods page. When it's there, press **Install**.
+With Nexus Mods Premium, the mod you picked downloads and installs by itself. With a free account its page opens in your browser: press **Mod Manager Download** there, and it arrives in Stroma and installs.
+
+Did you start on the website instead? Then press **Install** when the download is there.
 
 A tick in the list means the mod is on.
 
@@ -58,7 +49,7 @@ A tick in the list means the mod is on.
 
 ## 5. Play
 
-Press the play button at the top right of the mod list (**Launch Profile**, `Ctrl+F5`). The first start takes longer, because Stroma reads the game's files first.
+Under your first mods it says **Ready to play**: press **Play**. Later, use the play button at the top right of the mod list (**Launch Profile**, `Ctrl+F5`). The first start takes longer, because Stroma reads the game's files first.
 
 That's it! Stroma locks itself while the game runs, so nothing changes under it, and shows what loaded.
 
