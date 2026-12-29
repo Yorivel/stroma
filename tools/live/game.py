@@ -15,7 +15,8 @@
         --times 10                        so many starts, one after the other; each is a line in `testing/runs/starts.jsonl`
         --empty                           the test's profile has no mods on
         --hard                            the game is ended as if it crashed, and started again as soon as Stroma allows it
-        --outside                         Stroma is closed and the game's exe started without it, as Steam does (only with --data)
+        --outside                         Stroma is closed and the game's exe started without it, as Steam does (only with --data);
+                                          a game with Stroma's line in Steam: that line, and Stroma stays open
         --anyway                          plays though the game's folder has files that aren't the game's, or a mod doesn't
                                           fit the game's version; the user's own answers to those questions stay open
         --at 40=enter --at 60=picture     after so many seconds a key for its window, or a picture of it (again for more,
@@ -42,7 +43,7 @@ from typing import NamedTuple
 import psutil
 
 from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, compared, fingerprint, level, mute, on_hidden_desktop,
-                  picture, press, put_back_beside, running, texts, user32, windows)
+                  picture, press, put_back_beside, running, set_aside, texts, user32, windows)
 
 PROFILE = 'Claude Test'
 
@@ -173,15 +174,19 @@ def play_often(stroma: Live | None, game: dict, args: argparse.Namespace, acts: 
     """Launches it `--times` times (without Stroma: its exe); each start is written down, and the first that went wrong is
     the answer."""
     way = ('empty' if args.empty else 'mods') + ' hard' * args.hard + ' outside' * args.outside
+    # (a game that Steam starts through Stroma's line comes back to this one, open or not)
+    line = [args.stroma, '--launch'] if args.outside and stroma else []
     core, runs = stroma and psutil.Process(stroma.process.pid), []
     exe = next(Path(game['install']).rglob(args.exe)) if args.outside else None
     for number in range(1, args.times + 1):
         since, size = time.time(), {'stroma MB': 0, 'stroma handles': 0}
-        if core:
+        if core and not line:
             run = play_once(stroma, game, args, acts.copy())
-            size = {'stroma MB': core.memory_info().rss >> 20, 'stroma handles': core.num_handles()}
         else:
-            run = play_outside(exe, game['appId'], args.seconds, acts.copy(), args.hard)
+            run = play_outside([*line, exe], game['appId'], args.data, args.seconds, acts.copy(), args.hard)
+        if core:
+            run = until_known(stroma, run)
+            size = {'stroma MB': core.memory_info().rss >> 20, 'stroma handles': core.num_handles()}
         told = {'game': args.game, 'way': way, 'number': number, 'at': time.strftime('%F %T'), **run._asdict(),
                 'took': round(time.time() - since, 1), **size}
         with (RUNS / 'starts.jsonl').open('a', encoding='utf-8') as log:
@@ -192,11 +197,16 @@ def play_often(stroma: Live | None, game: dict, args: argparse.Namespace, acts: 
 
 
 def play_once(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tuple[int, str]]) -> Run:
-    """Launches it through Stroma, which has to know that it ended, too."""
+    """Launches it through Stroma."""
     try:
         run = play(stroma, game, args.exe, args.seconds, acts, bool(args.data), args.anyway, args.hard)
     except RuntimeError as error:  # (Stroma refused)
         run = Run(False, str(error))
+    return run
+
+
+def until_known(stroma: Live, run: Run) -> Run:
+    """`run`, once Stroma knows that the game ended."""
     until = time.time() + 60
     while stroma.ask('running_games') and time.time() < until:
         time.sleep(0.2)
@@ -205,10 +215,11 @@ def play_once(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tup
     return run
 
 
-def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]], hard: bool = False) -> Run:
-    """Starts the game's own exe as Steam does, and watches it."""
-    ids = {name: str(app) for name in ('SteamAppId', 'SteamGameId')}
-    subprocess.Popen([exe], cwd=exe.parent, env=os.environ | ids, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def play_outside(command: list, app: int, data: Path, seconds: int, acts: list[tuple[int, str]], hard: bool = False) -> Run:
+    """Starts what Steam would start (the game's own exe, which comes last, or Stroma's line with it), and watches it."""
+    exe = command[-1]
+    more = {'SteamAppId': str(app), 'SteamGameId': str(app), 'STROMA_USER_DATA': str(data)}
+    subprocess.Popen(command, cwd=exe.parent, env=os.environ | more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     run = watch(exe.name, seconds, acts)
     end_game(exe.name, hard)
     return run
@@ -337,12 +348,16 @@ def main() -> int:
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, to)
         if args.outside:
+            set_aside(beside)
             stroma.ask('switch_profile', game=game['id'], profile=PROFILE)
             stroma.ask('set_mods_outside', game=game['id'], on=True)
             time.sleep(20)  # (the default profile's mods are made ready after the answer)
-            print('Stroma:', stroma.close())
-            ran = play_often(None, game, args, acts).good
-            stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
+            if game['throughSteam']:  # (a Stroma that isn't open would open on the user's desktop)
+                ran = play_often(stroma, game, args, acts).good
+            else:
+                print('Stroma:', stroma.close())
+                ran = play_often(None, game, args, acts).good
+                stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
         else:
             ran = play_often(stroma, game, args, acts).good
     finally:
@@ -373,7 +388,7 @@ def main() -> int:
     good = ran and not any(found for changes in other.values() for found in changes.values())
     if changed := put_back_beside(beside, Path(game['install'])):
         print("beside the game's program, put back:", changed)
-        good = False
+        good = good and args.outside  # (set aside by the run itself)
     print('profiles and saves:', other)
     print('GOOD' if good else 'NOT GOOD')
     return 0 if good else 1

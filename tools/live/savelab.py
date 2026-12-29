@@ -178,8 +178,8 @@ def main() -> int:
             for _ in range(TRIES):
                 shutil.rmtree(saves)
                 shutil.copytree(first, saves)
-                for name, content in remembered.items():
-                    (saves / name).write_bytes(content)
+                for file, content in remembered.items():
+                    (saves / file).write_bytes(content)
                 if helper == 'skyrim':
                     skyrim.with_log(setup / 'Profiles' / PROFILE / 'Settings')
                     skyrim.LOG.unlink(missing_ok=True)

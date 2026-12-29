@@ -147,6 +147,14 @@ def beside_the_game(install: Path) -> dict[Path, bytes]:
     return {file: file.read_bytes() for note in notes for file in (note, *note.parent.glob('*.dll')) if file.stat().st_size < 1 << 24}
 
 
+def set_aside(was: dict[Path, bytes]) -> None:
+    """Takes Stroma's note and DLL out of `was`, so that a test's library may put in its own: `put_back_beside` brings them
+    back. (Should the run be cut short, the user's Stroma puts them in again at its next start.)"""
+    for file, content in was.items():
+        if file.name == 'StromaVFS.toml' or b'StromaFolder.dll\0' in content:
+            file.unlink()
+
+
 def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
     """Makes it as it `was`; the names of what was otherwise. (A launch of a test's library takes the DLL over.)"""
     now = beside_the_game(install)

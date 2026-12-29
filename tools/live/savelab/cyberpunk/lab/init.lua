@@ -49,6 +49,7 @@ registerForEvent('onUpdate', function(seconds)
 	if wait <= 0 then
 		wait = nil
 		look()
-		say('saves: ' .. tostring(Game.GetAutoSaveSystem():RequestForcedCheckpoint()))
+		say('may save: ' .. tostring(not Game.IsSavingLocked()))
+		say('saves: ' .. tostring(pcall(function() Game.GetSystemRequestsHandler():ManualSave('Stroma Save Lab') end)))
 	end
 end)
