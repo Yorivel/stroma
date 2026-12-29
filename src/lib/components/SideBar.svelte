@@ -44,6 +44,7 @@
     NexusPage,
     Profile,
   } from '#lib/types.ts';
+  import type { PageFile } from '#lib/pagefiles.ts';
   import { isMovable, sectionsOf } from '#lib/views.ts';
   import type { Dragged } from '#lib/drag.svelte.ts';
   import { viewDrag } from '#lib/viewdrag.svelte.ts';
@@ -85,6 +86,8 @@
     oninstalldownload,
     downloadMenu,
     downloadWork,
+    downloadWaiting,
+    trackedMods,
     downloadKey = () => false,
     game = '',
     downloadsMore = [],
@@ -161,6 +164,10 @@
     /** A download's Manage menu (its gear's and its right-click menu). */
     /** What runs on a download now, for its button. */
     downloadWork?: (mod: Subject) => Work | undefined;
+    /** A mod's downloaded files that wait for Install. */
+    downloadWaiting?: (download: Download) => PageFile[];
+    /** The mods the account tracks, by page id. */
+    trackedMods?: ReadonlySet<number>;
     downloadMenu?: (download: Download, picked?: Download[]) => MenuEntry[];
     /** A key of the Downloads lists on their rows; whether it was used. */
     downloadKey?: (e: KeyboardEvent, download: Download, picked: Download[]) => boolean;
@@ -523,6 +530,8 @@
                 place={`downloads|${game}|${id}`}
                 menu={(d, picked) => downloadMenu?.(d, picked) ?? null}
                 doing={(mod) => downloadWork?.(mod)}
+                waiting={(d) => downloadWaiting?.(d) ?? []}
+                tracked={trackedMods}
                 onkey={downloadKey}
                 label={id}
                 rows={sectionRows[id] ?? []}

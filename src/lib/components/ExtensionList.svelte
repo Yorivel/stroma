@@ -256,6 +256,12 @@
             <span class="skeleton bar" style:width="{bars[0]}%"></span>
           {:else}
             <span class={['name', { 'text-in': fade }]}>{l.name}</span>
+            {#if l.tracked}<span
+                class="tracked codicon codicon-eye"
+                role="img"
+                aria-label="Tracked on Nexus Mods"
+                {@attach hover({ text: 'Tracked on Nexus Mods' })}
+              ></span>{/if}
             {#if l.version}<span class={['version', { 'text-in': fade }]}>{l.version}</span>{/if}
           {/if}
         </div>
@@ -363,6 +369,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .tracked {
+    flex-shrink: 0;
+    margin-left: 6px;
+    font-size: 14px;
+    color: var(--fg-description);
   }
   .version {
     flex-shrink: 0;

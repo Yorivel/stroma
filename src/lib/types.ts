@@ -1657,6 +1657,8 @@ export interface NexusBrowseState {
 
 /** What a row of an ExtensionList shows (the Downloads view's sections, the Collections view). */
 export interface ExtensionLook {
+  /** The Nexus account tracks it. */
+  tracked?: boolean;
   name: string;
   version?: string;
   summary?: string;

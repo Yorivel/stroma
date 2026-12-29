@@ -1093,6 +1093,13 @@ html.dragging-view.drop-here * {
 .extension-action:hover:not([aria-disabled]) {
   background: var(--button-hover);
 }
+.extension-action.secondary {
+  background: var(--button-secondary-bg);
+  color: var(--button-secondary-fg);
+}
+.extension-action.secondary:hover:not([aria-disabled]) {
+  background: var(--button-secondary-hover);
+}
 /* (a mod's button while it is downloaded or installed, WorkButton.svelte: it keeps the focus) */
 button[aria-disabled]:is(.extension-action, .label, .monaco-button) {
   opacity: 0.4;

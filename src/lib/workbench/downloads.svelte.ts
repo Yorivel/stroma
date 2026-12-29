@@ -16,6 +16,7 @@ import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { picks, type News } from '#lib/picks.svelte.ts';
 import { parseBBCode, textOf } from '#lib/bbcode.ts';
 import { linesOf, newerThan } from '#lib/changelog.ts';
+import { FILE_KINDS, filesOf, suggested, waitingFiles, type PageFile } from '#lib/pagefiles.ts';
 import { confirm } from '#lib/tauri.ts';
 import { grouped } from '#lib/commands.ts';
 import { CHOOSE_PLACES, fromBin, TO_BIN } from './texts';
@@ -292,8 +293,48 @@ export class Downloads {
   holding = (name: string) => this.view?.downloads.find((d) => d.installed.some((i) => i.name === name));
   /** An archive in the downloads folder, by its file name. */
   archive = (file: string) => `${this.view?.folder ?? ''}\\${file}`;
-  /** A download's (first) archive. */
-  archivePath = (d: Download) => this.archive(d.archives[0]?.file ?? '');
+  #filesKnown = (d: Download) => (d.modId === null ? undefined : this.files[d.modId]);
+  /** The downloaded files of a mod that wait for Install, the main one first (lib/pagefiles.ts). */
+  waiting = (d: Download): PageFile[] => waitingFiles(d, this.#filesKnown(d), this.rowUpdates[d.key]);
+
+  /** The file Install takes of a mod without asking: its main one. */
+  #paths = (d: Download): string[] => {
+    const waiting = this.waiting(d);
+    return waiting.length ? [this.archive((suggested(waiting) ?? waiting[0]).archive!.file)] : [];
+  };
+
+  /** Install of a mod's row or page (#144): its one waiting file at once, of several those ticked on a card. They go into
+   *  the list main file first. */
+  async installWaiting(d: Download, place?: ListPlace) {
+    const host = this.#host;
+    const target = targetOf(host.current);
+    if (!target) return;
+    const path = ({ archive }: PageFile) => this.archive(archive!.file);
+    if (this.waiting(d).length > 1 && d.modId !== null) await this.readFiles(d.modId); // (which one is the main file)
+    const known = this.#of(target.game);
+    const waiting = waitingFiles(d, d.modId === null ? undefined : known.files[d.modId], known.updates?.[d.key]);
+    let files = waiting;
+    if (waiting.length > 1) {
+      const first = suggested(waiting);
+      const picked = await picks.many({
+        title: `Install ${(d.modId === null ? undefined : this.#nameOf(target.game, d.modId)) ?? d.name}`,
+        detail: 'Which of its files do you want?',
+        rows: waiting.map((f) => ({
+          id: f.key,
+          label: f.version && !f.name.includes(f.version) ? `${f.name} ${f.version}` : f.name,
+          icon: 'archive',
+          description: [f.file && (FILE_KINDS[f.file.category] ?? 'File'), bytes(f.archive!.size)]
+            .filter(Boolean)
+            .join(' · '),
+          picked: f === first,
+        })),
+        accept: (n) => `Install ${plural(n, 'File')}`,
+      });
+      if (!picked) return;
+      files = waiting.filter((f) => picked.includes(f.key));
+    }
+    if (files.length) await host.installing.install(files.map(path), { target, place });
+  }
 
   /** Reads the game's downloads, then their Nexus pages (`fresh`: asked again). Nexus out of reach leaves the names
    *  the downloads' notes give, and is only logged; the answer is why it is, else null. */
@@ -671,8 +712,11 @@ export class Downloads {
       const installed = usable.flatMap((d) => d.installed.map((m) => m.name));
       if (installed.length) await host.moveTo(installed, place);
       const fresh = usable.filter((d) => !d.installed.length);
-      const files = fresh.filter((d) => d.archives.length).map((d) => this.archivePath(d));
+      const here = fresh.filter((d) => d.archives.length);
+      const several = here.filter((d) => this.waiting(d).length > 1);
+      const files = here.filter((d) => !several.includes(d)).flatMap((d) => this.#paths(d));
       if (files.length) await host.installing.install(files, { target, place });
+      for (const d of several) await this.installWaiting(d, place); // (asks which, as its button does)
       const missing = fresh.filter((d) => !d.archives.length);
       // (asked once for all of them)
       if (!missing.length || !(await host.signInFor({ name: name(missing[0]), from: 'page' }))) return;
@@ -1077,12 +1121,29 @@ export class Downloads {
     const checked = this.rowUpdates[d.key];
     const mod = d.installed[0]?.name;
     const onNexus = this.pageEntries(id, d.installed[0]?.version ?? null);
+    const waiting = this.waiting(d);
+    const again = filesOf(d, this.#filesKnown(d)).filter((f) => f.state === 'installed' && f.archive);
+    const only = d.archives.length === 1 ? d.archives[0] : null;
     const updates = checked ? host.updateEntries(checked.modName, checked.updates) : [];
     return grouped(
       d.archives.length
         ? [
-            { label: mod ? 'Reinstall' : 'Install', run: () => void host.installing.install([this.archivePath(d)]) },
-            { label: CHOOSE_PLACES, run: () => void host.installing.sortFiles({ archive: this.archivePath(d) }) },
+            ...(waiting.length
+              ? [{ label: waiting.length > 1 ? 'Install...' : 'Install', run: () => void this.installWaiting(d) }]
+              : []),
+            ...again.map((f) => ({
+              label: d.archives.length > 1 ? `Reinstall '${f.name}'` : 'Reinstall',
+              run: () => void host.installing.install([this.archive(f.archive!.file)]),
+            })),
+            // (of several files, each has it in its own menu on the mod's page)
+            ...(only
+              ? [
+                  {
+                    label: CHOOSE_PLACES,
+                    run: () => void host.installing.sortFiles({ archive: this.archive(only.file) }),
+                  },
+                ]
+              : []),
           ]
         : !mod && id !== null
           ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }]
@@ -1133,13 +1194,15 @@ export class Downloads {
   #menuOfSeveral(picked: Download[]): MenuEntry[] {
     const archived = picked.filter((d) => d.archives.length);
     const waiting = archived.filter((d) => !d.installed.length);
+    // (several rows are one action: of a mod with several files its main one)
+    const paths = waiting.flatMap((d) => this.#paths(d));
     const updates = picked.filter((d) => this.rowUpdates[d.key]?.update.kind === 'available');
     return [
       ...(waiting.length
         ? [
             {
               label: 'Install',
-              run: () => void this.#host.installing.install(waiting.map((d) => this.archivePath(d))),
+              run: () => void this.#host.installing.install(paths),
             },
           ]
         : []),
@@ -1172,11 +1235,15 @@ export class Downloads {
     const files = gone.flatMap((d) => d.archives.map((a) => a.file));
     const where = [
       ...(files.length > gone.length
-        ? [`${gone.length === 1 ? 'It has' : 'They have'} ${files.length} archives.`]
+        ? gone.length === 1
+          ? [`${nameLines(files, 'file')}\n\n`]
+          : [`They have ${files.length} files.`]
         : []),
       ...(gone.some((d) => d.installed.length) ? ['The mods installed from them stay.'] : []),
       fromBin(files.length),
-    ].join(' ');
+    ]
+      .join(' ')
+      .replace('\n ', '\n');
     const sure = await confirm(
       gone.length === 1
         ? `Are you sure you want to delete '${nameOf(gone[0])}'?`

@@ -47,7 +47,7 @@ const download = (key: string, modId: number, installed: string[] = []): Downloa
     key,
     modId,
     name: key,
-    archives: [{ file: `${key}.zip` }],
+    archives: [{ file: `${key}.zip`, title: key, size: 1, modified: 1, fileId: null, version: null, installed }],
     installed: installed.map((name) => ({ name, version: null, fileId: null })),
   }) as unknown as Download;
 
@@ -245,6 +245,40 @@ describe('Downloads', () => {
     expect(d.arriving.map((a) => a.detail)).toEqual(['Waiting for the download from Nexus Mods']);
   });
 
+  it('installs the one file that waits at once, and asks which of several, the main one ticked', async () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log));
+    const file = (fileId: number, name: string, category: string) =>
+      ({ fileId, name, version: '1', category, date: fileId }) as ModFile;
+    d.learn('lib/Alba', {
+      view: { folder: 'D:\\dl', chosen: false, downloads: [] } as unknown as DownloadsView,
+      files: { 5: [file(50, 'Main', 'MAIN'), file(51, 'Extra', 'OPTIONAL')] },
+    });
+    await d.installWaiting(download('b', 2));
+    expect(log).toEqual(['install D:\\dl\\b.zip over undefined']);
+    const archive = (fileId: number, title: string) => ({
+      ...download('x', 5).archives[0],
+      file: `${title}.zip`,
+      title,
+      fileId,
+      version: '1',
+    });
+    const several = { ...download('c', 5), archives: [archive(51, 'Extra'), archive(50, 'Main')] };
+    let asked: PickRequest | undefined;
+    const ask = vi.spyOn(picks, 'ask').mockImplementation(async (r) => ((asked = r), r.rows.map((x) => x.id)));
+    await d.installWaiting(several);
+    expect(asked?.rows.map((r) => [r.label, !!r.picked])).toEqual([
+      ['Main 1', true],
+      ['Extra 1', false],
+    ]);
+    expect(log.at(-1)).toBe('install D:\\dl\\Main.zip,D:\\dl\\Extra.zip over undefined'); // (the main one first)
+    ask.mockResolvedValue(null);
+    await d.installWaiting(several);
+    expect(log).toHaveLength(2);
+    expect(labels(d.menu(several))).toContain('Install...');
+    ask.mockRestore();
+  });
+
   it('asks for a sign-in once for several dragged mods, and opens no page without one', async () => {
     const log: string[] = [];
     const asked: unknown[] = [];
@@ -291,7 +325,7 @@ describe('Downloads', () => {
     ]);
     expect(d.availableMods?.map((m) => [m.name, m.version, m.author])).toEqual([['Beta', '3', 'Kim']]);
     expect(d.trackedIds.has(2)).toBe(true);
-    expect(d.archivePath(download('a', 1))).toBe('D:\\dl\\a.zip');
+    expect(d.archive('a.zip')).toBe('D:\\dl\\a.zip');
     expect(d.holding('Alpha')?.key).toBe('a');
   });
 
@@ -378,7 +412,11 @@ describe('Downloads', () => {
   it("gives a row's menu what fits it: install or get, updates, its page, tracking, its mod, its archive", () => {
     const d = new Downloads(host());
     d.learn('lib/Alba', { tracked: [{ modId: 1, installed: ['Alpha'] }] });
-    d.learn('lib/Alba', { updates: { a: { key: 'a', modName: 'Alpha', updates: null } as unknown as DownloadUpdate } });
+    d.learn('lib/Alba', {
+      updates: {
+        a: { key: 'a', modName: 'Alpha', updates: null, update: { kind: 'current' } } as unknown as DownloadUpdate,
+      },
+    });
     expect(labels(d.menu(download('a', 1, ['Alpha'])))).toEqual([
       'Reinstall',
       CHOOSE_PLACES,

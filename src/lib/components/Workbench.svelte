@@ -6325,6 +6325,8 @@
       onlink={of.follow}
       onbrowser={openLink}
       oninstall={(a) => installing.install([downloads.archive(a.file)])}
+      waiting={downloads.waiting(d).length}
+      oninstallmod={() => void downloads.installWaiting(d)}
       onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
       onupdate={() => downloads.update(d)}
       requirements={modActions.profileModOf(d)?.requirements}
@@ -6699,8 +6701,10 @@
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
         bind:query={downloadsQuery}
-        oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
+        oninstalldownload={(d) => void downloads.installWaiting(d)}
         downloadWork={downloads.doing}
+        downloadWaiting={downloads.waiting}
+        trackedMods={downloads.trackedIds}
         downloadMenu={(d, picked = [d]) => [
           ...(picked.length > 1
             ? []
@@ -7542,6 +7546,8 @@
           page={openPage}
           {nexusDomain}
           oninstall={(a) => installing.install([downloads.archive(a.file)])}
+          waiting={downloads.waiting(openDownload).length}
+          oninstallmod={() => openDownload && void downloads.installWaiting(openDownload)}
           onmanage={(at) => (pageMenu = at)}
           onlink={openLink}
           update={downloads.rowUpdates[openDownload.key]}

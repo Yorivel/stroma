@@ -36,6 +36,8 @@
     page,
     nexusDomain,
     oninstall,
+    waiting = 0,
+    oninstallmod,
     onmanage,
     onlink,
     update,
@@ -57,6 +59,9 @@
     nexusDomain: string | null;
     /** Install (or install again) one of its archives. */
     oninstall: (archive: DownloadArchive) => void;
+    /** How many of its downloaded files wait for Install, and its button (of several it asks which). */
+    waiting?: number;
+    oninstallmod: () => void;
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
     onmanage: (at: { x: number; y: number; keyboard: boolean }) => void;
     /** A link to open in the browser. */
@@ -144,9 +149,9 @@
           <WorkButton
             {work}
             class={['label', { prominent: !download.installed.length }]}
-            onclick={() => oninstall(newest)}
+            onclick={() => (waiting ? oninstallmod() : oninstall(newest))}
           >
-            {download.installed.length ? 'Reinstall' : 'Install'}
+            {!waiting ? 'Reinstall' : waiting > 1 ? 'Install...' : 'Install'}
           </WorkButton>
         {:else if !download.installed.length && download.modId !== null}
           <WorkButton {work} class="label prominent" onclick={() => onget()}>{getLabel}</WorkButton>

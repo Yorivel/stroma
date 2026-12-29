@@ -42,6 +42,8 @@
     onlink,
     onbrowser,
     oninstall,
+    waiting = 0,
+    oninstallmod,
     onget,
     onupdate,
     requirements,
@@ -68,6 +70,9 @@
     /** A page to open in the browser. */
     onbrowser: (url: string) => void;
     oninstall: (archive: DownloadArchive) => void;
+    /** How many of its downloaded files wait for Install, and its button (of several it asks which). */
+    waiting?: number;
+    oninstallmod: () => void;
     onget: (file?: ModFile) => void;
     onupdate: () => void;
     /** What its page lists as required, as it stands in the open profile (PageFiles). */
@@ -116,9 +121,9 @@
         <WorkButton
           work={doing({ modId: download.modId, files: download.archives.map((a) => a.file) })}
           class="label prominent"
-          onclick={() => (download.archives[0] ? oninstall(download.archives[0]) : onget())}
+          onclick={() => (waiting ? oninstallmod() : onget())}
         >
-          {download.archives[0] ? 'Install' : getLabel}
+          {waiting ? (waiting > 1 ? 'Install...' : 'Install') : getLabel}
         </WorkButton>
       {/if}
     </div>

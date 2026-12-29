@@ -2,7 +2,7 @@
   /*
    * The files of a mod's page (the side bar's ModPage, the mod window's NexusTab), as VS Code's extension page lists its
    * additional details (a 120 % title, 90 % entries): what the page lists as required (as it stands in the open
-   * profile), the downloaded ones, then the others Nexus Mods has.
+   * profile), then its files, each once: installed, downloaded or only on Nexus Mods (#144).
    */
   import LoadState from './LoadState.svelte';
   import WorkButton from './WorkButton.svelte';
@@ -10,6 +10,7 @@
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, currentFiles, shortDate } from '#lib/format.ts';
+  import { FILE_KINDS, filesOf, type PageFile } from '#lib/pagefiles.ts';
   import { requirementActions } from '#lib/types.ts';
   import type {
     Download,
@@ -54,8 +55,6 @@
     archiveMenu: (archive: DownloadArchive, first: MenuEntry) => MenuEntry[];
   } = $props();
 
-  const files = $derived(valueOf(read));
-
   const ACTION_LABELS: Record<RequirementAction, string> = {
     'switch-on': 'Turn On',
     get: 'Get',
@@ -83,25 +82,39 @@
     unchecked: 'info',
   };
 
-  /** Nexus's file categories, as its pages name them. */
-  const KINDS: Record<string, string> = {
-    MAIN: 'Main file',
-    UPDATE: 'Update file',
-    OPTIONAL: 'Optional file',
-    MISCELLANEOUS: 'Miscellaneous file',
-  };
+  /** Its files, each once (lib/pagefiles.ts); the older downloads are folded at the end. */
+  const all = $derived(filesOf(download, valueOf(read) ?? undefined, update));
+  const current = $derived(all.filter((f) => !f.older));
+  const older = $derived(all.filter((f) => f.older));
+  let openedOf = $state<string | null>(null);
+  const opened = $derived(openedOf === download.key);
 
-  /** The page's files not downloaded yet (a download whose Nexus file isn't known goes by its name and version). */
-  const offered = $derived(
-    currentFiles(files ?? []).filter(
-      (f) =>
-        !download.archives.some((a) =>
-          a.fileId === null ? a.title === f.name && a.version === f.version : a.fileId === f.fileId,
-        ),
-    ),
-  );
-  const updates = (fileId: number | null) =>
-    fileId !== null && update?.update.kind === 'available' && update.update.fileId === fileId;
+  const LOOKS: Record<PageFile['state'], [icon: string, says: string]> = {
+    installed: ['check', 'Installed'],
+    downloaded: ['archive', 'Downloaded'],
+    online: ['cloud', 'On Nexus Mods'],
+  };
+  const about = ({ state, archive, file, newer }: PageFile) =>
+    [
+      ...(newer
+        ? [`${newer.version ?? 'A newer file'} is out${newer.date ? ` since ${shortDate(newer.date)}` : ''}`]
+        : []),
+      ...(file ? [FILE_KINDS[file.category] ?? 'File'] : read.state === 'there' ? ['Not on Nexus Mods'] : []),
+      ...(archive ? [bytes(archive.size)] : file?.size ? [bytes(file.size * 1024)] : []),
+      ...(newer
+        ? []
+        : state === 'online' && file
+          ? [shortDate(file.date)]
+          : archive
+            ? [shortDate(archive.modified)]
+            : []),
+    ].join(' · ');
+  const actionOf = ({ state, archive, file, newer }: PageFile): [label: string, run: () => void] | null => {
+    if (newer) return [`Update to ${newer.version ?? 'the newest file'}`, onupdate];
+    if (archive) return [state === 'installed' ? 'Reinstall' : 'Install', () => oninstall(archive)];
+    if (file && currentFiles([file]).length) return [getLabel, () => onget(file)];
+    return null;
+  };
 </script>
 
 {#if requirements.length}
@@ -136,72 +149,49 @@
     {/each}
   </section>
 {/if}
-{#if download.archives.length}
+{#if all.length}
   <section class="additional">
-    <h2>Downloaded Files</h2>
-    {#each download.archives as archive (archive.file)}
-      {const newer = $derived(updates(archive.fileId))}
-      {@render file(
-        archive.title,
-        archive.version,
-        `${bytes(archive.size)} · ${shortDate(archive.modified)}${archive.installed.length ? ' · installed' : ''}`,
-        newer ? 'Update' : archive.installed.length ? 'Reinstall' : 'Install',
-        newer,
-        () => (newer ? onupdate() : oninstall(archive)),
-        doing({ modId: download.modId, fileId: archive.fileId, files: [archive.file] }),
-        archive,
-      )}
-    {/each}
+    {#each current as f (f.key)}{@render file(f)}{/each}
+    {#if older.length}
+      <button class="older" aria-expanded={opened} onclick={() => (openedOf = opened ? null : download.key)}>
+        <span class="codicon codicon-chevron-{opened ? 'down' : 'right'}"></span>Older Versions
+        <span class="label-description">{older.length}</span>
+      </button>
+      {#if opened}{#each older as f (f.key)}{@render file(f)}{/each}{/if}
+    {/if}
   </section>
 {/if}
-{#if offered.length}
-  <section class="additional">
-    <h2>{download.archives.length ? 'More Files' : 'Files'} on Nexus Mods</h2>
-    {#each offered as f (f.fileId)}
-      {const newer = $derived(updates(f.fileId))}
-      {const mine = $derived(download.installed.some((i) => i.fileId === f.fileId))}
-      {@render file(
-        f.name,
-        f.version,
-        `${KINDS[f.category] ?? 'File'} · ${shortDate(f.date)}${mine ? ' · installed' : ''}`,
-        newer ? 'Update' : getLabel,
-        newer,
-        () => (newer ? onupdate() : onget(f)),
-        doing({ modId: download.modId, fileId: f.fileId }),
-      )}
-    {/each}
-  </section>
-{:else if read.state !== 'there'}
+{#if read.state !== 'there'}
   <LoadState of={read} what="the mod's files" />
-{:else if !download.archives.length}
+{:else if !all.length}
   <p class="placeholder">The mod has no files to download on Nexus Mods.</p>
 {/if}
 
-{#snippet file(
-  title: string,
-  version: string | null,
-  meta: string,
-  action: string,
-  prominent: boolean,
-  run: () => void,
-  work: Work | undefined,
-  archive?: DownloadArchive,
-)}
+{#snippet file(f: PageFile)}
+  {const [icon, says] = $derived(LOOKS[f.state])}
+  {const action = $derived(actionOf(f))}
+  {const work = $derived(
+    doing({ modId: download.modId, fileId: f.archive?.fileId ?? f.file?.fileId, files: f.archive && [f.archive.file] }),
+  )}
   <!-- (its button also in its right-click menu) -->
   <div
     class="file"
     {@attach contextmenu(() => {
-      const button = { label: action, disabled: !!work, run };
-      return archive ? archiveMenu(archive, button) : [button];
+      const button = action ? [{ label: action[0], disabled: !!work, run: action[1] }] : [];
+      return f.archive && action ? archiveMenu(f.archive, button[0]) : button;
     })}
   >
+    <span class={['codicon', `codicon-${icon}`, 'state', { installed: f.state === 'installed' }]} aria-hidden="true"
+    ></span>
     <div class="file-text">
       <div class="file-name">
-        {title}{#if version && !title.includes(version)}<span class="label-description">{version}</span>{/if}
+        {f.name}{#if f.version && !f.name.includes(f.version)}<span class="label-description">{f.version}</span>{/if}
       </div>
-      <div class="file-meta">{meta}</div>
+      <div class="file-meta"><span class="says">{says}</span> · {about(f)}</div>
     </div>
-    <WorkButton {work} class={['label', { prominent }]} onclick={run}>{action}</WorkButton>
+    {#if action}
+      <WorkButton {work} class={['label', { prominent: !!f.newer }]} onclick={action[1]}>{action[0]}</WorkButton>
+    {/if}
   </div>
 {/snippet}
 
@@ -239,6 +229,24 @@
   }
   .file > .codicon {
     flex: none;
+  }
+  .state {
+    color: var(--fg-description);
+  }
+  .state.installed {
+    color: var(--git-added);
+  }
+  .says {
+    color: var(--fg);
+  }
+  .older {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 0;
+    font-size: 90%;
+    text-align: left;
   }
   /* (the mod list's warning colour for what it warns about; the rest quiet) */
   .requirement-off {

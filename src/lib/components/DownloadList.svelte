@@ -2,9 +2,10 @@
   /*
    * One section's downloads in the Downloads view (an ExtensionList, as VS Code's Extensions list): the mod page's
    * picture, name, summary and author, the version at the right, and the row's action: Install (the prominent text
-   * button) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
+   * button; "Install..." asks which of several files) and, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
    */
   import { bytes, shortDate, sizeOf } from '#lib/format.ts';
+  import { filesTold, type PageFile } from '#lib/pagefiles.ts';
   import type { Dragged } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
@@ -27,6 +28,8 @@
     onactive,
     onopen,
     doing,
+    waiting: filesWaiting,
+    tracked,
     updates = {},
     onupdate,
     dragged,
@@ -57,6 +60,10 @@
     onactive?: (download: Download) => void;
     /** What runs on a mod or a file of it now, for its button. */
     doing: (mod: Subject) => Work | undefined;
+    /** A mod's downloaded files that wait for Install (lib/pagefiles.ts). */
+    waiting: (download: Download) => PageFile[];
+    /** The mods the account tracks, by page id. */
+    tracked?: ReadonlySet<number>;
     /** The installed downloads' updates, by key. */
     updates?: Record<string, DownloadUpdate>;
     /** "Update to ..." was clicked. */
@@ -81,14 +88,15 @@
       version: d.installed[0]?.version ?? d.archives[0]?.version ?? '',
       summary: page?.summary ?? d.archives[0]?.title ?? '',
       publisher: [
+        filesTold(d, filesWaiting(d)),
         author,
-        d.archives.length > 1 && `${d.archives.length} files`,
         d.archives.length && sort === 'newest' && shortDate(d.archives[0].modified),
         d.archives.length && sort === 'size' && bytes(sizeOf(d)),
       ]
         .filter(Boolean)
         .join(' · '),
       picture: page?.thumbnailUrl,
+      tracked: d.modId !== null && tracked?.has(d.modId),
     };
   };
 </script>
@@ -110,6 +118,7 @@
   {dragged}
 >
   {#snippet actions(d: Download, active: boolean)}
+    {const files = $derived(filesWaiting(d))}
     {#if updates[d.key]?.updates === 'ignore'}
       <span
         class="ignored codicon codicon-sync-ignored"
@@ -126,6 +135,17 @@
         Update to {updates[d.key]?.file?.version ?? 'the newest file'}
       </WorkButton>
     {/if}
+    <!-- (with an update waiting, that comes first: Install... is in its menu) -->
+    {#if files.length && updates[d.key]?.update.kind !== 'available'}
+      <WorkButton
+        work={workOn(d)}
+        class={['extension-action install', { secondary: d.installed.length }]}
+        tabindex={active ? 0 : -1}
+        onclick={() => oninstall(d)}
+      >
+        {files.length > 1 ? 'Install...' : 'Install'}
+      </WorkButton>
+    {/if}
     {#if d.installed.length}
       <button
         class="icon-button manage"
@@ -139,15 +159,6 @@
       >
         <span class="codicon codicon-gear"></span>
       </button>
-    {:else if d.archives.length}
-      <WorkButton
-        work={workOn(d)}
-        class="extension-action install"
-        tabindex={active ? 0 : -1}
-        onclick={() => oninstall(d)}
-      >
-        Install
-      </WorkButton>
     {/if}
   {/snippet}
 </ExtensionList>
