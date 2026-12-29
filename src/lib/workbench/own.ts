@@ -237,6 +237,7 @@ export function saveRows(
         icon: item.folder ? 'folder' : 'file',
         aside: [item.modified === null ? '' : shortTime(item.modified), bytes(item.size)].filter(Boolean).join(' · '),
         description: kind === 'saves' && made[item.path] ? madeShort(made[item.path]) : undefined,
+        asideYields: true,
         title: [
           item.path,
           ...(item.modified === null ? [] : [`Written ${fullTime(item.modified)}`]),

@@ -347,14 +347,16 @@
             {#if row.check === 'mixed'}<span class="codicon codicon-dash"></span>{/if}
           </button>
         {/if}
-        {#if edit?.key === row.key}{@render edit.box()}{:else}<span class={['name', row.mark?.kind]}>
+        {#if edit?.key === row.key}{@render edit.box()}{:else}<span
+            class={['name', row.mark?.kind, { yields: row.asideYields }]}
+          >
             {row.label}
           </span>{/if}
         {#if row.tag}<span class="tag">{row.tag}</span>{/if}
         {#if row.description}<span class="label-description name">{row.description}</span>{/if}
         {#if row.badge !== undefined}<span class="count-badge">{row.badge}</span>{/if}
         {#if row.missing}<span class="decoration">!</span>{/if}
-        {#if row.aside}<span class="label-description aside">{row.aside}</span>{/if}
+        {#if row.aside}<span class={['label-description aside', { yields: row.asideYields }]}>{row.aside}</span>{/if}
         {#if row.mark}<span class={['mark', row.mark.kind]} role="img" aria-label={row.mark.title}>
             {row.mark.letter}
           </span>{/if}
@@ -402,7 +404,8 @@
     flex-shrink: 0;
     max-width: 70%;
   }
-  .name.label-description {
+  .name.label-description,
+  .name.yields {
     flex-shrink: 1;
   }
   /* (the badge and the other mods at the row's end: 12 px in from it, as Search's file count) */
@@ -416,6 +419,9 @@
   }
   .aside {
     padding-left: 8px;
+  }
+  .aside.yields {
+    flex-shrink: 1000;
   }
   /* (a count goes to the end with what is after it) */
   .count-badge + .aside {

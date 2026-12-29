@@ -99,6 +99,8 @@ export interface TreeRow {
   badge?: number;
   /** Dimmer text at its end. */
   aside?: string;
+  /** In a narrow list the text at the end gives way first, then the label and the description alike. */
+  asideYields?: boolean;
   /** What it names isn't there. */
   missing?: boolean;
   /** Its tooltip, when not its label. */
