@@ -17,14 +17,19 @@ function OnConfigUI()
 function OnSpawned(spawnData : SEntitySpawnData)
 {
 	wrappedMethod(spawnData);
-	AddTimer('StromaSaveLab', 20.0, false);
+	AddTimer('StromaSaveLab', 15.0, true);
 }
 
 @addMethod(W3PlayerWitcher)
 timer function StromaSaveLab(passed : float, id : int)
 {
-	if (!theGame.IsGalaxyUserSignedIn())
+	if (theGame.IsGalaxyUserSignedIn())
 	{
+		theGame.GetGuiManager().ShowNotification("Save lab: signed in, so it does not save");
+	}
+	else
+	{
+		theGame.GetGuiManager().ShowNotification("Save lab: saving, locked: " + theGame.AreSavesLocked());
 		theGame.SaveGame(SGT_QuickSave, -1);
 	}
 }

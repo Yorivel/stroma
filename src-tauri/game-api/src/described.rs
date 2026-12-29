@@ -369,7 +369,7 @@ pub struct Own {
     /// [`GamePlugin::ordered`].
     pub ordered: Option<fn(&str) -> bool>,
     /// [`GamePlugin::mods_in_save`].
-    pub in_save: Option<fn(&Path) -> Option<Vec<String>>>,
+    pub in_save: Option<NamedInSave>,
     /// [`GamePlugin::clashes`].
     pub clashes: Option<Clashing>,
     /// [`GamePlugin::unfit`], beside a script extender's.
@@ -381,6 +381,9 @@ pub struct Own {
     /// [`GamePlugin::mods_there`].
     pub there: Option<fn(&Path) -> Vec<ModThere>>,
 }
+
+/// The folders of the mods that a save says it was made with.
+pub type NamedInSave = fn(&Path) -> Option<Vec<String>>;
 
 /// Where mods' files contradict each other, looked for by code.
 pub type Clashing = fn(&Path, &[ModFile], &Path) -> Clashes;
