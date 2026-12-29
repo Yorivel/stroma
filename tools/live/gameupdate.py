@@ -177,6 +177,21 @@ def old(it: Rehearsal) -> None:
 
 
 @way
+def longer(it: Rehearsal) -> None:
+    """Whatever version is there, watched until it must be in its menu: with the mods, then with all of them off."""
+    it.open()
+    it.own_folders()
+    for name in ('longer', 'bare'):
+        if name == 'bare':
+            mods = [mod.name for mod in (LIBRARY / 'Mods').iterdir()]
+            it.stroma.ask('set_mod_enabled', game=it.id, profile='Default', names=mods, enabled=False)
+        got = it.launch(updated=True)
+        if check(f'{name}: it starts', got.get('kind') == 'started', got.get('kind')):
+            it.watch(name, 200)
+    it.close()
+
+
+@way
 def swap(it: Rehearsal) -> None:
     kept, moved = it.root / 'old', []
     for new in it.installed.rglob('*'):
