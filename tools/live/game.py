@@ -9,6 +9,7 @@
         --files <folder>                  game files (by their game paths) that win over all mods, for this run only
         --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
         --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
+        --saves-from <folder>             its own saves are what is in that folder instead (an empty one: a new game)
         --own-settings                    and of the settings: what the game writes into them stays in the test
         --setting CrossProgression=false  a line of its own settings with that value (again for more)
         --saves <folder>                  the game's own saves, to keep a copy and watch them
@@ -324,6 +325,7 @@ def main() -> int:
     parser.add_argument('--off', action='append', default=[])
     parser.add_argument('--saves', type=Path)
     parser.add_argument('--own-saves', action='store_true')
+    parser.add_argument('--saves-from', type=Path)
     parser.add_argument('--own-settings', action='store_true')
     parser.add_argument('--setting', action='append', default=[])
     parser.add_argument('--files', type=Path)
@@ -376,10 +378,12 @@ def main() -> int:
         for mods, on in ((args.on, True), (args.off, False)):
             if mods:
                 stroma.ask('set_mod_enabled', game=game['id'], profile=PROFILE, names=mods, enabled=on)
-        for kind in ['saves'] * args.own_saves + ['settings'] * (args.own_settings or bool(args.setting)):
+        for kind in ['saves'] * bool(args.own_saves or args.saves_from) + ['settings'] * (args.own_settings or bool(args.setting)):
             if not (profiles / PROFILE / kind.capitalize()).exists():  # (the profile it is a copy of may have its own)
                 stroma.ask('set_own_folders', game=game['id'], profile=PROFILE, name=PROFILE, kind=kind, on=True,
-                           start='copy', off=None)
+                           start='empty' if kind == 'saves' and args.saves_from else 'copy', off=None)
+        if args.saves_from:  # (laid out as a profile's: `<the folder's name in the game>\...`)
+            shutil.copytree(args.saves_from, profiles / PROFILE / 'Saves', dirs_exist_ok=True)
         change_settings(profiles / PROFILE / 'Settings', args.setting)
         for path in args.files.rglob('*') if args.files else ():
             to = output / path.relative_to(args.files)
