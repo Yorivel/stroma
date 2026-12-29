@@ -96,6 +96,11 @@ def main() -> int:
                     for window in windows(process.pid, untitled=True)[:1]:
                         picture(window, TO / f'{line[5:]}.png')
             said = lines
+            # (Cyber Engine Tweaks writes the helper's own faults there; it plays no further after one)
+            fault = output / MOD / 'stroma_tour.log'
+            if fault.is_file() and 'traceback' in (wrong := fault.read_text(encoding='utf-8', errors='replace')):
+                how = f'the helper failed: {wrong.strip()[:300]}'
+                break
             if said and (said[-1] == 'done' or cyberpunk.AGREEMENT in said):
                 how = 'whole' if said[-1] == 'done' else 'waits for the user agreement'
                 break
@@ -113,7 +118,7 @@ def main() -> int:
         print('Stroma:', stroma.close())
         shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
         shutil.rmtree(helper, ignore_errors=True)
-    logs = [path for path in output.rglob('*.log') if path.is_file()]
+    logs = [path for path in output.rglob('*.log') if path.is_file() and path.stat().st_size]
     for path in logs:
         text = path.read_text(encoding='utf-8', errors='replace')
         shutil.copy(path, TO / f'{path.parent.name} {path.name}')
