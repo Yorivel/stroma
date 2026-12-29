@@ -62,6 +62,8 @@ def main() -> int:
     shutil.copytree(os.environ.get('STROMA_TOUR_HELPER') or Path(__file__).parent / 'savelab/witcher3_tour', helper)
     before, own = fingerprint(install), fingerprint(documents)
     mine = {str(file) for file in beside_the_game(install)}
+    log = data / 'Logs/stroma.log'
+    read, off = log.stat().st_size if log.is_file() else 0, []
     stroma = Live(exe, data, **{HIDDEN: '1'})
     stroma.page._socket().settimeout(300)
     game = next(game for game in stroma.ask('games') if game['name'] == NAME)
@@ -138,6 +140,9 @@ def main() -> int:
             process.kill()
         time.sleep(3)
         print('Stroma:', stroma.close())
+        with log.open('rb') as file:
+            file.seek(read)
+            off = re.findall(r'the game switched mods off: (.*)', file.read().decode('utf-8', 'replace'))
         if (profile / 'Settings').is_dir():
             shutil.copytree(profile / 'Settings', TO / 'Settings')
         for left in (profile, helper):
@@ -154,7 +159,9 @@ def main() -> int:
     print("the game's folder is as before" if not touched else f"the game's folder CHANGED: {touched}")
     others = {kind: files[:5] for kind, files in compared(own, fingerprint(documents)).items() if files}
     print("the player's own folder is as before" if not others else f"the player's own folder CHANGED: {others}")
-    fine = how == 'whole' and new and not touched and not others
+    if off:  # (it plays on without those whose scripts don't fit)
+        print('the game switched mods OFF:', off)
+    fine = how == 'whole' and new and not touched and not others and not off
     print('GOOD' if fine else 'NOT GOOD')
     return 0 if fine else 1
 
