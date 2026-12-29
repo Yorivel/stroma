@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import time
+import winreg
 from pathlib import Path
 
 import psutil
@@ -77,10 +78,21 @@ def copy(path: Path, to: Path) -> None:
     part.replace(to)
 
 
+def links_open_with() -> str:
+    """The command Windows runs for an nxm link; empty when there is none."""
+    try:
+        return winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, r'nxm\shell\open\command')
+    except OSError:
+        return ''
+
+
 def keep() -> None:
     """Copies what every DMM on this PC shares. What a run that was cut short left goes back first."""
     if UNFINISHED.exists():
         put_back()
+    # (kept as the state before, it would come back after every run: what had the links is lost then)
+    if str(APP).lower() in links_open_with().lower():
+        sys.exit("nxm links open with the test's DMM: give them back to the program that had them first")
     shutil.rmtree(KEPT, ignore_errors=True)
     KEPT.mkdir(parents=True)
     for name, folder in SHARED.items():
@@ -92,6 +104,8 @@ def keep() -> None:
 
 def put_back() -> None:
     """Undoes what this run changed of it, and says what still differs."""
+    if not UNFINISHED.exists():
+        return  # (nothing was kept for this run: what lies there is from an older one)
     for name, folder in SHARED.items():
         kept = KEPT / name
         if not kept.is_dir():
@@ -115,6 +129,8 @@ def put_back() -> None:
             subprocess.run(['reg', 'import', str(KEPT / 'nxm.reg')], capture_output=True)
         now.unlink()
     UNFINISHED.unlink(missing_ok=True)
+    if str(APP).lower() in links_open_with().lower():
+        print("NOT put back: nxm links open with the test's DMM")
 
 
 def config(mods: list[str]) -> dict:
