@@ -79,10 +79,17 @@ def set_up_library(library=LIBRARY, use=True):
             lines += ['[[entry]]', f'mod = "{name}"', f'enabled = {"true" if i % 3 else "false"}', '']
     (game / 'Profiles' / 'Perf').mkdir(parents=True, exist_ok=True)
     (game / 'Profiles' / 'Perf' / 'Load order.toml').write_text('\n'.join(lines), encoding='utf-8')
-    if not use:
-        return
+    state = DATA / 'User' / 'State.toml'
+    if not state.exists():  # (a first start looks for libraries on every drive, and so finds the user's own)
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text('last-version = "0.0.0"\n', encoding='utf-8')
     toml = game / 'Game.toml'
     text = toml.read_text(encoding='utf-8')
+    if 'mods-outside-stroma =' not in text:  # (else Stroma's DLL goes into the real game's folder, without a question)
+        text = 'mods-outside-stroma = false\n' + text
+        toml.write_text(text, encoding='utf-8')
+    if not use:
+        return
     toml.write_text('\n'.join('profile = "Perf"' if l.startswith('profile =') else l for l in text.splitlines()) + '\n',
                     encoding='utf-8')
 
