@@ -230,7 +230,7 @@ pub fn start_exe(
     }
     let folders = launch_folders(setup);
     vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
-    stroma_vfs::launch::launch(&exe, &arguments, dir, &vars, &vfs).map_err(io("start", &exe))
+    stroma_vfs::launch::launch_game(&exe, &arguments, dir, &vars, &vfs).map_err(io("start", &exe))
 }
 
 /// A loader the mods bring, which starts the game itself (SKSE's).

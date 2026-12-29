@@ -19,8 +19,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, STARTUPINFOW,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOW,
 };
 
 /// The function the import asks of it (it does nothing: the DLL's work starts when it loads).
@@ -285,15 +285,35 @@ impl Drop for Process {
 /// The exe can't be started, isn't a program of a kind Stroma has a DLL for, or its memory can't be read or written
 /// (it is then ended).
 pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
+    with_vfs(exe, args, dir, vars, vfs, PROCESS_CREATION_FLAGS::default())
+}
+
+/// [`launch`] for a game: a loader that is a console program (SKSE's) opens no window for its few moments.
+///
+/// # Errors
+/// As [`launch`].
+pub fn launch_game(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
+    with_vfs(exe, args, dir, vars, vfs, CREATE_NO_WINDOW)
+}
+
+fn with_vfs(
+    exe: &Path,
+    args: &[&OsStr],
+    dir: &Path,
+    vars: &[(&str, &str)],
+    vfs: &Vfs,
+    flags: PROCESS_CREATION_FLAGS,
+) -> io::Result<Process> {
     Machine::of_exe(exe)?; // (said before anything runs)
     let inherited = inherited(vars);
     let environment =
         environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
-    create(exe, args, dir, &environment, Some(vfs.dll_dir))
+    create(exe, args, dir, &environment, Some(vfs.dll_dir), flags)
 }
 
 /// Starts `exe` with `args` in `dir` as it is, its environment this program's and `vars`: a game whose folder DLL
-/// starts the virtual file system in it (nothing of the exe changed, which a DRM wrapper checks).
+/// starts the virtual file system in it (nothing of the exe changed, which a DRM wrapper checks). No console window, as in
+/// [`launch_game`].
 ///
 /// # Errors
 /// The exe can't be started.
@@ -307,7 +327,7 @@ pub fn start(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)]) -> 
         environment.push(0);
     }
     environment.push(0);
-    create(exe, args, dir, &environment, None)
+    create(exe, args, dir, &environment, None, CREATE_NO_WINDOW)
 }
 
 /// This program's environment for one it launches: without what `vars` sets, and without a session, which is new.
@@ -317,7 +337,14 @@ fn inherited<'a>(vars: &'a [(&str, &str)]) -> impl Iterator<Item = (OsString, Os
 }
 
 /// Creates the process (paused while the DLL of `inject`, the folder they are in, goes into it) and lets it run.
-fn create(exe: &Path, args: &[&OsStr], dir: &Path, environment: &[u16], inject: Option<&Path>) -> io::Result<Process> {
+fn create(
+    exe: &Path,
+    args: &[&OsStr],
+    dir: &Path,
+    environment: &[u16],
+    inject: Option<&Path>,
+    flags: PROCESS_CREATION_FLAGS,
+) -> io::Result<Process> {
     let mut command = quote(exe.as_os_str());
     for arg in args {
         command.push(" ");
@@ -338,7 +365,7 @@ fn create(exe: &Path, args: &[&OsStr], dir: &Path, environment: &[u16], inject: 
             None,
             None,
             false,
-            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | flags,
             Some(environment.as_ptr().cast()),
             PCWSTR(dir_w.as_ptr()),
             &raw const startup,
