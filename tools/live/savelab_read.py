@@ -115,7 +115,8 @@ def _instances(data: bytes) -> Counter:
     for _ in range(scripts):  # (its name, what it extends, and its variables: two names each)
         at += 12 + 8 * number(at + 8)
     count, at = number(at), at + 4
-    return Counter(texts[number(at + 20 * i + 8)] for i in range(count))
+    # (the game writes a name now in one case, now in another)
+    return Counter(texts[number(at + 20 * i + 8)].lower() for i in range(count))
 
 
 READERS = {'The Witcher 3': witcher, 'Skyrim Special Edition': skyrim}

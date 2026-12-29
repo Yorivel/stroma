@@ -4,7 +4,8 @@ desktop. Each step starts from a copy of that one save, so the steps don't depen
     python tools/live/savelab.py "The Witcher 3" --step noise1: --step noise2: --step "with:+Some Mod" --from <folder of saves>
         --step <name>:+<mod>,-<mod>        a step: its name, the mods to turn on and off for it ("noise1:": none)
         --start <step>                     the steps after it start from what that one saved, not from the first save
-        --item <name> --give <step>        whether the player has this item in each step, and the step that hands one out
+        --give <step>                      Skyrim: three of the item of the made-up mod "Stroma Lab Things"
+        --item <name> --give <step>        The Witcher 3: whether the player has this item in each step, and the step that hands one out
         --seconds 200                      how long a step waits for the game to save
 
 The game loads and saves by itself through a small mod of ours (`savelab/<game>`), as it takes no keys on a hidden desktop. What
@@ -74,6 +75,13 @@ def main() -> int:
     game = next(game for game in stroma.ask('games') if game['name'] == args.game)
     beside, install = beside_the_game(Path(game['install'])), Path(game['install'])
     first, missing = args.first, []
+    # (the scripts' log lies in the user's own folder: what is there is kept aside, and back afterwards)
+    logs, logs_kept = skyrim.LOG.parents[1], out / 'logs before'
+    if helper == 'skyrim' and logs.exists() and not logs_kept.exists():
+        half = out / 'logs before (half)'  # (one cut short isn't taken for the whole)
+        shutil.rmtree(half, ignore_errors=True)
+        shutil.copytree(logs, half)
+        half.rename(logs_kept)
     (setup / 'Mods' / HELPER).mkdir()
 
     def ask(command: str, **more):
@@ -82,7 +90,8 @@ def main() -> int:
     def make_helper(name: str) -> None:
         """Our mod for the step `name`: its script says which step it is in."""
         if helper == 'skyrim':
-            skyrim.make(install, setup / 'Mods' / HELPER, skyrim.SCRIPT.read_text(encoding='utf-8'))
+            script = skyrim.SCRIPT.read_text(encoding='utf-8').replace('return 0', f'return {3 * (name in args.give)}')
+            skyrim.make(install, setup / 'Mods' / HELPER, script)
             return
         shutil.copytree(HERE / helper, setup / 'Mods' / HELPER, dirs_exist_ok=True)
         for script in (setup / 'Mods' / HELPER).rglob('*.ws'):
@@ -135,6 +144,8 @@ def main() -> int:
             ask('set_own_folders', name=PROFILE, kind=kind, on=True, start='copy', off=None)
         saves = next(folder for folder in (setup / 'Profiles' / PROFILE / 'Saves').iterdir() if folder.is_dir())
         make_helper('')
+        if helper == 'skyrim':
+            skyrim.make_things(install, setup / 'Mods' / skyrim.THINGS)
         mods = [mod.name for mod in (setup / 'Mods').iterdir()]
         for step in args.step:
             name, _, wanted = step.partition(':')
@@ -147,6 +158,9 @@ def main() -> int:
             for _ in range(TRIES):
                 shutil.rmtree(saves)
                 shutil.copytree(first, saves)
+                if helper == 'skyrim':
+                    skyrim.with_log(setup / 'Profiles' / PROFILE / 'Settings')
+                    skyrim.LOG.unlink(missing_ok=True)
                 without_cloud(setup / 'Profiles' / PROFILE / 'Settings', args.game)
                 new, answer = played(name, saves)
                 if new or answer['kind'] != 'started':
@@ -157,6 +171,8 @@ def main() -> int:
             else:
                 missing.append(name)
             print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)
+            if helper == 'skyrim':
+                print('     the game says:', skyrim.said()[:2], flush=True)
             if name in args.start and new:
                 first = out / name
         if not put_back():
@@ -167,7 +183,13 @@ def main() -> int:
         time.sleep(3)
         print('Stroma:', stroma.close())
         shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
-        shutil.rmtree(setup / 'Mods' / HELPER, ignore_errors=True)
+        for mod in (HELPER, skyrim.THINGS):
+            shutil.rmtree(setup / 'Mods' / mod, ignore_errors=True)
+        if helper == 'skyrim':
+            shutil.rmtree(logs, ignore_errors=True)
+            if logs_kept.exists():
+                shutil.copytree(logs_kept, logs, dirs_exist_ok=True)
+                shutil.rmtree(logs_kept)
         shutil.rmtree(setup / 'Save Copies', ignore_errors=True)
         if changed := put_back_beside(beside, install):
             print("beside the game's program, put back:", changed)
