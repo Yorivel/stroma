@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
 APPS = {
-    'stroma': dict(list='.area .monaco-list', row='.area .monaco-list-row', box='.checkbox', label='.name'),
+    'stroma': dict(list='.mod-table .body .monaco-list', row='.mod-table .body .monaco-list-row', box='.checkbox', label='.name'),
     'code': dict(list='[data-parity] .monaco-list', row='[data-parity] .monaco-list-row', box='.monaco-checkbox',
                  label='.label-name, .monaco-highlighted-label'),
 }

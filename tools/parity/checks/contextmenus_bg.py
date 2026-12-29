@@ -19,7 +19,7 @@ SPOTS = [
     ('activity bar (empty)', 'nav.activity', '.part.activitybar', (0.5, 0.6)),
     ('side bar title', 'aside.sidebar > .title', '.part.sidebar > .composite.title', (0.3, 0.5)),
     ('section header', 'aside.sidebar .pane-header', '.part.sidebar .pane-header', (0.5, 0.5)),
-    ('list row', '.area .monaco-list-row', '.explorer-folders-view .monaco-list-row', (0.5, 0.5)),
+    ('list row', '.mod-table .body .monaco-list-row', '.explorer-folders-view .monaco-list-row', (0.5, 0.5)),
     ('editor tab', '.tabs-container .tab', '.tabs-container .tab', (0.4, 0.5)),
     ('tab strip (empty)', '.tabs-and-actions, .editor-tabs, .tabs-container', '.title.tabs .tabs-container', (0.95, 0.5)),
     ('breadcrumbs', '.breadcrumbs .item', '.breadcrumbs-control .monaco-breadcrumb-item', (0.5, 0.5)),

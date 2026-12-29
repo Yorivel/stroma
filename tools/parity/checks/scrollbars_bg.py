@@ -21,8 +21,8 @@ from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: 
 ROWS = 120  # (files in the sandbox's folder, and test mods in a temporary Stroma profile, see below)
 
 APPS = {
-    'stroma': dict(area='.area', bar='.area .overlay-scrollbar.vertical', slider='.area .overlay-scrollbar.vertical > .slider',
-                   shadow='.area .scroll-shadow', row='.area .monaco-list-row'),
+    'stroma': dict(area='.mod-table .body', bar='.mod-table .body .overlay-scrollbar.vertical', slider='.mod-table .body .overlay-scrollbar.vertical > .slider',
+                   shadow='.mod-table .body .scroll-shadow', row='.mod-table .body .monaco-list-row'),
     'code': dict(area='.explorer-folders-view', bar='.explorer-folders-view .monaco-scrollable-element > .scrollbar.vertical',
                  slider='.explorer-folders-view .monaco-scrollable-element > .scrollbar.vertical > .slider',
                  shadow='.explorer-folders-view .monaco-scrollable-element > .shadow.top',
@@ -159,8 +159,8 @@ for m in test_mods:
     m.mkdir(parents=True, exist_ok=True)
 invoke('game_view', game=GAME)
 refresh()
-rows = stroma.js("document.querySelectorAll('.area .monaco-list-row').length")
-overflow = stroma.js("(() => { const b = document.querySelector('.area .overlay-scrollbar.vertical'); return !!b && !b.hidden; })()")
+rows = stroma.js("document.querySelectorAll('.mod-table .body .monaco-list-row').length")
+overflow = stroma.js("(() => { const b = document.querySelector('.mod-table .body .overlay-scrollbar.vertical'); return !!b && !b.hidden; })()")
 if not overflow:
     clean_up()
     sys.exit(f"Stroma's mod list doesn't overflow ({rows} rows shown)")

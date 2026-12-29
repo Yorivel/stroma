@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
 APPS = {
-    'stroma': dict(list='.area .monaco-list', row='.area .monaco-list-row', label='.name', twistie='.twistie',
+    'stroma': dict(list='.mod-table .body .monaco-list', row='.mod-table .body .monaco-list-row', label='.name', twistie='.twistie',
                    indent='.indent', guide='.indent.guide'),
     'code': dict(list='.explorer-folders-view .monaco-list', row='.explorer-folders-view .monaco-list-row',
                  label='.label-name', twistie='.monaco-tl-twistie', indent='.monaco-tl-indent',
@@ -188,7 +188,7 @@ stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
 assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
-stroma.js("""document.querySelectorAll('.area .monaco-list-row[aria-expanded="true"] .twistie').forEach(t => t.closest('.monaco-list-row').dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: t.getBoundingClientRect().left + 5, clientY: t.getBoundingClientRect().top + 5})))""")
+stroma.js("""document.querySelectorAll('.mod-table .body .monaco-list-row[aria-expanded="true"] .twistie').forEach(t => t.closest('.monaco-list-row').dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: t.getBoundingClientRect().left + 5, clientY: t.getBoundingClientRect().top + 5})))""")
 time.sleep(0.5)
 
 results, images = {}, []

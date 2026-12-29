@@ -20,7 +20,7 @@ from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: 
 
 FILES = ('Outfit Manager.txt', 'Quiet Notifications.txt', 'Mouse & Window Fixes.txt', 'Weapon Walk.txt')
 APPS = {
-    'stroma': dict(list='.area .monaco-list', row='.area .monaco-list-row', mods=':not([data-separator="true"])'),
+    'stroma': dict(list='.mod-table .body .monaco-list', row='.mod-table .body .monaco-list-row', mods=':not([data-separator="true"])'),
     'code': dict(list='.open-editors .monaco-list', row='.open-editors .monaco-list-row', mods=''),
 }
 

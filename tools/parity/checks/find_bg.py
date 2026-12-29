@@ -19,7 +19,7 @@ from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: 
 
 NAMES = ['Outfit Manager', 'Quiet Notifications', 'Mouse & Window Fixes', 'Weapon Walk']
 APPS = {
-    'stroma': dict(part='.area', widget='.find-widget', find='.find-part', box='.monaco-findInput', input='.find-widget input',
+    'stroma': dict(part='.mod-table .body', widget='.find-widget', find='.find-part', box='.monaco-findInput', input='.find-widget input',
                    toggle='.monaco-findInput .monaco-custom-toggle', count='.matchesCount', prev='[aria-label="Previous Match"]',
                    next='[aria-label="Next Match"]', close='.find-widget .button.close', sash='.find-widget .sash'),
     'code': dict(part='.editor-group-container.active .editor-container', widget='.editor-group-container.active .find-widget',
@@ -123,7 +123,7 @@ stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
 assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
-r = stroma.box('.area .monaco-list-row', 1)
+r = stroma.box('.mod-table .body .monaco-list-row', 1)
 stroma.click(r[0] + 150, r[1] + 11, settle=0.3)
 
 results, images = {}, []
