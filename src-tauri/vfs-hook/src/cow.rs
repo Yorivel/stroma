@@ -156,7 +156,7 @@ pub(crate) fn handle_for(handle: HANDLE, write: bool) -> Result<HANDLE, NTSTATUS
         return Ok(at(copy));
     }
     if !is_made(&cow.path) {
-        crate::short::past_the_hooks(|| make_copy(&cow)).map_err(|_| STATUS_ACCESS_DENIED)?;
+        crate::short::past_the_hooks(|| make_copy(&cow)).map_err(|e| crate::whole::refused(&e))?;
         crate::output::add(&cow.path, false);
     }
     let copy = match open_copy(handle, &cow) {

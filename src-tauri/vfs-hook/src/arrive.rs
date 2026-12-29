@@ -82,8 +82,8 @@ pub(crate) unsafe fn moved(state: &State, handle: HANDLE, asked: &Rename, status
 /// `handle` is an open handle with the right to delete, `status` null or an `IO_STATUS_BLOCK`.
 unsafe fn across_drives(handle: HANDLE, from: &str, destination: &[u16], status: Ptr) -> NTSTATUS {
     let destination = String::from_utf16_lossy(destination);
-    if whole::copy(Path::new(from), Path::new(&destination), true).is_err() {
-        return STATUS_ACCESS_DENIED;
+    if let Err(e) = whole::copy(Path::new(from), Path::new(&destination), true) {
+        return whole::refused(&e);
     }
     let mut own = [0usize; 2];
     let mut delete = 1u8;
@@ -142,6 +142,6 @@ pub(crate) unsafe fn copied(source: &[u16], destination: &str, replace: bool, st
         // SAFETY: this function's promise.
         Ok(()) => unsafe { succeeded(status) },
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => STATUS_OBJECT_NAME_COLLISION,
-        Err(_) => STATUS_ACCESS_DENIED,
+        Err(e) => whole::refused(&e),
     }
 }

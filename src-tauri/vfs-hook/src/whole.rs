@@ -13,7 +13,7 @@ use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, NTSTATUS};
 use windows::Win32::Storage::FileSystem::{
     FileBasicInfo, FileRenameInfo, GetFileInformationByHandleEx, SetFileInformationByHandle, FILE_BASIC_INFO,
 };
@@ -93,6 +93,15 @@ fn name(copy: &File, to: &Path, replace: bool) -> io::Result<()> {
         .map_err(|e| of_windows(&e))
 }
 
+/// What the game is told when its file couldn't be copied: that the drive is full, as Windows says it, else no access.
+pub(crate) fn refused(error: &io::Error) -> NTSTATUS {
+    const STATUS_DISK_FULL: NTSTATUS = NTSTATUS(0xC000_007F_u32.cast_signed());
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => STATUS_DISK_FULL,
+        _ => crate::STATUS_ACCESS_DENIED,
+    }
+}
+
 /// Windows' error with its own number again, by which `io::Error` knows its kind (its `From` keeps the HRESULT).
 fn of_windows(error: &windows::core::Error) -> io::Error {
     windows::Win32::Foundation::WIN32_ERROR::from_error(error)
@@ -102,6 +111,14 @@ fn of_windows(error: &windows::core::Error) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_drive_is_named() {
+        const ERROR_DISK_FULL: i32 = 112;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        let told = |error: i32| refused(&io::Error::from_raw_os_error(error)).0.cast_unsigned();
+        assert_eq!((told(ERROR_DISK_FULL), told(ERROR_SHARING_VIOLATION)), (0xC000_007F, 0xC000_0022));
+    }
 
     #[test]
     fn a_copy_that_fails_leaves_the_file_there_as_it_was() {
