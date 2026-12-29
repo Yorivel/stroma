@@ -102,12 +102,17 @@ impl Known {
     }
 }
 
-/// All that is in the real folder `dir`, which is `path` in the game's folder: its paths, and whether each is a folder.
+/// All that is in the real folder `dir`, which is `path` in the game's folder: its paths, and whether each is a folder. What
+/// a copy that was cut short left is deleted; one being made can't be, and isn't told either.
 fn below(dir: &Path, path: &str) -> Vec<(String, bool)> {
     let mut found = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else { return found };
     for entry in entries.flatten() {
         let path = name::join(path, &entry.file_name().to_string_lossy());
+        if path.ends_with(stroma_vfs::COPYING) {
+            let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         found.push((path.clone(), is_dir));
         if is_dir {
@@ -122,7 +127,12 @@ fn below(dir: &Path, path: &str) -> Vec<(String, bool)> {
 struct Session {
     known: Mutex<Known>,
     shared: OnceLock<Shared>,
+    /// How many changes this program made.
+    changes: AtomicU64,
 }
+
+/// How far the session's changes are: another value once there are new ones.
+pub(crate) type News = (u64, u64);
 
 /// What it shares with the others.
 struct Shared {
@@ -131,18 +141,18 @@ struct Shared {
     seen: AtomicU64,
     /// `Game Output\`.
     output: PathBuf,
-    /// The journal didn't come free once: this program goes on by itself, as it would wait at every lookup else.
+    /// The journal didn't come free the last time: this program goes on by itself, and no longer waits for it but asks at
+    /// every lookup.
     alone: AtomicBool,
+    /// What it did meanwhile, for the others once the journal is free.
+    missed: Mutex<Vec<Change>>,
 }
 
 impl Shared {
     /// The journal for this thread alone; None when this program is by itself.
     fn hold(&self) -> Option<Held<'_>> {
-        if self.alone.load(Ordering::Relaxed) {
-            return None;
-        }
-        let held = self.journal.hold();
-        self.alone.fetch_or(held.is_none(), Ordering::Relaxed);
+        let held = if self.alone.load(Ordering::Relaxed) { self.journal.hold_now() } else { self.journal.hold() };
+        self.alone.store(held.is_none(), Ordering::Relaxed);
         held
     }
 }
@@ -155,6 +165,7 @@ impl Session {
             seen: AtomicU64::new(0),
             output: output.to_owned(),
             alone: AtomicBool::new(false),
+            missed: Mutex::default(),
         });
         self.catch_up();
     }
@@ -162,14 +173,14 @@ impl Session {
     /// Takes in what the others did since the last time.
     fn catch_up(&self) {
         let Some(shared) = self.shared.get() else { return };
-        if shared.journal.state() != shared.seen.load(Ordering::Acquire) {
+        if shared.journal.state() != shared.seen.load(Ordering::Acquire) || shared.alone.load(Ordering::Relaxed) {
             if let Some(held) = shared.hold() {
                 self.take_in(shared, &held);
             }
         }
     }
 
-    /// Takes in what is new in the journal; whether the disk had to be read for it.
+    /// Takes in what is new in the journal, and tells the others what they missed; whether the disk had to be read for it.
     fn take_in(&self, shared: &Shared, held: &Held) -> bool {
         let Ok(mut known) = self.known.lock() else { return false };
         let news = held.since(shared.seen.load(Ordering::Acquire));
@@ -180,25 +191,29 @@ impl Session {
             crate::short::past_the_hooks(|| known.read(&shared.output, ""));
             held.all()
         });
-        for change in &changes {
+        let missed = shared.missed.lock().map_or_default(|mut missed| std::mem::take(&mut *missed));
+        for change in changes.iter().chain(&missed) {
             known.apply(change);
         }
+        tell(held, &known, &missed);
         shared.seen.store(shared.journal.state(), Ordering::Release);
         started_again
     }
 
     /// Does `change` here and tells the others; whether what was made had been deleted.
     fn change(&self, change: &Change) -> bool {
-        let shared = self.shared.get().and_then(|shared| Some((shared, shared.hold()?)));
+        let shared = self.shared.get().map(|shared| (shared, shared.hold()));
+        if let Some((shared, None)) = &shared {
+            let _ = shared.missed.lock().map(|mut missed| missed.push(change.clone()));
+        }
+        let shared = shared.and_then(|(shared, held)| Some((shared, held?)));
         // (what this program just made is on the disk already: read from there, it looks known, but the others don't)
         let read_again = shared.as_ref().is_some_and(|(shared, held)| self.take_in(shared, held));
         let Ok(mut known) = self.known.lock() else { return false };
         let (changed, was_deleted) = known.apply(change);
+        self.changes.fetch_add(1, Ordering::Release);
         if let Some((shared, held)) = shared.filter(|_| changed || read_again) {
-            if !held.append(change) {
-                let path = |key: &Vec<u16>| Change::Deleted { path: String::from_utf16_lossy(key) };
-                held.restart(&known.deleted.iter().map(path).collect::<Vec<_>>());
-            }
+            tell(&held, &known, std::slice::from_ref(change));
             shared.seen.store(shared.journal.state(), Ordering::Release);
         }
         was_deleted
@@ -211,7 +226,21 @@ impl Session {
     }
 }
 
+/// Writes `changes`, which are in `known` already, to the journal; when it is full it starts again.
+fn tell(held: &Held, known: &Known, changes: &[Change]) {
+    if !changes.iter().all(|change| held.append(change)) {
+        let path = |key: &Vec<u16>| Change::Deleted { path: String::from_utf16_lossy(key) };
+        held.restart(&known.deleted.iter().map(path).collect::<Vec<_>>());
+    }
+}
+
 static SESSION: LazyLock<Session> = LazyLock::new(Session::default);
+
+/// How far the session's changes are, this program's and the others'.
+pub(crate) fn news() -> News {
+    let others = SESSION.shared.get().map_or(0, |shared| shared.journal.state());
+    (others, SESSION.changes.load(Ordering::Acquire))
+}
 
 /// Whether `path` was deleted this session, or a folder above it was.
 pub(crate) fn gone(path: &str) -> Option<Gone> {
@@ -352,13 +381,48 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_waited_in_vain_hears_of_the_others_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("StromaVFS-alone-{}", std::process::id());
+        let joined = || {
+            let session = Session::default();
+            session.join(Journal::open(&name, 4096).unwrap(), dir.path());
+            session
+        };
+        let (one, other) = (joined(), joined());
+        let made = |path: &str| Change::Made { path: path.into(), dir: false };
+        let knows = |session: &Session, path: &str| session.ask(|k| k.made.contains_key(&name::key(path))).unwrap();
+        let (taken, free) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let journal = Journal::open(&name, 4096).unwrap();
+                let _held = journal.hold().unwrap();
+                taken.wait();
+                free.wait();
+            });
+            taken.wait();
+            one.change(&made("alone.txt"));
+            let since = std::time::Instant::now();
+            assert!(knows(&one, "alone.txt"));
+            assert!(since.elapsed().as_millis() < 500, "it waits once");
+            free.wait();
+        });
+        other.change(&made("later.txt"));
+        assert!(knows(&one, "later.txt"));
+        assert!(knows(&other, "alone.txt"), "told afterwards");
+    }
+
+    #[test]
     fn what_earlier_sessions_made_is_read_from_game_output() {
         let dir = std::env::temp_dir().join(format!("stroma-preload-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("Earlier").join("Inner")).unwrap();
         std::fs::write(dir.join("Earlier").join("Inner").join("settings.ini"), "x").unwrap();
+        let half = format!("half.ini.7-0{}", stroma_vfs::COPYING);
+        std::fs::write(dir.join("Earlier").join(&half), "x").unwrap();
         preload(&dir, &format!("preload-test-{}", std::process::id()));
         assert!(find("earlier").is_some_and(|m| m.dir));
         assert_eq!(find("EARLIER\\INNER\\SETTINGS.INI").map(|m| m.path), Some("Earlier\\Inner\\settings.ini".into()));
+        assert!(find(&format!("earlier\\{half}")).is_none() && !dir.join("Earlier").join(&half).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

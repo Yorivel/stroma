@@ -4,9 +4,12 @@
 //! game asked; from then on every call on the game's handle goes to the copy ([`handle_for`]), until it is closed
 //! ([`forget`]). A game that asks for write access it never uses (many do, on archives of gigabytes) costs nothing.
 //!
+//! There is one copy of a file: its other handles opened for writing go over to it at their next call, also those of the
+//! session's other programs, and threads that write meanwhile wait until it is whole.
+//!
 //! Carried over to the copy: the file position, and the completion port the handle was bound to. Not carried over:
-//! byte-range locks taken before the first write, and duplicates of the handle made before it (they still read the
-//! original).
+//! byte-range locks taken before the first write, and handles that only read or were duplicated before it (they still read
+//! the original). Until the first write, a file opened for writing isn't kept from others as its share mode asks.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -18,6 +21,7 @@ use windows::Win32::Foundation::{HANDLE, NTSTATUS};
 use crate::{NtCreateFile, ObjectAttributes, UnicodeString, NT_PREFIX};
 
 /// A handle the game opened for writing on a file that exists, and its copy once made.
+#[derive(Clone)]
 pub(crate) struct Cow {
     /// The path in the game's folder.
     pub path: String,
@@ -33,6 +37,8 @@ pub(crate) struct Cow {
     copy: Option<usize>,
     /// The completion port and key the handle was bound to (`FileCompletionInformation`).
     completion: Option<[usize; 2]>,
+    /// The session's changes known when a read last found no copy: it isn't looked for again before there are new ones.
+    asked_at: Option<crate::output::News>,
 }
 
 impl Cow {
@@ -44,11 +50,13 @@ impl Cow {
         share: u32,
         options: u32,
     ) -> Self {
-        Self { path, real, copy_path, access, share, options, copy: None, completion: None }
+        Self { path, real, copy_path, access, share, options, copy: None, completion: None, asked_at: None }
     }
 }
 
 static COWS: LazyLock<Mutex<HashMap<usize, Cow>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Held while a file is copied or its copy opened.
+static COPYING: Mutex<()> = Mutex::new(());
 /// How many handles are tracked: every file call checks it first and skips the lock while there are none.
 static TRACKED: AtomicUsize = AtomicUsize::new(0);
 
@@ -118,47 +126,94 @@ pub(crate) unsafe fn note_completion(handle: usize, info: *const c_void, length:
     }
 }
 
-/// The handle a call on `handle` goes to: the copy once made; when the call `write`s, the copy is made first. Err: the
-/// copy couldn't be made (the call is refused as a read-only handle would be).
+/// The handle a call on `handle` goes to: the copy once there is one, whichever handle or program had it made; when the
+/// call `write`s, it is made first. Err: it couldn't be (the call is refused as a read-only handle would be).
 pub(crate) fn handle_for(handle: HANDLE, write: bool) -> Result<HANDLE, NTSTATUS> {
-    if TRACKED.load(Ordering::Relaxed) == 0 {
+    if TRACKED.load(Ordering::Relaxed) == 0 || crate::short::expanding() {
         return Ok(handle);
     }
     let key = handle.0 as usize;
-    // (taken out while the copy is made: copying calls the hooked file calls, which must never wait on this lock)
-    let mut cow = {
-        let Ok(mut cows) = COWS.lock() else { return Ok(handle) };
-        match cows.get(&key) {
-            None => return Ok(handle),
-            Some(cow) if cow.copy.is_some() || !write => {
-                return Ok(cow.copy.map_or(handle, |copy| HANDLE(copy as *mut c_void)));
-            }
-            Some(_) => cows.remove(&key).expect("(just found)"),
+    let Some(cow) = tracked(key) else { return Ok(handle) };
+    let at = |copy: usize| HANDLE(copy as *mut c_void);
+    if let Some(copy) = cow.copy {
+        return Ok(at(copy));
+    }
+    if !write {
+        let news = crate::output::news();
+        if cow.asked_at == Some(news) {
+            return Ok(handle);
         }
-    };
-    let made = make_copy(handle, &cow);
-    if let Some(copy) = made {
-        cow.copy = Some(copy);
+        if !is_made(&cow.path) {
+            change(key, |cow| cow.asked_at = Some(news));
+            return Ok(handle);
+        }
+    }
+    // (one at a time: who writes the same file meanwhile finds the copy made. The hooks stand aside for what is done here,
+    // so nothing below waits for this again)
+    let _one = COPYING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(cow) = tracked(key) else { return Ok(handle) };
+    if let Some(copy) = cow.copy {
+        return Ok(at(copy));
+    }
+    if !is_made(&cow.path) {
+        crate::short::past_the_hooks(|| make_copy(&cow)).map_err(|_| STATUS_ACCESS_DENIED)?;
         crate::output::add(&cow.path, false);
     }
-    if let Ok(mut cows) = COWS.lock() {
-        cows.insert(key, cow);
+    let copy = match open_copy(handle, &cow) {
+        Ok(copy) => copy,
+        // (another has the copy for itself: this one reads on where it was)
+        Err(_) if !write => return Ok(handle),
+        Err(refused) => return Err(refused),
+    };
+    if !change(key, |cow| cow.copy = Some(copy)) {
+        close(copy); // (the game closed its handle meanwhile)
+        return Ok(handle);
     }
-    made.map(|copy| HANDLE(copy as *mut c_void)).ok_or(STATUS_ACCESS_DENIED)
+    Ok(at(copy))
 }
 
-/// Copies the real file to `Game Output\` and opens the copy as the game asked, at the handle's position and bound to
-/// its completion port. The copy's handle.
-fn make_copy(handle: HANDLE, cow: &Cow) -> Option<usize> {
-    let real = String::from_utf16_lossy(&cow.real);
-    let copy = String::from_utf16_lossy(&cow.copy_path);
-    std::fs::create_dir_all(std::path::Path::new(&copy).parent()?).ok()?;
-    std::fs::copy(&real, &copy).ok()?;
+/// What is remembered of `handle`.
+fn tracked(handle: usize) -> Option<Cow> {
+    COWS.lock().ok()?.get(&handle).cloned()
+}
+
+/// Changes what is remembered of `handle`; whether it still is.
+fn change(handle: usize, change: impl FnOnce(&mut Cow)) -> bool {
+    COWS.lock().ok().and_then(|mut cows| cows.get_mut(&handle).map(change)).is_some()
+}
+
+/// Whether the session has a file at `path` in `Game Output\`.
+fn is_made(path: &str) -> bool {
+    crate::output::find(path).is_some_and(|made| !made.dir)
+}
+
+/// Copies the real file to `Game Output\`; one that another program put there meanwhile stays.
+fn make_copy(cow: &Cow) -> std::io::Result<()> {
+    let (real, copy) = (String::from_utf16_lossy(&cow.real), String::from_utf16_lossy(&cow.copy_path));
+    let copy = std::path::Path::new(&copy);
+    if let Some(folder) = copy.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    match crate::whole::copy(std::path::Path::new(&real), copy, false) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        done => done,
+    }
+}
+
+/// Closes a handle of ours.
+pub(crate) fn close(copy: usize) {
+    // SAFETY: the trampoline of the hook on NtClose, set before any handle was tracked, of that signature; a handle this
+    // module opened, given up by who calls this.
+    let _ = unsafe { crate::original::<crate::NtClose>(&crate::NT_CLOSE)(HANDLE(copy as *mut c_void)) };
+}
+
+/// Opens the copy as the game asked, at the handle's position and bound to its completion port. The copy's handle.
+fn open_copy(handle: HANDLE, cow: &Cow) -> Result<usize, NTSTATUS> {
     let mut units: Vec<u16> = NT_PREFIX.iter().copied().chain(cow.copy_path.iter().copied()).collect();
-    let length = u16::try_from(units.len() * 2).ok()?;
+    let length = u16::try_from(units.len() * 2).map_err(|_| STATUS_ACCESS_DENIED)?;
     let mut name = UnicodeString { length, maximum_length: length, buffer: units.as_mut_ptr() };
     let attributes = ObjectAttributes {
-        length: u32::try_from(std::mem::size_of::<ObjectAttributes>()).ok()?,
+        length: u32::try_from(std::mem::size_of::<ObjectAttributes>()).map_err(|_| STATUS_ACCESS_DENIED)?,
         root_directory: std::ptr::null_mut(),
         object_name: &raw mut name,
         attributes: 0x40, // (OBJ_CASE_INSENSITIVE)
@@ -184,7 +239,7 @@ fn make_copy(handle: HANDLE, cow: &Cow) -> Option<usize> {
             0,
         );
         if !result.is_ok() {
-            return None;
+            return Err(result);
         }
         let query: crate::NtQueryInformationFile = crate::original(&crate::NT_QUERY_INFORMATION_FILE);
         let set: crate::NtSetInformationFile = crate::original(&crate::NT_SET_INFORMATION_FILE);
@@ -197,7 +252,7 @@ fn make_copy(handle: HANDLE, cow: &Cow) -> Option<usize> {
             let _ = set(copy, status.as_mut_ptr().cast(), port.as_mut_ptr().cast(), 16, FILE_COMPLETION_INFORMATION);
         }
     }
-    Some(opened)
+    Ok(opened)
 }
 
 #[cfg(test)]

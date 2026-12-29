@@ -29,4 +29,4 @@ pub mod name;
 pub mod stored;
 
 pub use index::{Child, Clash, Index, Layer, Order, Provided, Side};
-pub use name::{is_hidden, shown_name, HIDDEN};
+pub use name::{is_hidden, shown_name, COPYING, HIDDEN};

@@ -57,6 +57,9 @@ pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('\\').unwrap_or(("", path))
 }
 
+/// What a file's name in `Game Output\` ends with while the hook copies it there. One left over is half a copy: the next
+/// start deletes it, and nothing serves it.
+pub const COPYING: &str = ".stroma-copying";
 /// The ending that hides a mod's file or folder from the game.
 pub const HIDDEN: &str = ".stromahidden";
 /// The endings that do: ours, and Mod Organizer 2's (mods copied from it).

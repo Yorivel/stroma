@@ -838,6 +838,140 @@ fn a_file_that_exists_is_copied_to_game_output_on_the_first_real_write() {
     assert!(!output.join("touch.txt").exists(), "opened for writing but never written: not copied");
 }
 
+/// A game folder with `own`, a mod with `modded`, and the index of both beside them in `root`.
+fn game_and_mod(root: &Path, own: &[(&str, &str)], modded: &[(&str, &str)]) -> (PathBuf, PathBuf) {
+    let game = root.join("Game");
+    files(&game, own);
+    files(&root.join("Mod"), modded);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = root.join("Index.bin");
+    std::fs::write(&index, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    (game, index)
+}
+
+/// Everything under `folder`: the paths in it, and what each file has.
+fn contents(folder: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                found.insert(entry.path(), std::fs::read(entry.path()).expect("(it can be read)"));
+            }
+        }
+    }
+    found
+}
+
+/// One copy for all handles, threads and programs that write a file (#136).
+#[test]
+fn several_that_write_one_file_write_one_copy() {
+    let long = "vanilla, twenty and more letters";
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let own = [("two.txt", "vanilla"), ("threads.txt", long), ("helper.txt", "vanilla"), ("reused.txt", "vanilla")];
+        let modded = [("mod two.txt", "vanilla"), ("mod threads.txt", long), ("reused.other", "another")];
+        let (game, index) = game_and_mod(root, &own, &modded);
+        let before = (contents(&game), contents(&root.join("Mod")));
+        let paths = [
+            "two:two.txt",
+            "two:mod two.txt",
+            "threads:threads.txt",
+            "threads:mod threads.txt",
+            "helper:helper.txt",
+            "reused:reused.txt",
+        ];
+        // (not where the DLL is: what is started from there runs without the VFS)
+        let tool = root.join("Tool\\tool.exe");
+        std::fs::create_dir_all(root.join("Tool")).and_then(|()| std::fs::copy(&exe, &tool)).expect("(a copy)");
+        let seen = probe_as(&tool, None, &game, &game, &paths, Some(&index));
+        let said = |way: &str, path: &str| seen[&(way.into(), path.into())].clone();
+        for file in ["two.txt", "mod two.txt"] {
+            assert_eq!(said("two", file), "Aanilla|ABnilla|ABnilla", "{file}");
+        }
+        for file in ["threads.txt", "mod threads.txt"] {
+            assert_eq!(said("threads", file), format!("16 abcdefghijklmnop{}", &long[16..]), "{file}");
+        }
+        assert_eq!(said("helper", "helper.txt"), "true vanilla+more|Panilla+more");
+        assert_eq!(said("reused", "reused.txt"), "another", "the old handle's copy isn't the new one's");
+        assert_eq!((contents(&game), contents(&root.join("Mod"))), before, "the real files are untouched");
+        let made = contents(&root.join("Game Output"));
+        assert_eq!(made[&root.join("Game Output\\helper.txt")], b"Panilla+more");
+        assert_eq!(made.len(), 6, "only the files themselves: {:?}", made.keys());
+    }
+}
+
+/// A program that ends while a file is copied leaves nothing the next one takes for the file (#136).
+#[test]
+fn a_copy_cut_short_is_never_served() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let big = "0123456789abcdef".repeat(4 * 1024 * 1024);
+    let (game, index) = game_and_mod(root, &[("big.txt", &big)], &[("one.txt", "")]);
+    let output = root.join("Game Output");
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
+    let log = root.join("Access.log");
+    let vfs = stroma_vfs::launch::Vfs {
+        dll_dir: dll_dir(),
+        index: &index,
+        game: &game,
+        log: &log,
+        output: &output,
+        asi_exe: None,
+    };
+    let args = [OsStr::new("NUL"), game.as_os_str(), OsStr::new("cut:big.txt")];
+    let child = stroma_vfs::launch::launch(&exe, &args, &game, &[], &vfs).expect("(it starts)");
+    assert_eq!(child.wait().expect("(it ends)"), 7, "it ended in the middle");
+    let left: Vec<_> = contents(&output).into_keys().collect();
+    assert!(left.len() == 1 && left[0].to_string_lossy().ends_with(stroma_vfs::COPYING), "half a copy: {left:?}");
+
+    let seen = probe(&game, &["*", "append:big.txt"], Some(&index));
+    assert_eq!(seen[&("find".into(), "*".into())], format!("./|../|big.txt:{}|one.txt:0", big.len()));
+    assert_eq!(seen[&("append".into(), "big.txt".into())], "ok");
+    let made = contents(&output);
+    assert_eq!(made.len(), 1, "the leftover is gone: {:?}", made.keys());
+    assert_eq!(made[&output.join("big.txt")], (big + "+more").as_bytes());
+}
+
+/// The same work on files, by random steps, gives the same in a plain folder and through the VFS (#136). More of them:
+/// `STROMA_SEEDS=500`; the failure names the seed.
+#[test]
+fn any_work_on_files_ends_as_without_the_vfs() {
+    let seeds: usize = std::env::var("STROMA_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let of = |wanted: [usize; 3]| -> Vec<String> {
+        (0..seeds).flat_map(|seed| wanted.map(|file| format!("{seed}\\f{file}.txt"))).collect()
+    };
+    let (own, modded) = (of([0, 1, 2]), of([2, 3, 4]));
+    let own: Vec<_> = own.iter().map(|path| (path.as_str(), "the game's own text, a line of it")).collect();
+    let modded: Vec<_> = modded.iter().map(|path| (path.as_str(), "from the mod")).collect();
+    let (game, index) = game_and_mod(root, &own, &modded);
+    let plain = root.join("Plain");
+    files(&plain, &own);
+    files(&plain, &modded);
+    let before = (contents(&game), contents(&root.join("Mod")));
+
+    let work: Vec<String> = (0..seeds).map(|seed| format!("work:{seed}")).collect();
+    let work: Vec<&str> = work.iter().map(String::as_str).collect();
+    let expected = probe(&plain, &work, None);
+    let seen = probe(&game, &work, Some(&index));
+    for seed in 0..seeds {
+        let key = ("work".to_owned(), seed.to_string());
+        let steps = |of: &str| of.split('|').map(str::to_owned).collect::<Vec<_>>();
+        let (expected, seen) = (steps(&expected[&key]), steps(&seen[&key]));
+        if let Some(at) = expected.iter().zip(&seen).position(|(plain, vfs)| plain != vfs) {
+            let before = expected[at.saturating_sub(25)..at].join("\n");
+            panic!("seed {seed}:\n{before}\nplain: {}\nVFS:   {}", expected[at], seen[at]);
+        }
+        assert_eq!(expected.len(), seen.len(), "seed {seed}");
+    }
+    assert_eq!((contents(&game), contents(&root.join("Mod"))), before, "the real files are untouched");
+}
+
 #[test]
 fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
     for exe in probes() {

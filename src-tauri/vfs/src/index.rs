@@ -414,7 +414,7 @@ fn walk_all(layers: &[Layer]) -> Vec<io::Result<Vec<(String, bool)>>> {
     all.into_iter().map(|(_, found)| found).collect()
 }
 
-/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the paths in `skip`, as paths relative to it
+/// Everything under `dir` but what is hidden ([`name::is_hidden`]), half a copy ([`name::COPYING`]) and the paths in `skip`, as paths relative to it
 /// (`\` between parts) and whether each is a folder; folders before what is in them.
 fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
     let mut found = Vec::new();
@@ -423,7 +423,7 @@ fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
         for entry in std::fs::read_dir(dir.join(&relative))? {
             let entry = entry?;
             let file_name = entry.file_name().to_string_lossy().into_owned();
-            if name::is_hidden(&file_name) {
+            if name::is_hidden(&file_name) || file_name.ends_with(name::COPYING) {
                 continue;
             }
             let path = name::join(&relative, &file_name);

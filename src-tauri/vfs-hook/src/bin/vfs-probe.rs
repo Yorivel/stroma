@@ -30,7 +30,13 @@
 //! it; `env:<name>` prints an environment variable (`unset` when there is none). `details:<folder>` names the entries whose
 //! size, times or attributes in the folder's listing aren't those of the file itself (`right` when all are), and
 //! `walk:<folder>` lists it and all below it three times: the entries of each round, and its milliseconds.
+//!
+//! Several on one file (#136), opened to read and write: `two:<path>` two handles, `threads:<path>` 16 threads with one,
+//! `helper:<path>` this program and one it starts, `reused:<path>` a handle closed by `DuplicateHandle` whose number the next
+//! file gets; each prints what the file has. `cut:<path>` ends the program in the middle of the first write's copy, and
+//! `work:<folder>` does random work on files in it, by the numbers its name gives.
 
+use std::ffi::OsStr;
 use std::path::Path;
 
 use windows::core::PCWSTR;
@@ -43,7 +49,8 @@ use windows::Win32::Storage::FileSystem::{
 
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
-use std::os::windows::io::AsRawHandle as _;
+use std::os::windows::fs::FileExt as _;
+use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Memory::{
@@ -232,6 +239,184 @@ fn walk(folder: &Path) -> std::io::Result<usize> {
     Ok(count)
 }
 
+/// The line of a way that has several handles, threads or programs on one file, or ends in the middle (#136).
+fn several(folder: &str, path: &str) -> Option<String> {
+    let (way, target) = path.split_once(':')?;
+    let full = Path::new(folder).join(target);
+    let open = |path: &Path| std::fs::OpenOptions::new().read(true).write(true).open(path);
+    let done = match way {
+        "two" => (|| {
+            let (one, other) = (open(&full)?, open(&full)?);
+            one.seek_write(b"A", 0)?;
+            let between = all(&other)?;
+            other.seek_write(b"B", 1)?;
+            Ok(format!("{between}|{}|{}", all(&one)?, all(&other)?))
+        })(),
+        "threads" => open(&full).and_then(|file| {
+            let start = std::sync::Barrier::new(16);
+            let write = |n: u8| {
+                start.wait();
+                file.seek_write(&[b'a' + n], u64::from(n)).is_ok()
+            };
+            let written = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..16).map(|n| scope.spawn(move || write(n))).collect();
+                writers.into_iter().filter_map(|writer| writer.join().ok()).filter(|done| *done).count()
+            });
+            Ok(format!("{written} {}", all(&file)?))
+        }),
+        "reused" => (|| {
+            let file = open(&full)?;
+            file.seek_write(b"X", 0)?;
+            let number = closed_by_a_duplicate(file)?;
+            let mut others = Vec::new();
+            loop {
+                let other = open(&full.with_extension("other"))?;
+                if other.as_raw_handle() == number {
+                    return all(&other);
+                }
+                others.push(other);
+                if others.len() > 1000 {
+                    return Ok("(its number doesn't come back)".into());
+                }
+            }
+        })(),
+        "helper" => (|| {
+            let file = open(&full)?;
+            let ran = std::process::Command::new(std::env::current_exe()?)
+                .args([OsStr::new("NUL"), OsStr::new(folder), OsStr::new(&format!("append:{target}"))])
+                .status()?;
+            let between = all(&file)?;
+            file.seek_write(b"P", 0)?;
+            Ok(format!("{} {between}|{}", ran.success(), all(&file)?))
+        })(),
+        "cut" => open(&full).and_then(|file| {
+            std::thread::spawn(end_in_a_copy);
+            file.seek_write(b"X", 0).map(|_| "it ended too late".into())
+        }),
+        "work" => Ok(work(&full, target)),
+        _ => return None,
+    };
+    Some(format!("{way}\t{target}\t{}", done.unwrap_or_else(|e: std::io::Error| format!("failed: {e}"))))
+}
+
+/// The first letters of `file`, whatever its position.
+fn all(file: &std::fs::File) -> std::io::Result<String> {
+    let mut text = [0; 100];
+    let read = file.seek_read(&mut text, 0)?;
+    Ok(String::from_utf8_lossy(&text[..read]).into_owned())
+}
+
+/// Closes `file` without `CloseHandle`; the number its handle had.
+fn closed_by_a_duplicate(file: std::fs::File) -> std::io::Result<std::os::windows::io::RawHandle> {
+    use windows::Win32::Foundation::{DuplicateHandle, DUPLICATE_CLOSE_SOURCE};
+    let number = file.into_raw_handle();
+    // SAFETY: this program's own handle, given up by `file`: closed by the call, and the number used only to compare.
+    unsafe {
+        let own = windows::Win32::System::Threading::GetCurrentProcess();
+        let mut copy = HANDLE::default();
+        DuplicateHandle(own, HANDLE(number), own, &raw mut copy, 0, false, DUPLICATE_CLOSE_SOURCE)?;
+        windows::Win32::Foundation::CloseHandle(copy)?;
+    }
+    Ok(number)
+}
+
+/// Ends this program, as a crash would, once a copy is being made in `Game Output\`.
+fn end_in_a_copy() {
+    let Some(output) = std::env::var_os(stroma_vfs::launch::OUTPUT_VAR) else { return };
+    loop {
+        let copying = |entry: std::fs::DirEntry| entry.file_name().to_string_lossy().ends_with(stroma_vfs::COPYING);
+        if std::fs::read_dir(&output).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(copying))) {
+            // SAFETY: this program itself.
+            let _ = unsafe {
+                windows::Win32::System::Threading::TerminateProcess(
+                    windows::Win32::System::Threading::GetCurrentProcess(),
+                    7,
+                )
+            };
+        }
+    }
+}
+
+/// Works on eight files in `folder` with several handles, as the random numbers from `seed` have it, and says what each step
+/// gave: the same steps in a plain folder and through the VFS have to give the same.
+fn work(folder: &Path, seed: &str) -> String {
+    use std::fs::OpenOptions;
+    use std::io::Seek as _;
+    let mut state = seed.bytes().fold(0x9E37_79B9_7F4A_7C15_u64, |s, b| s.rotate_left(7) ^ u64::from(b)) | 1;
+    let mut random = |below: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) % below
+    };
+    let place = |file: u64| folder.join(format!("f{file}.txt"));
+    let mut open: Vec<(u64, std::fs::File)> = Vec::new();
+    let mut said = Vec::new();
+    for step in 0..150 {
+        let (what, file, other) = (random(16), random(8), random(8));
+        let is_open = |file: u64| open.iter().any(|(of, _)| *of == file);
+        let letters = vec![b'a' + u8::try_from(random(26)).unwrap_or(0); usize::try_from(random(20)).unwrap_or(0) + 1];
+        let at = random(40);
+        let (free, other_free) = (!is_open(file), !is_open(other));
+        let one = if open.is_empty() { 0 } else { usize::try_from(random(open.len() as u64)).unwrap_or(0) };
+        let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).replace('\0', "0");
+        let mut keep = |opened: std::io::Result<std::fs::File>| {
+            opened.map(|handle| {
+                open.push((file, handle));
+                String::new()
+            })
+        };
+        let (name, done) = match what {
+            0 | 1 => ("open", keep(OpenOptions::new().read(true).write(true).open(place(file)))),
+            2 => (
+                "open or make",
+                keep(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(place(file))),
+            ),
+            3 => ("append", keep(OpenOptions::new().read(true).append(true).open(place(file)))),
+            4 => {
+                ("empty", keep(OpenOptions::new().read(true).write(true).create(true).truncate(true).open(place(file))))
+            }
+            5 => ("make", keep(OpenOptions::new().read(true).write(true).create_new(true).open(place(file)))),
+            6 if free => ("delete", std::fs::remove_file(place(file)).map(|()| String::new())),
+            7 if free && other_free => {
+                ("rename", std::fs::rename(place(file), place(other)).map(|()| format!("to {other}")))
+            }
+            8 => ("read by name", std::fs::read(place(file)).map(text)),
+            9 => ("size", std::fs::metadata(place(file)).map(|m| m.len().to_string())),
+            10 => (
+                "list",
+                std::fs::read_dir(folder).map(|entries| {
+                    let entries = entries.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned());
+                    entries.collect::<Vec<_>>().join(" ")
+                }),
+            ),
+            _ if open.is_empty() => continue,
+            11 => {
+                let (of, _) = open.swap_remove(one);
+                ("close", Ok(of.to_string()))
+            }
+            12 => ("write", open[one].1.seek_write(&letters, at).map(|n| format!("{}: {n} at {at}", open[one].0))),
+            13 => ("write on", open[one].1.write(&letters).map(|n| format!("{}: {n}", open[one].0))),
+            14 => ("cut", open[one].1.set_len(at).map(|()| format!("{}: {at}", open[one].0))),
+            _ => {
+                let (of, handle) = &mut open[one];
+                let mut read = Vec::new();
+                let done = handle.seek(std::io::SeekFrom::Start(at / 2)).and_then(|_| handle.read_to_end(&mut read));
+                ("read", done.map(|_| format!("{of}: {}", text(read))))
+            }
+        };
+        let done = done.unwrap_or_else(|e| format!("{:?}", e.kind()));
+        said.push(format!("{step} {name} {file}: {done}"));
+    }
+    drop(open);
+    let left = (0..8).map(|file| {
+        std::fs::read(place(file))
+            .map_or_else(|e| format!("{:?}", e.kind()), |b| String::from_utf8_lossy(&b).replace('\0', "0"))
+    });
+    said.extend(left.enumerate().map(|(file, text)| format!("in the end {file}: {text}")));
+    said.join("|")
+}
+
 fn main() {
     // SAFETY: no query to close: it answers an error.
     let _ = unsafe { PdhCloseQuery(std::ptr::null_mut()) };
@@ -243,7 +428,7 @@ fn main() {
     let vfs = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(DLL) };
     let _ = writeln!(lines, "vfs\t\t{}", if vfs.is_ok() { "loaded" } else { "not loaded" });
     for path in paths {
-        if let Some(line) = printed(folder, path) {
+        if let Some(line) = printed(folder, path).or_else(|| several(folder, path)) {
             let _ = writeln!(lines, "{line}");
             continue;
         }

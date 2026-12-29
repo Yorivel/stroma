@@ -43,6 +43,7 @@ mod output;
 mod place;
 mod rename;
 mod short;
+mod whole;
 
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -562,6 +563,9 @@ unsafe fn is_new(status: NTSTATUS, handle: *mut c_void) {
         listing::forget(handle);
         names::forget(handle);
         let _ = deletes::take(handle);
+        if let Some(copy) = cow::forget(handle) {
+            cow::close(copy);
+        }
     }
 }
 
@@ -968,8 +972,7 @@ unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
     // SAFETY: this detour runs, so its hook is enabled and the trampoline set; NtClose's signature.
     let close = unsafe { original::<NtClose>(&NT_CLOSE) };
     if let Some(copy) = cow::forget(handle.0 as usize) {
-        // SAFETY: the copy's handle, ours (made for the caller's handle), closed once: `forget` gave it up.
-        let _ = unsafe { close(HANDLE(copy as *mut c_void)) };
+        cow::close(copy);
     }
     if let (Some(doomed), Some(state)) = (deletes::take(handle.0 as usize), STATE.get()) {
         if doomed.pending {
@@ -1202,11 +1205,8 @@ unsafe fn rename(
                 unsafe { rename_real(real, &asked, &destination, status, class)? }
             } else {
                 let source = source_of(state, &doomed.path);
-                match std::fs::copy(String::from_utf16_lossy(&source), String::from_utf16_lossy(&destination)) {
-                    // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
-                    Ok(_) => unsafe { succeeded(status) },
-                    Err(_) => STATUS_ACCESS_DENIED,
-                }
+                // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
+                unsafe { arrive::copied(&source, &String::from_utf16_lossy(&destination), replace, status) }
             };
             if answer.is_ok() {
                 output::moved(&doomed.path, &to);
@@ -1227,11 +1227,8 @@ unsafe fn rename(
                 },
                 None if doomed.dir => STATUS_ACCESS_DENIED,
                 None if !replace && std::path::Path::new(&to).exists() => STATUS_OBJECT_NAME_COLLISION,
-                None => match std::fs::copy(String::from_utf16_lossy(&source_of(state, &doomed.path)), &to) {
-                    // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
-                    Ok(_) => unsafe { succeeded(status) },
-                    Err(_) => STATUS_ACCESS_DENIED,
-                },
+                // SAFETY: as above: null or an IO_STATUS_BLOCK.
+                None => unsafe { arrive::copied(&source_of(state, &doomed.path), &to, replace, status) },
             };
             if answer.is_ok() {
                 output::delete(&doomed.path);

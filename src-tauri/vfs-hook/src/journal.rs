@@ -14,7 +14,7 @@ use windows::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 
 /// How long another program may hold the journal, in milliseconds: it writes a line. One stopped in the middle (by a
-/// debugger) must not stop the others: they go on without it.
+/// debugger) must not stop the others: they go on without it, and ask again without waiting ([`Journal::hold_now`]).
 const WAIT: u32 = 2_000;
 /// The bytes before the changes: the state.
 const HEAD: usize = std::mem::size_of::<State>();
@@ -110,8 +110,17 @@ impl Journal {
 
     /// The journal for this thread alone; None when another program doesn't let go of it.
     pub(crate) fn hold(&self) -> Option<Held<'_>> {
+        self.held_within(WAIT)
+    }
+
+    /// [`Self::hold`], without waiting for the other program.
+    pub(crate) fn hold_now(&self) -> Option<Held<'_>> {
+        self.held_within(0)
+    }
+
+    fn held_within(&self, milliseconds: u32) -> Option<Held<'_>> {
         // SAFETY: our mutex; released when the answer is dropped, on this thread.
-        let got = unsafe { WaitForSingleObject(self.mutex, WAIT) };
+        let got = unsafe { WaitForSingleObject(self.mutex, milliseconds) };
         // (abandoned: a program ended while it held it. A change it was writing isn't counted in the state)
         (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED)
             .then_some(Held { journal: self, _thread: std::marker::PhantomData })

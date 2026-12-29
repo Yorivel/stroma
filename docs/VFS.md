@@ -445,8 +445,13 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    that doesn't exist still fails as it would. A file that exists, opened for writing (`cow.rs`), is opened read-only
    and copied to `Game Output\` on its first real write (a write, a size, time or attribute change, a writable
    mapping); every call on the handle then goes to the copy, at the same position and bound to the same completion
-   port. Opened for writing and never written: nothing is copied. Not carried over: byte-range locks and duplicated
-   handles from before the first write. Deletes and renames (`deletes.rs`): a handle opened to delete or rename in
+   port. Opened for writing and never written: nothing is copied. There is one copy for all handles opened for writing, in
+   every thread and process of the session (2026-12-29, #136: until then a second handle copied the original over the first
+   one's changes); it is made under a name of its own (`….stroma-copying`, `whole.rs`), written to the disk and only then
+   renamed, so a process ended in the middle leaves no half file: the next start deletes what is left. **Different from
+   Windows:** a handle that only reads, or was duplicated, before the first write goes on reading the original; byte-range
+   locks from before it aren't carried over; and until it, others can open the file although the share mode forbids it.
+   Deletes and renames (`deletes.rs`): a handle opened to delete or rename in
    the game's folder never gets that right on a mod's or the game's file; a delete is noted and done at close, as
    Windows does: the path goes on the session's deleted list (every lookup, listing and attribute query checks it
    first; a deleted folder hides everything under it; a folder must be empty as the game sees it). What this session
@@ -487,7 +492,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    Nemesis never saw what its converter wrote. The processes of a session (`STROMA_VFS_SESSION`, set by the first, inherited)
    share a list of changes in memory: a lookup compares one number, and only when it differs takes the new ones in, in order. When the list
    is full (8 MB) it starts again with what is deleted, and who is behind reads `Game Output\` again. A process that can't get at the
-   list within two seconds goes on by itself.
+   list within two seconds goes on by itself, asks again at each lookup without waiting, and then tells the others what it did.
 
    **Programs of .NET Framework** (2026-12-28; Papyrus' compiler, Script Merger, FNIS): Windows doesn't read their import
    table, and .NET refuses a changed one (`BadImageFormatException`, tried on x64, x86 and "any CPU" programs). They get a queued
