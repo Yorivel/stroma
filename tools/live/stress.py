@@ -39,7 +39,8 @@ GAMES = {
 }
 WAYS = {'mods': [], 'empty': ['--empty'], 'hard': ['--hard'], 'outside': ['--outside']}
 #: The user data of a test library, where the game above plays the user's own list.
-TEST_DATA = {'Hogwarts Legacy': TESTING / 'data/hogdata', 'The Witcher 3': TESTING / 'data/w3ndata'}
+TEST_DATA = {'Cyberpunk 2077': TESTING / 'data/cplab/user', 'Hogwarts Legacy': TESTING / 'data/hogdata',
+             'The Witcher 3': TESTING / 'data/w3ndata'}
 
 
 def table(since: str) -> bool:
