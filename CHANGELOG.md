@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-29
+
 ### Added
 
 - **Find the Faulty Mod...** in the Run menu and a game's right-click menu (#116): Stroma starts the game without your mods, then with some of them left out, and asks each time whether the problem was there, until it can name the mod. 100 mods take about 8 starts. Your list stays as it is, and the game plays copies of your saves and settings meanwhile

@@ -8,8 +8,9 @@ The newest is on top. A version leads to its page on GitHub, with all its change
 
 <details>
 
-<summary>0.60.0 to 0.65.0</summary>
+<summary>0.60.0 to 0.66.0</summary>
 
+- [**0.66.0**](https://github.com/Yorivel/stroma/releases/tag/v0.66.0), 2026-12-29: Find the Faulty Mod... in the Run menu and a game's right-click menu
 - [**0.65.0**](https://github.com/Yorivel/stroma/releases/tag/v0.65.0), 2026-12-28: New Mod... makes an empty mod: in the Mods menu and in the mod list's right-click menu, where it lands above the mod you clicked
 - [**0.64.0**](https://github.com/Yorivel/stroma/releases/tag/v0.64.0), 2026-12-28: Skyrim: mods that need SKSE say so when it isn't among your mods, before the game starts
 - [**0.63.0**](https://github.com/Yorivel/stroma/releases/tag/v0.63.0), 2026-12-28: Hogwarts Legacy starts with mods
