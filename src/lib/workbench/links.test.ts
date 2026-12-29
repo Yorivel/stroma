@@ -11,6 +11,8 @@ import { Links, type LinksHost } from './links.svelte';
 import type { Collections } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
+import type { Ready } from './loads';
+import type { Operations } from './operations.svelte';
 import { picks } from '#lib/picks.svelte.ts';
 import type { Game, GameView, NexusLinks } from '#lib/types.ts';
 
@@ -36,6 +38,14 @@ function host(
       awaited: (of: string, modId: number) => options.awaited?.[`${of} ${modId}`],
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
     } as unknown as Downloads,
+    operations: {
+      loads: {
+        gather: (work: () => Promise<unknown>) => work(),
+        arrived: () => {},
+        ready: ({ path, target, into }: Ready) =>
+          void log.push(`ready: ${path} for ${into ?? 'the open game'} (${target.game})`),
+      },
+    } as unknown as Operations,
     installing: {
       install: async (files: string[], options?: { target?: { game: string }; replace?: string }) =>
         void log.push(
@@ -67,14 +77,14 @@ describe('Links', () => {
     await new Links(host(log, { pick: 'Brin' })).download('nxm://alba/mods/1/files/2');
     expect(log).toEqual([
       'download nxm://cyra/mods/1/files/2?key=x for Cyra',
-      'info: Downloaded got.zip for Cyra. [Install]',
+      'ready: D:\\dl\\got.zip for Cyra (Cyra)',
       'asked: Alba,Brin',
       'download nxm://alba/mods/1/files/2 for Brin',
-      'info: Downloaded got.zip for Brin. [Install]',
+      'ready: D:\\dl\\got.zip for Brin (Brin)',
     ]);
     const here: string[] = [];
     await new Links(host(here, { pick: 'Alba' })).download('nxm://alba/mods/1/files/2');
-    expect(here.at(-1)).toBe('info: Downloaded got.zip. [Install]');
+    expect(here.at(-1)).toBe('ready: D:\\dl\\got.zip for the open game (Alba)');
     const waited: string[] = [];
     await new Links(host(waited)).download('nxm://cyra/mods/1/files/77?key=x');
     expect(waited.at(-1)).toBe('a collection takes 77'); // (nothing to click)
@@ -82,7 +92,7 @@ describe('Links', () => {
     const later: string[] = [];
     const h = host(later);
     let install = () => {};
-    h.notify = (_severity, _message, _suggestion, action) => void (install = [action!].flat()[0].run);
+    h.operations.loads.ready = (r) => void (install = () => r.install([r.path], r.target));
     await new Links(h).download('nxm://cyra/mods/1/files/2');
     install();
     expect(later.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');
@@ -128,7 +138,7 @@ describe('Links', () => {
     core.given = { links: ['nxm://cyra/mods/1/files/2'], archives: ['D:\\a.zip'], games: [] };
     await new Links(host(log)).takeGiven();
     await new Links(host(log, { open: false })).takeGiven();
-    expect(log.filter((l) => !l.startsWith('download') && !l.startsWith('info: Downloaded'))).toEqual([
+    expect(log.filter((l) => !l.startsWith('download') && !l.startsWith('ready'))).toEqual([
       'install D:\\a.zip',
       'info: Open a game to install the archive into, then choose Install with Stroma again.',
     ]);

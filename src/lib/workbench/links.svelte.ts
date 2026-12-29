@@ -6,12 +6,12 @@
 import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
-import { baseName } from '#lib/tree.ts';
 import type { Game, NexusLinks } from '#lib/types.ts';
 import type { Collections } from './collections.svelte';
-import type { Workbench } from './context';
+import type { Target, Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
+import type { Operations } from './operations.svelte';
 
 /** What the links need of the workbench besides the shared context. */
 export interface LinksHost extends Workbench {
@@ -19,6 +19,7 @@ export interface LinksHost extends Workbench {
   readonly downloads: Downloads;
   readonly installing: Installing;
   readonly collections: Collections;
+  readonly operations: Operations;
   /** Launches a game as Home's Launch does. */
   launch(game: Game): Promise<void>;
   /** Switches Settings' Mod Manager Download Opens Stroma on (the user said yes already). */
@@ -107,13 +108,21 @@ export class Links {
     if (!game) return;
     const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
     if (collection) return void host.collections.openLink(game, collection);
+    await host.operations.loads.gather(() => this.#get(game, link, modId));
+  }
+
+  /** Downloads `game`'s file and goes on with it. */
+  async #get(game: Game, link: string, modId: number) {
+    const host = this.#host;
+    const { loads } = host.operations;
     const path = await host.downloads.downloadFile(game, link, () => void this.download(link));
     if (!path) return;
     // (one asked for in Stroma goes in at once, where it was meant for: dropped into a list, there; else a collection
     // that waits for the file comes first)
     const fileId = Number(/\/files\/(\d+)/i.exec(link)?.[1]);
     const awaited = host.downloads.awaited(game.id, modId, true);
-    if (!awaited?.place && fileId && (await host.collections.arrived(game, fileId, path))) return;
+    if (!awaited?.place && fileId && (await host.collections.arrived(game, fileId, path)))
+      return loads.arrived(game.id, path);
     if (awaited) {
       const { target, place, name } = awaited;
       const meant = awaited.fileId === undefined || awaited.fileId === fileId;
@@ -121,13 +130,10 @@ export class Links {
       const options = { target, place, replace, answers: answers && { [path]: answers } };
       return void (await host.installing.install([path], { ...options, subject: { modId, fileId, name } }));
     }
-    const name = baseName(path);
     const here = host.current?.game.id === game.id;
     // (into the game it was downloaded for, whichever is open when Install is clicked)
     const target = { game: game.id, profile: (here ? host.current?.game.profile : undefined) ?? game.profile };
-    host.notify('info', `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`, '', {
-      label: 'Install',
-      run: () => void host.installing.install([path], { target }),
-    });
+    const install = (paths: string[], target: Target) => void host.installing.install(paths, { target });
+    loads.ready({ path, target, into: here ? undefined : game.name, install });
   }
 }

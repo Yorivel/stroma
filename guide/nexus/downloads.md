@@ -30,7 +30,16 @@ The **Downloads** view has every file you downloaded, with its picture and autho
 
 ## Pause and Resume
 
-Use the buttons on the download's notification. A paused download goes on from where it stopped, also after Stroma was closed or the PC went down: it is there again at the next start. Is the notification gone? Choose **Resume Paused Downloads** in the view's menu.
+Several downloads share one notification that says how far all of them are. Its arrow opens a row for each mod, from its download until it is installed. At the end one message says what came in.
+
+| You want to                  | Do this                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| Pause or stop all of them    | Press **Pause All** or **Cancel All**                                         |
+| Pause or stop only one       | Open the notification with its arrow and use the buttons in that mod's row    |
+| Get it out of the way        | Press `Escape`. The status bar says how far they are, the bell brings it back |
+| Install all that are waiting | Press **Install All**                                                         |
+
+A paused download goes on from where it stopped, also after Stroma was closed or the PC went down: it is there again at the next start. Is the notification gone? Choose **Resume Paused Downloads** in the view's menu.
 
 ## Another Folder
 
@@ -42,7 +51,7 @@ Use the buttons on the download's notification. A paused download goes on from w
 | What you see                                               | What to do                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | **Mod Manager Download** opens another program, or nothing | Turn on **Mod Manager Download Opens Stroma** in the settings                       |
-| A download fails                                           | Its notification has **Retry**, and **Show Output** says why                        |
+| A download fails                                           | Its notification says why and has **Retry**                                         |
 | Stroma asks you to sign in again                           | Make sure the API key still exists on your Nexus Mods account, then sign in with it |
 
 </details>

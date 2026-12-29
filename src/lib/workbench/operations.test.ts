@@ -14,6 +14,7 @@ function made() {
     notifications,
     notify: (_severity, message, _suggestion, actions) => void said.push({ message, actions }),
     showOutput: () => {},
+    showDownloads: () => {},
   });
   return { notifications, operations, said };
 }

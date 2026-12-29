@@ -25,7 +25,14 @@ const saysTheSame = (a: Notice, b: Notice) =>
   a.suggestion === b.suggestion &&
   `${a.actions?.map((x) => x.label)}` === `${b.actions?.map((x) => x.label)}`;
 
+/** More than this many within that time (ms) don't pop up; they are in the centre (notificationsToasts.ts
+ *  SPAM_PROTECTION). */
+const AT_ONCE = { interval: 800, limit: 3 };
+
 export class NotificationsModel {
+  /** Those that wanted to pop up in the present interval, and when the last one did (async.ts IntervalCounter). */
+  #popped = 0;
+  #poppedAt = 0;
   /** Every notification not yet cleared, oldest first. */
   all = $state<Notice[]>([]);
   /** The ids showing as toasts (or waiting for room among the three that show), oldest first. */
@@ -51,8 +58,15 @@ export class NotificationsModel {
       this.all.push(n);
       if (this.centreVisible) continue;
       this.unseen++;
-      if (!this.doNotDisturb || severityOf(n) === 'error') this.toasts.push(n.id);
+      if ((!this.doNotDisturb || severityOf(n) === 'error') && this.#mayPop()) this.toasts.push(n.id);
     }
+  }
+
+  #mayPop(): boolean {
+    const now = Date.now();
+    if (now - this.#poppedAt > AT_ONCE.interval) this.#popped = 0;
+    this.#poppedAt = now;
+    return ++this.#popped <= AT_ONCE.limit;
   }
 
   /** Changes a notification in place (a task's message and progress). */

@@ -1159,11 +1159,30 @@ export interface Notice {
   /** A task running (VS Code's withProgress in a notification): how far, 0-1 (null while it doesn't say). Its toast
    *  stays until the task ends and has no close button; the actions stop it. */
   progress?: number | null;
+  /** What it gathers (several downloads, #143): expanded, a row for each. */
+  rows?: NoticeRow[];
+  /** Expanded from the start. */
+  open?: boolean;
 }
 
 export interface NoticeAction {
   label: string;
   run: () => void;
+  /** The notification stays when it is clicked. */
+  keeps?: boolean;
+}
+
+/** One of those a notification gathers. */
+export interface NoticeRow {
+  key: string;
+  name: string;
+  /** How far it is, or what came of it. */
+  detail: string;
+  state?: 'done' | 'failed';
+  /** As the notification's own. */
+  progress?: number | null;
+  /** Its buttons, codicons with a label. */
+  actions?: (NoticeAction & { icon: string })[];
 }
 
 // --- The interface's own

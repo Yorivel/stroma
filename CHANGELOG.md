@@ -23,6 +23,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- **Several downloads share one notification** (#143) instead of filling the corner: how far all of them are, with **Pause All** and **Cancel All**. It opens to a row for each mod, from its download until it is installed. At the end one message says what came in, and if something failed, which, why and with **Retry**. Downloads that wait for **Install** share one too, with **Install All**. When many other notifications come at once, three show and the rest are behind the bell
 - **The settings are easier to find** (#131): plain names in six groups, and a search that knows everyday words such as "dark mode", "popup" or "vanilla". It also finds what is set elsewhere in Stroma, such as the columns of the mod list, with a button that takes you there. Your settings stay as they are
 - **What you download from Stroma installs by itself** (#125), with a free account too: Stroma opens the mod's page, you press **Mod Manager Download**, and the mod goes into the profile you asked for it in. Until then your list has a row for it. An update takes the old version's place. What you start on the website still asks with **Install**
 - The account menu shows what needs you first, then your name, your Nexus Mods profile and your tracked mods, without a submenu (#131). The gear menu has the guide and the release notes, and **Settings** near the top

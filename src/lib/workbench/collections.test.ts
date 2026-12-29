@@ -77,6 +77,7 @@ function host({
       notifications: new NotificationsModel(),
       notify: (_, message) => void log.push(`error: ${message}`),
       showOutput: () => {},
+      showDownloads: () => {},
     }),
     openTab: (tab) => void log.push(`tab ${tab.id}`),
     openProfile: (game, profile) => void log.push(`profile ${game}:${profile}`),
@@ -194,6 +195,7 @@ describe('Collections', () => {
       notifications,
       notify: (_severity, message) => void log.push(message),
       showOutput: () => {},
+      showDownloads: () => {},
     });
     await collections.install('Alba', details(2, [member(2, 20), member(4, 40), member(5, 50), member(6, 60)]));
     expect(seen).toEqual([

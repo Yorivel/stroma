@@ -801,6 +801,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   button to the last game, as VS Code's Explorer does with no folder open. The game's status bar items go, its commands are off, and
   Ctrl+P has the games. The panel is the same on every tab.
 
+### Several downloads and installs in one notification (#143)
+
+- From the source (main, 2026-12-29): VS Code shows three toasts at most, and of those that come within 800 ms only the first
+  three pop up, the others being in the centre (`notificationsToasts.ts` SPAM_PROTECTION); Stroma does the same. It never
+  gathers notifications of separate work. For many files it has one progress from the start, "3 of 12 files"
+  (`fileImportExport.ts`), and extension installs show in the Extensions view.
+- Deliberate, asked for by the user: from the second download or install on, they share one notification
+  (`lib/workbench/loads.ts`), as mods come many at once, are large and can be paused, which nothing in VS Code is. Its look is
+  a progress notification's with the Expand / Collapse chevron; the rows (name, how far, icon buttons, a 2 px bar in
+  `progressBar.background`) are Stroma's own. As in VS Code it has no close button while it runs, Escape hides it, and hidden it
+  goes on in the status bar. The next download doesn't bring a hidden one up again.
+- One alone is as before, and becomes the shared one in its place. At the end one message; it is expanded from the start only
+  when something failed. Files that wait for Install share one in the same way. Questions, single errors and other long
+  work aren't gathered.
+- **Pause All**, **Cancel All** and **Show Downloads** leave the notification where it is (VS Code closes it on every button).
+
 ### Notification centre and bell (#30)
 
 - From the source (1.150: `notificationsCenter.ts`, `notificationsStatus.ts`, `notificationsActions.ts/.css`,

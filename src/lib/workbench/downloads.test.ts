@@ -80,6 +80,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       runs: () => false,
       stopped: () => false,
       all: [],
+      loads: { gather: (work: () => unknown) => work() },
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showEntries: (name) => [{ label: 'Show Mod', run: () => void log.push(`show ${name}`) }],

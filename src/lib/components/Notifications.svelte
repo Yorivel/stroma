@@ -35,7 +35,7 @@
   import { log } from '#lib/log.ts';
   import { severityOf, type NotificationsModel, type NotificationsPosition } from '#lib/notifications.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import type { MenuEntry, Notice, Severity } from '#lib/types.ts';
+  import type { MenuEntry, Notice, NoticeAction, Severity } from '#lib/types.ts';
 
   let {
     model,
@@ -83,9 +83,21 @@
   const hasButtons = (n: Notice) => !!n.actions?.length || severityOf(n) === 'warning';
   /** The notifications expanded to the mods they are about (notificationsViewItem `toggle`). */
   let expanded = $state<Record<string, boolean>>({});
+  const isExpanded = (n: Notice) => expanded[n.id] ?? !!n.open;
+  /** It has more to show: its mods, or a row for each of what it gathers. */
+  const hasMore = (n: Notice) => !!n.mods?.length || !!n.rows?.length;
   /** A click on the message expands it (VS Code: a double-click), unless it ended a text selection. */
   function toggle(n: Notice) {
-    if (n.mods?.length && !getSelection()?.toString()) expanded[n.id] = !expanded[n.id];
+    if (hasMore(n) && !getSelection()?.toString()) expanded[n.id] = !isExpanded(n);
+  }
+  /** A row's button; the notification keeps the keyboard when the row goes with it. */
+  async function runOnRow(e: MouseEvent, action: NoticeAction) {
+    const button = e.currentTarget as HTMLElement;
+    const item = button.closest<HTMLElement>(`${TOASTS}, ${ROWS}`);
+    const had = document.activeElement === button;
+    action.run();
+    await tick();
+    if (had && !button.isConnected && item?.isConnected) item.focus();
   }
   let faded = $state<Record<string, boolean>>({});
   /** The pointer is on it or it has focus. */
@@ -122,7 +134,7 @@
       if (!document.hasFocus()) window.addEventListener('focus', wait, { once: true });
       else if (
         held[n.id] ||
-        expanded[n.id] ||
+        (hasMore(n) && isExpanded(n)) ||
         (severityOf(n) === 'error' && hasButtons(n)) ||
         byId(n.id)?.progress !== undefined
       )
@@ -270,24 +282,24 @@
 <svelte:window onkeydown={windowKeydown} />
 
 {#snippet item(n: Notice, clear: () => void)}
-  <div class={['notification-list-item', { expanded: hasButtons(n) || !!n.mods?.length }]}>
+  <div class={['notification-list-item', { expanded: hasButtons(n) || hasMore(n) }]}>
     <div class="main-row">
       <span class="icon codicon {ICONS[severityOf(n)]}"></span>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <!-- (the keyboard has the chevron, and Enter on the centre's row) -->
       <p class="message" onclick={() => toggle(n)}>{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
       <div class="toolbar">
-        {#if n.mods?.length}
-          {const label = $derived(expanded[n.id] ? 'Collapse Notification' : 'Expand Notification')}
+        {#if hasMore(n)}
+          {const label = $derived(isExpanded(n) ? 'Collapse Notification' : 'Expand Notification')}
           <button
             class="icon-button"
             tabindex="-1"
             aria-label={label}
-            aria-expanded={!!expanded[n.id]}
+            aria-expanded={isExpanded(n)}
             {@attach hover({ text: label })}
-            onclick={() => (expanded[n.id] = !expanded[n.id])}
+            onclick={() => (expanded[n.id] = !isExpanded(n))}
           >
-            <span class="codicon codicon-chevron-{expanded[n.id] ? 'down' : 'up'}"></span>
+            <span class="codicon codicon-chevron-{isExpanded(n) ? 'down' : 'up'}"></span>
           </button>
         {/if}
         {#if n.progress === undefined}<button
@@ -301,10 +313,44 @@
           </button>{/if}
       </div>
     </div>
-    {#if expanded[n.id]}
+    {#if isExpanded(n) && n.mods?.length}
       <div class="mods" {@attach scrollbar()}>
-        {#each n.mods ?? [] as name, i (i)}
+        {#each n.mods as name, i (i)}
           <button class="mod" onclick={() => onmod(name)}>{name}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if isExpanded(n) && n.rows?.length}
+      <!-- (not read out at every step: the message says how far all of them are) -->
+      <div class="mods" role="list" aria-label="Downloads" aria-live="off" {@attach scrollbar()}>
+        {#each n.rows as row (row.key)}
+          <div class="gathered" role="listitem">
+            <span class="name" {@attach hover({ text: row.name, whenCut: true })}>{row.name}</span>
+            <span class={['detail', row.state]}>
+              {#if row.state === 'done'}<span class="codicon codicon-check"></span>{/if}{row.detail}
+            </span>
+            <span class="row-actions">
+              <!-- (by place: Pause turns into Resume under the focus) -->
+              {#each row.actions ?? [] as action, i (i)}
+                <button
+                  class="icon-button"
+                  aria-label="{action.label}: {row.name}"
+                  {@attach hover({ text: action.label })}
+                  onclick={(e) => runOnRow(e, action)}
+                >
+                  <span class="codicon codicon-{action.icon}"></span>
+                </button>
+              {/each}
+            </span>
+            {#if row.progress !== undefined}
+              <div class="row-progress">
+                <div
+                  class={['progress-bit', { busy: row.progress === null }]}
+                  style:width="{(row.progress ?? 0) * 100}%"
+                ></div>
+              </div>
+            {/if}
+          </div>
         {/each}
       </div>
     {/if}
@@ -312,11 +358,11 @@
       <div class="details-row">
         <span class="source">Source: Stroma</span>
         <div class="buttons">
-          {#each n.actions ?? [] as action, i (action.label)}
+          {#each n.actions ?? [] as action, i (i)}
             <button
               class={['monaco-button', i ? 'secondary' : 'primary']}
               onclick={() => {
-                model.clear(n.id);
+                if (!action.keeps) model.clear(n.id);
                 action.run();
               }}
             >
@@ -586,6 +632,48 @@
   }
   .mod:hover {
     text-decoration: underline;
+  }
+  /* One of those it gathers (not VS Code's, #143): its name, how far it is, its buttons, and its progress below as
+     thin as the notification's own. */
+  .gathered {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(64px, 1fr) auto 48px;
+    column-gap: 8px;
+    align-items: start;
+    padding: 2px 0 4px;
+  }
+  .gathered .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gathered .detail {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--fg-description);
+    overflow-wrap: anywhere;
+  }
+  .gathered .detail.failed {
+    color: var(--fg-error);
+  }
+  .gathered .detail .codicon {
+    font-size: 14px;
+  }
+  .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    color: var(--fg-icon);
+  }
+  .row-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    overflow: hidden;
   }
   .details-row {
     display: flex;

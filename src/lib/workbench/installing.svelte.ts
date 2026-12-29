@@ -14,7 +14,6 @@ import type {
   FomodAnswer,
   FomodQuestion,
   GameView,
-  InstalledMod,
   InstallReport,
   MenuEntry,
   NexusFound,
@@ -26,6 +25,7 @@ import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Tools } from './tools.svelte';
 import type { NeededMods } from './needed';
+import type { Came, Missed, Told } from './loads.ts';
 import { stepsTold, type Operations, type Within } from './operations.svelte';
 import { Turns } from './turns';
 
@@ -145,7 +145,11 @@ export class Installing {
    *  names what came in, as VS Code's Install from VSIX... does, and shows it in the mod list. Every archive is tried;
    *  those that failed are told together at the end. One archive that is a mod's update takes that mod's place,
    *  whatever its name. */
-  async install(files?: string[], options: InstallOptions = {}): Promise<Installed | null> {
+  install(files?: string[], options: InstallOptions = {}): Promise<Installed | null> {
+    return this.#host.operations.loads.gather(() => this.#install(files, options));
+  }
+
+  async #install(files: string[] | undefined, options: InstallOptions): Promise<Installed | null> {
     const host = this.#host;
     const { replace, answers, target = targetOf(host.current), within, place } = options;
     if (!target) return null;
@@ -175,6 +179,7 @@ export class Installing {
         title: `Installing ${what}`,
         about: {
           game,
+          name: names?.length === 1 ? (subjects[0]?.name ?? names[0]) : capital(what),
           doing: 'Installing',
           files: names,
           modIds,
@@ -221,11 +226,20 @@ export class Installing {
       Object.assign(changes.renames, placed.renames);
       changes.tools.push(...placed.tools);
     }
-    if (!within) this.#tellInstalled(target, installed, view, place);
+    // (one of several downloads and installs: said with them)
+    const together =
+      !within &&
+      host.operations.loads.came(
+        id,
+        { target, installed, view, place },
+        failed.map((f) => this.#missed(f, { answers, target, place })),
+        this.#words,
+      );
+    if (!within && !together) this.#tellInstalled({ target, installed, view, place });
     this.#tell(target, changes);
     if (done.saves.length || done.savesThere.length) this.#tellSaves(target, done);
     if (installed.length) await host.installed(target);
-    if (!within)
+    if (!within && !together)
       this.#tellFailed(failed, async () => {
         const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
         if (fresh.length) await this.install(fresh, { answers, target, place });
@@ -245,11 +259,27 @@ export class Installing {
       (o) => o.id.startsWith('install:') && o.about?.game === game && !!o.about.files?.includes(file),
     );
 
-  /** Names the mods that came in, with the way to them; the new ones are selected and in view when their profile is
-   *  open. Those that start off (the `enable-new-mods` setting) can be enabled there. */
-  #tellInstalled(target: Target, installed: InstalledMod[], view: GameView, place?: ListPlace) {
-    if (!installed.length) return;
+  /** One that failed, for the message about several. */
+  #missed(failed: FailedInstall, options: InstallOptions): Missed {
+    const { file, reason, replaces } = failed;
+    const retry = () => void this.install([file], { ...options, replace: replaces ?? undefined });
+    return { name: baseName(file), reason, retry, say: () => this.#tellFailed([failed], async () => retry()) };
+  }
+
+  /** Names the mods that came in, with the way to them. */
+  #tellInstalled(came: Came) {
+    if (!came.installed.length) return;
+    const { message, show, enable, mods } = this.#words([came]);
+    this.#host.notify('info', message, '', [...(enable ? [enable] : []), show], mods);
+  }
+
+  /** The words for the mods that came into one profile, by one install or several, and the way to them; the new ones
+   *  are selected and in view when their profile is open. Those that start off (the `enable-new-mods` setting) can be
+   *  enabled there. */
+  #words = (came: Came[]): Told => {
     const host = this.#host;
+    const installed = came.flatMap((c) => c.installed);
+    const { target, view, place } = came[came.length - 1];
     const names = installed.map((m) => m.name);
     const fresh = installed.filter((m) => m.new).map((m) => m.name);
     const off = view.entries.filter((e) => !e.isSeparator && !e.enabled && fresh.includes(e.name)).map((e) => e.name);
@@ -270,15 +300,14 @@ export class Installing {
       run: () => void host.edit('set_mod_enabled', { names: off, enabled: true }, target),
     };
     const show = host.showInstalled(target, names);
-    host.notify(
-      'info',
-      `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.${moved}`,
-      '',
-      [...(off.length ? [enable] : []), show],
-      one || !here ? undefined : names,
-    );
     if (here && fresh.length) host.newMods(fresh);
-  }
+    return {
+      message: `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.${moved}`,
+      show,
+      enable: off.length ? enable : undefined,
+      mods: one || !here ? undefined : names,
+    };
+  };
 
   /** Says which archives couldn't be installed and why, with `retry`. */
   #tellFailed(failed: FailedInstall[], retry: () => Promise<void>) {
@@ -336,7 +365,7 @@ export class Installing {
     this.#tellFailed(placed.failed, () => this.sortFiles(of));
     if (!placed.installed.length) return;
     if ('name' in of) host.notify('info', `The files of ${of.name} are sorted.`);
-    else this.#tellInstalled(target, placed.installed, placed.view);
+    else this.#tellInstalled({ target, installed: placed.installed, view: placed.view });
     this.#tell(target, placed);
     await host.downloads.changed(target.game);
   }

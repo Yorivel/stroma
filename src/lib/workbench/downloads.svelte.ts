@@ -541,22 +541,24 @@ export class Downloads {
       const what = `'${this.#nameOf(game.id, modId) ?? name ?? 'The mod'}'`;
       if (!within && !replace && !options.asked && !(await host.needed.before(into, { what, modIds: [modId], place })))
         return null;
-      const path = await this.downloadFile(
-        game,
-        `nxm://${domain}/mods/${modId}/files/${fileId}`,
-        () => void this.getFile(modId, fileId, { ...options, into, asked: true }),
-        { within, name, arriving: this.#arriving(target, modId, name, place) },
-      );
-      if (!path) return null;
-      const subject = { modId, fileId, name: this.#nameOf(game.id, modId) ?? name };
-      return host.installing.install([path], {
-        replace,
-        answers: answers && { [path]: answers },
-        target,
-        within,
-        subject,
-        place,
-        asked: true,
+      return host.operations.loads.gather(async () => {
+        const path = await this.downloadFile(
+          game,
+          `nxm://${domain}/mods/${modId}/files/${fileId}`,
+          () => void this.getFile(modId, fileId, { ...options, into, asked: true }),
+          { within, name, arriving: this.#arriving(target, modId, name, place) },
+        );
+        if (!path) return null;
+        const subject = { modId, fileId, name: this.#nameOf(game.id, modId) ?? name };
+        return host.installing.install([path], {
+          replace,
+          answers: answers && { [path]: answers },
+          target,
+          within,
+          subject,
+          place,
+          asked: true,
+        });
       });
     }
     const called = this.#nameOf(game.id, modId) ?? name ?? 'A mod';
@@ -1179,7 +1181,14 @@ export class Downloads {
       {
         id: task,
         title: `Downloading ${what}`,
-        about: { game: game.id, doing: 'Downloading', modIds: [Number(modId)], fileIds: [Number(fileId)], arriving },
+        about: {
+          game: game.id,
+          name,
+          doing: 'Downloading',
+          modIds: [Number(modId)],
+          fileIds: [Number(fileId)],
+          arriving,
+        },
         failed: `Couldn't download ${what}`,
         again,
         cancel: cancel(false),
@@ -1206,13 +1215,14 @@ export class Downloads {
         {
           id: task,
           title: `Downloading ${what}`,
-          about: { game: id, doing: 'Downloading', modIds: [modId], fileIds: [fileId] },
+          about: { game: id, name: name ?? undefined, doing: 'Downloading', modIds: [modId], fileIds: [fileId] },
           failed: `Couldn't download ${what}`,
           again: () => void this.getFile(modId, fileId, { into, name: name ?? undefined }),
           cancel: () => void host.call('cancel_task', { id: task }),
         },
         size ? `${bytes(have)} of ${bytes(size)}` : bytes(have),
         size ? have / size : null,
+        size ? [have, size] : undefined,
       );
     }
   }

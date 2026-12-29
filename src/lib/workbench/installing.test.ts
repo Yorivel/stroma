@@ -41,13 +41,15 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     const a = answers[command];
     return (typeof a === 'function' ? a(args) : (a ?? null)) as T;
   };
+  const notifications = new NotificationsModel();
   const h: InstallingHost = {
     call: core,
     core,
     operations: new Operations({
-      notifications: new NotificationsModel(),
+      notifications,
       notify: (_severity, message) => void log.push(`error: ${message}`),
       showOutput: () => {},
+      showDownloads: () => {},
     }),
     showInstalled: (t, names) => ({
       label: 'Show Mod',
@@ -72,7 +74,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     refresh: async () => void log.push('refresh'),
     edit: async (command, args, t) => (log.push(`${t.game}|${t.profile} ${command} ${JSON.stringify(args)}`), view),
   };
-  return { h, calls, log };
+  return { h, calls, log, notifications };
 }
 const target = { game: 'Alba', profile: 'Default' };
 const tick = () => new Promise((r) => setTimeout(r));
@@ -86,8 +88,8 @@ describe('Installing', () => {
     expect(log).toEqual([
       'keep Alba|Default',
       'view Alba',
-      "info: Completed installing 'Mod'.",
       'new Mod',
+      "info: Completed installing 'Mod'.",
       'downloads Alba',
     ]);
   });
@@ -198,18 +200,13 @@ describe('Installing', () => {
       failed: [{ file: 'D:\\broken.zip', reason: "it isn't a zip archive.", replaces: null }],
     };
     let asked = 0;
-    const { h, calls, log } = host({
+    const { h, calls, log, notifications } = host({
       install_mods: () => (asked++ ? report(['Mod', 'Two']) : first),
       finish_install: (args: { id: number }) =>
         args.id === 1
           ? { ...report([]), failed: [{ file: 'D:\\one.zip', reason: 'the disk is full.', replaces: 'One' }] }
           : report(['Mod']),
     });
-    let retry = () => {};
-    h.notify = (severity, message, _suggestion, action) => {
-      log.push(`${severity}: ${message}`);
-      for (const a of [action ?? []].flat()) if (a.label === 'Retry') retry = a.run;
-    };
     const installing = new Installing(h);
     const done = installing.install(['a.zip', 'b.zip']);
     for (const p of pending) {
@@ -217,17 +214,22 @@ describe('Installing', () => {
       installing.dialog.answer({ chosen: [] } as never);
     }
     await done;
-    expect(log).toContain('info: Completed installing 3 mods.');
-    expect(log).toContain(
-      "error: 2 mods couldn't be installed. broken.zip: it isn't a zip archive. one.zip: the disk is full.",
-    );
-    calls.length = 0;
-    retry();
-    while (calls.length < 2) await tick();
-    expect(calls.map(([, args]) => [args?.files, args?.replace])).toEqual([
-      [['D:\\broken.zip'], undefined],
-      [['D:\\one.zip'], 'One'],
+    // (in one notification, #143)
+    const [told] = notifications.all;
+    expect(notifications.all).toHaveLength(1);
+    expect(told.message).toBe('3 installed, 2 failed');
+    expect(told.rows?.slice(-2).map((r) => `${r.name}: ${r.detail}`)).toEqual([
+      "broken.zip: It isn't a zip archive.",
+      'one.zip: The disk is full.',
     ]);
+    expect(log).toContain('new Mod, Mod, Mod');
+    calls.length = 0;
+    told.actions!.find((a) => a.label === 'Retry')!.run();
+    while (calls.filter(([c]) => c === 'install_mods').length < 2) await tick();
+    const again = calls.filter(([c]) => c === 'install_mods').map(([, args]) => [args?.files, args?.replace]);
+    expect(again).toHaveLength(2); // (in no order: each is an install of its own)
+    expect(again).toContainEqual([['D:\\broken.zip'], undefined]);
+    expect(again).toContainEqual([['D:\\one.zip'], 'One']);
   });
 
   it('asks one question at a time: a second install waits until the first is answered', async () => {

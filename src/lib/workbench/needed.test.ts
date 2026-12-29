@@ -69,7 +69,12 @@ function setup(
       entries,
     } as unknown as GameView,
     whichFile: async (title, all) => (which.push([title, all.map((f) => f.fileId)]), file),
-    operations: new Operations({ notifications: new NotificationsModel(), notify: () => {}, showOutput: () => {} }),
+    operations: new Operations({
+      notifications: new NotificationsModel(),
+      notify: () => {},
+      showOutput: () => {},
+      showDownloads: () => {},
+    }),
     premium,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
     getFile: async (modId, fileId, { place }) => {

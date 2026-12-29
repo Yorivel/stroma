@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NotificationsModel } from './notifications.svelte';
 import type { Notice, Severity } from './types';
 
@@ -61,6 +61,18 @@ describe('NotificationsModel (VS Code notificationsStatus.ts, notificationsCente
     expect(m.all).toHaveLength(3);
     expect(m.bellIcon).toBe('bell-slash-dot');
     expect(m.bellTip).toBe('Do Not Disturb Mode is Enabled');
+  });
+
+  it('pops up three at once; the rest are in the centre (notificationsToasts.ts SPAM_PROTECTION)', () => {
+    vi.useFakeTimers();
+    const m = new NotificationsModel();
+    m.add(...['a', 'b', 'c', 'd', 'e'].map((id) => notice(id)));
+    expect(m.toasts).toEqual(['a', 'b', 'c']);
+    expect([m.all.length, m.unseen]).toEqual([5, 5]);
+    vi.advanceTimersByTime(801);
+    m.add(notice('f'));
+    expect(m.toasts.at(-1)).toBe('f');
+    vi.useRealTimers();
   });
 
   it('adds a notification only once by id', () => {

@@ -11,13 +11,16 @@ import type { ListPlace } from '#lib/types.ts';
 import { log } from '#lib/log.ts';
 import type { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { InstallStep, Notice, NoticeAction } from '#lib/types.ts';
+import { isLoad, Loads } from './loads.ts';
 
-/** How far it is: words ("3.8 MB of 9.5 MB"), and 0 to 1 when it can say. */
-export type Tell = (detail: string, progress?: number | null) => void;
+/** How far it is: words ("3.8 MB of 9.5 MB"), 0 to 1 when it can say, and a download's bytes, done and in all. */
+export type Tell = (detail: string, progress?: number | null, size?: [number, number]) => void;
 
 /** What it is done to, for the rows and cards that show it. */
 export interface About {
   game: string;
+  /** What it is called, for its row among several. */
+  name?: string;
   /** What the mod's button says meanwhile. */
   doing: 'Downloading' | 'Installing';
   /** The Nexus pages and files it is about, as far as they are known. */
@@ -55,6 +58,8 @@ export interface Operation {
   title: string;
   detail: string;
   progress: number | null;
+  /** Its bytes, done and in all, once known. */
+  size?: [number, number];
   /** Paused: it stopped and what is there stays, until it is resumed or cancelled. */
   paused: boolean;
   about?: About;
@@ -85,12 +90,14 @@ export interface OperationsHost {
   readonly notifications: NotificationsModel;
   notify(severity: 'error', message: string, suggestion: string, actions: NoticeAction[]): void;
   showOutput(): void;
+  showDownloads(): void;
 }
 
 /** A core command's `progress` channel of bytes done and in all, told as words. */
 export function bytesTold(tell: Tell): Channel<[number, number]> {
   const channel = new Channel<[number, number]>();
-  channel.onmessage = ([done, total]) => tell(`${bytes(done)} of ${bytes(total)}`, total ? done / total : null);
+  channel.onmessage = ([done, total]) =>
+    tell(`${bytes(done)} of ${bytes(total)}`, total ? done / total : null, total ? [done, total] : undefined);
   return channel;
 }
 
@@ -114,10 +121,22 @@ export class Operations {
   #running = new Map<string, OperationOptions>();
   /** The paused ones. */
   #kept = new Map<string, OperationOptions>();
+  /** Shows the downloads and installs, several in one notification. */
+  readonly loads: Loads;
 
   constructor(host: OperationsHost) {
     this.#host = host;
+    this.loads = new Loads({
+      notifications: host.notifications,
+      showDownloads: () => host.showDownloads(),
+      pause: (id) => this.#pause(id),
+      resume: (id) => this.resume(id),
+      cancel: (id) => this.cancel(id),
+    });
   }
+
+  /** The notification that shows it. */
+  #noticeId = (o: Operation) => (isLoad(o) ? this.loads.id : noticeOf(o.id));
 
   find = (id: string): Operation | undefined => this.all.find((o) => o.id === id);
 
@@ -146,10 +165,12 @@ export class Operations {
     // (a step of other work has no notification: the whole's words name it)
     const told = new Set(this.#host.notifications.all.map((n) => n.id));
     const one = this.all.find((o) => {
-      const notice = noticeOf(o.id);
+      const notice = this.#noticeId(o);
       return !o.paused && told.has(notice) && !toasts.includes(notice);
     });
-    return one ? words(one) : null;
+    if (!one) return null;
+    // (several downloads: the words for all of them)
+    return (isLoad(one) && this.#host.notifications.all.find((n) => n.id === this.loads.id)?.message) || words(one);
   }
 
   /** Runs `work`, shown until it ends. Null when it failed (told), was cancelled or paused. */
@@ -164,21 +185,26 @@ export class Operations {
       ...this.all,
     ];
     let ended = false; // (a channel's last messages can come after the command's answer)
+    const load = isLoad(o);
+    let shown = false;
     const shows = () => {
-      if (!o.within) notifications.add({ ...this.#notice(o), id: notice, severity: 'info', suggestion: '' });
+      shown = true;
+      if (load) this.loads.start(o, this.find(o.id)!);
+      else if (!o.within) notifications.add({ ...this.#notice(o), id: notice, severity: 'info', suggestion: '' });
     };
-    const tell: Tell = (detail, progress = null) => {
+    const tell: Tell = (detail, progress = null, size) => {
       if (ended || this.#stopping.has(o.id)) return;
-      if (!notifications.all.some((n) => n.id === notice)) shows();
-      this.#change(o.id, { detail, progress });
+      if (load ? !shown : !notifications.all.some((n) => n.id === notice)) shows();
+      this.#change(o.id, { detail, progress, size }, true);
       o.within?.tell(detail, progress);
     };
     if (!o.asksFirst) shows();
     let paused = false;
+    let result: T | null = null;
     try {
-      const done = await work(tell);
-      paused = done === null && this.#stopping.has(o.id) && !!this.find(o.id)?.paused;
-      return done;
+      result = await work(tell);
+      paused = result === null && this.#stopping.has(o.id) && !!this.find(o.id)?.paused;
+      return result;
     } catch (e) {
       this.#change(o.id, { paused: false });
       if (this.#stopping.has(o.id)) log.info(`${o.title}, stopped: ${e}`);
@@ -189,14 +215,18 @@ export class Operations {
       this.#running.delete(o.id);
       this.#stopping.delete(o.id);
       if (paused) this.#paused(o);
-      else this.#drop(o.id);
+      else {
+        this.#drop(o.id);
+        if (load && result === null) this.loads.gone(o.id);
+        else if (load) this.loads.end(o.id, result);
+      }
     }
   }
 
   /** One that an earlier run of Stroma left, `detail` of it done: paused, as if it had been here. */
-  left(o: OperationOptions, detail: string, progress: number | null) {
+  left(o: OperationOptions, detail: string, progress: number | null, size?: [number, number]) {
     if (this.find(o.id)) return;
-    this.all = [...this.all, { id: o.id, title: o.title, detail, progress, paused: true, about: o.about }];
+    this.all = [...this.all, { id: o.id, title: o.title, detail, progress, size, paused: true, about: o.about }];
     this.#paused(o);
   }
 
@@ -220,10 +250,16 @@ export class Operations {
     else if (!o) this.#letGo(id);
   }
 
+  #pause(id: string) {
+    const o = this.#running.get(id);
+    if (o?.pause) this.#halt(o, true);
+  }
+
   /** Lets go of the paused `id`: the core drops what it kept. */
   #letGo(id: string) {
     this.#kept.get(id)?.cancel?.();
     this.#drop(id);
+    this.loads.gone(id);
   }
 
   /** The buttons of one running. */
@@ -241,9 +277,10 @@ export class Operations {
   /** It stopped with what is there kept: Resume goes on, Cancel lets go of it (the core drops what it kept). */
   #paused(o: OperationOptions) {
     const { notifications } = this.#host;
+    this.#kept.set(o.id, o);
+    if (isLoad(o)) return this.loads.pause(o, this.find(o.id)!);
     notifications.clear(noticeOf(o.id));
     const detail = this.find(o.id)?.detail;
-    this.#kept.set(o.id, o);
     notifications.add({
       id: noticeOf(o.id),
       severity: 'info',
@@ -270,16 +307,22 @@ export class Operations {
 
   #fail(o: OperationOptions, reason: string) {
     if (o.within) throw reason; // (the work it is a step of says it)
-    this.#host.notify('error', `${o.failed}: ${reason}`, '', [
-      ...(o.again ? [{ label: 'Retry', run: o.again }] : []),
-      { label: 'Show Output', run: this.#host.showOutput },
-    ]);
+    const say = () =>
+      this.#host.notify('error', `${o.failed}: ${reason}`, '', [
+        ...(o.again ? [{ label: 'Retry', run: o.again }] : []),
+        { label: 'Show Output', run: this.#host.showOutput },
+      ]);
+    const name = o.about?.name ?? o.title;
+    if (!isLoad(o) || !this.loads.fail(o.id, { name, reason, retry: o.again, say })) say();
   }
 
-  #change(id: string, change: Partial<Operation>) {
+  /** `told`: by the work itself, which brings its notification back when it was cleared. */
+  #change(id: string, change: Partial<Operation>, told = false) {
     this.all = this.all.map((o) => (o.id === id ? { ...o, ...change } : o));
     const now = this.find(id);
-    if (now) this.#host.notifications.update(noticeOf(id), { message: words(now), progress: now.progress });
+    if (!now) return;
+    if (isLoad(now)) this.loads.change(now, told);
+    else this.#host.notifications.update(noticeOf(id), { message: words(now), progress: now.progress });
   }
 
   #drop(id: string) {

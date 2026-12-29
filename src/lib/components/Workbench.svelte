@@ -343,7 +343,12 @@
   });
 
   // --- The work running now (downloads, installs, backups, ...): lib/workbench/operations.svelte.ts
-  const operations = new Operations({ notifications, notify, showOutput: () => void openView('output') });
+  const operations = new Operations({
+    notifications,
+    notify,
+    showOutput: () => void openView('output'),
+    showDownloads: () => void showGameSide('downloads'),
+  });
 
   // --- Work in the background (the core's progress.rs: 7-Zip being set up): the status bar's progress item.
   const progress = new WindowProgress();
@@ -2150,6 +2155,7 @@
   const links: Links = new Links({
     call,
     notify,
+    operations,
     get current() {
       return current;
     },
@@ -6079,6 +6085,21 @@
         notify('error', 'Parity error message.');
       },
     },
+    ...(import.meta.env.DEV
+      ? [
+          { id: 'downloads', label: 'Downloads', show: 'testDownloads' as const, args: [] },
+          { id: 'download', label: 'One Download', show: 'testDownloads' as const, args: [1] },
+          { id: 'cut-off', label: 'Downloads, One Cut Off', show: 'testDownloads' as const, args: [4, 2] },
+          { id: 'ready', label: 'Files That Wait for Install', show: 'testReady' as const, args: [] },
+        ].map(({ id, label, show, args }) => ({
+          id: `developer-test-${id}`,
+          label: `Developer: Show Test ${label}`,
+          run: () => {
+            const target = targetOf(current) ?? { game: 'test', profile: 'Default' };
+            void import('#lib/workbench/testloads.ts').then((t) => t[show](operations, target, ...args));
+          },
+        }))
+      : []),
     {
       // (shows the title bar's update button without a real update, through the states VS Code's goes through)
       id: 'developer-simulate-update',
