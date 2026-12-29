@@ -180,3 +180,66 @@ pub async fn import_report(state: State<'_>, game: String) -> Answer<Option<Impo
     let managed = answer(ManagedGame::open(data, &game))?;
     answer(Imported::read(&Imported::at(&managed.setup)))
 }
+
+/// Takes Vortex's mods out of the game's folder (`other_managers/vortex_out.rs`), so that the game doesn't get them twice. The
+/// report of the import says no more then that they are there. `progress`: files done and in all.
+#[tauri::command]
+pub async fn take_out_vortex(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<others::vortex_out::Out> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let steam_app = answer(super::game_check::installed(&state, &managed, true))?;
+    let folder = steam_app.folder.clone();
+    answer(state.hold(&data, &managed))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<others::vortex_out::Out> {
+        let state: State = tauri::Manager::state(&app);
+        let _at_work = state.work_on(&managed)?;
+        let (id, name) = (managed.id.to_string(), managed.name.as_str());
+        let _turn = alone(&id);
+        if let Some(busy) = crate::running::busy(&id, name) {
+            return Err(Error::refused("Game", name, busy));
+        }
+        if managed.steam_app_id().is_some_and(crate::running::steam_runs) {
+            return Err(Error::refused("Game", name, "it is running"));
+        }
+        if crate::desktop::exe_runs(std::path::Path::new("Vortex.exe")) {
+            return Err(Error::refused("Game", name, "Vortex is open, and works on the same files: close it first"));
+        }
+        let lists = others::vortex_out::lists(&folder)?;
+        let found = super::launch::found_folder(&managed.setup.dir);
+        // (without Steam's record of the game nobody can tell its own files: all goes by Vortex's lists then)
+        let steams = steam::steam_folder().and_then(|steam| crate::games::vanilla::expected(&steam, &steam_app).ok());
+        let dll = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll);
+        let stromas = dll.map_or_default(|dll| crate::folder_dll::game_paths(&folder, dll));
+        let is_own = |path: &str| {
+            let steams = steams.as_ref().and_then(|files| files.get(&crate::files::name_key(path)));
+            stromas.iter().any(|own| crate::files::same_name(own, path))
+                || steams.is_some_and(|file| file.is_at(&crate::files::literal(&folder.join(path))))
+        };
+        let out = others::vortex_out::take_out(&folder, lists, &found, &is_own, &mut progress_to(progress))?;
+        log::info!(
+            "Vortex's mods, {name}: {} files out, {} of them to Found Files, {} of the game's own back, {} failed",
+            out.files,
+            out.found.len(),
+            out.back.len(),
+            out.failed.len()
+        );
+        let at = Imported::at(&managed.setup);
+        let report = Imported::read(&at).and_then(|report| {
+            let Some(mut report) = report.filter(|report| report.deployed) else { return Ok(()) };
+            report.deployed = others::vortex::is_deployed(&folder);
+            report.write(&at)
+        });
+        if let Err(e) = report {
+            log::warn!("the import's report still says that Vortex's mods are in the game's folder: {e}");
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}

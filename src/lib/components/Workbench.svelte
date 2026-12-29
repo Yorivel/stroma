@@ -224,7 +224,7 @@
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
   import { log } from '#lib/log.ts';
   import { LEVELS, OutputState, type Level, STROMA } from '#lib/output.svelte.ts';
-  import { Operations } from '#lib/workbench/operations.svelte.ts';
+  import { filesTold, Operations } from '#lib/workbench/operations.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { picks } from '#lib/picks.svelte.ts';
   import { questions } from '#lib/questions.svelte.ts';
@@ -297,6 +297,7 @@
     VanillaReport,
     GameCheckState,
     VersionUpdate,
+    VortexOut,
     RunningGame,
     RunPlugins,
     LocatedFolder,
@@ -2885,6 +2886,57 @@
     if (done) await refresh(); // (Game Output's row, Found Files)
   }
 
+  /** Takes Vortex's mods out of the game's folder (#149), and says what became of them; false: it couldn't be done. */
+  async function takeOutVortex(game: Game): Promise<boolean> {
+    const again = () => void takeOutVortex(game);
+    const out = await operations.run<VortexOut>(
+      {
+        id: `vortex-out:${game.id}`,
+        title: `Taking Vortex's mods out of ${game.name}'s folder`,
+        failed: "Couldn't take Vortex's mods out",
+        again,
+      },
+      (tell) => invoke<VortexOut>('take_out_vortex', { game: game.id, progress: filesTold(tell) }),
+    );
+    if (!out) return false;
+    const { files, found, failed } = out;
+    const said = `vortex-left:${game.id}`;
+    notifications.clear(said); // (what an earlier try said)
+    const toFound: NoticeAction = { label: 'Show Found Files', run: () => void showFound(game) };
+    const kept = found.length
+      ? `${plural(found.length, 'file')} that Vortex has no copy of ${found.length === 1 ? 'is' : 'are'} in Found Files.`
+      : '';
+    if (failed.length)
+      notifications.add({
+        id: said,
+        severity: 'warning',
+        message: `${plural(failed.length, 'file')} of Vortex's couldn't be taken out of ${game.name}'s folder: ${failed[0][1].replace(/\.+$/, '')}.`,
+        suggestion: kept,
+        actions: [{ label: 'Try Again', run: again }, ...(found.length ? [toFound] : [])],
+      });
+    else
+      notify(
+        'info',
+        files
+          ? `Vortex's mods are out of ${game.name}'s folder.`
+          : `Vortex has no mods in ${game.name}'s folder any more.`,
+        kept,
+        found.length ? toFound : undefined,
+      );
+    await importReports.changed(game.id);
+    await refresh(); // (Found Files)
+    return true;
+  }
+
+  /** The check's card: Vortex's mods out, then the folder checked again. */
+  async function takeOutVortexInCheck() {
+    const check = gameCheck;
+    if (!check) return;
+    gameCheck = { ...check, phase: 'cleaning' };
+    if (await takeOutVortex(check.game)) await checkGameFiles(check.game);
+    else gameCheck = check;
+  }
+
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
   /** The games starting or running now, however they were started (core: running.rs). */
   let runs = $state<RunningGame[]>([]);
@@ -3661,6 +3713,7 @@
     } else if (to.to === 'tools') void showGameSide('tools');
     else if (to.to === 'again') void otherManagers.start(game);
     else if (to.to === 'compare') void archiveChecks.compare(game);
+    else if (to.to === 'vortex') void takeOutVortex(game);
     else if (to.to === 'keep') void archiveChecks.keep(game.id, to.names).then(refresh);
     else if (to.to === 'options') {
       if (isRunning) return notify('info', `${game.name} is running. The options can be changed once it is closed.`);
@@ -6526,6 +6579,7 @@
     check={gameCheck}
     oncancel={() => void call('cancel_task', { id: gameCheck?.prepared == null ? 'vanilla-check' : 'prepare-mods' })}
     oncleanup={(paths, how) => void cleanUpGameFiles(paths, how)}
+    onvortex={() => void takeOutVortexInCheck()}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
     onshowfound={() => {

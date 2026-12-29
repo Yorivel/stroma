@@ -12,6 +12,7 @@ pub mod mo2;
 mod order;
 mod programs;
 pub mod vortex;
+pub mod vortex_out;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -228,7 +229,11 @@ pub struct Compared<'a> {
 /// Which of the setup's mods an earlier import brought into `game`.
 pub fn compare<'a>(setup: &'a Setup, game: &GameSetup) -> Result<Compared<'a>> {
     let mut from = HashMap::new();
-    for name in game.mod_names()? {
+    // (one whose files weren't there to copy when it came in isn't here yet: they may be there now)
+    let is_empty = |name: &FolderName| {
+        setup.at.manager == Manager::Vortex && vortex_out::came_in_empty(&game.mods_dir().join(name))
+    };
+    for name in game.mod_names()?.into_iter().filter(|name| !is_empty(name)) {
         if let Some(dir) = game.mod_info(&name).imported_from {
             from.insert(name_key(&dir), name);
         }
@@ -458,6 +463,11 @@ fn copy_saves(profile: &OtherProfile, into: &Target, copied: &mut dyn FnMut(u64)
 
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.
 fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
+    if from == Manager::Vortex && vortex_out::has_moved(&m.dir)? {
+        let why = "its files are in the game's folder, where Vortex moved them: take Vortex's mods out of there, then \
+                   import again";
+        return Err(Error::refused("Mod", m.name.clone(), why));
+    }
     let known = ModInfo { imported_from: Some(m.dir.display().to_string()), ..m.info.clone() };
     // (Mod Organizer 2 gives the game all of a mod in there, also a folder nobody knows: a plugin's pictures, a tool)
     let all_in = into.judge.plugin.and_then(GamePlugin::mods_start_in).filter(|_| from == Manager::Mo2);
@@ -716,6 +726,16 @@ mod tests {
         assert_eq!(rain.fomod[0].chosen, ["Dark"], "what its installer was answered there");
         assert_eq!(game.mod_info(&FolderName::new("Patch").unwrap()).source, None, "never a way out of the downloads");
         assert!(!game.mods_dir().join(r"My Roads\__folder_managed_by_vortex").exists());
+        // (one whose files Vortex moved into the game's folder doesn't come in without them)
+        std::fs::remove_dir_all(game.mods_dir().join("Patch")).unwrap();
+        let mark = serde_json::json!({ "target": base.join("state.v2").join("CURRENT") }).to_string();
+        files(&tmp.path().join("Staging"), &[("Patch-12-1-0-1600000001/r6/tweaks/b.yaml.vortex_lnk", &mark)]);
+        let done = import(&setup, &game, &["Default"], &AtomicBool::new(false));
+        assert!(done.mods.is_empty() && done.failed[0].1.contains("where Vortex moved them"), "{:?}", done.failed);
+        // (and one that came in without them, as until 0.66.0, comes in once more)
+        files(&game.mods_dir(), &[("Cool Rain/r6/tweaks/c.yaml.vortex_lnk", &mark)]);
+        assert_eq!(import(&setup, &game, &["Default"], &AtomicBool::new(false)).mods, ["Cool Rain (2)"]);
+        assert_eq!(import(&setup, &game, &["Default"], &AtomicBool::new(false)).mods, [""; 0]);
         let gone: Vec<_> = setup.profiles.iter().map(|p| (&*p.name, p.gone.len())).collect();
         assert_eq!(gone, [("Default", 1), ("Default (2)", 0)], "on, but its files are gone");
         assert!(base.join("state.v2").is_dir() && vortex::read_all(&base).is_ok(), "its own is left alone");

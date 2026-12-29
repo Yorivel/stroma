@@ -1210,7 +1210,7 @@ mod win32 {
         }
     }
 
-    /// A process whose image is `exe` (letters' case aside), if one runs.
+    /// A process whose image is `exe` (letters' case aside), if one runs; a bare file name: from whichever folder.
     pub fn process_running(exe: &std::path::Path) -> Option<u32> {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -1222,6 +1222,7 @@ mod win32 {
 
         let wanted = exe.as_os_str().to_string_lossy().to_lowercase();
         let file = exe.file_name()?.to_string_lossy().to_lowercase();
+        let anywhere = wanted == file;
         // SAFETY: the snapshot and each process handle are closed after use; the entry struct is sized as the API
         // asks; the name buffer's length is passed with it.
         unsafe {
@@ -1235,7 +1236,11 @@ mod win32 {
             while more && found.is_none() {
                 let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
                 if String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase() == file {
-                    if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID) {
+                    if anywhere {
+                        found = Some(entry.th32ProcessID);
+                    } else if let Ok(process) =
+                        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID)
+                    {
                         let mut name = [0u16; 1024];
                         let mut size = u32::try_from(name.len()).unwrap_or(0);
                         let named = QueryFullProcessImageNameW(

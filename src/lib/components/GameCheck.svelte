@@ -29,6 +29,7 @@
     check,
     oncancel,
     oncleanup,
+    onvortex,
     onfull,
     oncheckagain,
     onshowfound,
@@ -46,6 +47,8 @@
     oncancel: () => void;
     /** Clean Up: what to do with the files at `paths`. */
     oncleanup: (paths: string[], how: CleanUpKind) => void;
+    /** Take Vortex's Mods Out. */
+    onvortex: () => void;
     /** Read Every File: the check again, hashing every file. */
     onfull: () => void;
     /** Check Again, after a clean-up. */
@@ -352,7 +355,9 @@
           <FoundFiles report={check.report!} bind:ticked keepsaves={how === 'delete'} />
           {#if check.report?.vortex.length}
             <p class="hint">
-              {files(check.report.vortex.length)} came from Vortex. Purge Mods in Vortex takes them out itself.
+              {files(check.report.vortex.length)} came from Vortex, which keeps its own copies.
+              <button class="link" type="button" onclick={onvortex}>Take Vortex's Mods Out</button> removes them and brings
+              the game's own files back. Deploy Mods in Vortex would undo it.
             </p>
           {/if}
           <!-- svelte-ignore a11y_interactive_supports_focus (its radio buttons have the focus; the arrows go among them) -->
@@ -538,10 +543,12 @@
     align-items: center;
     gap: 4px;
   }
+  .hint .link,
   .misfits .link {
     color: var(--fg-link);
     text-align: left;
   }
+  .hint .link:hover,
   .misfits .link:hover {
     text-decoration: underline;
   }

@@ -391,6 +391,14 @@ fn relative(folder: &Path, path: &Path) -> String {
     path.strip_prefix(folder).unwrap_or(path).display().to_string()
 }
 
+impl ManifestFile {
+    /// Whether the file at `path` is as Steam installed it.
+    pub fn is_at(&self, path: &Path) -> bool {
+        let has_size = std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == self.size);
+        has_size && sha1_of(path, &AtomicBool::new(false), |_| {}).is_ok_and(|sum| sum == Some(self.sha1))
+    }
+}
+
 /// A file's SHA-1; `read` is told the bytes read so far.
 fn sha1_of(path: &Path, cancel: &AtomicBool, mut read: impl FnMut(u64)) -> Result<Option<[u8; 20]>> {
     let mut file = std::fs::File::open(path).map_err(io("read", path))?;

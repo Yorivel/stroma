@@ -356,6 +356,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::cancel_task,
         commands::check_game_files,
         commands::clean_up_game_files,
+        commands::take_out_vortex,
         commands::found_files,
         commands::put_back_found,
         commands::delete_found,

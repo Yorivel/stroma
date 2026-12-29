@@ -105,12 +105,12 @@ fn put<'a>(mut at: &mut Value, path: impl Iterator<Item = &'a str>, value: Value
 }
 
 /// The value at `path`.
-fn at<'a>(state: &'a Value, path: &[&str]) -> Option<&'a Value> {
+pub(super) fn at<'a>(state: &'a Value, path: &[&str]) -> Option<&'a Value> {
     path.iter().try_fold(state, |at, name| at.get(name))
 }
 
 /// The text at `path`, when it isn't empty.
-fn text(state: &Value, path: &[&str]) -> Option<String> {
+pub(super) fn text(state: &Value, path: &[&str]) -> Option<String> {
     at(state, path)?.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
 }
 
@@ -282,25 +282,20 @@ fn is_meant(reference: &Value, (id, m): (&String, &Value)) -> bool {
 /// of them there (`vortex.deployment.*.json`); none after its Purge Mods, which leaves its lists empty.
 pub fn deployed(folder: &Path) -> HashSet<String> {
     let mut all = HashSet::new();
-    let inside = crate::files::subfolders(folder).unwrap_or_default();
-    for place in std::iter::once("").chain(inside.iter().map(String::as_str)) {
-        for file in std::fs::read_dir(folder.join(place)).into_iter().flatten().flatten() {
-            let name = file.file_name().to_string_lossy().to_lowercase();
-            if !(name.starts_with("vortex.deployment.") && name.ends_with("json")) {
-                continue;
-            }
-            let list: Value =
-                serde_json::from_slice(&std::fs::read(file.path()).unwrap_or_default()).unwrap_or_default();
-            let files = at(&list, &["files"]).and_then(Value::as_array).cloned().unwrap_or_default();
-            if files.is_empty() {
-                continue;
-            }
-            let key = |path: PathBuf| crate::files::name_key(&path.display().to_string().replace('/', "\\"));
-            all.insert(key(Path::new(place).join(&name)));
-            for f in files {
-                let Some(path) = text(&f, &["relPath"]) else { continue };
-                all.insert(key(Path::new(place).join(text(&f, &["target"]).unwrap_or_default()).join(path)));
-            }
+    let key = |path: &Path| crate::files::name_key(&path.display().to_string().replace('/', "\\"));
+    for path in super::vortex_out::find(folder).0 {
+        let list: Value = serde_json::from_slice(&std::fs::read(&path).unwrap_or_default()).unwrap_or_default();
+        let files = at(&list, &["files"]).and_then(Value::as_array).cloned().unwrap_or_default();
+        if files.is_empty() {
+            continue;
+        }
+        let path = path.strip_prefix(folder).unwrap_or(&path);
+        all.insert(key(path));
+        let place = path.parent().unwrap_or(Path::new(""));
+        for f in files {
+            let own = |name: &str| f.get(name).and_then(Value::as_str);
+            let Some(path) = own("relPath") else { continue };
+            all.insert(key(&place.join(own("target").unwrap_or_default()).join(path)));
         }
     }
     all

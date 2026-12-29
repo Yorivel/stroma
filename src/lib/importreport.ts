@@ -54,7 +54,7 @@ export type ReportLink =
   | { to: 'mod' | 'profile' | 'options'; name: string }
   | { to: 'mods'; which: 'to-fix' | 'off' }
   | { to: 'keep'; names: string[] }
-  | { to: 'tools' | 'again' | 'guide' | 'compare' };
+  | { to: 'tools' | 'again' | 'guide' | 'compare' | 'vortex' };
 
 /** The report's links as addresses (`onpage`), and back. */
 const address = (link: ReportLink) => JSON.stringify(link);
@@ -209,8 +209,10 @@ export function reportBlocks(
     look.push(
       says(
         `Vortex's mods are still in ${game}'s folder, so the game would get them twice. `,
-        strong('Purge Mods'),
-        ' in Vortex takes them out; your mods in Stroma stay.',
+        link("Take Vortex's Mods Out", { to: 'vortex' }),
+        '. Your mods in Stroma stay, and Vortex keeps its own copies: ',
+        strong('Deploy Mods'),
+        ' there puts them back.',
       ),
     );
   if (fix.length)

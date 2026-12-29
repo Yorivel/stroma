@@ -461,7 +461,8 @@ pub fn allow_for_good(message: &str) {
 pub fn remove_empty_parents(path: &Path, top: &Path) {
     let mut dir = path.parent();
     while let Some(d) = dir.filter(|d| *d != top && d.starts_with(top)) {
-        if fs::remove_dir(d).is_err() {
+        // (removing a link to a folder takes the link, whatever that folder has in it)
+        if fs::symlink_metadata(d).is_ok_and(|meta| meta.is_symlink()) || fs::remove_dir(d).is_err() {
             break;
         }
         dir = d.parent();

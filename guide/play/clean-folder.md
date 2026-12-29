@@ -42,7 +42,7 @@ What was moved out is in **Found Files**, at the bottom of the **Explorer** view
 - **Delete** moves it to the Recycle Bin
 
 {% hint style="info" %}
-**Coming from Vortex?** Its files aren't ticked. **Purge Mods** in Vortex takes them out itself, and does it better.
+**Coming from Vortex?** Its files aren't ticked. Press **Take Vortex's Mods Out** under the list instead: it removes only what Vortex still has a copy of, brings the game's own files back, and moves the rest to **Found Files**. Close Vortex first. **Deploy Mods** in Vortex puts its mods back.
 {% endhint %}
 
 <details>

@@ -32,6 +32,14 @@ export class ImportReports {
     this.reports = { ...this.reports, [game]: there(report) };
   }
 
+  /** The report of `game` may be another now: read again, where it was read. */
+  async changed(game: string) {
+    const { [game]: report, ...rest } = this.reports;
+    if (!report) return;
+    this.reports = rest;
+    await this.read(game);
+  }
+
   /** Reads the report of `game`, when it wasn't yet. */
   async read(game: string): Promise<Loaded<Imported | null>> {
     const now = this.reports[game];

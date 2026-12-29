@@ -123,6 +123,18 @@ export interface CleanedUp {
   repairing: boolean;
 }
 
+/** What came of taking Vortex's mods out of the game's folder (core: other_managers::vortex_out::Out). */
+export interface VortexOut {
+  /** How many files are out, or were gone already. */
+  files: number;
+  /** Of these, those in Found Files, as Vortex has no such file. */
+  found: string[];
+  /** The game's own files that are back. */
+  back: string[];
+  /** What couldn't be done, and why. */
+  failed: [string, string][];
+}
+
 /** A game's update since its mods were last played (core: games::version::Updated). */
 export interface VersionUpdate {
   from: string;

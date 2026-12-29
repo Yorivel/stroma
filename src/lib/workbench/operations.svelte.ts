@@ -106,6 +106,13 @@ export function bytesTold(tell: Tell): Channel<[number, number]> {
   return channel;
 }
 
+/** A `progress` channel of files done and in all, told as words. */
+export function filesTold(tell: Tell): Channel<[number, number]> {
+  const channel = new Channel<[number, number]>();
+  channel.onmessage = ([done, total]) => tell(`${done} of ${total} files`, total ? done / total : null);
+  return channel;
+}
+
 /** A `progress` channel whose numbers mean nothing to the user: how much of it is done, no more. */
 export function shareTold(tell: Tell): Channel<[number, number]> {
   const channel = new Channel<[number, number]>();

@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Take Vortex's Mods Out** (#149): after bringing your mods over from Vortex, Stroma can take them out of the game's folder itself, so the game doesn't get them twice. It's in the import report and in **Check Game Files**. It removes only what Vortex still has a copy of and brings the game's own files back. Anything else goes to **Found Files**. Before, you had to go back into Vortex and press **Purge Mods**. A mod whose files Vortex moved there instead of copying them is named in the report, and comes in with **Import Again...** after that. Before, it came in without its files
+
 ### Changed
 
 - **Stroma offers to open Nexus Mods links** when it starts and another program has them, or none (#46), with **Use Stroma** and **Don't Show Again**. Before, it offered this only right after signing in. A program that was removed no longer counts as having them

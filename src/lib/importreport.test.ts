@@ -160,3 +160,9 @@ it('says nothing of the archives when there is nothing to compare, and only that
   expect(running).toContain('comparing them now');
   expect(running).not.toContain('Compare Now');
 });
+
+it("offers to take Vortex's mods out while they are in the game's folder", () => {
+  expect(page({ deployed: true }).join()).toContain("Take Vortex's Mods Out");
+  expect(links).toContainEqual({ to: 'vortex' });
+  expect(page({}).join()).not.toContain('Vortex');
+});
