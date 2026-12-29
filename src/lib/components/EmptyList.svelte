@@ -6,6 +6,7 @@
    * first mod, or another manager's mods brought along.
    */
   import type { GetStarted } from '#lib/workbench/getstarted.svelte.ts';
+  import GuideSteps from './GuideSteps.svelte';
 
   let {
     guide,
@@ -34,18 +35,7 @@
 
 <div class="empty-list">
   {#if !launched}
-    <ol aria-label="Get Started">
-      {#each steps as { id, title, done } (id)}
-        <li
-          class={{ now: id === 'mod' }}
-          aria-current={id === 'mod' ? 'step' : undefined}
-          aria-label="{title}{done ? ', done' : ''}"
-        >
-          <span class="codicon codicon-{done ? 'pass-filled' : 'circle-large-outline'}" aria-hidden="true"
-          ></span>{title}
-        </li>
-      {/each}
-    </ol>
+    <GuideSteps {steps} now="mod" />
   {/if}
   <h2>{launched && step.title === 'Get your first mod' ? 'No mods in this profile yet' : step.title}</h2>
   <p>{step.text}</p>
@@ -84,27 +74,6 @@
     margin: 0 auto;
     padding: min(120px, 12vh) 20px 20px;
     line-height: 1.5;
-  }
-  ol {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 24px;
-    margin: 0 0 24px;
-    padding: 0;
-    list-style: none;
-    color: var(--fg-description);
-  }
-  li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  li.now {
-    color: var(--fg);
-    font-weight: 600;
-  }
-  li .codicon-pass-filled {
-    color: var(--fg-link);
   }
   h2 {
     margin: 0;

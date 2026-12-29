@@ -152,6 +152,7 @@
     onconfigure,
     menu,
     empty,
+    under,
     onrename,
     onnotes,
     onnewmod,
@@ -218,6 +219,8 @@
     menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
     /** What shows in place of a list with nothing in it. */
     empty: Snippet;
+    /** What stands under the rows while the whole list shows. */
+    under?: Snippet;
     /** A mod or separator renamed in place (the name checked here first, and changed). */
     onrename: (entry: Entry, name: string) => void;
     /** A mod's note typed in its cell. */
@@ -1535,6 +1538,9 @@
             <p class="none">{noneText}</p>
           {/if}
         </div>
+        {#if under && !filtering && !showsAvailable}
+          <div class="under" {@attach contextmenu(() => menu(null, []))}>{@render under()}</div>
+        {/if}
       </div>
       {#if ruler.length}
         {const length = $derived(room + rows.length * ROW_HEIGHT)}
@@ -1580,6 +1586,19 @@
     flex: 1;
     overflow: auto;
     overflow-anchor: none; /* (the find box's room moves the scroll itself) */
+  }
+  /* (the rows as tall as they are, and what stands under them) */
+  .scroll:has(> .under) {
+    display: flex;
+    flex-direction: column;
+  }
+  .scroll:has(> .under) > :global(.tree-list) {
+    flex: none;
+    height: auto;
+    min-height: 0;
+  }
+  .under {
+    flex: 1 0 auto;
   }
   .empty {
     flex: 1;

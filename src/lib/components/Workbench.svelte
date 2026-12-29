@@ -42,6 +42,7 @@
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
   import { aboutMod, rivalsOf, ruleInWords, rulePicks, ruleWhere } from '#lib/rules.ts';
+  import ReadyToPlay from './ReadyToPlay.svelte';
   import SignInFirst from './SignInFirst.svelte';
   import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
@@ -5054,6 +5055,9 @@
     get mods() {
       return mods.length;
     },
+    get on() {
+      return mods.filter((m) => m.enabled).map((m) => m.name);
+    },
     get running() {
       return running;
     },
@@ -6311,6 +6315,9 @@
 
 <!-- A mod's page on Nexus Mods, in the Mod view. -->
 {#snippet cardNexusPage()}{@render nexusPage(cardNexus)}{/snippet}
+{#snippet readyToPlay()}
+  <ReadyToPlay guide={getStarted} />
+{/snippet}
 {#snippet nexusPage(of: NexusTabArea)}
   {#if of.download && of.pageId !== null}
     {const d = $derived(of.download)}
@@ -6979,6 +6986,7 @@
             getLabel={downloads.getLabel}
             doing={downloads.doing}
             onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
+            under={getStarted.ready && !isRunning ? readyToPlay : undefined}
           >
             {#snippet empty()}
               {#if current}

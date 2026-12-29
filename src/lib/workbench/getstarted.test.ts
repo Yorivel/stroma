@@ -15,11 +15,14 @@ const game = (more: Partial<Game> = {}) =>
     ...more,
   }) as Game;
 
-function guide(of: { game?: Game | null; mods?: number; setups?: Partial<OtherSetup>[]; launched?: boolean } = {}) {
+function guide(
+  of: { game?: Game | null; mods?: number; on?: string[]; setups?: Partial<OtherSetup>[]; launched?: boolean } = {},
+) {
   const run = { browse: vi.fn(), installFile: vi.fn(), importMods: vi.fn() };
   const guide = new GetStarted({
     game: of.game === undefined ? game() : of.game,
     mods: of.mods ?? 0,
+    on: of.on ?? [],
     running: [],
     launched: !!of.launched,
     setups: async () => (of.setups ?? []) as OtherSetup[],
@@ -59,6 +62,21 @@ describe('Get Started, also in the empty mod list (#125)', () => {
     expect(run.importMods).toHaveBeenCalledOnce();
     mod().actions[1].run();
     expect(labels()[0]).toBe('Browse Nexus Mods');
+  });
+
+  it('says that the first mod is on and the game can start, until one ran with its mods', () => {
+    const play = (of: Parameters<typeof guide>[0]) => guide(of).guide.steps[2];
+    const first = play({ mods: 1, on: ['Better Minimap'] });
+    expect([first.name, first.title]).toEqual(['Play', 'Ready to play']);
+    expect(first.text).toBe('Better Minimap is on. Start the game from here, and it loads with your mod.');
+    expect(first.actions.map((a) => a.label)).toEqual(['Play Alba', 'Get Another Mod']);
+    expect(play({ mods: 3, on: ['A', 'B'] }).text).toContain('2 mods are on.');
+    const file = play({ mods: 1, on: ['A'], game: game({ nexusDomain: null }) });
+    expect(file.actions[1].label).toBe('Install Another Mod...');
+    // (none on, or played before: nothing to say under the list)
+    expect(guide({ mods: 1 }).guide.ready).toBe(false);
+    expect(guide({ mods: 1, on: ['A'], launched: true }).guide.ready).toBe(false);
+    expect(play({ mods: 1, on: ['A'], launched: true }).title).toBe('Play');
   });
 
   it('ticks what is there', () => {

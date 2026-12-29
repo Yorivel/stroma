@@ -806,6 +806,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Deliberate: not VS Code's full-width welcome buttons but a block of 560 px in the editor's place (`EmptyList.svelte`, the user's
   choice from a mockup of 2026-12-28): Get Started's steps, a heading, the step's buttons, then as links a collection, the folder and
   **Change...**. The steps go once a game ran with its mods. The side bar's empty views keep VS Code's look.
+- **Ready to play** (`ReadyToPlay.svelte`) stands under the rows once mods are on, until a game ran with its mods: the same three steps,
+  Play <game> and Get Another Mod. Not while the list is filtered or searched, and not while a game runs. VS Code has no counterpart.
 
 ### A line under the mod list, once (#125)
 

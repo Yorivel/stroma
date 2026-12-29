@@ -16,6 +16,8 @@ export interface StepAction {
 
 export interface Step {
   id: 'game' | 'mod' | 'play';
+  /** What it is called in the row of steps, whatever its title says now. */
+  name: string;
   title: string;
   text: string;
   done: boolean;
@@ -30,6 +32,8 @@ interface GetStartedHost {
   readonly game: Game | null;
   /** How many mods it has. */
   readonly mods: number;
+  /** The names of those that are on. */
+  readonly on: string[];
   readonly running: string[];
   /** A game ran with its mods. */
   readonly launched: boolean;
@@ -65,15 +69,28 @@ export class GetStarted {
     this.#found = { game: game.id, managers: [...new Set(managers)] };
   }
 
+  /** Mods are on, and no game ran with its mods yet: the next thing is to play. */
+  get ready(): boolean {
+    const { game, on, launched } = this.#host;
+    return !!game && !launched && on.length > 0;
+  }
+
   get steps(): Step[] {
     const host = this.#host;
     const { game } = host;
     const looked = !!game && this.#found?.game === game.id;
     const managers = looked && this.#fresh !== game.id ? this.#found!.managers : [];
     const problem = game && launchProblem(game, host.running);
+    /** The first mods are in, and no game ran with its mods yet. */
+    const ready = this.ready;
+    const another =
+      game?.nexusDomain === null
+        ? { label: 'Install Another Mod...', run: host.installFile, enabled: true }
+        : { label: 'Get Another Mod', run: host.browse, enabled: true };
     return [
       {
         id: 'game',
+        name: 'Add your game',
         title: 'Add your game',
         text: 'Stroma finds the ones you have on Steam.',
         done: !!game,
@@ -83,6 +100,7 @@ export class GetStarted {
       managers.length && !host.mods
         ? {
             id: 'mod',
+            name: 'Bring your mods',
             title: 'Bring your mods',
             text: `${managers.join(' and ')} ${managers.length > 1 ? 'have' : 'has'} mods for ${game!.name}. Stroma copies them; the originals stay.`,
             done: false,
@@ -94,6 +112,7 @@ export class GetStarted {
           }
         : {
             id: 'mod',
+            name: 'Get your first mod',
             title: 'Get your first mod',
             text:
               game?.nexusDomain === null
@@ -111,10 +130,18 @@ export class GetStarted {
           },
       {
         id: 'play',
-        title: 'Play',
-        text: problem ? `${problem}${/[.!]$/.test(problem) ? '' : '.'}` : 'Your mods load with the game.',
+        name: 'Play',
+        title: ready ? 'Ready to play' : 'Play',
+        text: problem
+          ? `${problem}${/[.!]$/.test(problem) ? '' : '.'}`
+          : ready
+            ? `${host.on.length === 1 ? `${host.on[0]} is on. Start the game from here, and it loads with your mod` : `${host.on.length} mods are on. Start the game from here, and it loads with them`}.`
+            : 'Your mods load with the game.',
         done: host.launched,
-        actions: [{ label: 'Launch Profile', run: host.launch, enabled: !!game && !problem }],
+        actions: [
+          { label: game ? `Play ${game.name}` : 'Play', run: host.launch, enabled: !!game && !problem },
+          ...(ready ? [another] : []),
+        ],
         learn: 'play/launch.md',
       },
     ];
