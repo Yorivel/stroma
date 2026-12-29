@@ -542,8 +542,9 @@ pub struct FolderDll {
 
 /// Where a game keeps its saves and its settings ([`GamePlugin::profile_folders`]): folders or single files, each a
 /// path that starts at one of the user's folders ([`PROFILE_ROOTS`]: `%SAVEDGAMES%\CD Projekt Red\Cyberpunk 2077`),
-/// with `*` for a part that is any one folder there (an account's). A profile with its own saves or settings has its
-/// own copy of each, which the game gets in their place while it runs from Stroma.
+/// with `*` for a part that is any one folder there (an account's), and `One|Other` for a folder that is called either on
+/// different PCs ([`either`]). A profile with its own saves or settings has its own copy of each, which the game gets in
+/// their place while it runs from Stroma.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProfileFolders {
     /// Where its saves are.
@@ -588,9 +589,16 @@ pub fn check_profile_path(path: &str) -> std::result::Result<(), String> {
     };
     let (root, rest) = path.split_once('\\').ok_or_else(wrong)?;
     let fine = PROFILE_ROOTS.iter().any(|r| r.eq_ignore_ascii_case(root))
-        && !path.contains([':', '/'])
+        && !path.contains([':', '/', '|'])
         && rest.split('\\').all(|p| !["", ".", ".."].contains(&p) && (p == "*" || !p.contains('*')));
     fine.then_some(()).ok_or_else(wrong)
+}
+
+/// The [`ProfileFolders`] paths `path` stands for: itself, or one for each name of its `One|Other` part, in that order. The
+/// last part is the same in all of them, so a profile has one copy for them.
+pub fn either(path: &str) -> Vec<String> {
+    let Some(part) = path.split('\\').find(|part| part.contains('|')) else { return vec![path.to_owned()] };
+    part.split('|').map(|name| path.replacen(part, name, 1)).collect()
 }
 
 /// The game's install folder in a [`KnownTool`]'s paths and arguments.

@@ -65,6 +65,28 @@ pub struct Pair {
     pub file: bool,
 }
 
+/// The path of those `path` stands for ([`stroma_game_api::either`]) that the game uses on this PC: the one it wrote to
+/// last. The first when it has none of them yet.
+fn in_use(path: &str) -> String {
+    let mut paths = stroma_game_api::either(path);
+    if paths.len() == 1 {
+        return paths.remove(0);
+    }
+    let written = |path: &String| real(path).iter().filter_map(|at| last_written(at)).max();
+    // (of two as new, the first: `max_by_key` takes the last)
+    paths.iter().rev().max_by_key(|path| written(path)).cloned().unwrap_or_else(|| path.to_owned())
+}
+
+/// When the file at `path`, or the newest in the folder there, was written.
+fn last_written(path: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.is_dir() {
+        files::written_in(path)
+    } else {
+        Some(crate::clock::modified(&meta))
+    }
+}
+
 /// The real paths `path` names on this PC: its user's folder, then each part; a `*` part is each folder there.
 pub(crate) fn real(path: &str) -> Vec<PathBuf> {
     let mut parts = path.split('\\');
@@ -96,15 +118,29 @@ fn named(path: &str, own_dir: &Path) -> Vec<PathBuf> {
 /// Each of the game's folders and files of `kind` with its copy in the profile at `profile` (its folder).
 pub fn pairs(plugin: &dyn GamePlugin, kind: Kind, profile: &Path) -> Vec<Pair> {
     let own_dir = profile.join(kind.dir());
-    let pairs = kind.paths(plugin.profile_folders()).iter().flat_map(|path| {
+    let pairs = kind.paths(plugin.profile_folders()).iter().map(|path| in_use(path)).flat_map(|path| {
         let file = path.rsplit('\\').next().is_some_and(|last| last.contains('.'));
         let own_dir = &own_dir;
-        named(path, own_dir).into_iter().filter_map(move |real| {
+        named(&path, own_dir).into_iter().filter_map(move |real| {
             let own = own_dir.join(real.file_name()?);
             Some(Pair { real, own, file })
         })
     });
     pairs.collect()
+}
+
+/// The places of `kind` the game doesn't use on this PC now, but may after an update, or did before one: each with the same
+/// copy in the profile as the one it uses.
+fn other_places(plugin: &dyn GamePlugin, kind: Kind, profile: &Path, used: &[Pair]) -> Vec<Pair> {
+    let all = kind.paths(plugin.profile_folders()).iter().flat_map(|path| stroma_game_api::either(path));
+    let all = all.flat_map(|path| real(&path)).filter(|at| !used.iter().any(|pair| pair.real == *at));
+    let own_dir = profile.join(kind.dir());
+    all.filter_map(|real| {
+        let own = own_dir.join(real.file_name()?);
+        let file = used.iter().find(|pair| pair.own == own)?.file;
+        Some(Pair { real, own, file })
+    })
+    .collect()
 }
 
 /// Whether the game names folders of `kind` (a profile can have its own of them).
@@ -154,7 +190,10 @@ pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>>
     let mut whole = Vec::new();
     let optional: Vec<PathBuf> = plugin.profile_folders().optional.iter().flat_map(|path| real(path)).collect();
     for kind in Kind::ALL.into_iter().filter(|&kind| has(profile, kind)) {
-        for Pair { real, own, file } in pairs(plugin, kind, profile) {
+        // (whichever of its places the game asks for, it gets the profile's)
+        let mut places = pairs(plugin, kind, profile);
+        places.extend(other_places(plugin, kind, profile, &places));
+        for Pair { real, own, file } in places {
             if optional.contains(&real) && !own.is_file() {
                 continue;
             }
@@ -517,7 +556,9 @@ pub fn every_save(plugin: &dyn GamePlugin, profiles: &[PathBuf]) -> Result<Vec<I
     let mut places = std::collections::BTreeMap::new();
     for profile in profiles {
         let (own, kept) = (profile.join(Kind::Saves.dir()), profile.join(Kind::Saves.kept_dir()));
-        for pair in pairs(plugin, Kind::Saves, profile) {
+        let mut pairs = pairs(plugin, Kind::Saves, profile);
+        pairs.extend(other_places(plugin, Kind::Saves, profile, &pairs));
+        for pair in pairs {
             if let Ok(inside) = pair.own.strip_prefix(&own) {
                 places.insert(kept.join(inside), pair.file);
             }
@@ -692,6 +733,41 @@ mod tests {
         assert!(copy_save(&game, &p, &second, Some(&p)).is_err(), "(onto itself)");
         copy_save(&game, &p, &second, Some(&q)).unwrap();
         assert_eq!(std::fs::read_to_string(real.join(r"Saves\2.sav")).unwrap(), "P's second", "(Q shares the game's)");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_game_whose_folder_has_two_names_gets_the_profiles_copy_for_both() {
+        let tmp = tempfile::tempdir().unwrap();
+        let Some(game) = keeps_under_local(tmp.path()) else { return };
+        let saves = game.0.saves[0].replace("Saves", r"New|Old\Saves");
+        let game = Keeps(ProfileFolders { saves: Box::leak(Box::new([&*saves.leak()])), ..game.0 });
+        let (new, old, p) = (tmp.path().join(r"New\Saves"), tmp.path().join(r"Old\Saves"), tmp.path().join("P"));
+        std::fs::create_dir_all(&p).unwrap();
+        let used = |wanted: &Path| {
+            let pairs = pairs(&game, Kind::Saves, &p);
+            assert_eq!(pairs, [Pair { real: wanted.into(), own: p.join(r"Saves\Saves"), file: false }]);
+        };
+        used(&new); // (neither is there)
+        crate::testing::files(&old, &[("1.sav", "old")]);
+        used(&old);
+        crate::testing::files(&new, &[("2.sav", "new")]);
+        let at = |path: PathBuf, seconds| {
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+        };
+        at(old.join("1.sav"), 1_000);
+        at(new.join("2.sav"), 1_000);
+        used(&new); // (as new as each other: the first)
+        at(old.join("1.sav"), 2_000);
+        used(&old);
+
+        turn_on(&game, &p, Kind::Saves, Start::Copy).unwrap();
+        assert!(p.join(r"Saves\Saves\1.sav").is_file() && !p.join(r"Saves\Saves\2.sav").exists());
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let map = |from: &Path| Mapping { from: text(from), to: text(&p.join(r"Saves\Saves")), file: false };
+        assert_eq!(mappings(&game, &p).unwrap(), [map(&old), map(&new)]);
+        assert_eq!(every_save(&game, std::slice::from_ref(&p)).unwrap().len(), 3, "(both places' and its own)");
     }
 
     #[cfg(windows)]

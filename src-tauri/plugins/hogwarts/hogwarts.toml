@@ -55,10 +55,11 @@ reshade-shaders = 'Phoenix\Binaries\Win64\reshade-shaders'
 [mods.other-folders]
 "*" = 'Phoenix\Content\Paks\~mods'
 
-# Where it keeps its saves and its settings (a profile can have its own of each).
+# Where it keeps its saves and its settings (a profile can have its own of each). The folder has two names: the game's of
+# December 2026 (1.0.2206568) uses Phoenix, also started without Stroma or mods; on other PCs, and before, it is the other.
 [profile-folders]
-saves = ['%LOCALAPPDATA%\Hogwarts Legacy\Saved\SaveGames']
-settings = ['%LOCALAPPDATA%\Hogwarts Legacy\Saved\Config\WindowsNoEditor']
+saves = ['%LOCALAPPDATA%\Phoenix|Hogwarts Legacy\Saved\SaveGames']
+settings = ['%LOCALAPPDATA%\Phoenix|Hogwarts Legacy\Saved\Config\WindowsNoEditor']
 # A save is one of these files (downloaded ones are known by it).
 save-files = ['*.sav']
 

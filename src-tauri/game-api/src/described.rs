@@ -48,7 +48,7 @@
 //! folders = ['r6\cache']                  # in Game Output, dropped after a game update
 //!
 //! [profile-folders]                       # where its saves and settings are, for profiles with their own
-//! saves = ['%SAVEDGAMES%\Game']           # ([`ProfileFolders`], [`PROFILE_ROOTS`])
+//! saves = ['%SAVEDGAMES%\Game']           # ([`ProfileFolders`], [`PROFILE_ROOTS`]; `One|Other`: [`either`])
 //! settings = ['%LOCALAPPDATA%\Game\settings.json']
 //! optional = []                           # settings files a profile without its own shares ([`ProfileFolders::optional`])
 //! save-files = ['*.sav']                  # what one save is, to know downloaded ones by ([`SaveForm`]): a file (others
@@ -464,7 +464,12 @@ fn ending(pattern: &str) -> std::result::Result<String, String> {
 fn profile_folders(table: ProfileFoldersTable) -> std::result::Result<ProfileFolders, String> {
     let save = save_form(&table)?;
     let paths = |paths: Vec<String>| {
-        paths.iter().try_for_each(|p| check_profile_path(p))?;
+        for path in &paths {
+            crate::either(path).iter().try_for_each(|one| check_profile_path(one))?;
+            if path.rsplit('\\').next().is_some_and(|last| last.contains('|')) {
+                return Err(format!("\"{path}\" ends in two names: a profile's copy has one"));
+            }
+        }
         Ok::<_, String>(&*Vec::leak(paths.into_iter().map(keep).collect()))
     };
     if let Some(other) = table.optional.iter().find(|path| !table.settings.contains(path)) {
@@ -1297,6 +1302,14 @@ mod tests {
         };
         let read = with(r"%SavedGames%\G\*").unwrap().profile_folders();
         assert_eq!((read.saves, read.settings), (&[r"%SavedGames%\G\*"][..], &[r"%APPDATA%\G\a.ini"][..]));
+        let two = r"%APPDATA%\New|Old\Saves";
+        assert_eq!(with(two).unwrap().profile_folders().saves, [two]);
+        assert_eq!(crate::either(two), [r"%APPDATA%\New\Saves", r"%APPDATA%\Old\Saves"]);
+        assert_eq!(crate::either(r"%APPDATA%\G"), [r"%APPDATA%\G"]);
+        assert!(with(r"%APPDATA%\New|Old").unwrap_err().contains("ends in two names"));
+        for wrong in [r"%APPDATA%\New|\Saves", r"%APPDATA%\New|..\Saves", r"%APPDATA%\A|B\C|D\Saves"] {
+            assert!(with(wrong).is_err(), "{wrong}");
+        }
         for wrong in [r"C:\Saves", r"%TEMP%\G", r"%APPDATA%", r"%APPDATA%\..\G", r"%APPDATA%\G\a*", r"%APPDATA%\G/x"] {
             let e = with(wrong).unwrap_err();
             assert!(e.contains("isn't a path in one of the user's folders"), "{wrong}: {e}");
