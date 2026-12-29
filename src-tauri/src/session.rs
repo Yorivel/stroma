@@ -157,6 +157,8 @@ pub fn build(
 pub struct Prepared {
     /// Who wins each path.
     pub index: Index,
+    /// What the index is made of.
+    pub layers: Vec<Layer>,
     /// The broken mods left out, what of the others the plugin couldn't use, and their files nothing can bring into the
     /// game, in words for the user.
     pub notes: Vec<String>,
@@ -352,7 +354,7 @@ pub fn prepare(
             unready.len()
         ));
     }
-    Ok(Prepared { index, notes: left, told, clashes, arguments, settings, brought })
+    Ok(Prepared { index, layers, notes: left, told, clashes, arguments, settings, brought })
 }
 
 /// The mods that bring each file of `index`, `Game Output` left out.

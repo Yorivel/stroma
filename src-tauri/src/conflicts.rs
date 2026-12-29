@@ -304,7 +304,7 @@ pub fn find(
     say_ignored(&mut found, order, &kept);
     let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
     let known = plugin.map_or(&[][..], GamePlugin::known_tools);
-    let outdated = crate::library::made_with::outdated(setup, known, order, &index);
+    let outdated = crate::library::made_with::outdated(setup, known, order, (&index, &layers));
     Ok(Found { mods: found.into_values().collect(), unread, unfit, outdated })
 }
 

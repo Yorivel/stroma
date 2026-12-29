@@ -10,13 +10,16 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use stroma_game_api::KnownTool;
-use stroma_vfs::Index;
+use stroma_vfs::{Index, Layer};
 
 use super::load_order::{Entry, LoadOrder};
 use super::{mod_info, GameSetup};
 use crate::error::{Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
-use crate::session::OUTPUT;
+use crate::session::{owner, OUTPUT};
+
+/// The mods' files: who wins each path, and the layers that is made of.
+pub type Mods<'a> = (&'a Index, &'a [Layer]);
 
 /// What a tool's work was made with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,9 +51,9 @@ pub struct Outdated {
 }
 
 impl MadeWith {
-    /// What `tool` reads of the mods in `index`, each path of which has its winner. `output`: the mod it writes into, whose
-    /// files are its own work.
-    pub fn now(setup: &GameSetup, tool: &KnownTool, index: &Index, output: &str) -> Self {
+    /// What `tool` reads of the mods in `index`, made of `layers`. `output`: the mod it writes into, whose files are its own
+    /// work: what they win over is what it read.
+    pub fn now(setup: &GameSetup, tool: &KnownTool, (index, layers): Mods, output: &str) -> Self {
         let mods_dir = setup.mods_dir();
         let of = |source: &Path| match source.strip_prefix(&mods_dir) {
             Ok(inside) => inside.components().next().map(|own| own.as_os_str().to_string_lossy().into_owned()),
@@ -59,10 +62,11 @@ impl MadeWith {
         let mut folders = Folders::default();
         let mut sums: BTreeMap<String, Sha256> = BTreeMap::new();
         for file in index.files().filter(|file| tool.reads(&file.path)) {
-            let Some(name) = of(&file.source).filter(|name| !same_name(name, output)) else { continue };
+            let Some(source) = file.source_without(layers, |layer| same_name(owner(layer), output)) else { continue };
+            let Some(name) = of(&source) else { continue };
             let sum = sums.entry(name).or_default();
             sum.update(file.path.to_lowercase());
-            sum.update(folders.stamp(&file.source));
+            sum.update(folders.stamp(&source));
         }
         let short = |sum: Sha256| files::hex(&sum.finalize()[..8]);
         Self { tool: tool.name.clone(), mods: sums.into_iter().map(|(name, sum)| (name, short(sum))).collect() }
@@ -140,8 +144,8 @@ impl Folders {
     }
 }
 
-/// The enabled mods of `order` that one of the `known` tools made with other mods than `index` has.
-pub fn outdated(setup: &GameSetup, known: &[KnownTool], order: &LoadOrder, index: &Index) -> Vec<Outdated> {
+/// The enabled mods of `order` that one of the `known` tools made with other mods than there are in `mods`.
+pub fn outdated(setup: &GameSetup, known: &[KnownTool], order: &LoadOrder, mods: Mods) -> Vec<Outdated> {
     if !known.iter().any(KnownTool::notes_mods) {
         return Vec::new();
     }
@@ -152,7 +156,7 @@ pub fn outdated(setup: &GameSetup, known: &[KnownTool], order: &LoadOrder, index
     let made = on.filter_map(|name| Some((name, made_with(setup, name)?)));
     made.filter_map(|(name, made)| {
         let tool = known.iter().find(|tool| tool.notes_mods() && same_name(&tool.name, &made.tool))?;
-        made.against(&MadeWith::now(setup, tool, index, name), name)
+        made.against(&MadeWith::now(setup, tool, mods, name), name)
     })
     .collect()
 }
@@ -164,19 +168,18 @@ fn made_with(setup: &GameSetup, name: &FolderName) -> Option<MadeWith> {
     text.contains("[made-with").then(|| setup.mod_info(name).made_with)?
 }
 
-/// The user says that what is in the mod `name` still does: it counts as made with the mods in `index`.
-pub fn dismiss(setup: &GameSetup, known: &[KnownTool], index: &Index, name: &str) -> Result<()> {
+/// The user says that what is in the mod `name` still does: it counts as made with those in `mods`.
+pub fn dismiss(setup: &GameSetup, known: &[KnownTool], mods: Mods, name: &str) -> Result<()> {
     let folder = setup.existing_mod(name)?;
     let made = made_with(setup, &folder).ok_or_else(|| Error::not_found("note on what it was made with", name))?;
     let tool = known.iter().find(|tool| same_name(&tool.name, &made.tool));
-    let now = tool.map(|tool| MadeWith::now(setup, tool, index, name));
+    let now = tool.map(|tool| MadeWith::now(setup, tool, mods, name));
     setup.edit_mod_info(name, |info| info.made_with = now)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stroma_vfs::Layer;
 
     fn tool() -> KnownTool {
         KnownTool { name: "Builder".into(), reads: vec![r"data\shapes\*".into()], ..KnownTool::default() }
@@ -188,14 +191,15 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    fn index(setup: &GameSetup, mods: &[&str]) -> Index {
+    fn mods(setup: &GameSetup, mods: &[&str]) -> (Index, Vec<Layer>) {
         let layer = |name: &&str| Layer {
             name: (*name).into(),
             dir: setup.mods_dir().join(name),
             target: String::new(),
             skip: vec![mod_info::FILE.into()],
         };
-        Index::compile(&setup.dir, &mods.iter().map(layer).collect::<Vec<_>>()).unwrap()
+        let layers: Vec<Layer> = mods.iter().map(layer).collect();
+        (Index::compile(&setup.dir, &layers).unwrap(), layers)
     }
 
     fn order(mods: &[&str]) -> LoadOrder {
@@ -219,10 +223,14 @@ mod tests {
         write(&setup, r"Output\Mod.toml", "");
         let known = [tool()];
         let all = ["Body", "Outfit", "Sounds", "Output"];
-        let look = |mods: &[&str]| outdated(&setup, &known, &order(mods), &index(&setup, mods));
+        let look = |names: &[&str]| {
+            let (index, layers) = mods(&setup, names);
+            outdated(&setup, &known, &order(names), (&index, &layers))
+        };
         assert_eq!(look(&all), [], "nobody noted what it was made with");
 
-        let made = MadeWith::now(&setup, &known[0], &index(&setup, &all), "Output");
+        let (index, layers) = mods(&setup, &all);
+        let made = MadeWith::now(&setup, &known[0], (&index, &layers), "Output");
         assert_eq!(made.mods.keys().collect::<Vec<_>>(), ["Body", "Outfit"], "not what it doesn't read, nor its own");
         setup.edit_mod_info("Output", |info| info.made_with = Some(made)).unwrap();
         assert_eq!(look(&all), []);
@@ -235,12 +243,39 @@ mod tests {
         assert_eq!((found[0].name.as_str(), found[0].tool.as_str()), ("Output", "Builder"));
         assert_eq!([&found[0].changed, &found[0].new, &found[0].gone], [&["Body"], &["New"], &["Outfit"]]);
 
-        dismiss(&setup, &known, &index(&setup, &["Body", "New", "Output"]), "Output").unwrap();
+        let (index, layers) = mods(&setup, &["Body", "New", "Output"]);
+        dismiss(&setup, &known, (&index, &layers), "Output").unwrap();
         assert_eq!(look(&["Body", "New", "Output"]), []);
         assert_eq!(look(&["Body", "New"]), [], "what is off isn't looked at");
 
         std::fs::rename(setup.mods_dir().join("New"), setup.mods_dir().join("Newer")).unwrap();
         assert_eq!(look(&["Body", "Newer", "Output"]), [], "a mod with another name is the same mod");
+    }
+
+    #[test]
+    fn a_tools_own_files_over_those_it_read_dont_make_it_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(dir.path().join("Game"));
+        setup.create_folders().unwrap();
+        write(&setup, r"Under\Data\Shapes\wall.dds", "1");
+        write(&setup, r"Body\Data\Shapes\wall.dds", "22");
+        write(&setup, r"Body\Data\Shapes\body.osd", "1");
+        let known = [tool()];
+        let look = |names: &[&str]| {
+            let (index, layers) = mods(&setup, names);
+            outdated(&setup, &known, &order(names), (&index, &layers))
+        };
+        // (it runs before its mod is there, as those that make it from the start do)
+        let (index, layers) = mods(&setup, &["Under", "Body"]);
+        let made = MadeWith::now(&setup, &known[0], (&index, &layers), "Output");
+        assert_eq!(made.mods.keys().collect::<Vec<_>>(), ["Body"], "not what another mod wins over");
+        write(&setup, r"Output\Data\Shapes\wall.dds", "333");
+        write(&setup, r"Output\Mod.toml", "");
+        setup.edit_mod_info("Output", |info| info.made_with = Some(made)).unwrap();
+        assert_eq!(look(&["Under", "Body", "Output"]), []);
+
+        write(&setup, r"Body\Data\Shapes\wall.dds", "4444");
+        assert_eq!(look(&["Under", "Body", "Output"])[0].changed, ["Body"], "also a file its own one wins over");
     }
 
     #[test]

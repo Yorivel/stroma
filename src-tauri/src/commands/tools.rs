@@ -92,9 +92,9 @@ pub async fn dismiss_outdated(state: State<'_>, game: String, profile: Option<St
     tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
         let _turn = alone(&managed.id.to_string());
         let (order, _) = managed.load_order()?;
-        let (index, _) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
+        let (index, layers) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
         let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
-        crate::library::made_with::dismiss(&managed.setup, known, &index, &name)?;
+        crate::library::made_with::dismiss(&managed.setup, known, (&index, &layers), &name)?;
         Ok(true)
     })
     .await
@@ -214,17 +214,17 @@ fn start_alone(exe: &std::path::Path, arguments: &[String], start_in: &std::path
     started.map(drop).map_err(crate::error::io("start", exe))
 }
 
-/// What of the mods in `index` `tool` works with, for one whose work can be outdated. (One that fills a folder of its own
+/// What of the `mods` `tool` works with, for one whose work can be outdated. (One that fills a folder of its own
 /// left the mod of its last run out.)
 fn works_with(
     setup: &crate::library::GameSetup,
     plugin: &dyn stroma_game_api::GamePlugin,
     tool: &crate::library::tools::Tool,
-    index: &stroma_vfs::Index,
+    mods: crate::library::made_with::Mods,
     output: Option<&FolderName>,
 ) -> Option<MadeWith> {
     let known = crate::library::tools::known_as(plugin.known_tools(), &tool.exe).filter(|known| known.notes_mods())?;
-    Some(MadeWith::now(setup, known, index, output.map_or("", FolderName::as_str)))
+    Some(MadeWith::now(setup, known, mods, output.map_or("", FolderName::as_str)))
 }
 
 /// Turns off the mod `last`, which a tool made in its last run and makes from the start now, for this run only.
@@ -330,7 +330,7 @@ pub async fn run_program(
         let profile = managed.profile().to_owned();
         let in_game = place_in_game(&ready.index, &exe);
         let own = in_game.as_deref().and_then(|path| path.rsplit_once('\\')).map(|(folder, _)| folder.to_owned());
-        let made_with = works_with(&managed.setup, plugin, &tool, &ready.index, output_mod.as_ref());
+        let made_with = works_with(&managed.setup, plugin, &tool, (&ready.index, &ready.layers), output_mod.as_ref());
         let place = in_game.map(|path| steam_app.folder.join(path));
         if let Some(place) = &place {
             log::info!("{name}: tool {} runs at its place in the game, {}", tool.name, place.display());

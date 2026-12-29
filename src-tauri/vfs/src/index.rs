@@ -57,12 +57,25 @@ impl Provided {
         let Some(winner) = copies.pop() else { return };
         self.losers = copies;
         if winner != self.winner {
-            let Layer { dir, target, .. } = &layers[winner];
-            // (its path in the layer: without the folder the layer's files go to)
-            let inside = self.path.split('\\').skip(target.split(['\\', '/']).filter(|part| !part.is_empty()).count());
-            self.source = inside.fold(dir.clone(), |at, part| at.join(part));
+            self.source = self.source_in(&layers[winner]);
             self.winner = winner;
         }
+    }
+
+    /// Where the copy of `layer` lies.
+    fn source_in(&self, layer: &Layer) -> PathBuf {
+        // (its path in the layer: without the folder the layer's files go to)
+        let above = layer.target.split(['\\', '/']).filter(|part| !part.is_empty()).count();
+        self.path.split('\\').skip(above).fold(layer.dir.clone(), |at, part| at.join(part))
+    }
+
+    /// The file the game would get if the layers that are `out` weren't there; None: no other has it. `layers`: those of
+    /// [`Index::compile`].
+    pub fn source_without(&self, layers: &[Layer], out: impl Fn(&Layer) -> bool) -> Option<PathBuf> {
+        if layers.get(self.winner).is_none_or(|winner| !out(winner)) {
+            return Some(self.source.clone());
+        }
+        self.losers.iter().rev().map(|&at| &layers[at]).find(|layer| !out(layer)).map(|layer| self.source_in(layer))
     }
 }
 
