@@ -1,0 +1,134 @@
+"""Plays Cyberpunk 2077 by itself on a desktop nobody sees, with a list that `listimport.py` brought in (#126, #63).
+
+    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe]
+
+A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
+time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
+tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
+game's folder may not change. Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
+"""
+import re
+import shutil
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import savelab_cyberpunk as cyberpunk
+from listimport import LISTS, listing
+from live import HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, keeping_beside, mute, on_hidden_desktop, picture, running, windows
+from savelab import REMEMBERS, without_cloud
+
+PROFILE, HELPER, TO = 'Stroma Tour', 'Stroma Tour Helper', RUNS / 'tour-cyberpunk'
+MOD = Path('bin/x64/plugins/cyber_engine_tweaks/mods/stroma_tour')
+#: The start with many scripts takes long; then as long as nothing new is said the game is stuck.
+LONGEST, SILENT, STARTS = 600, 90, 300
+
+
+def main() -> int:
+    given, like, first = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
+    exe = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else ROOT / 'src-tauri/target/release/Stroma.exe'
+    where = LISTS / given
+    setup = where / 'lib' / cyberpunk.NAME
+    known = tomllib.loads((where / 'user/User/Games.toml').read_text(encoding='utf-8'))['games']
+    install = Path(next(iter(known.values()))['install'])
+    on_hidden_desktop(LONGEST + 300, **keeping_beside(install))
+    output, helper = setup / 'Game Output', setup / 'Mods' / HELPER
+    shutil.rmtree(TO, ignore_errors=True)
+    TO.mkdir(parents=True)
+    shutil.rmtree(output)  # (what earlier runs left there would win over the list's files)
+    output.mkdir()
+    (helper / MOD).mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(__file__).parent / 'savelab/cyberpunk/tour/init.lua', helper / MOD)
+    keys = output / MOD.parents[1] / 'bindings.json'
+    keys.parent.mkdir(parents=True)
+    keys.write_text('{"cet": {"overlay_key": %d}}\n' % (0x79 << 48), encoding='utf-8')
+    stroma = Live(exe, where / 'user', **{HIDDEN: '1'})
+    stroma.page._socket().settimeout(300)
+    game = next(game for game in stroma.ask('games') if game['name'] == cyberpunk.NAME)
+    before, how, said, most = listing(install), 'not started', [], 0
+    mine = {str(file.relative_to(install)).lower() for file in beside_the_game(install)}
+    report = output / MOD / 'report.txt'
+
+    def ask(command: str, **more):
+        return stroma.ask(command, game=game['id'], profile=PROFILE, **more)
+
+    try:
+        stroma.ask('create_profile', game=game['id'], profile=like, name=PROFILE, copyOf=like)
+        for kind in ('saves', 'settings'):
+            ask('set_own_folders', name=PROFILE, kind=kind, on=True, start='copy', off=None)
+        saves = next(folder for folder in (setup / 'Profiles' / PROFILE / 'Saves').iterdir() if folder.is_dir())
+        remembered = {name: (saves / name).read_bytes() for name in REMEMBERS if (saves / name).is_file()}
+        shutil.rmtree(saves)
+        shutil.copytree(first, saves)
+        for name, content in remembered.items():
+            (saves / name).write_bytes(content)
+        without_cloud(setup / 'Profiles' / PROFILE / 'Settings', cyberpunk.NAME)
+        ask('set_mod_enabled', names=[HELPER], enabled=True)
+        old = {save.name for save in saves.iterdir()}
+        since = last = time.time()
+        answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
+        if answer['kind'] != 'started':
+            raise RuntimeError(f'not started: {str(answer)[:600]}')
+        ran = False
+        while time.time() < since + LONGEST:
+            time.sleep(0.4)
+            process = next(iter(running(cyberpunk.EXE)), None)
+            if not process:
+                if ran:
+                    how = 'ended by itself'
+                    break
+                if time.time() > since + 90:
+                    break
+                continue
+            ran, how = True, 'too long'
+            try:
+                mute(process.pid)
+                most = max(most, process.memory_info().private >> 20)
+            except Exception:  # noqa: BLE001 (no sound yet, or just ended)
+                pass
+            lines = report.read_text(encoding='utf-8').splitlines() if report.is_file() else []
+            for line in lines[len(said):]:
+                last = time.time()
+                print(f'{last - since:6.1f} s  {line}', flush=True)
+                if line.startswith('look '):
+                    time.sleep(1.5)
+                    for window in windows(process.pid, untitled=True)[:1]:
+                        picture(window, TO / f'{line[5:]}.png')
+            said = lines
+            if said and (said[-1] == 'done' or cyberpunk.AGREEMENT in said):
+                how = 'whole' if said[-1] == 'done' else 'waits for the user agreement'
+                break
+            if time.time() - last > (SILENT if len(said) > 1 else STARTS):
+                how = 'stuck'
+                for number, window in enumerate(windows(process.pid, untitled=True)):
+                    picture(window, TO / f'stuck-{number}.png')
+                break
+        new = [save.name for save in saves.iterdir() if save.name not in old]
+        print(f'{how} after {time.time() - since:.0f} s, most {most} MB, saved: {new}')
+    finally:
+        for process in running(cyberpunk.EXE):
+            process.kill()
+        time.sleep(3)
+        print('Stroma:', stroma.close())
+        shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
+        shutil.rmtree(helper, ignore_errors=True)
+    logs = [path for path in output.rglob('*.log') if path.is_file()]
+    for path in logs:
+        text = path.read_text(encoding='utf-8', errors='replace')
+        shutil.copy(path, TO / f'{path.parent.name} {path.name}')
+        bad = [line.strip() for line in text.splitlines() if re.search('error|critical|fatal', line, re.I)]
+        print(f'{path.relative_to(output)}: {len(text.splitlines())} lines, {len(bad)} with an error', bad[:3])
+    # (the DLL and the note beside the game's program are put back after this, by `keeping_beside`)
+    ours = {str(file.relative_to(install)).lower() for file in beside_the_game(install)} | mine
+    touched = {kind: [file for file in files if file not in ours] for kind, files in compared(before, listing(install)).items()}
+    touched = {kind: files[:5] for kind, files in touched.items() if files}
+    print("the game's folder is as before" if not touched else f"the game's folder CHANGED: {touched}")
+    failed = [line for line in said if line.startswith('FAILED')]
+    fine = how == 'whole' and new and not touched and not failed
+    print('GOOD' if fine else 'NOT GOOD')
+    return 0 if fine else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

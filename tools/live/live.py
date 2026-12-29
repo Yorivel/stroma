@@ -12,6 +12,8 @@ import hashlib
 import json
 import msvcrt
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -168,6 +170,45 @@ def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
     return [file.name for file in other + new]
 
 
+def keeping_beside(install: Path) -> dict:
+    """For `on_hidden_desktop(..., **keeping_beside(install))`: what a start without Stroma gives the user's game is there again
+    after the run, however it ended. It also lies in `testing/runs/beside` meanwhile: a run that was cut off entirely is made
+    good by the next one."""
+    kept = RUNS / 'beside' / re.sub(r'\W+', '-', str(install))
+
+    def back() -> None:
+        if not (kept / 'whole').is_file():
+            return
+        was = {install / file.relative_to(kept / 'files'): file for file in (kept / 'files').rglob('*') if file.is_file()}
+        content = {file: copy.read_bytes() for file, copy in was.items()}
+        if changed := put_back_beside(content, install):
+            print("beside the game's program, put back:", changed)
+        for file, copy in was.items():
+            shutil.copystat(copy, file)
+        shutil.rmtree(kept)
+
+    def keep() -> None:
+        back()
+        shutil.rmtree(kept, ignore_errors=True)
+        for file in beside_the_game(install):
+            to = kept / 'files' / file.relative_to(install)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, to)
+        kept.mkdir(parents=True, exist_ok=True)
+        (kept / 'files').mkdir(exist_ok=True)
+        (kept / 'whole').touch()
+
+    return {'before': keep, 'after': back}
+
+
+def volume_of(folder: Path) -> str:
+    """The name Windows has for the drive, as Stroma notes it for a library."""
+    name = ctypes.create_unicode_buffer(60)
+    if not ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(folder.anchor, name, 60):
+        raise OSError(f'no name for the drive of {folder}')
+    return name.value
+
+
 def made_library(where: Path, name: str, app: int, install: Path, number: str) -> Path:
     """User data (`where`/user) that knows one library (`where`/lib), with one game without mods; the game's folder there.
     `number`: the library's own, 32 hexadecimal digits."""
@@ -176,13 +217,13 @@ def made_library(where: Path, name: str, app: int, install: Path, number: str) -
     for folder in ('Mods', 'Game Output', 'Generated', 'Downloads'):
         (setup / folder).mkdir()
     # (without its last line Stroma's DLL goes into the game's folder, the PC's own, as soon as the window opens)
-    (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {app}\nprofile = "Default"\nmods-outside-stroma = false\n', encoding='utf-8')
+    (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {app}\nprofile = "Default"\nmods-outside-stroma = false\n',
+                                     encoding='utf-8')
     user.mkdir(parents=True)
-    like = (DATA / 'w3ndata/User/Libraries.toml').read_text(encoding='utf-8')
-    volume = next(line for line in like.splitlines() if line.startswith('volume'))
     library = setup.parent
     (user / 'Libraries.toml').write_text(
-        f"[[library]]\nid = \"{number}\"\n{volume}\npath = '{library.relative_to(library.anchor)}'\nlast-found = '{library}'\n",
+        f"[[library]]\nid = \"{number}\"\nvolume = '{volume_of(library)}'\npath = '{library.relative_to(library.anchor)}'\n"
+        f"last-found = '{library}'\n",
         encoding='utf-8')
     for file in (DATA / 'w3nlib').iterdir():  # (what says that a folder is a library)
         if file.is_file():

@@ -4,9 +4,11 @@
 
 Hidden, with the copy made by Stroma's own import. Then both are read from the disk: the same mods with the same files, the
 same order, and for each file of the game the same mod that wins, in every profile. Neither the list's folder nor the game's
-may change. The library stays in `testing/data/lists/<list>` for what comes after. Ends with 1 when something differs.
+may change. The library stays in `testing/data/lists/<list>` for what comes after (or in the folder `STROMA_TEST_LISTS` names:
+measuring needs an SSD, and long paths a short one). Ends with 1 when something differs.
 """
 import json
+import os
 import shutil
 import sys
 import time
@@ -15,6 +17,7 @@ from pathlib import Path
 
 from live import DATA, HIDDEN, ROOT, Live, compared, made_library, on_hidden_desktop
 
+LISTS = Path(os.environ.get('STROMA_TEST_LISTS', DATA / 'lists'))
 NUMBER = '1157ab1e1157ab1e1157ab1e1157ab1e'
 #: Beside a mod's files, not of them: Mod Organizer 2's and Stroma's own notes.
 NOTES = {'meta.ini', 'mod.toml'}
@@ -45,7 +48,7 @@ def main() -> int:
     given, name, app, install = Path(sys.argv[1]).resolve(), sys.argv[2], int(sys.argv[3]), Path(sys.argv[4]).resolve()
     exe = Path(sys.argv[5]).resolve() if len(sys.argv) > 5 else ROOT / 'src-tauri/target/release/Stroma.exe'
     on_hidden_desktop(3600)
-    where = DATA / 'lists' / given.name
+    where = LISTS / given.name
     shutil.rmtree(where, ignore_errors=True)
     setup = made_library(where, name, app, install, NUMBER)
     # (the game is large: names, sizes and times are enough to see that nobody wrote to it)
@@ -88,7 +91,8 @@ def main() -> int:
             wrong.append(f'{profile.name}: other winners')
     listed = {mod for profile in (given / 'profiles').iterdir() for mod, _ in theirs(profile)}
     other = [mod for mod in listed if mods.get(mod) != copies.get(mod)]
-    print('mods whose files differ:', other[:8], '| folders in no profile, so left out:', sorted(m for m in mods.keys() - listed if not m.endswith('_separator')))
+    left = sorted(mod for mod in mods.keys() - listed if not mod.endswith('_separator'))
+    print('mods whose files differ:', other[:8], '| folders in no profile, so left out:', left)
     wrong += ['files of mods differ'] if other else []
     for what, before, folder in (("the game's folder", game_before, install), ("the list's folder", list_before, given)):
         changed = {kind: files[:5] for kind, files in compared(before, listing(folder)).items() if files}
