@@ -271,7 +271,8 @@ unsafe extern "system" fn index_for_direct_read(
 }
 
 /// A mod's file exists, in the packs or not. (The answer names no real entry: the callers that read one are answered
-/// by the other hooks.)
+/// by the other hooks, and `locate` makes sure there are no more. Where the entry is a pointer the caller's is null
+/// already, and stays so.)
 unsafe extern "system" fn index_for_the_rest(
     map: *mut c_void,
     key: Key,

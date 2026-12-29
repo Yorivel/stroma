@@ -42,6 +42,7 @@ All notable changes to Stroma are recorded here. The format follows
 - After a start Stroma asked Nexus Mods up to five times for the same lists of yours (tracked, endorsed, content settings), as every part that needs them asked for itself (#134). Each is asked for once now
 - **Show Updates...** with updates in several games did nothing once you had picked the game (#129)
 - What you tick, like the mods to delete, isn't lost any more when you click beside the list (#129)
+- Crimson Desert: after a game update that only moved things around in its program, the mods' packed files still reach the game (#110). Before, Stroma left all of them out until it had an update of its own. Found with game version 2.04, which works again too
 - Skyrim 1.5.97 and older: Stroma took the game for version 1.0.0, so it said that SKSE, Address Library and other mods don't fit, and had no file to offer (#116)
 - Skyrim 1.5.97 didn't start through Stroma: Steam showed "Application load error 3:0000065432" (#116). Other games that check their own program with Steam as they start can gain from this too
 
