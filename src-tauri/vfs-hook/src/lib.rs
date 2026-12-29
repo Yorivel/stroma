@@ -1019,7 +1019,7 @@ forwarded!(nt_query_information_file, NT_QUERY_INFORMATION_FILE, NtQueryInformat
     status: Ptr, info: Ptr, length: u32, class: u32);
 forwarded!(nt_set_information_file_on, NT_SET_INFORMATION_FILE, NtSetInformationFile, changes_file(class);
     status: Ptr, info: Ptr, length: u32, class: u32);
-forwarded!(nt_flush_buffers_file, NT_FLUSH_BUFFERS_FILE, NtFlushBuffersFile, false; status: Ptr);
+forwarded!(nt_flush_buffers_file_on, NT_FLUSH_BUFFERS_FILE, NtFlushBuffersFile, false; status: Ptr);
 forwarded!(nt_lock_file, NT_LOCK_FILE, NtLockFile, false;
     event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, offset: Ptr, length: Ptr, key: u32, now: u8, exclusive: u8);
 forwarded!(nt_unlock_file, NT_UNLOCK_FILE, NtUnlockFile, false; status: Ptr, offset: Ptr, length: Ptr, key: u32);
@@ -1031,6 +1031,16 @@ forwarded!(nt_device_io_control_file, NT_DEVICE_IO_CONTROL_FILE, NtDeviceIoContr
 forwarded!(nt_fs_control_file, NT_FS_CONTROL_FILE, NtFsControlFile, false;
     event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, code: u32, input: Ptr, input_length: u32, output: Ptr,
     output_length: u32);
+
+/// `NtFlushBuffersFile`: a file made for this start alone isn't forced onto the disk ([`maps::made_for_this_start`]).
+unsafe extern "system" fn nt_flush_buffers_file(handle: HANDLE, status: Ptr) -> NTSTATUS {
+    if maps::made_for_this_start(handle.0 as usize) {
+        // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
+        return unsafe { succeeded(status) };
+    }
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { nt_flush_buffers_file_on(handle, status) }
+}
 
 /// Whether `NtSetInformationFile` with `class` changes the file: its times or attributes, allocation, end or valid
 /// data length (`FileBasicInformation`, `FileAllocationInformation`, `FileEndOfFileInformation`,

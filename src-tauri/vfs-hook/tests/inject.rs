@@ -1151,6 +1151,37 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
     }
 }
 
+#[test]
+fn only_the_file_made_for_one_start_is_not_forced_onto_the_disk() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        files(&game, &[("game.txt", "vanilla")]);
+        files(root, &[(r"Generated\Launch Plugins.txt", "made"), (r"Own Settings\game.ini", "own")]);
+        files(&root.join("Settings"), &[("Plugins.txt", "real"), ("game.ini", "real"), ("other.ini", "real")]);
+        let index_path = root.join(r"Generated\Launch Index.bin");
+        std::fs::write(&index_path, Index::compile(&game, &[]).expect("(it compiles)").to_bytes()).expect("(written)");
+        let map = |from: &str, to: &str| stroma_vfs::launch::Mapping {
+            from: root.join(from).to_string_lossy().into_owned(),
+            to: root.join(to).to_string_lossy().into_owned(),
+            file: true,
+        };
+        let maps = stroma_vfs::launch::folders_value(&[
+            map(r"Settings\Plugins.txt", r"Generated\Launch Plugins.txt"),
+            map(r"Settings\game.ini", r"Own Settings\game.ini"),
+        ]);
+        let paths = [r"flush:Settings\Plugins.txt", r"flush:Settings\game.ini", r"flush:Settings\other.ini"];
+        let folders = maps.to_string_lossy();
+        let vars = [(stroma_vfs::launch::FOLDERS_VAR, folders.as_ref())];
+        let seen = probe_with(&exe, None, &game, root, &paths, Some(&index_path), &vars);
+        let flushed = |path: &str| seen[&("flush".into(), path.into())].clone();
+        assert_eq!(flushed(r"Settings\Plugins.txt"), "ok", "(made for this start)");
+        assert_ne!(flushed(r"Settings\game.ini"), "ok", "(a profile's own settings go to Windows)");
+        assert_ne!(flushed(r"Settings\other.ini"), "ok");
+    }
+}
+
 fn mapped_folder(exe: &Path) {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();

@@ -90,6 +90,31 @@ pub(crate) unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box
     crate::redirected(caller, mapped(&full)?, None)
 }
 
+/// Whether `handle` is open on a file that a mapped one stands for and that was made for this start: it lies beside the
+/// index (Skyrim's list of plugins). The next start makes it anew, so nothing is lost with it when the power goes.
+/// Skyrim writes that list again and again on the way to its menu and has it put on the disk each time, which took a
+/// hard disk seconds.
+pub(crate) fn made_for_this_start(handle: usize) -> bool {
+    static MADE: OnceLock<Vec<Vec<u16>>> = OnceLock::new();
+    let made = MADE.get_or_init(|| {
+        let index = std::env::var(stroma_vfs::launch::INDEX_VAR).unwrap_or_default();
+        let files = maps().unwrap_or_default().iter().filter(|map| map.file);
+        beside(&index, files.map(|map| String::from_utf16_lossy(&map.to)))
+    });
+    if made.is_empty() {
+        return false;
+    }
+    let is_one = |path: Vec<u16>| made.contains(&stroma_vfs::name::key(&String::from_utf16_lossy(&path)));
+    names::real_path(handle).is_some_and(is_one)
+}
+
+/// The keys of those of `files` that lie in the folder of `index`.
+fn beside(index: &str, files: impl Iterator<Item = String>) -> Vec<Vec<u16>> {
+    let folder = |path: &str| path.rsplit_once('\\').map(|(folder, _)| stroma_vfs::name::key(folder));
+    let own = folder(index);
+    files.filter(|file| own.is_some() && folder(file) == own).map(|file| stroma_vfs::name::key(&file)).collect()
+}
+
 /// A rename's structure (`bytes`) written again with the target in the folder that takes its place, when it is a full
 /// path in a mapped folder.
 pub(crate) fn rename_info(bytes: &[u8]) -> Option<Vec<u8>> {
