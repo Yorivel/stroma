@@ -29,6 +29,7 @@ Your mods stay in their own folders and are layered over the game while it runs,
 [Report a bug or an idea](https://github.com/Yorivel/stroma/issues/new/choose)
 
 [![Checks](https://github.com/Yorivel/stroma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/ci.yml)
+[![Release build](https://github.com/Yorivel/stroma/actions/workflows/release.yml/badge.svg?event=push)](https://github.com/Yorivel/stroma/actions/workflows/release.yml)
 [![CodeQL](https://github.com/Yorivel/stroma/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/Yorivel/stroma/actions/workflows/github-code-scanning/codeql)
 [![Secret scanning: on](assets/badge-secrets.svg)](https://github.com/Yorivel/stroma/security)
 [![Dependabot: on](assets/badge-dependabot.svg)](https://github.com/Yorivel/stroma/security)
@@ -81,6 +82,14 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 > [!WARNING]
 > Online modes can ban modded games. Choose **Play Without Mods** before you play online.
+
+### Is it the real Stroma?
+
+- **Download it only here,** from this repository's [Releases](https://github.com/Yorivel/stroma/releases). Copies on other sites, under videos or in chats aren't from us and may have been changed.
+- **It's free.** If somebody sells Stroma, or a "premium" or "unlocked" version, it isn't ours.
+- **It never asks for your Nexus Mods or Steam password,** and you never have to turn off your antivirus for it. If your antivirus reports something, stop and [tell us](https://github.com/Yorivel/stroma/issues).
+- **Windows may say "unknown publisher",** as Stroma has no paid code signing certificate yet. Check where your file came from before you go on.
+- **You can check it yourself.** From 0.66.0 on, GitHub builds each release from the public code and signs a record of it. With [GitHub's command line](https://cli.github.com): `gh attestation verify StromaSetup.exe --repo Yorivel/stroma`
 
 ## Add a game, or help out
 

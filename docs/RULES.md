@@ -198,6 +198,7 @@ acted on.
    ```
 
    `StromaSetup.exe` and `latest.json` have to keep their names: the download links and every installed Stroma go to them.
+   The `latest` links can lead to the release before for a minute or two: look that `latest.json` there names the new version.
 
 7. `python tools/release/releases.py --fold` puts the notes of the release before into a dropdown.
 
