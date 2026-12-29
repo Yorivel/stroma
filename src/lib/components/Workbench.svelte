@@ -835,7 +835,6 @@
         return tools;
       },
       opened: (mod) => {
-        cardNexus.reset();
         if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
       },
       openText: (mod, path) => void openText(mod, path),
@@ -860,13 +859,21 @@
     get downloads(): Downloads {
       return downloads;
     },
-    get modWindow() {
-      return modCard.area;
+    get own() {
+      const modId = modCard.mod?.nexusId ?? openDownload?.modId;
+      return modId == null ? null : { modId, download: openDownload ?? undefined };
+    },
+    get shown() {
+      return viewShowing('mod') && (openDownload ? true : !!modCard.mod && modCard.area.open.tab === 'nexus');
     },
     get nexusDomain() {
       return nexusDomain;
     },
     openMod: (mod, tab) => openMod(mod, tab),
+  });
+  $effect(() => {
+    void [current?.game.id, cardNexus.ownId];
+    untrack(() => cardNexus.reset());
   });
   $effect(() => cardNexus.read());
 
@@ -930,10 +937,22 @@
   /** The buttons of a mod's window and of the Mod view: what VS Code's extension page has for an installed extension. */
   function modButtons(mod: Entry) {
     const runs = isRunning ? `${current?.game.name} is running` : undefined;
+    const download = downloads.holding(mod.name);
+    const waiting = download ? downloads.waiting(download).length : 0;
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
       { label: mod.enabled ? 'Turn Off' : 'Turn On', run: () => modActions.setEnabled([mod], !mod.enabled) },
-      ...modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs })),
+      // (Reinstall is in the Manage gear's Files too)
+      ...(download && waiting
+        ? [
+            {
+              label: waiting > 1 ? 'Install Others...' : 'Install Other File',
+              disabled: isRunning,
+              why: runs,
+              run: () => void downloads.installWaiting(download),
+            },
+          ]
+        : modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs }))),
       { ...entryOf(modActions.commands.delete, [mod]), why: runs },
     ];
   }
@@ -2147,14 +2166,21 @@
   const openDownload = $derived(modCard.page === undefined ? null : downloads.row(modCard.page));
   /** Its page on Nexus Mods. */
   const openPage = $derived(openDownload?.modId == null ? undefined : downloads.pages[openDownload.modId]);
-  /** The page's open tab, kept from one download to the next. */
-  let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
-    const modId = openDownload?.modId;
-    if (modId == null || !partVisible(partOf('mod'))) return;
-    void downloads.readFiles(modId);
-    downloads.readDescription(modId);
+    // (installed while its page was open: the page goes on as the mod's, #144)
+    const mod = openDownload && modActions.profileModOf(openDownload);
+    if (mod) untrack(() => void pageInstalled(mod));
   });
+  async function pageInstalled(mod: Entry) {
+    const before = modCard.place;
+    const held = !!document.activeElement?.closest('.mod-view');
+    modCard.installed(mod);
+    history.rename(before, modCard.place);
+    await tick();
+    // (the keyboard was on Install, which is gone)
+    if (held && document.activeElement === document.body)
+      document.querySelector<HTMLElement>('.mod-view .actions button:not(:disabled)')?.focus();
+  }
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   // --- Nexus Mods' links and "Install with Stroma" on archives (#10, #36, #46): lib/workbench/links.svelte.ts
@@ -6317,6 +6343,7 @@
       files={downloads.filesOf(id)}
       update={downloads.rowUpdates[d.key]}
       followed={of.trail.length > 0}
+      tops={of.tops}
       bind:subTab={of.subTab}
       getLabel={downloads.getLabel}
       doing={downloads.doing}
@@ -7544,34 +7571,19 @@
         <ModPage
           download={openDownload}
           page={openPage}
-          {nexusDomain}
-          oninstall={(a) => installing.install([downloads.archive(a.file)])}
+          pageUrl={openDownload.modId !== null && nexusDomain
+            ? `https://www.nexusmods.com/${nexusDomain}/mods/${openDownload.modId}`
+            : null}
+          nexus={openDownload.modId !== null && nexusDomain ? cardNexusPage : undefined}
           waiting={downloads.waiting(openDownload).length}
+          oninstall={(a) => installing.install([downloads.archive(a.file)])}
           oninstallmod={() => openDownload && void downloads.installWaiting(openDownload)}
+          onget={() => openDownload?.modId != null && void downloads.getMod(openDownload.modId)}
           onmanage={(at) => (pageMenu = at)}
           onlink={openLink}
-          update={downloads.rowUpdates[openDownload.key]}
           getLabel={downloads.getLabel}
           doing={downloads.doing}
           archiveMenu={downloads.archiveMenu}
-          onget={(file) => {
-            const id = openDownload?.modId;
-            if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
-          }}
-          files={openDownload.modId === null ? undefined : downloads.filesOf(openDownload.modId)}
-          description={openDownload.modId === null || !nexusDomain
-            ? undefined
-            : downloads.descriptionOf(openDownload.modId)}
-          bind:tab={pageTab}
-          requirements={modActions.profileModOf(openDownload)?.requirements}
-          onrequirement={(r, action) => {
-            const mod = openDownload && modActions.profileModOf(openDownload);
-            if (mod) modActions.runRequirement(mod.name, r, action);
-          }}
-          onupdate={() => openDownload && downloads.update(openDownload)}
-          onmod={modActions.profileModOf(openDownload)
-            ? () => openDownload && void showDownload(openDownload)
-            : undefined}
         />
       </div>
     {:else if id === 'mod'}

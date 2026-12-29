@@ -1,5 +1,5 @@
 /*
- * The mod window's Nexus Mods tab (NexusTab.svelte): the page it shows (the mod's own, or one followed from a link
+ * A mod page's Nexus Mods tab (NexusTab.svelte): the page it shows (the mod's own, or one followed from a link
  * in it, with the way back), its sub-tab, and what a link does: another mod of the game opens in the tab, the rest
  * in the browser. Moved out of Workbench.svelte in #66.
  */
@@ -8,12 +8,14 @@ import { modPageOf } from '#lib/bbcode.ts';
 import type { Download, Entry, ModWindowTab, NexusSubTab } from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
-import type { ModWindowArea } from './modwindow.svelte';
 
 /** What the tab needs of the workbench besides the shared context. */
 export interface NexusTabHost extends Workbench {
   readonly downloads: Downloads;
-  readonly modWindow: ModWindowArea;
+  /** The mod whose page is open, as the Downloads view has it (null: none, or it has no page on Nexus Mods). */
+  readonly own: { modId: number; download?: Download } | null;
+  /** The tab is on the screen. */
+  readonly shown: boolean;
   /** The open game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
   openMod(mod: Entry, tab: ModWindowTab): Promise<boolean>;
@@ -21,7 +23,7 @@ export interface NexusTabHost extends Workbench {
 
 /** The sub-tab a page link names (`?tab=`); null: one the tab doesn't have. */
 function subTabOf(tab: string | null): NexusSubTab | null {
-  if (tab === 'files') return 'files';
+  if (tab === 'files') return 'downloads';
   if (tab === 'logs') return 'changelog';
   return !tab || tab === 'description' ? 'description' : null;
 }
@@ -29,33 +31,39 @@ function subTabOf(tab: string | null): NexusSubTab | null {
 export class NexusTabArea {
   /** The mod pages followed from links in it, the open one last. */
   trail = $state<number[]>([]);
+  /** Kept from one mod to the next, as the page's tab is. */
   subTab = $state<NexusSubTab>('description');
+  /** Where each page was scrolled to. */
+  readonly tops = new Map<string, number>();
   #host: NexusTabHost;
 
   constructor(host: NexusTabHost) {
     this.#host = host;
   }
 
-  /** The page that shows: the last followed, else the window's mod's own. */
-  pageId = $derived.by(() => this.trail.at(-1) ?? this.#host.modWindow.mod?.nexusId ?? null);
+  /** The open mod's own page. */
+  ownId = $derived.by(() => this.#host.own?.modId ?? null);
+  /** The page that shows: the last followed, else its own. */
+  pageId = $derived.by(() => this.trail.at(-1) ?? this.ownId);
   /** The page's mod as the Downloads view has it, or made up from the installed mods when it isn't there. */
-  download = $derived.by((): Download | null =>
-    this.pageId === null ? null : this.#host.downloads.rowOf(this.pageId),
-  );
+  download = $derived.by((): Download | null => {
+    if (this.pageId === null) return null;
+    return (!this.trail.length && this.#host.own?.download) || this.#host.downloads.rowOf(this.pageId);
+  });
 
-  /** The window opened at another mod: its own page, on the description. */
+  /** Another mod's page opened (not: the one that shows got installed): its own page, from the top. */
   reset() {
     this.trail = [];
-    this.subTab = 'description';
+    this.tops.clear();
   }
 
   back = () => (this.trail = this.trail.slice(0, -1));
 
   /** Reads the shown page, its files and description while the tab shows (each once). */
   read() {
-    const { modWindow, downloads, current } = this.#host;
+    const { shown, downloads, current } = this.#host;
     const id = this.pageId;
-    if (!modWindow.shown || modWindow.open.tab !== 'nexus' || id === null || !current) return;
+    if (!shown || id === null || !current) return;
     // (an effect's body: it follows the page and the tab, not what the reads bring)
     untrack(() => {
       downloads.readPage(id);

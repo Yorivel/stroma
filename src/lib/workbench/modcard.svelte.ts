@@ -144,6 +144,14 @@ export class ModCard {
     return true;
   }
 
+  /** The mod of the page it shows was installed: the page goes on as the mod's, still at Nexus Mods (#144). */
+  installed(mod: Entry) {
+    const game = this.#host.current?.game.id;
+    if (!game || this.page === undefined) return;
+    this.put(`${game}|${mod.name}`);
+    if (mod.nexusId != null) this.area.open.tab = 'nexus';
+  }
+
   /** Opens Game Output's page, or an open view follows the selection to it (`passing`); whether it shows. */
   async showOutput(passing = false, tab?: ModWindowTab): Promise<boolean> {
     if (!passing) await this.#host.open();

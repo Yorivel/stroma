@@ -20,15 +20,29 @@ Not signed in yet? Stroma asks you at your first download, then goes on with it.
 
 ## Downloads
 
-The **Downloads** view has every file you downloaded, with its picture and author. Double-click one to read its page beside your list: description, files, changelog and requirements. While the page is open, a click on another download is enough.
+The **Downloads** view has a row for every mod you downloaded, with its picture and author. An eye marks the ones you track. Double-click a mod to read its page beside your list: description, changelog, files and requirements. While the page is open, a click on another download is enough.
 
 ![Downloads](../.gitbook/assets/downloads.png)
 
 | You want to        | Do this                                                        |
 | ------------------ | -------------------------------------------------------------- |
 | Install it         | Press **Install**, or drag it to a place in the mod list       |
+| Pick its files     | With several files the button is **Install...** and asks which |
 | Do several at once | Pick them with `Ctrl` or `Shift` and a click, then right-click |
 | Free some room     | Select it and press `Del`. The mod stays installed             |
+
+## Mods with Several Files
+
+Some mods have a main file and extras. Their row says **3 files**, or **1 of 3 installed** once you have some of them. **Install...** lets you tick what you want; the main file is ticked already and goes into your list first.
+
+On the mod's page, **Nexus Mods** and then **Downloads** lists each file once:
+
+| It says            | It means                                      |
+| ------------------ | --------------------------------------------- |
+| **Installed**      | It is in your mod list                        |
+| **Downloaded**     | You have it, and can install it               |
+| **On Nexus Mods**  | You can get it                                |
+| **Older Versions** | Earlier downloads, to go back to or to delete |
 
 ## Pause and Resume
 

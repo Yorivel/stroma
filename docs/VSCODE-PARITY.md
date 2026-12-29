@@ -500,7 +500,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Cancel), also when Stroma itself closes. A file changed on the disk meanwhile is only written over after asking (VS Code
   offers to compare the two instead).
 - Nexus Mods: the description is drawn as the release notes are (VS Code's Markdown page: 22 px lines, at most 882 px
-  wide, centred); the changelog and the files are the side bar page's. Colours an author chose are lightened or darkened
+  wide, centred); the changelog and the files (Downloads) are beside it, and Ctrl+F finds in all three. Colours an author chose are lightened or darkened
   until they read on the theme, and left out in high contrast.
 - Its tabs (and a mod page's, a collection page's): VS Code's NavBar (`extensionEditor.ts`), checked live 2026-12-20
   (#72): an action bar (`ul role=toolbar`, each tab a button, one roving Tab stop), Left/Right wrapping, Home/End,
@@ -525,7 +525,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A click never opens it. Open, it follows the active row of the mod list, the Conflicts view and tab, Plugins and Downloads, and
   the card picked in the Nexus Mods tab.
 - **Downloads have their page in it too** (#130; until 0.65.0 a Download view of its own, beside this one): where the mod is
-  installed, the mod's page at Nexus Mods, which has the same description, changelog and files; else ModPage.svelte's. A double
+  installed, the mod's page at Nexus Mods; else ModPage.svelte's, the same page with only that tab (#144). A double
   click or Enter opens it. VS Code opens an extension's page on one click, in the editor: here looking never changes the layout.
 - Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
   places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
@@ -1627,18 +1627,20 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
 - Tested 2026-12-12 on a hidden desktop: five of the user's archives copied in, one installed from its row, the
   menus, search, then the user's CDDownloads (189 archives, read only) as the chosen folder: 55 rows, every page's
   picture and name, Refresh 0.6 s; the view back after a restart.
-- A row clicked (or Enter) opens its page in the Secondary Side Bar (shown if hidden), as one view "Download" with
-  Open on Nexus Mods in its title; the page follows the selection as Up / Down move. The page is VS Code's extension
-  page in a narrow editor (`extensionEditor.css`, measured live at 400 px): a header 20 px in, the name 26 px
-  semi-bold, a 14 px subtitle (author, endorsements, the Nexus page link) whose entries a 1 px rule separates 14 px
-  either side, the summary 10 px under it, then the 11 px label buttons (22 px; Install prominent, Reinstall
-  secondary), "Installed: <version>" and the Manage gear; the tabs on a 36 px bar (11 px capitals,
+- Its page is in the Mod view ("The Mod view"). It is VS Code's extension
+  page in a narrow editor (`extensionEditor.css`, measured live at 400 px): a header 20 px in, the name 20 px
+  semi-bold and wrapping (VS Code: 26 px on one line; mods' names are long), a 14 px subtitle (author, endorsements, the Nexus page link, the version) whose entries a 1 px rule separates 14 px
+  either side, then the 11 px label buttons (22 px; Install prominent)
+  and the Manage gear; the tabs on a 36 px bar (11 px capitals,
   `panelTitle.*Foreground`, the open one underlined in `panelTitle.activeBorder`, `panelSection.border` under the
   bar). Nexus's pictures are banners, so the picture runs across the top (the approved design) where VS Code puts a
-  128 px icon beside the name. Details opens on the page's description, as an extension's on its README
-  (`PageDescription.svelte`): its first 200 px, fading out, with Read More; Tab or the page's find opens it too. Then
-  the downloaded files as the page's additional details (a 120 % title,
-  90 % entries): name, version, size, date, installed, and Install / Reinstall each. Above them, Requirements: each
+  128 px icon beside the name. **One page for a mod, installed or not (#144):** as
+  an extension's page is the same before and after its Install. Not installed, it has the one tab Nexus Mods (Description,
+  Changelog, Downloads); installed while it shows, Files, Conflicts and Notes join and what was read stays where it was.
+- Downloads there is one list of the mod's files (`lib/pagefiles.ts`), each once with where it stands (installed, downloaded, on
+  Nexus Mods) and the button for the next step; versions something newer took the place of are folded at the end. The row in the
+  view says "3 files" or "1 of 3 installed". **Install** takes the one file that waits; of several, **Install...** asks with a
+  pick, the main file ticked. Above the files, Requirements: each
   with where it stands in the open profile (the warning colour for those not installed or switched off), the
   author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden
   desktop.

@@ -1,7 +1,7 @@
 <script lang="ts">
   /*
-   * A mod's page (#54), laid out as VS Code's extension page (ModPage.svelte has the same header and tabs; their shared look
-   * is app.css's `.mod-page`). It is the Mod view (`card`, #101, #130): beside the list, or large in its place. Files: the
+   * A mod's page (#54), laid out as VS Code's extension page (ModPage.svelte, before it is installed, has the same
+   * header, PageHeader.svelte, and tabs; their shared look is app.css's `.mod-page`). It is the Mod view (`card`, #101, #130): beside the list, or large in its place. Files: the
    * mod's files as a tree, with an eye on each that hides it from the game; a text opens in an editor tab. Conflicts: the
    * files it shares with other enabled mods, by mod. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
    * Game Output's (no `mod`) has only Files and Conflicts: its files can become a mod, go into one or be deleted.
@@ -10,10 +10,10 @@
   import { takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import NotesEditor from './NotesEditor.svelte';
+  import PageHeader from './PageHeader.svelte';
   import PageTabs from './PageTabs.svelte';
   import { tick, untrack, type Snippet } from 'svelte';
   import Tree from './Tree.svelte';
-  import { fadeIn } from '#lib/dom.ts';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import RenameBox from './RenameBox.svelte';
@@ -43,7 +43,7 @@
     conflictsRead,
     running,
     tab = $bindable(),
-    actions,
+    actions: buttons,
     manage,
     onlink,
     onhide,
@@ -128,7 +128,6 @@
 
   let foldedFiles = $state<Record<string, boolean>>({});
   let foldedConflicts = $state<Record<string, boolean>>({});
-  let pictureFailed = $state(false);
   let notesEditor = $state<{ save: () => Promise<boolean>; drop: () => void; focus: () => void }>();
   /** The notes were opened: they stay, with what was typed, while another tab shows. */
   let noted = $state(false);
@@ -283,69 +282,45 @@
 {/snippet}
 
 <div class="mod-page page">
-  <header>
-    {#if page?.pictureUrl && !pictureFailed}
-      <img
-        class="picture"
-        src={page.pictureUrl}
-        alt=""
-        {@attach fadeIn(page.pictureUrl)}
-        onerror={() => (pictureFailed = true)}
-      />
-    {/if}
-    <div class="about">
+  <PageHeader pictureUrl={page?.pictureUrl} onmanage={manage} bind:gear children={place}>
+    {#snippet title()}
       {#if titled !== null && mod}
         {@render titleBox(mod.name)}
       {:else}
         <h1>{mod?.name ?? 'Game Output'}</h1>
       {/if}
-      <div class="subtitle">
-        {#if mod}
-          {#if mod.author ?? page?.author}<span class="subtitle-entry">{mod.author ?? page?.author}</span>{/if}
-          {#if page?.endorsements != null}
-            <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
-              <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
-            </span>
-          {/if}
-          {#if pageUrl}
-            <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>Nexus Mods</button>
-          {/if}
-          {#if mod.version}<span class="subtitle-entry">Version {mod.version}</span>{/if}
-        {:else}
-          <span class="subtitle-entry">What the game and its mods wrote while playing</span>
-          {#if files}<span class="subtitle-entry">{count} {count === 1 ? 'file' : 'files'}</span>{/if}
+    {/snippet}
+    {#snippet subtitle()}
+      {#if mod}
+        {#if mod.author ?? page?.author}<span class="subtitle-entry">{mod.author ?? page?.author}</span>{/if}
+        {#if page?.endorsements != null}
+          <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
+            <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
+          </span>
         {/if}
-      </div>
-      <div class="actions">
-        <!-- (by place, not by label: Disable turning into Enable keeps the focus) -->
-        {#each actions as a}
-          <button
-            class={['label', { prominent: a.prominent }]}
-            disabled={a.disabled}
-            {@attach hover({ text: a.why ?? '' })}
-            onclick={a.run}
-          >
-            {a.label}
-          </button>
-        {/each}
-        {#if manage}
-          <button
-            class="icon-button"
-            bind:this={gear}
-            aria-label="Manage"
-            {@attach hover({ text: 'Manage' })}
-            onclick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              manage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });
-            }}
-          >
-            <span class="codicon codicon-gear"></span>
-          </button>
+        {#if pageUrl}
+          <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>Nexus Mods</button>
         {/if}
-      </div>
-      {@render place?.()}
-    </div>
-  </header>
+        {#if mod.version}<span class="subtitle-entry">Version {mod.version}</span>{/if}
+      {:else}
+        <span class="subtitle-entry">What the game and its mods wrote while playing</span>
+        {#if files}<span class="subtitle-entry">{count} {count === 1 ? 'file' : 'files'}</span>{/if}
+      {/if}
+    {/snippet}
+    {#snippet actions()}
+      <!-- (by place, not by label: Disable turning into Enable keeps the focus) -->
+      {#each buttons as a}
+        <button
+          class={['label', { prominent: a.prominent }]}
+          disabled={a.disabled}
+          {@attach hover({ text: a.why ?? '' })}
+          onclick={a.run}
+        >
+          {a.label}
+        </button>
+      {/each}
+    {/snippet}
+  </PageHeader>
   <PageTabs {tabs} bind:value={() => tab, (to) => ((picked = true), (tab = to))} label={mod ? 'Mod' : 'Game Output'} />
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
   <div
@@ -431,33 +406,12 @@
 </div>
 
 <style>
-  /* (beside the list, narrow: the picture across the top, as ModPage's; in a low window all of it scrolls) */
+  /* (in a low window all of it scrolls) */
   .page {
     height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
-  }
-  header {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 12px 20px;
-    font-size: 14px;
-  }
-  .picture {
-    flex-shrink: 0;
-    width: 100%;
-    max-width: 480px;
-    height: 104px;
-    object-fit: cover;
-    border-radius: var(--radius-s);
-  }
-  .about {
-    width: 100%;
-    min-width: 0;
-    user-select: text;
   }
   .content {
     flex: 1 1 auto;
@@ -476,12 +430,6 @@
   }
   .content.notes {
     padding: 12px 20px 20px;
-  }
-  h1 {
-    font-size: 20px;
-    line-height: 26px;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   /* (typed where the title stands, in its size) */
   .title-place {

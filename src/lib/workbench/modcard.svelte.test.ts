@@ -57,6 +57,19 @@ describe('ModCard', () => {
     expect([c.mod?.name, c.passing]).toEqual(['Beta', true]);
   });
 
+  it("goes on as the mod's page, at Nexus Mods, when the download it shows is installed", async () => {
+    const { c, show } = card();
+    await show(beta);
+    c.tab = 'files';
+    c.installed(alpha); // (no download's page shows: nothing moves)
+    expect(c.name).toBe('Beta');
+    await c.showPage('1');
+    c.installed(alpha);
+    expect([c.page, c.mod?.name, c.tab]).toEqual([undefined, 'Alpha', 'nexus']);
+    await show(beta);
+    expect(c.tab).toBe('files'); // (the tab the user chose is still the one for the next mod)
+  });
+
   it("shows a download's page in a mod's place, and goes back to the mod", async () => {
     const { c, show } = card();
     expect(await c.showPage('1', true)).toBe(false); // (not open: looking at one doesn't open it)
