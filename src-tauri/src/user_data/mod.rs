@@ -129,6 +129,11 @@ impl UserData {
         self.user().join("Backups.toml")
     }
 
+    /// `User\Moves\`: the moves of games to other drives that aren't over (`crate::mover`).
+    pub fn moves(&self) -> PathBuf {
+        self.user().join("Moves")
+    }
+
     /// Creates the folders that are missing.
     pub fn create_folders(&self) -> Result<()> {
         files::create_dirs([self.user(), self.logs(), self.plugins()])

@@ -159,6 +159,8 @@ pub fn finish(window: &WebviewWindow, incoming: &Incoming) {
         let window = window.clone();
         std::thread::spawn(move || {
             if previous.is_some_and(|p| p.wait(GIVE_UP + Duration::from_secs(5))) {
+                // (a move the previous one was at when it quit)
+                crate::commands::settle_moves_again(window.app_handle());
                 let _ = window.emit("handed-over", ());
             }
         });

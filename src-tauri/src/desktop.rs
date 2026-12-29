@@ -538,6 +538,28 @@ pub fn short_key(text: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// Writes out to the drive what Windows still holds of `file`, open for writing. The drive may keep it in its own cache until
+/// the next `File::sync_all` of any file there: for many files, as a hard disk takes some 30 ms for each of those.
+pub fn write_out(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Wdk::Storage::FileSystem::NtFlushBuffersFileEx;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::IO::IO_STATUS_BLOCK;
+        const NO_SYNC: u32 = 2; // (`FLUSH_FLAGS_NO_SYNC`)
+        let mut status = IO_STATUS_BLOCK::default();
+        // SAFETY: the handle is the open file's, alive for the call; there are no parameters; `status` outlives it.
+        let done = unsafe {
+            NtFlushBuffersFileEx(HANDLE(file.as_raw_handle()), NO_SYNC, std::ptr::null(), 0, &raw mut status)
+        };
+        if done.is_ok() {
+            return Ok(());
+        }
+    }
+    file.sync_all() // (ReFS doesn't know the other one)
+}
+
 /// Which file `path` is (its volume and file index, as Windows numbers them), so a file put in its place later
 /// (another install's exe copied over this one's) tells apart from it. None when it can't be read.
 pub fn file_id(path: &Path) -> Option<(u32, u64)> {
@@ -756,15 +778,17 @@ pub struct Space {
     pub total: u64,
 }
 
-/// The size and free space of the drive holding `path` (which needn't exist yet: its drive is asked); None when
-/// Windows doesn't say.
+/// The size and free space of the drive holding `path` (which needn't exist yet: the folder it goes into is asked, as a
+/// drive can be mounted in one); None when Windows doesn't say.
 pub fn disk_space(path: &Path) -> Option<Space> {
     #[cfg(windows)]
     {
+        use std::os::windows::ffi::OsStrExt;
         use windows::core::PCWSTR;
         use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-        let root = crate::user_data::placement::drive_of(path);
-        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        let folder = path.ancestors().find(|dir| dir.is_dir()).map(Path::to_owned);
+        let folder = folder.unwrap_or_else(|| crate::user_data::placement::drive_of(path).into());
+        let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
         let (mut free, mut total) = (0u64, 0u64);
         // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `free` and `total` are valid u64s
         // to write to; the drive's whole free space isn't asked for (None).

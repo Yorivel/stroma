@@ -243,6 +243,7 @@
   } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    CutMove,
     LaunchOptions,
     CleanedUp,
     CleanUpKind,
@@ -303,6 +304,7 @@
     LocatedFolder,
     GameEnded,
   } from '#lib/types.ts';
+  import { movedTabId } from '#lib/workbench/movedgame.ts';
   import { openAsks, unmet } from '#lib/types.ts';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
@@ -2550,12 +2552,14 @@
     invoke<Notice[]>('library_notices')
       .then((found) => notifications.add(...found))
       .catch((e) => log.warn(`library notices: ${e}`));
+    // (a game's move to another drive that a power cut or a crash ended: settled in the background, told once it is)
+    void listen('moves-settled', tellCutMoves).then(tellCutMoves);
     // (what didn't fit in Settings.toml: its default is used meanwhile)
     invoke<string[]>('settings_problems')
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
-    Promise.all([restoreUiState(), refresh()])
+    Promise.all([call<[string, string][]>('moved_games').then(restoreUiState), refresh()])
       .finally(windowReady)
       .then(welcomed)
       .then(settleOutside)
@@ -2567,6 +2571,37 @@
       if (profileOf(activeTab) && !views[activeTab]) void showView(viewOf(activeTab), activeTab);
     });
   });
+
+  /** What became of the moves that were cut short; the games are read again, as one may be elsewhere now. */
+  async function tellCutMoves() {
+    const moves = await call<CutMove[]>('cut_moves');
+    if (!moves?.length) return;
+    for (const move of moves) {
+      const { name } = move;
+      if (move.stands === 'arrived') await gameMoved(move.was, move.now);
+      if (move.stands === 'before')
+        notify('info', `Moving ${name} was interrupted. Nothing is lost: it's still in ${move.from}.`);
+      else if (move.stands === 'both')
+        notify(
+          'warning',
+          `Moving ${name} was interrupted, and you used it in the old place since. So it's in both libraries, ${move.from} and ${move.to}: remove the one you don't want in Storage.`,
+        );
+      else if (move.stands === 'left')
+        notify('warning', `Moving ${name} was interrupted. Files of it that nothing uses are left in ${move.at}.`);
+      else if (move.stands === 'waits')
+        notify('warning', `Moving ${name} was interrupted: ${move.why.replace(/\.+$/, '')}.`);
+      else if (move.left)
+        notify(
+          'warning',
+          `Moving ${name} was interrupted. All of it is in ${move.to} now, but something of its old folder is still there: ${move.left.replace(/\.+$/, '')}.`,
+        );
+      else
+        notify('info', `Moving ${name} was interrupted. All of it is in ${move.to} now, and its old folder is gone.`);
+    }
+    await refresh();
+    // (its tab may have been refused while the move was settled)
+    if (profileOf(activeTab) && !views[activeTab]) void showView(viewOf(activeTab), activeTab);
+  }
 
   /** Mods Outside Stroma (#75) is on for a game that is added, without a question (#125): its mods play from wherever it
    *  is started. One whose anti-cheat may ban for mods stays off, and says so. What the user turned off stays off. */
@@ -3888,6 +3923,12 @@
 
   /** A game moved to another library: its id has the library in it. */
   async function gameMoved(old: string, id: string) {
+    followGame(old, id);
+    await refresh();
+  }
+
+  /** What the window knows by the game's id, open tabs too, goes with it to the new one. */
+  function followGame(old: string, id: string) {
     fileTabs.follow((file) => ('game' in file && file.game === old ? { ...file, game: id } : file));
     renameTabs((tab) => {
       const p = profileOf(tab);
@@ -3912,7 +3953,6 @@
     browse.gameMoved(old, id);
     collections.gameMoved(old, id);
     operations.failures.forget(old);
-    await refresh();
   }
 
   /** A profile created, renamed or deleted (its view; nothing: refused): a change to the game, not to a tab's profile. A new profile opens in its
@@ -4560,7 +4600,7 @@
     if (!games.length) welcome.open();
   }
 
-  async function restoreUiState() {
+  async function restoreUiState(moved?: [string, string][] | null) {
     appVersion = await getVersion().catch(() => '');
     const ui = await call<UiState>('ui_state');
     if (ui) {
@@ -4612,6 +4652,17 @@
       appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
       modUpdates.checked = ui['mod-updates'] ?? {};
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
+    }
+    // (games whose move was cut short and is done now: what was saved by their ids goes with them)
+    for (const [old, id] of moved ?? []) {
+      const names = Object.entries(savedTabs?.names ?? {}).map(([tab, name]) => [movedTabId(tab, old, id), name]);
+      if (savedTabs)
+        savedTabs = {
+          tabs: savedTabs.tabs.map((tab) => movedTabId(tab, old, id)),
+          active: movedTabId(savedTabs.active, old, id),
+          names: Object.fromEntries(names),
+        };
+      followGame(old, id);
     }
     await loadSettings();
     findHistory.onchange = () => searches++;

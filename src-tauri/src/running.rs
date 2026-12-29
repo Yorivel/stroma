@@ -515,6 +515,9 @@ fn settle(data: &UserData, running: &mut Vec<u32>) {
     let installed = crate::games::steam::installed_apps();
     for game in crate::games::all(data) {
         let Some(app_id) = game.steam_app_id() else { continue };
+        if crate::games::is_settling(&game.id.to_string()) {
+            continue; // (done with it, once it is known which of its two folders stays)
+        }
         let exe = installed.iter().find(|a| a.app_id == app_id).zip(game.plugin());
         let exe = exe.map(|(app, plugin)| app.folder.join(plugin.game().exe));
         if running.contains(&app_id) && exe.is_some_and(|exe| !crate::desktop::exe_runs(&exe)) {

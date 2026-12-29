@@ -10,6 +10,8 @@ A library is a folder that holds your games' mods, profiles and downloads. Usual
 
 Drag the game onto another library, or right-click it and choose **Move to Library...**. The game itself stays where Steam put it.
 
+On another drive, Stroma compares every copied file with its original before it deletes the old one. If the PC turns off meanwhile, start Stroma again: it finishes the move or takes it back, and tells you which.
+
 {% hint style="info" %}
 **Keep mods on the game's drive if you can.** It's the first place Stroma suggests.
 {% endhint %}

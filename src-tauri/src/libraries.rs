@@ -89,6 +89,7 @@ impl Library {
     pub fn games(&self) -> Result<Vec<FolderName>> {
         Ok(files::subfolders(&self.dir)?
             .into_iter()
+            .filter(|name| !name.ends_with(crate::mover::PARTIAL)) // (one that is on its way here)
             .filter(|name| self.dir.join(name).join(crate::games::GAME_FILE).is_file())
             .filter_map(|name| FolderName::new(&name).ok())
             .collect())

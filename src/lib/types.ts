@@ -1166,6 +1166,14 @@ export interface ActivityBadge {
   description: string;
 }
 
+/** A game's move to another drive that was cut short, as the start settled it (core: games::settle_moves). */
+export type CutMove =
+  | { stands: 'before'; name: string; from: string }
+  | { stands: 'arrived'; name: string; to: string; was: string; now: string; left: string | null }
+  | { stands: 'left'; name: string; at: string }
+  | { stands: 'both'; name: string; from: string; to: string }
+  | { stands: 'waits'; name: string; why: string };
+
 export interface Notice {
   /** Stable id: the core's notices are remembered by it in Settings.toml when dismissed ("Don't Show Again"). */
   id: string;

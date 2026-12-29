@@ -346,6 +346,17 @@ fn rename_within(wait: Duration, from: &Path, to: &Path) -> std::io::Result<()> 
     }
 }
 
+/// `what`, tried for a few seconds while another program has the file open.
+pub fn when_free<T>(what: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    let until = Instant::now() + WAIT_FOR_A_FOLDER;
+    loop {
+        match what() {
+            Err(e) if is_held(&e) && Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            done => return done,
+        }
+    }
+}
+
 /// Whether `error` is what Windows says of a file another program has open (`ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`).
 fn is_held(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(5 | 32))

@@ -38,6 +38,7 @@ mod logging;
 mod loot;
 mod maximize_button;
 mod mod_settings;
+mod mover;
 mod net;
 mod nexus;
 mod notice;
@@ -388,6 +389,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::answer_question,
         commands::about,
         commands::settings_problems,
+        commands::cut_moves,
+        commands::moved_games,
         commands::nexus_account,
         commands::nexus_sign_in,
         commands::nexus_use_api_key,
@@ -451,7 +454,10 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
             (data.keybindings_file(), commands::keybindings_file_changed),
         ]
     });
+    app.manage(commands::CutMoves::default());
     if let Ok(data) = &user_data {
+        // (before anybody opens a game: one whose move was cut short may be in both places)
+        commands::settle_moves(app.handle(), data);
         update::start(app, data.updates(), |app| app.state::<commands::AppState>().update_mode());
         tools::start(app, data.tools());
         running::watch(app.handle(), data.clone());

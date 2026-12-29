@@ -34,6 +34,7 @@ use crate::files::{self, name_key, Document, FolderName};
 use crate::libraries::{self, Library};
 use crate::library::load_order::{LoadOrder, SyncReport};
 use crate::library::{GameSetup, FIRST_PROFILE};
+use crate::mover::{self, Move, Stands};
 use crate::steam_options::{self, Steam};
 use crate::user_data::UserData;
 use steam::SteamApp;
@@ -731,6 +732,7 @@ impl ManagedGame {
         index_is_current();
         crate::folder_dll::remove(&self.setup)?;
         remove_folder(&self.setup, keep_downloads, delete)?;
+        mover::give_up(&data.moves(), &self.id.to_string());
         let mut this_pc = ThisPc::load(data);
         if this_pc.games.remove(&self.id.to_string()).is_some() {
             this_pc.changed = true;
@@ -740,8 +742,8 @@ impl ManagedGame {
         Ok(())
     }
 
-    /// Moves the game's folder into the library `to` (a rename on the same drive; else copied as `<name>.moving`
-    /// there, renamed when complete, and the old folder deleted), and this PC's record of it with it. A chosen
+    /// Moves the game's folder into the library `to` (a rename on the same drive; else copied, checked and only then deleted
+    /// in the old place, safe from being cut short: `crate::mover`), and this PC's record of it with it. A chosen
     /// downloads folder elsewhere stays where it is. `cancel` stops a copy (nothing is left at `to` then);
     /// `progress` is told the bytes copied and the bytes to copy. The game's new id, or None if cancelled. The caller
     /// has given up the game's lock (the folder can't be renamed while it is open).
@@ -758,50 +760,49 @@ impl ManagedGame {
         if target.exists() {
             return Err(Error::exists("Game folder", target.display().to_string()));
         }
-        let same_drive = name_key(&crate::user_data::placement::drive_of(&from))
-            == name_key(&crate::user_data::placement::drive_of(&target));
-        let mut left = None;
-        if same_drive {
-            std::fs::rename(&from, &target).map_err(crate::error::io("move", &from))?;
-        } else {
-            let partial = to.dir.join(format!("{}.moving", self.name));
-            let _ = std::fs::remove_dir_all(&partial);
-            let total = files::size_of(&from);
-            let mut done = 0;
-            let copied = files::copy_dir_with(&from, &partial, cancel, &mut |n| {
-                done += n;
-                progress(done, total);
-            });
-            if !matches!(copied, Ok(true)) {
-                let _ = std::fs::remove_dir_all(&partial);
-                return copied.map(|_| None);
-            }
-            files::rename(&partial, &target).map_err(crate::error::io("rename", &partial))?;
-        }
         let new_id = GameId { library: to.id.clone(), folder: self.name.clone() }.to_string();
-        let mut this_pc = ThisPc::load(data);
-        if let Some(record) = this_pc.games.remove(&self.id.to_string()) {
-            this_pc.games.insert(new_id.clone(), record);
-            this_pc.changed = true;
-        }
-        this_pc.save_if_changed(data)?;
-        if let Some(dll) = self.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
-            crate::folder_dll::refresh(data, &GameSetup::at(&target), dll, crate::folder_dll::Plays::Default)?;
-        }
-        if !same_drive {
-            // (last, when everything has moved over: a file held open in the old folder is only told. Its Game.toml first,
-            // so that it is no game any more)
-            let game_file = from.join(GAME_FILE);
-            let deleted = std::fs::remove_file(&game_file)
-                .map_err(crate::error::io("delete", &game_file))
-                .and_then(|()| files::delete_for_good(&from));
-            if let Err(e) = deleted {
-                log::warn!("games: the old folder of {} stays: {e}", self.name);
-                left = Some(e.to_string());
+        let old_id = self.id.to_string();
+        let drive = |path: &Path| name_key(&crate::user_data::placement::drive_of(path));
+        let renamed = if drive(&from) == drive(&target) {
+            match std::fs::rename(&from, &target) {
+                Ok(()) => true,
+                // (another drive that is mounted in a folder of this one)
+                Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => false,
+                Err(e) => return Err(crate::error::io("move", &from)(e)),
             }
+        } else {
+            false
+        };
+        let (mut left, mut trouble) = (None, None);
+        // (what doesn't work any more from here on doesn't undo the move: it is told)
+        let mut told = |e: Error| {
+            log::warn!("games: {} has moved, but not all that belongs to it: {e}", self.name);
+            trouble = Some(e.to_string());
+        };
+        if renamed {
+            mover::give_up(&data.moves(), &old_id);
+            follow_record(data, &old_id, &new_id).unwrap_or_else(&mut told);
+            follow_dll(data, &new_id).unwrap_or_else(&mut told);
+        } else {
+            let held = lock::GameLock::take(&from, self.name.as_str(), &lock::Holder::this(&data.dir))?;
+            let it = Move::begin(&data.moves(), &from, &target, GAME_FILE, (&old_id, &new_id))?;
+            if !it.bring(cancel, progress)? {
+                return Ok(None);
+            }
+            mover::give_up(&data.moves(), &old_id);
+            // (the old one goes only when the new one is a game here; if not, the next start tries once more)
+            let gone = follow_record(data, &old_id, &new_id).and_then(|()| {
+                follow_dll(data, &new_id).unwrap_or_else(&mut told);
+                it.leave()
+            });
+            drop(held);
+            left = match gone {
+                Ok(()) => freed(&it, false),
+                Err(e) => Some(e.to_string()),
+            };
         }
         log::info!("games: moved {} from {} to {}", self.name, from.display(), target.display());
-        Ok(Some(Moved { id: new_id, left }))
+        Ok(Some(Moved { id: new_id, left, trouble }))
     }
 
     /// Writes `profile` (which exists) into `Game.toml` as the main one.
@@ -815,6 +816,193 @@ impl ManagedGame {
     }
 }
 
+/// This PC's record of the game follows it from the id `was` to `now`, which has to be a game that can be opened.
+fn follow_record(data: &UserData, was: &str, now: &str) -> Result<()> {
+    ManagedGame::open(data, now)?;
+    let mut this_pc = ThisPc::load(data);
+    if let Some(record) = this_pc.games.remove(was) {
+        this_pc.games.insert(now.to_owned(), record);
+        this_pc.changed = true;
+    }
+    this_pc.save_if_changed(data)
+}
+
+/// The folder DLL of the game `id` is told where its folder is now.
+fn follow_dll(data: &UserData, id: &str) -> Result<()> {
+    let game = ManagedGame::open(data, id)?;
+    let Some(dll) = game.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) else { return Ok(()) };
+    crate::folder_dll::refresh(data, &game.setup, dll, crate::folder_dll::Plays::Default).map(drop)
+}
+
+/// Deletes the old folder of a game that has moved, and its note. Why something of it stays, when something does.
+fn freed(it: &Move, again: bool) -> Option<String> {
+    let stays = it.free(again, &mut |_, _| {}).and_then(|stays| it.close().map(|()| stays));
+    let why = match stays {
+        Ok(stays) => {
+            let (path, why) = stays.first()?;
+            let more = if stays.len() > 1 { format!(" (and {} more)", stays.len() - 1) } else { String::new() };
+            format!("{path}{more}: {why}")
+        }
+        Err(e) => e.to_string(),
+    };
+    log::warn!("games: the old folder {} stays: {why}", it.from().display());
+    Some(why)
+}
+
+/// What became of a move of a game that was cut short ([`settle_moves`]), for the interface to say.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "stands")]
+pub enum CutMove {
+    /// It is where it was, in the library `from`.
+    Before { name: String, from: PathBuf },
+    /// It is in the library `to`, with the id `now` instead of `was`; why something of the old folder stays, when something does.
+    Arrived { name: String, to: PathBuf, was: String, now: String, left: Option<String> },
+    /// It is in both, as it was used in the old one since.
+    Both { name: String, from: PathBuf, to: PathBuf },
+    /// It is elsewhere by now, and files of that move are left in the folder `at`, which is no game.
+    Left { name: String, at: PathBuf },
+    /// It waits for a drive, or something is wrong with it.
+    Waits { name: String, why: String },
+}
+
+/// Where a game's folder is, by its id.
+enum Place {
+    At(PathBuf),
+    /// Its library isn't connected.
+    Away,
+    /// Its library isn't one of this PC's any more.
+    Unknown,
+}
+
+fn place_of(libraries: &[libraries::Found], id: &str) -> Place {
+    let Ok(id) = GameId::parse(id) else { return Place::Unknown };
+    match libraries.iter().find(|found| found.id == id.library) {
+        Some(found) => found.library.as_ref().map_or(Place::Away, |at| Place::At(at.dir.join(&id.folder))),
+        None => Place::Unknown,
+    }
+}
+
+/// The ids of the games whose move is being settled ([`is_settling`]).
+static SETTLING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn settling() -> std::sync::MutexGuard<'static, Vec<String>> {
+    SETTLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether a move of the game `id` that was cut short is being settled: until then it may be there twice, and nobody writes to it.
+pub fn is_settling(id: &str) -> bool {
+    settling().iter().any(|other| other == id)
+}
+
+/// The moves [`settle_moves`] is at.
+pub struct Settling {
+    /// The games that are only in their new place already, by their ids before and after.
+    pub moved: Vec<(String, String)>,
+    /// The work in the background.
+    #[cfg_attr(not(test), allow(dead_code, reason = "only the tests wait for it"))]
+    pub work: std::thread::JoinHandle<()>,
+}
+
+/// Settles the moves of games that were cut short, in the background: a copy may have to be read whole, or many files
+/// deleted. Nobody opens these games meanwhile, as their locks are taken before this returns. `told`: each once it is settled.
+pub fn settle_moves(data: &UserData, told: impl Fn(CutMove) + Send + 'static) -> Settling {
+    let me = lock::Holder::this(&data.dir);
+    let moves = if data.moves().is_dir() { mover::cut_short(&data.moves()) } else { Vec::new() };
+    let libraries = if moves.is_empty() { Vec::new() } else { libraries::known(data) };
+    let (mut taken, mut over_there) = (Vec::new(), Vec::new());
+    for mut it in moves {
+        let name = it.to().file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let (was, now) = (it.ids().0.to_owned(), it.ids().1.to_owned());
+        let is_game = |dir: &Path| dir.join(GAME_FILE).is_file();
+        // (by the libraries themselves: another drive may have got the letter of one, with a folder of the same name)
+        let (from, to) = match (place_of(&libraries, &was), place_of(&libraries, &now)) {
+            (Place::At(from), Place::At(to)) => (from, to),
+            (Place::Unknown, _) | (_, Place::Unknown) => {
+                log::info!(
+                    "games: the move of {name} was cut short, and one of its libraries was removed since: given up"
+                );
+                it.close().unwrap_or_else(|e| log::warn!("games: {e}"));
+                continue;
+            }
+            (Place::At(whole), Place::Away) | (Place::Away, Place::At(whole)) if is_game(&whole) => {
+                // (it can be played, and there is nothing the user has to do)
+                log::info!("games: the rest of the move of {name} waits for the other drive");
+                continue;
+            }
+            _ => {
+                let why = "one of its two drives isn't connected. Stroma goes on with it at a start with both";
+                told(CutMove::Waits { name, why: why.to_owned() });
+                continue;
+            }
+        };
+        if !is_game(&from) && is_game(&to) {
+            over_there.push((was.clone(), now.clone()));
+        }
+        let lock = |dir: &Path| is_game(dir).then(|| lock::GameLock::take(dir, &name, &me)).transpose();
+        let held = lock(&from).and_then(|from| Ok((from, lock(&to)?)));
+        it.relocate(from, to);
+        settling().extend([was, now]);
+        taken.push((it, name, held));
+    }
+    let data = data.clone();
+    let work = std::thread::spawn(move || {
+        for (it, name, held) in taken {
+            let settled = held.and_then(|(from, to)| settle(&data, &it, &name, from, to));
+            let (was, now) = it.ids();
+            settling().retain(|id| id != was && id != now);
+            log::info!("games: the move of {name} was cut short: {settled:?}");
+            match settled {
+                Ok(what) => what.into_iter().for_each(&told),
+                Err(e) => told(CutMove::Waits { name, why: e.to_string() }),
+            }
+        }
+    });
+    Settling { moved: over_there, work }
+}
+
+/// Settles a move that was cut short, with the locks of the game's folder in the old place and the new one, if they are there.
+/// None: there is nothing to say about it.
+fn settle(
+    data: &UserData,
+    it: &Move,
+    name: &str,
+    old: Option<lock::GameLock>,
+    new: Option<lock::GameLock>,
+) -> Result<Option<CutMove>> {
+    let name = name.to_owned();
+    let library = |dir: &Path| dir.parent().unwrap_or(dir).to_owned();
+    let (was, now) = it.ids();
+    let dll = |id: &str| follow_dll(data, id).unwrap_or_else(|e| log::warn!("games: {id}: {e}"));
+    Ok(Some(match it.settle()? {
+        Stands::Before => {
+            dll(was);
+            drop(old);
+            it.take_back()?;
+            CutMove::Before { name, from: library(it.from()) }
+        }
+        Stands::Arrived => {
+            follow_record(data, was, now)?; // (the old one goes only when the new one is a game here)
+            dll(now);
+            it.leave()?;
+            drop(old); // (a file in the old folder, too)
+            let left = freed(it, true);
+            // (only now: until then nothing in the new place may change, as the old files are compared with it)
+            drop(new);
+            ManagedGame::open(data, now)?.keep_index_current();
+            CutMove::Arrived { name, to: library(it.to()), was: was.to_owned(), now: now.to_owned(), left }
+        }
+        Stands::Both => {
+            it.close()?;
+            CutMove::Both { name, from: library(it.from()), to: library(it.to()) }
+        }
+        Stands::Over(left) => {
+            it.close()?;
+            return Ok(left.map(|at| CutMove::Left { name, at }));
+        }
+        Stands::Away => return Err(Error::refused("Drive", name, "one of its two drives went away")),
+    }))
+}
+
 /// A game moved to another library ([`ManagedGame::move_to`]).
 #[derive(Debug, Serialize)]
 pub struct Moved {
@@ -822,6 +1010,8 @@ pub struct Moved {
     pub id: String,
     /// Why its old folder couldn't be deleted, when it couldn't: the game is moved all the same.
     pub left: Option<String>,
+    /// What of it doesn't follow yet: where a start outside Stroma looks for its mods, or this PC's record of it.
+    pub trouble: Option<String>,
 }
 
 /// The managed games, library by library and in name order in each, each with where it is installed on this PC
@@ -1122,6 +1312,60 @@ pub(crate) mod tests {
         assert!(ThisPc::load(&data).games.contains_key(&new_id));
         let moved = managed(&data, &apps).unwrap();
         assert_eq!((moved.len(), moved[0].id.as_str()), (1, new_id.as_str()));
+    }
+
+    #[test]
+    fn a_games_move_that_was_cut_short_is_settled_at_the_start() {
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 7, "Game")];
+        let added = add_steam_game_to(&data, &library, &apps, 7).unwrap();
+        let other = libraries::add(&data, &tmp.path().join("Other")).unwrap();
+        let (from, to) = (library.dir.join("Game"), other.dir.join("Game"));
+        std::fs::create_dir_all(from.join("Mods\\A")).unwrap();
+        std::fs::write(from.join("Mods\\A\\a.bin"), "mod").unwrap();
+        let new_id = GameId { library: other.id.clone(), folder: FolderName::new("Game").unwrap() }.to_string();
+        let begin = || Move::begin(&data.moves(), &from, &to, GAME_FILE, (&added.id, &new_id)).unwrap();
+        let settled = || {
+            let (tell, told) = std::sync::mpsc::channel();
+            settle_moves(&data, move |what| drop(tell.send(what))).work.join().unwrap();
+            told.iter().collect::<Vec<_>>()
+        };
+        let bring = |it: Move| it.bring(&std::sync::atomic::AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        let ids = || managed(&data, &apps).unwrap().into_iter().map(|game| game.id).collect::<Vec<_>>();
+        assert!(settled().is_empty());
+
+        drop(begin()); // (cut short before it had copied all)
+        let partial = other.dir.join("Game.moving");
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::copy(from.join(GAME_FILE), partial.join(GAME_FILE)).unwrap();
+        assert_eq!(ids(), [added.id.as_str()], "the half copy is no game");
+        assert!(matches!(&settled()[..], [CutMove::Before { from, .. }] if *from == library.dir));
+        assert!(!partial.exists() && settled().is_empty());
+
+        bring(begin());
+        std::fs::write(from.join("Mods\\A\\new.bin"), "used since").unwrap();
+        assert!(matches!(&settled()[..], [CutMove::Both { .. }]));
+        assert_eq!(ids().len(), 2, "both stay");
+        assert!(settled().is_empty(), "said once");
+        std::fs::remove_dir_all(&to).unwrap();
+
+        bring(begin());
+        let held = lock::GameLock::take(&from, "Game", &lock::Holder::this(&data.dir)).unwrap();
+        assert!(matches!(&settled()[..], [CutMove::Waits { .. }]), "open in another Stroma");
+        drop(held);
+        let told = settled();
+        assert!(matches!(&told[..], [CutMove::Arrived { to, left: None, .. }] if *to == other.dir), "{told:?}");
+        assert!(!is_settling(&added.id) && !is_settling(&new_id));
+        assert_eq!(ids(), [new_id.as_str()]);
+        assert!(!from.exists() && to.join("Mods\\A\\a.bin").is_file());
+        assert!(ThisPc::load(&data).games.contains_key(&new_id));
+
+        // (its new library was removed from Stroma since: the old one is all there is, and stays)
+        std::fs::rename(&to, &from).unwrap();
+        bring(begin());
+        libraries::forget(&data, &other.id).unwrap();
+        assert!(settled().is_empty() && settled().is_empty());
+        assert_eq!(ids(), [added.id.as_str()]);
     }
 
     #[test]

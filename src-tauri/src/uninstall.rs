@@ -86,6 +86,7 @@ pub fn run(data: Option<&UserData>) -> bool {
         take_out_of_steam(&Asker::WINDOWS, data, &in_steam);
     }
     remove_folder_dlls(data);
+    crate::mover::drop_half_copies(&data.moves());
     if extra == Extra::SettingsAndLibraries {
         for library in libraries::available(data) {
             // (saves that couldn't be copied are only there)

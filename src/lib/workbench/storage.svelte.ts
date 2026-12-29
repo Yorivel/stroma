@@ -265,7 +265,7 @@ export class Storage {
           cancel: () => void host.call('cancel_task', { id }),
         },
         (tell) =>
-          invoke<{ id: string; left: string | null } | null>('move_game', {
+          invoke<{ id: string; left: string | null; trouble: string | null } | null>('move_game', {
             game: game.id,
             library: target.library,
             own: target.own,
@@ -278,6 +278,8 @@ export class Storage {
       if (moved.left)
         host.notify('warning', `Moved ${game.name} to ${place}, but its old folder is still there: ${moved.left}.`);
       else host.notify('info', `Moved ${game.name} to ${place}.`);
+      if (moved.trouble)
+        host.notify('warning', `${game.name} has moved, but not all is set up for it: ${moved.trouble}.`);
     };
     if (dropped) return void run({ library: dropped.id }, dropped.dir);
     host.ask({

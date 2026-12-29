@@ -11,6 +11,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- **Move to Library...** to another drive checks every copied file before the old one is deleted (#132). If a crash or a power cut ends the move, Stroma finishes it or takes it back at its next start, and tells you which. Checking takes a while longer, most of all on a hard disk
 - **Stroma offers to open Nexus Mods links** when it starts and another program has them, or none (#46), with **Use Stroma** and **Don't Show Again**. Before, it offered this only right after signing in. A program that was removed no longer counts as having them
 - **A large mod list starts sooner** (#150): Stroma reads the mods once before the game starts, not twice. A Skyrim list with over a thousand mods got from Play to the game's start in about 2 seconds instead of 4, with its files already in memory
 

@@ -131,6 +131,43 @@ pub fn library_notices(state: State) -> Answer<Vec<Notice>> {
     }))
 }
 
+/// What became of the moves of games that were cut short, until the window has said so.
+#[derive(Default)]
+pub struct CutMoves {
+    settled: Mutex<Vec<crate::games::CutMove>>,
+    /// The ids, before and after, of the games that were in their new place alone already at the start.
+    moved: Mutex<Vec<(String, String)>>,
+}
+
+/// Settles the moves of games to other drives that were cut short; the window is told of each (`moves-settled`).
+pub fn settle_moves(app: &tauri::AppHandle, data: &crate::user_data::UserData) {
+    let handle = app.clone();
+    let settling = crate::games::settle_moves(data, move |what| {
+        lock(&tauri::Manager::state::<CutMoves>(&handle).settled).push(what);
+        let _ = tauri::Emitter::emit(&handle, "moves-settled", ());
+    });
+    lock(&tauri::Manager::state::<CutMoves>(app).moved).extend(settling.moved);
+}
+
+/// [`settle_moves`] once more: the Stroma this one took over from has quit, maybe in the middle of one.
+pub fn settle_moves_again(app: &tauri::AppHandle) {
+    if let Ok(data) = tauri::Manager::state::<super::AppState>(app).user_data() {
+        settle_moves(app, data);
+    }
+}
+
+/// The ids of the games that moved while the window was closed, before and after: what it remembers by them follows.
+#[tauri::command]
+pub fn moved_games(moves: tauri::State<CutMoves>) -> Vec<(String, String)> {
+    std::mem::take(&mut *lock(&moves.moved))
+}
+
+/// [`CutMoves`], each given once.
+#[tauri::command]
+pub fn cut_moves(moves: tauri::State<CutMoves>) -> Vec<crate::games::CutMove> {
+    std::mem::take(&mut *lock(&moves.settled))
+}
+
 /// How the app was left (State.toml), to open the same way; the defaults when there is none.
 #[tauri::command]
 pub fn ui_state(state: State) -> Answer<UiState> {
