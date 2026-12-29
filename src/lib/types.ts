@@ -18,6 +18,8 @@ export interface Game {
   appId: number;
   /** The active profile. */
   profile: string;
+  /** The status bar's color the user picked for it ("#rrggbb"); null: the artwork's. */
+  color: string | null;
   /** Where it is installed on this PC (null when not found). */
   install: string | null;
   /** The installed build, when the store says (it changes with every update). */
@@ -1388,10 +1390,12 @@ export interface NexusLinks {
 /** One setting as the Settings page shows it (the core's `SettingInfo`, from its one list of settings). */
 export interface SettingInfo {
   key: keyof SettingValues;
-  /** Shown before the title, as VS Code does ("Workbench: Color Theme"). */
+  /** Its group; shown before the title, as VS Code does ("Look: Color Theme"). */
   category: string;
   title: string;
   description: string;
+  /** More words a search finds it by, never shown: what people call it elsewhere. */
+  words: string;
   kind:
     | { type: 'choice'; choices: SettingChoice[] }
     | { type: 'bool' }
@@ -1431,7 +1435,8 @@ export interface LayoutToggle {
 export interface AccountView {
   /** Whether this build can use Nexus's sign-in (it has Stroma's client id). */
   available: boolean;
-  account: { name: string; avatar: string | null; premium: boolean } | null;
+  /** `id`: its number on Nexus Mods, which a sign-in kept by an old version doesn't have. */
+  account: { id: string | null; name: string; avatar: string | null; premium: boolean } | null;
   /** A sign-in is waiting for the browser. */
   signingIn: boolean;
   /** Signed in with a personal API key (the fallback until Nexus registers Stroma). */

@@ -59,6 +59,12 @@ const WORDS: Record<OwnKind, { title: string; word: string }> = {
   settings: { title: 'Settings', word: 'settings' },
 };
 
+/** Own Saves / Own Settings switched, with the question it takes. */
+export function toggleOwn(host: OwnHost, profile: Profile, kind: OwnKind) {
+  const own = profile.own.find((o) => o.kind === kind);
+  if (own) void (own.on ? turnOff : turnOn)(host, profile.name, kind, own.kept);
+}
+
 /** The profile's own-folder entries, for the kinds its game names; none for a game that names none. */
 export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
   if (!profile.own.length) return [];
@@ -66,7 +72,7 @@ export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
     label: `Own ${WORDS[own.kind].title}`,
     checked: own.on,
     disabled: host.running,
-    run: () => (own.on ? turnOff : turnOn)(host, profile.name, own.kind, own.kept),
+    run: () => toggleOwn(host, profile, own.kind),
   }));
   const opens: MenuEntry[] = profile.own.map((own) => ({
     label: `Open ${WORDS[own.kind].title} Folder`,

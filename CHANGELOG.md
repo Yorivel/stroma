@@ -17,10 +17,15 @@ All notable changes to Stroma are recorded here. The format follows
 - When a mod wants another value for a menu setting than the one you have, Stroma says so once (#124). Yours stays
 - Each save remembers which mods it was made with, in every game (#128). When some of them are off, gone or another version now, **Saves & Settings** says so beside the save, and its right-click menu turns on those that are off. Stroma knows it for saves made from now on; in The Witcher 3 also for older ones, as the game notes the mods itself
 - Stroma copies your newest saves before a start when mods they were made with are off, gone or another version now (#128). What a mod adds to a save is lost once the game saves without it, and turning the mod on again doesn't bring it back. The copies are in **Saves & Settings** under **Copies**, with **Copy To** to play one again; about 20 are kept
+- **A color of its own for each game** (#131): choose it with **Choose Game's Color...** in the right-click menu of the status bar or of the game on Home. The bar shows it while a tab of that game is open, with text that stays readable. **Use the Artwork's Color** goes back
+- The settings have a tab for the open game (#131): its color, **Load Mods When Started Outside Stroma**, its downloads folder, and what is the open profile's own. Until now these were only in menus
 - Crimson Desert: after a game update, the warning flag in the mod list also names mods that replace a file inside the game's packs, such as a texture or a screen, when the update changed that file (#139). It counts for mods you played with before the update
 
 ### Changed
 
+- **The settings are easier to find** (#131): plain names in six groups, and a search that knows everyday words such as "dark mode", "popup" or "vanilla". It also finds what is set elsewhere in Stroma, such as the columns of the mod list, with a button that takes you there. Your settings stay as they are
+- The account menu shows what needs you first, then your name, your Nexus Mods profile and your tracked mods, without a submenu (#131). The gear menu has the guide and the release notes, and **Settings** near the top
+- In the settings, a box can be ticked with the keyboard (#131): `Space` or `Enter` on its row. Before, only the mouse could
 - **A mod opens beside the list** (#130): a double-click or Enter shows its page on the right, and the list stays in view, where it was. The arrow keys go on through the list and the page follows. `Ctrl+Enter` or the button at its top opens it large, `Escape` goes back. Its text files open in a tab from **Files**
 - **A conflict shows its two mods in the list** (#130): click a file in **Conflicts** and the mod that wins is green, the one that loses red. Your list stays where it is unless neither is in sight. The mod's page says who wins and why, with **Let the Other Win** and **Always Win Over...**
 - A double-click or Enter on a mod opens its page from everywhere (#130), also while your mod list is open; before, it was only selected there. **Show in Mod List** in the right-click menu still does that

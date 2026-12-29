@@ -52,7 +52,7 @@ It never replaces one of your saves: a slot that is taken means the next free on
 | What you see                                   | What to do                                                                  |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |
 | Stroma can't tell how to install the mod       | Sort its files yourself: see [Fix a Mod's Files](fix-files.md)              |
-| Nothing happens after **Mod Manager Download** | Turn on **Nexus Mods Links** in Stroma's settings, under Windows            |
+| Nothing happens after **Mod Manager Download** | Turn on **Mod Manager Download Opens Stroma** in the settings               |
 | The mod is installed but not turned on         | The setting **Mods: Turn On New Mods** may be off. Tick the mod in the list |
 
 </details>

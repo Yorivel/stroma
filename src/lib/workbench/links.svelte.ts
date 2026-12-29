@@ -21,7 +21,7 @@ export interface LinksHost extends Workbench {
   readonly collections: Collections;
   /** Launches a game as Home's Launch does. */
   launch(game: Game): Promise<void>;
-  /** Switches Settings' Windows: Nexus Mods Links on (the user said yes already). */
+  /** Switches Settings' Mod Manager Download Opens Stroma on (the user said yes already). */
   takeLinks(): void;
 }
 
@@ -48,7 +48,7 @@ export class Links {
     }
   }
 
-  // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Windows: Nexus Mods Links) and after
+  // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Mod Manager Download Opens Stroma) and after
   // connecting a Nexus account. Another program's links are only taken when the user says so.
   /** Whether Stroma may take the links: yes when nobody or Stroma has them, else as the user answers. */
   async mayTake(): Promise<boolean> {

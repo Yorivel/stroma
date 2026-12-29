@@ -84,6 +84,9 @@ So a new feature is held against these, and a bug is looked for wherever its cau
   its turn (`alone`); launching, tools and closing wait for them.
 - **Several rows are one action:** one question, one call to the core, one message that names what failed, and the rest
   still done.
+- **A new setting gets its place in the same change** (#131): one of the six groups, a plain name that says what happens, and
+  the words people would search for (`words` in `settings.rs`). One of a game or a profile goes into the game's tab
+  (`gamesettings.ts`), and stays in the menu of what it acts on; one that lives elsewhere gets its line under "Elsewhere".
 - **Nothing is lost.** The new one is in place before the old one goes, and that goes to the Recycle Bin. A question is
   asked only when something is really lost, and it names it. A file that can't be read is left as it is. "It worked" from
   Windows or a library isn't proof that a deletion can be undone: look. What the tests do in another way than the program

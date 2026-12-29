@@ -1,5 +1,5 @@
 """The Settings editor (issue #21), in Stroma and the sandbox VS Code, in the background: the header (search box,
-the "User" tab) placed against the modal's content, then a choice row (VS Code's workbench.startupEditor found by
+the "User" tab, Stroma's "All Games") placed against the modal's content, then a choice row (VS Code's workbench.startupEditor found by
 search, Stroma's startup-editor) - its title, description, dropdown, gear and (once modified) modified bar against
 the row - and the open dropdown
 (rows, the "default" mark, the description pane). Every number is relative to the part it sits in, so the two
@@ -19,7 +19,7 @@ from modal_bg import open_modal  # noqa: E402
 
 SEL = {
     'stroma': dict(part='.modal-part .settings-editor', search='.settings-header .search-container',
-                   input='.settings-header input', tab='.settings-tabs-widget .action-label',
+                   input='.settings-header input', tab='.settings-tabs-widget .pill-tab.checked',
                    row='.setting-item[data-key="startup-editor"]', contents='.setting-item-contents',
                    select='.monaco-select-box', list='.monaco-select-box-dropdown-container',
                    rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details',

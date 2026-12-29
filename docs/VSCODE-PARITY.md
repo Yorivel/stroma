@@ -199,15 +199,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `#FFFFFF`.
 - Accounts (#32, `globalCompositeBar.ts` AccountsActivityActionViewItem) above Manage: `codicon-account`, or the
   account's picture (`img.accounts-avatar`, 1em round, no referrer; the icon back when it fails to load). Its menu
-  opens as Manage's: "Loading..." (disabled) until known; signed in, a "<name> (Nexus Mods)" submenu with Sign Out,
-  confirmed first ("Sign out of '<name>'?", &Sign Out: `signOutOfAccountAction.ts`); signed out, "Sign in with Nexus
-  Mods". Without a client id the sign-in is GitHub's personal-access-token flow (`flows.ts` PatFlow): a modal
+  opens as Manage's: "Loading..." (disabled) until known; signed out, Sign In to Nexus Mods... | What Signing In Is For, Open
+  Nexus Mods. **Different on purpose** (#131): VS Code puts each account's entries into a submenu, as it can have several;
+  Stroma has one, so they stand in the menu itself: "<name> · Free" or Premium (disabled), Account Status... | Open Nexus Mods
+  Profile, Tracked Mods | Sign Out, confirmed first ("Sign out of '<name>'?", &Sign Out: `signOutOfAccountAction.ts`). With no
+  request left "Requests Used Up for Now..." comes first. Without a client id the sign-in is GitHub's personal-access-token flow (`flows.ts` PatFlow): a modal
   ("Continue to ...", detail, the continue button), the token page in the browser, an input box with a prompt that
   stays open meanwhile (`ignoreFocusOut`). Ours masks the key (`password`), at the user's wish.
 - Sign-in requested (`authenticationExtensionsService.ts`): when Nexus refuses the kept sign-in (a 401, at start or
   any later request), the Accounts item gets VS Code's number badge ("1", the gear's look), its title "Accounts - Sign
-  in requested", and the menu a group under the account: "Sign in again to use Nexus Mods (1)" (VS Code's "Sign in
-  with {0} to use {1} (1)"). No notification (the user's choice). The next accepted request clears it. The browser
+  in requested", and the menu "Sign In Again... (1)" at its top (VS Code's "Sign in with {0} to use {1} (1)", under the
+  accounts there). No notification (the user's choice). The next accepted request clears it. The browser
   sign-in waits in a notification, "Signing in to Nexus Mods...", whose Cancel ends it (VS Code's GitHub sign-in's
   "Signing in to github.com..."); cancelled, nothing more is said.
 - Every item has its "View: Show ..." command, in the View menu in the bar's order (VS Code's View menu lists its
@@ -737,7 +739,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - **Different on purpose** (#104, the user's wish of 2026-12-27): on a game's tab the bar takes a pastel of the game's artwork
   with dark text (`#1F1F1F`, hover black .1, pressed .16), so one sees at once which game is open. `tint.ts` picks the hue the
   hero picture has most of, at one OKLCH lightness. VS Code's colours stay without a game, without artwork, while a game runs
-  and in high contrast; the setting `status-bar-game-color` and the bar's menu turn it off.
+  and in high contrast; the setting `status-bar-game-color` and the bar's menu turn it off. A color the user picked for the game
+  (#131) shows exactly as picked, with the text (`#1F1F1F`, white or black) that has a contrast of 4.5 on it.
 - Hovers appear above, with the pointer like every hover (checked live).
 - Stroma's own item, as an extension's would be: Nexus Mods API (right, before the bell, while signed in and once an
   answer has told the limits): `dashboard` + "Nexus API <requests left>" (today's; the hour's once the day's are used
@@ -1016,7 +1019,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   search box 26px (a 1px border, `2px 6px`, a 20px line, 4px corners, `input.background`, placeholder "Search
   settings"); 10px below it the tab row. Modern UI (`modernUI/browser/media/tabs.css:1198-1223`) draws the tabs as
   pills: `2px 8px`, 13px semibold, 4px corners, the checked one in `modernTab.activeBackground`, no line under the row.
-  With no folder open VS Code shows "User" alone; Stroma has nothing else. Its "Backup and Sync Settings" button has
+  VS Code's "User" and "Workspace" are Stroma's "All Games" and the open game's name; Left / Right move between them. With no
+  game open "All Games" stands alone, as "User" does without a folder. Its "Backup and Sync Settings" button has
   no counterpart (no settings sync).
 - Table of contents (#35; `tocTree.ts`, `settingsEditor2.ts`; measured live 2026-12-26 in the sandbox, in Stroma the same
   to the pixel): 14px under the header, 200px wide with a sash (100px up to what leaves the settings 500; a double-click
@@ -1026,7 +1030,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   settings. Headings: 42px, 26px semibold, `10px 10px 10px 15px` inside the rows' 24px; the current one stays at the top.
   In a search the headings go, the list keeps what has matches with "(6)" behind it, nothing chosen; a click shows only
   that category until the text changes; cleared, all is back at the top.
-  Different in Stroma: one level, so no fold marks (their room stays; "Workbench › Notifications" is in Workbench). At the
+  Different in Stroma: one level, so no fold marks (their room stays). At the
   very end of the page the last category is marked, and one that was clicked but can't reach the top stays marked until the
   page is scrolled: Stroma's are short, VS Code's last one fills many screens. Enter goes to the first setting, not to
   the heading, which can't be chosen here. Dragging the window narrower doesn't shrink the list with it.
@@ -1071,13 +1075,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   setting when every word is in its id, category, title, description or values (a short list needs no ranking).
   `@modified` (set in the file, see above) and `@id:a,b` work as VS Code's. Escape closes the modal even with text
   typed, as VS Code 1.150's modal does (checked live).
+- **Different on purpose** (#131): the settings have plain names in six groups (Look, Mods, Downloads, Playing, Updates,
+  Advanced), not VS Code's by component; the ids stay. A search also goes by words that never show (`words`: what a setting is
+  called elsewhere), and lists what is set outside Settings as a last group, "Elsewhere", with a button there. A tab with nothing
+  found offers the other one. The game's tab has kinds VS Code hasn't: a color, a button with its value, a box that says why
+  it is off. Enter and Space tick a focused row's box (VS Code: Enter goes into the row, Space ticks).
 - Dismissed Notices (Stroma's own; VS Code's list widget, `settingsWidgets.ts`, `settingsWidgets.css`): a 1px inset,
   rows 24px, the text 2px in with 40px kept clear of the actions; hover `list.hoverBackground`, the selected row
   `list.activeSelection*` with the focus ring while it has the focus, `list.inactiveSelectionBackground` when not; the
   actions (20 x 24, 2px padding, 4px corners, 2px apart) on the hovered or selected row's right end. One action, "Show
   Again", with VS Code's remove icon (`settings-remove` = codicon close): a dismissal is an item of the list, and
-  removing it brings the notice back. No Add button (dismissing happens on the notice); an empty list says "No notices
-  dismissed." in `descriptionForeground` where VS Code would show only Add Item. Up / Down move the selection (VS
+  removing it brings the notice back. No Add button (dismissing happens on the notice); an empty list says what comes into it, in `descriptionForeground` where VS Code would show only Add Item. Up / Down move the selection (VS
   Code's selectNextRow / selectPreviousRow). Rows show the notice's title; an id typed into the file that Stroma
   doesn't know shows as it is. Checked live against VS Code's `search.exclude` rows.
 - Checked live 2026-12-12 (`tools/parity/checks/settings_bg.py`, VS Code's `workbench.startupEditor` found by search
@@ -1190,8 +1198,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Chords (`keybindingService` / `abstractKeybindingService.ts`): the status bar messages and their timings (the
   waiting one until the next key, the "is not a command" one 10 s), Escape cancelling.
 - Manage menu (`activitybarPart.ts` global activity): the gear opens it beside itself, bottom on the gear's bottom
-  (measured equal), with Command Palette | Storage (in Profiles' place), Settings, Keyboard Shortcuts, Color Theme (VS
-  Code's extensions, snippets, tasks and updates have no counterpart yet).
+  (measured equal), with Command Palette | Settings, Keyboard Shortcuts, Color Theme, Storage | Guide, Release Notes | Check for
+  Updates... (VS Code has Profiles first and its extensions, snippets and tasks here; its help is in the Help menu only.
+  Settings is what the gear is opened for most, #131).
 
 ## Accessibility (#25)
 

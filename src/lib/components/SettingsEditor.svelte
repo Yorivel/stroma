@@ -4,8 +4,9 @@
    * settingsEditor2.css; Modern UI's tabs.css and roundedCorners.css), measured live in 1.150 (2026-12-12). It shows
    * Settings.toml through the core's one list of settings; the file stays the source of truth.
    *
-   * The header: the search box (26 px, "Search settings") and below it the "User" tab, a pill as Modern UI draws it
-   * (VS Code shows "User" alone with no folder open; Stroma has nothing else).
+   * The header: the search box (26 px, "Search settings") and below it the tabs, pills as Modern UI draws them: All Games
+   * (VS Code's "User": Settings.toml) and, while a game is open, its name (VS Code's "Workspace"): what is set for it and
+   * its profile (workbench/gamesettings.ts). Left / Right move between them. In a search the other tab says how many it has.
    * Below, on the left, the table of contents (tocTree.ts, 200 px, a sash beside it; gone below 700 px): a row per
    * category, the one in view in bold. It follows the scrolling; a click or Up / Down brings a category to the top,
    * Enter goes on into its settings. Each category has its heading, which stays at the top while its settings scroll.
@@ -13,7 +14,7 @@
    * shows only its settings, until the search changes.
    * Each row: "Category: Title" in semibold, the description, the control under it. The row under the pointer gets
    * the row hover colour; a clicked or keyboard-focused row the focused colour, outlined while the list has the focus.
-   * Up / Down / Home / End move between rows; Enter puts the focus into the row's control. A change applies at once.
+   * Up / Down / Home / End move between rows; Enter puts the focus into the row's control, or with Space ticks its box. A change applies at once.
    *
    * A setting Settings.toml sets (even to its default, by hand) has the modified bar on its left (2 px,
    * settings.modifiedItemIndicator; VS Code's "modified" is "set in the file"). Left of each row a gear ("More
@@ -23,7 +24,9 @@
    * as VS Code 1.150's does (checked live).
    *
    * Search (settingsEditor2.ts, preferencesSearch.ts): it has the focus when the page opens. Every word typed must
-   * appear in the setting's id, category, title, description or values; `@modified` keeps the settings the file sets
+   * appear in the setting's id, category, title, description or values, or the words it goes by elsewhere. A search in
+   * plain words also finds what is set somewhere else in Stroma, as the last group, "Elsewhere", with a link there; with
+   * nothing in this tab but something in the other, it offers that one. `@modified` keeps the settings the file sets
    * and `@id:a,b` the ones with those ids. The count ("1 Setting Found", "No Settings Found") shows left of
    * Clear (codicon clear-all, enabled with text) and Filter (a menu: Modified, Setting ID...). With nothing found, the
    * page says so, with "Clear Filters" when a filter is part of it. Escape takes the text out first, then closes the
@@ -45,7 +48,8 @@
   import { navigate } from '#lib/keys.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import { byCategory, groupInView } from '#lib/settings.ts';
+  import { byCategory, groupInView, isFound, isListed, type PlacedSetting, type SettingRow } from '#lib/settings.ts';
+  import { roveItems } from '#lib/keys.ts';
   import type { MenuEntry, SettingInfo, SettingValues } from '#lib/types.ts';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -55,6 +59,9 @@
     set,
     defaults,
     onchange,
+    game = null,
+    elsewhere = [],
+    at = null,
   }: {
     /** Every setting, in the page's order (the core's list). */
     list: SettingInfo[];
@@ -64,7 +71,24 @@
     defaults: SettingValues;
     /** A setting changed in the page: the value as Settings.toml has it. */
     onchange: (key: keyof SettingValues, value: unknown) => void;
+    /** The open game and what is set for it; null: none is open. */
+    game?: { name: string; settings: PlacedSetting[] } | null;
+    /** What is set somewhere else, for the search. */
+    elsewhere?: PlacedSetting[];
+    /** The game's setting to open the page at; '': its tab, null: All Games. */
+    at?: string | null;
   } = $props();
+
+  // svelte-ignore state_referenced_locally (where it opens)
+  let opening = game?.settings.some((s) => s.key === at) ? at : null;
+  type Scope = 'all' | 'game';
+  // svelte-ignore state_referenced_locally (where it opens)
+  let picked = $state<Scope>(at === null ? 'all' : 'game');
+  /** The tab shown: the game's only while there is one. */
+  const scope = $derived<Scope>(game ? picked : 'all');
+  const scopes = $derived<Scope[]>(game ? ['all', 'game'] : ['all']);
+  const scopeName = (of: Scope) => (of === 'game' && game ? game.name : 'All Games');
+  const rowsOf = (of: Scope): SettingRow[] => (of === 'game' ? (game?.settings ?? []) : list);
 
   let tree = $state<HTMLDivElement>();
   /** The settings as a list (settingsTree.ts): Enter goes into the active one's control. */
@@ -72,16 +96,24 @@
     keys: () => rows.map((r) => r.key),
     page: () => 3,
     reveal: (index) => reveal(tree, `[data-key="${rows[index].key}"]`),
-    onopen: (key) =>
-      tree
-        ?.querySelector<HTMLElement>(`[data-key="${key}"] .setting-control :is(button, input, [role='listitem'])`)
-        ?.focus(),
+    onopen: (key) => {
+      const row = rows.find((r) => r.key === key);
+      if (row && isSwitch(row)) toggle(row);
+      else intoControl(key);
+    },
   });
+  const intoControl = (key: string) =>
+    tree
+      ?.querySelector<HTMLElement>(`[data-key="${key}"] .setting-control :is(button, input, [role='listitem'])`)
+      ?.focus();
+  const isSwitch = (row: SettingRow) => row.kind.type === 'switch' || row.kind.type === 'bool';
 
   let query = $state('');
   let searchBox = $state<HTMLInputElement>();
   let searchContainer = $state<HTMLDivElement>();
-  onMount(() => searchBox?.focus());
+  onMount(() => {
+    if (!opening) searchBox?.focus();
+  });
 
   /** The query in parts: its words, and its filters (`@modified`, `@id:a,b`). */
   const parsed = $derived.by(() => {
@@ -97,22 +129,19 @@
     return { words, modified, ids, filtered: modified || ids !== null };
   });
 
-  /** Everything a word can match in a setting. */
-  function haystack(setting: SettingInfo): string {
-    const values =
-      setting.kind.type === 'choice' ? setting.kind.choices.flatMap((c) => [c.value, c.label, c.description]) : [];
-    return [setting.key, setting.category, setting.title, setting.description, ...values].join(' ').toLowerCase();
-  }
-
-  const found = $derived(
-    list.filter(
-      (setting) =>
-        (!parsed.modified || isModified(setting.key)) &&
-        (!parsed.ids || parsed.ids.includes(setting.key)) &&
-        parsed.words.every((word) => haystack(setting).includes(word)),
-    ),
-  );
+  const matches = (setting: SettingRow) =>
+    (!parsed.modified || isModified(setting)) &&
+    (!parsed.ids || parsed.ids.includes(setting.key)) &&
+    isFound(setting, parsed.words);
   const searching = $derived(query.trim() !== '');
+  /** What the tab has of it; and in a search by words what is set somewhere else. */
+  const found = $derived([
+    ...rowsOf(scope).filter(matches),
+    ...(parsed.words.length && !parsed.filtered ? elsewhere.filter(matches) : []),
+  ]);
+  const other = $derived<Scope>(scope === 'game' ? 'all' : 'game');
+  /** How many the other tab has of it. */
+  const otherFound = $derived(searching ? rowsOf(other).filter(matches).length : 0);
   const count = $derived(
     !searching
       ? ''
@@ -174,10 +203,17 @@
   }
   // (another search starts at the top, with all it found)
   $effect(() => {
-    void query;
+    void [query, scope];
     untrack(() => {
       toc.focused = searching ? null : (groups[0]?.name ?? null);
-      void tick().then(() => scrollTo(0));
+      const start = opening;
+      opening = null;
+      void tick().then(() => {
+        scrollTo(0);
+        if (!start) return;
+        rowList.focus(start);
+        intoControl(start);
+      });
     });
   });
 
@@ -242,8 +278,21 @@
     searchBox?.focus();
   }
 
-  /** Not the default (compared as values: a list with the same ids is the same). */
-  const isModified = (key: keyof SettingValues) => set.includes(key);
+  /** Set by the user: in the file, or for the game otherwise than it comes. */
+  const isModified = (row: SettingRow) => (isListed(row) ? set.includes(row.key) : !!row.reset);
+
+  /** Another tab: the search stays, for what it finds there. */
+  function showScope(of: Scope) {
+    picked = of;
+    rowList.focused = null;
+  }
+  const checked = (row: SettingRow) =>
+    row.kind.type === 'switch' ? row.kind.on : isListed(row) && values[row.key] === true;
+  function toggle(row: SettingRow) {
+    if (row.kind.type === 'switch') {
+      if (!(row as PlacedSetting).disabled) row.kind.toggle();
+    } else if (isListed(row)) onchange(row.key, !values[row.key]);
+  }
 
   /** `key = value` as Settings.toml writes it (strings and lists of strings are all Stroma's settings take). */
   function asToml(key: keyof SettingValues): string {
@@ -253,9 +302,14 @@
   }
 
   /** The row's menu (the gear's, Shift+F9's or a right-click's): where it opens and for which setting. */
-  let menu = $state<{ key: keyof SettingValues; x: number; y: number; atPointer: boolean } | null>(null);
+  let menu = $state<{ row: SettingRow; x: number; y: number; atPointer: boolean } | null>(null);
 
-  function menuEntries(key: keyof SettingValues): MenuEntry[] {
+  function menuEntries(row: SettingRow): MenuEntry[] {
+    if (!isListed(row))
+      return row.category === 'Elsewhere' && row.kind.type === 'action'
+        ? [{ label: row.kind.label, run: row.kind.run }]
+        : [{ label: 'Reset Setting', disabled: !row.reset || !!row.disabled, run: () => row.reset?.() }];
+    const { key } = row;
     return [
       { label: 'Reset Setting', run: () => onchange(key, defaults[key]) },
       'separator',
@@ -266,17 +320,18 @@
   }
 
   /** Opens the row's menu under its gear, its left edge on the gear's (as VS Code's, measured live). */
-  function openMenu(key: keyof SettingValues) {
-    const gear = tree?.querySelector(`[data-key="${key}"] .setting-toolbar`)?.getBoundingClientRect();
-    if (gear) menu = { key, x: gear.left, y: gear.bottom, atPointer: false };
+  function openMenu(row: SettingRow) {
+    const gear = tree?.querySelector(`[data-key="${row.key}"] .setting-toolbar`)?.getBoundingClientRect();
+    if (gear) menu = { row, x: gear.left, y: gear.bottom, atPointer: false };
   }
 
   function treeKeydown(e: KeyboardEvent) {
     const active = rows.find((r) => r.key === rowList.focused);
-    if (active && ((e.key === 'F9' && e.shiftKey) || isMenuKey(e))) openMenu(active.key);
+    if (active && ((e.key === 'F9' && e.shiftKey) || isMenuKey(e))) openMenu(active);
     else if (e.target !== tree)
       return; // (keys in a control are the control's)
     else if (e.key === 'ArrowUp' && active && active === rows[0]) searchBox?.focus();
+    else if (e.key === ' ' && active && isSwitch(active)) toggle(active);
     else return void rowList.keydown(e);
     e.preventDefault();
   }
@@ -322,8 +377,25 @@
       </div>
     </div>
     <div class="settings-header-controls">
-      <div class="settings-tabs-widget" role="tablist">
-        <button class="pill-tab checked" role="tab" aria-selected="true">User</button>
+      <div
+        class="settings-tabs-widget"
+        role="tablist"
+        aria-label="Settings of"
+        tabindex="-1"
+        onkeydown={(e) =>
+          roveItems(e, [...e.currentTarget.querySelectorAll<HTMLElement>('.pill-tab')], { orientation: 'horizontal' })}
+      >
+        {#each scopes as of (of)}
+          <button
+            class={['pill-tab', { checked: scope === of }]}
+            role="tab"
+            aria-selected={scope === of}
+            tabindex={scope === of ? 0 : -1}
+            onclick={() => showScope(of)}
+          >
+            <span class="pill-name">{scopeName(of)}</span>{#if of !== scope && otherFound}{` (${otherFound})`}{/if}
+          </button>
+        {/each}
       </div>
     </div>
   </div>
@@ -382,7 +454,11 @@
     <div class={['settings-body', { narrow }]} bind:this={body} onscroll={scrolled} {@attach scrollbar()}>
       {#if searching && !rows.length}
         <div class="no-results-message">
-          No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>
+          {#if otherFound}
+            Nothing in {scopeName(scope)}{' - '}<button class="link" onclick={() => showScope(other)}>
+              Show {otherFound} in {scopeName(other)}
+            </button>
+          {:else}No Settings Found{/if}{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>
               Clear Filters
             </button>{/if}
         </div>
@@ -422,22 +498,29 @@
                 }}
                 oncontextmenu={(e) => {
                   e.preventDefault();
-                  menu = { key: setting.key, x: e.clientX, y: e.clientY, atPointer: true };
+                  menu = { row: setting, x: e.clientX, y: e.clientY, atPointer: true };
                 }}
               >
                 <div
                   class={[
                     'setting-item-contents',
-                    { 'is-configured': isModified(setting.key), bool: setting.kind.type === 'bool' },
+                    {
+                      'is-configured': isModified(setting),
+                      bool: setting.kind.type === 'bool' || setting.kind.type === 'switch',
+                      why: !isListed(setting) && !!setting.disabled,
+                    },
                   ]}
                 >
                   <div class="setting-item-modified-indicator"></div>
                   <button
-                    class={['setting-toolbar icon-button codicon codicon-gear', { active: menu?.key === setting.key }]}
+                    class={[
+                      'setting-toolbar icon-button codicon codicon-gear',
+                      { active: menu?.row.key === setting.key },
+                    ]}
                     tabindex="-1"
                     aria-label="More Actions... (Shift+F9)"
                     {@attach hover({ text: 'More Actions... (Shift+F9)' })}
-                    {@attach menuButton(() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key)))}
+                    {@attach menuButton(() => (menu?.row.key === setting.key ? (menu = null) : openMenu(setting)))}
                   ></button>
                   <div class="setting-item-title">
                     <span class="setting-item-category">{`${setting.category}: `}</span><span
@@ -446,29 +529,60 @@
                       {setting.title}
                     </span>
                   </div>
-                  {#if setting.kind.type === 'bool'}
+                  {#if setting.kind.type === 'bool' || setting.kind.type === 'switch'}
+                    {const off = $derived(!isListed(setting) && !!setting.disabled)}
                     <!-- (VS Code's boolean row: the checkbox before the description, which toggles it too) -->
                     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                    <div
-                      class="setting-item-value-description"
-                      onclick={() => onchange(setting.key, !values[setting.key])}
-                    >
+                    <div class={['setting-item-value-description', { off }]} onclick={() => toggle(setting)}>
                       <span
                         class="monaco-checkbox setting-value-checkbox setting-control"
                         role="checkbox"
                         tabindex="-1"
-                        aria-checked={values[setting.key] === true}
-                        aria-label={setting.key}
+                        aria-checked={checked(setting)}
+                        aria-disabled={off}
+                        aria-label={setting.title}
                       >
-                        <span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span>
+                        <span class={['codicon codicon-check', { unchecked: !checked(setting) }]}></span>
                       </span>
                       <div class="setting-item-description">{setting.description}</div>
                     </div>
                   {:else}
                     <div class="setting-item-description">{setting.description}</div>
                   {/if}
+                  {#if !isListed(setting) && setting.disabled}
+                    <div class="setting-item-why">{setting.disabled}</div>
+                  {/if}
+                  {#if !isListed(setting) && setting.hint}
+                    <div class="setting-item-hint">
+                      {setting.hint.text}
+                      <button class="link" onclick={setting.hint.run}>{setting.hint.label}</button>
+                    </div>
+                  {/if}
                   <div class="setting-item-value">
-                    {#if setting.kind.type === 'choice'}
+                    {#if setting.kind.type === 'action'}
+                      <div class="setting-control placed">
+                        {#if setting.kind.now}<span class="setting-now">{setting.kind.now}</span>{/if}
+                        <button class="monaco-button secondary" onclick={setting.kind.run}>{setting.kind.label}</button>
+                      </div>
+                    {:else if setting.kind.type === 'color'}
+                      {const { color, artwork, set: setColor, attempt } = $derived(setting.kind)}
+                      <div class="setting-control placed">
+                        <input
+                          type="color"
+                          aria-label={setting.title}
+                          value={color ?? artwork ?? '#0078d4'}
+                          oninput={(e) => attempt(e.currentTarget.value)}
+                          onchange={(e) => setColor(e.currentTarget.value)}
+                          onblur={() => attempt(null)}
+                        />
+                        <span class="setting-now">{color ?? (artwork ? "The artwork's" : 'None in the artwork')}</span>
+                        {#if color}
+                          <button class="monaco-button secondary" onclick={() => setColor(null)}>
+                            Use the Artwork's Color
+                          </button>
+                        {/if}
+                      </div>
+                    {:else if setting.kind.type === 'choice' && isListed(setting)}
                       <div class="setting-control">
                         <Select
                           label={setting.key}
@@ -478,7 +592,7 @@
                           onchange={(value) => onchange(setting.key, value)}
                         />
                       </div>
-                    {:else if setting.kind.type === 'notices'}
+                    {:else if setting.kind.type === 'notices' && isListed(setting)}
                       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                       <div
                         class="setting-control setting-list-widget"
@@ -510,7 +624,9 @@
                             </div>
                           </div>
                         {:else}
-                          <div class="setting-list-empty">No notices dismissed.</div>
+                          <div class="setting-list-empty">
+                            None. A notice you answer with "Don't Show Again" is listed here.
+                          </div>
                         {/each}
                       </div>
                     {/if}
@@ -542,7 +658,7 @@
 
 {#if menu}
   <Menu
-    entries={menuEntries(menu.key)}
+    entries={menuEntries(menu.row)}
     x={menu.x}
     y={menu.y}
     atPointer={menu.atPointer}
@@ -629,7 +745,22 @@
     text-decoration: underline;
     cursor: pointer;
   }
-  /* The "User" tab: a pill (app.css .pill-tab), no line under the row. */
+  /* The tabs: pills (app.css .pill-tab), no line under the row; a game's long name is cut. */
+  .settings-tabs-widget {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    height: 22px;
+  }
+  .settings-tabs-widget .pill-tab {
+    display: flex;
+    white-space: pre;
+    min-width: 0;
+  }
+  .pill-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .settings-header-controls {
     display: flex;
     height: 24px; /* (VS Code's action bar row: 24 px, the pill 22) */
@@ -891,6 +1022,48 @@
   .setting-item-value-description {
     display: flex;
     margin-top: -1px; /* (the description's -1 px, which VS Code's block row takes over) */
+    cursor: pointer;
+  }
+  .setting-item-value-description.off {
+    cursor: default;
+  }
+  .off .setting-value-checkbox {
+    opacity: 0.4;
+  }
+  /* Why a setting of the game can't be changed now, and what else to know about it. */
+  .setting-item-why,
+  .setting-item-hint {
+    margin-top: 6px;
+    color: var(--fg-description);
+  }
+  .setting-item-why {
+    margin-left: 27px; /* (under the description, past the checkbox) */
+  }
+  .setting-item-hint .link {
+    color: var(--fg-link);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  /* A button or a color, with what it is set to beside it. */
+  .placed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-width: 0;
+  }
+  .setting-now {
+    user-select: text;
+    overflow-wrap: anywhere;
+  }
+  .placed input[type='color'] {
+    width: 44px;
+    height: 26px;
+    padding: 2px;
+    box-sizing: border-box;
+    border: 1px solid var(--dropdown-border);
+    border-radius: var(--radius-s);
+    background: transparent;
     cursor: pointer;
   }
   .setting-item-value-description .setting-item-description {

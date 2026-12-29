@@ -25,7 +25,7 @@ It plays the mod list as you last saved it. A dot on the list's tab means there 
 
 ## The Notice
 
-A small notice in the bottom right corner of the screen says which profile plays, then shrinks to an icon. It never shows over the game. **Don't Show Again** turns it off, and the setting **Games: Notice** turns it on again.
+A small notice in the bottom right corner of the screen says which profile plays, then shrinks to an icon. It never shows over the game. **Don't Show Again** turns it off, and the setting **Notice When a Game Starts with Mods** turns it on again.
 
 After a game update the notice asks first:
 

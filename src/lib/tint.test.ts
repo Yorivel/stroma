@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-import { tintOf } from './tint';
+import { ownTint, tintOf } from './tint';
 
 type Rgb = [number, number, number];
 const picture = (...parts: [number, Rgb][]) =>
@@ -62,5 +62,18 @@ describe("the colour of a game's artwork", () => {
   it('is none without a colour or a picture', () => {
     expect(tintOf(picture([50, [128, 128, 128]], [50, [0, 0, 0]]))).toBeNull();
     expect(tintOf([])).toBeNull();
+  });
+});
+
+describe('a colour picked for a game', () => {
+  it('is the bar as it was picked, with text that reads on it, in an inactive window too', () => {
+    for (let i = 0; i < 4096; i++) {
+      const color = `#${[i >> 8, (i >> 4) & 15, i & 15].map((c) => (c * 17).toString(16).padStart(2, '0')).join('')}`;
+      const tint = ownTint(color);
+      expect(tint.background).toBe(color);
+      expect(contrast(tint.background, tint.text), color).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tint.inactive, tint.text), `${color} inactive`).toBeGreaterThanOrEqual(4.2);
+    }
+    expect([ownTint('#ffe08a').text, ownTint('#20305a').text]).toEqual(['#1f1f1f', '#ffffff']);
   });
 });

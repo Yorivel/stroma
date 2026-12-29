@@ -18,6 +18,10 @@ import type { Operations } from './operations.svelte';
 export interface NexusAccountHost extends Workbench {
   /** The welcome steps show (they tell what the account can do themselves, and ask for the key in place). */
   readonly onboarding: boolean;
+  /** Shows the account's tracked mods: the open game's, or the page on the site. */
+  showTracked(): void;
+  /** Shows what signing in is for (the guide's page). */
+  showWhatFor(): void;
   /** Offers to open Nexus Mods' links with Stroma (#46). */
   offerLinks(): void;
   readonly operations: Operations;
@@ -25,6 +29,9 @@ export interface NexusAccountHost extends Workbench {
 
 /** Nexus's API Access page, where a personal API key is made and copied. */
 export const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
+
+/** The account's settings on Nexus Mods, with Content Blocking in them. */
+export const ACCOUNT_PAGE = 'https://www.nexusmods.com/users/myaccount';
 
 /** "<n> of <total>" with Nexus's count, as written. */
 const ofTotal = (left: number, total: number | null) =>
@@ -94,28 +101,44 @@ export class NexusAccount {
     };
   });
 
-  /** The Accounts menu: "Loading..." until the core answers, the account's submenu once signed in, else the sign-in. */
+  /** The Accounts menu (#131): "Loading..." until the core answers, then what to do and what there is. An account that needs
+   *  something says so first. */
   menu = $derived.by<MenuEntry[]>(() => {
     const account = this.account;
     if (!account) return [{ label: 'Loading...', disabled: true, run: () => {} }];
     if (!account.account)
-      return [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: () => void this.signIn() }];
+      return [
+        { label: 'Sign In to Nexus Mods...', disabled: account.signingIn, run: () => void this.signIn() },
+        'separator',
+        { label: 'What Signing In Is For', run: () => this.#host.showWhatFor() },
+        { label: 'Open Nexus Mods', run: () => this.#site('') },
+      ];
+    const { id, name, premium } = account.account;
+    // (VS Code's sign-in request; "(1)" for the badge it counts)
+    const needs: MenuEntry[] = account.refused
+      ? [{ label: 'Sign In Again... (1)', run: () => void this.signIn() }, 'separator']
+      : this.usedUp
+        ? [{ label: 'Requests Used Up for Now...', run: () => (this.shown = true) }, 'separator']
+        : [];
     return [
-      {
-        label: `${account.account.name} (Nexus Mods)`,
-        run: () => {},
-        submenu: [
-          { label: 'Account Status...', run: () => (this.shown = true) },
-          'separator',
-          { label: 'Sign Out', run: () => void this.signOut() },
-        ],
-      },
-      // (VS Code's sign-in request: its own group under the accounts, "(1)" for the badge it counts)
-      ...(account.refused
-        ? ['separator' as const, { label: 'Sign in again to use Nexus Mods (1)', run: () => void this.signIn() }]
-        : []),
+      ...needs,
+      { label: `${name} · ${premium ? 'Premium' : 'Free'}`, disabled: true, run: () => {} },
+      { label: 'Account Status...', run: () => (this.shown = true) },
+      'separator',
+      // (its number comes with the first answer of Nexus)
+      { label: 'Open Nexus Mods Profile', disabled: !id, run: () => this.#site(`users/${id}`) },
+      { label: 'Tracked Mods', run: () => this.#host.showTracked() },
+      'separator',
+      { label: 'Sign Out', run: () => void this.signOut() },
     ];
   });
+
+  /** No request is left, neither the day's nor the hour's. */
+  usedUp = $derived(this.limits?.dailyRemaining === 0 && !this.limits.hourlyRemaining);
+
+  #site(page: string) {
+    void this.#host.call('open_link', { url: `https://www.nexusmods.com/${page}` });
+  }
 
   /** Signed in from before: the sign-in is checked with Nexus once (the account as it is now, and the API's limits).
    *  A refused one (a replaced or revoked key), then or at any later request, puts the sign-in request on the

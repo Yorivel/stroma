@@ -1,10 +1,14 @@
 /*
  * The status bar's colour on a game's tab (#104): the colour its artwork has most of, as a soft pastel the bar's dark
- * text is easy to read on. Worked out in OKLCH, where equal lightness looks equally light in every hue.
+ * text is easy to read on; or the one the user picked for the game (#131), as it is, with the text that reads on it.
+ * Worked out in OKLCH, where equal lightness looks equally light in every hue.
  */
 import { gameArt } from './home';
 
-export type Tint = { background: string; inactive: string };
+export type Tint = { background: string; inactive: string; text: string };
+
+/** The bar's dark text. */
+const DARK = '#1f1f1f';
 
 const linear = (c: number) => (c <= 10.31475 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
 const channel = (c: number) => {
@@ -88,7 +92,22 @@ export function tintOf(pixels: ArrayLike<number>): Tint | null {
 
 function pastel(hue: number, chroma: number): Tint {
   const lightness = LIGHTNESS + 0.08 * Math.max(0, Math.cos(hue - YELLOW)) ** 4;
-  return { background: hex(lightness, chroma, hue), inactive: hex(lightness - 0.06, chroma * 0.8, hue) };
+  return { background: hex(lightness, chroma, hue), inactive: hex(lightness - 0.06, chroma * 0.8, hue), text: DARK };
+}
+
+/** The least contrast text needs to be read well (WCAG AA). */
+const READABLE = 4.5;
+
+/** The bar in the colour the user picked ("#rrggbb"): exactly that one, and the text that reads on it. In an inactive
+ *  window it is a bit paler, away from the text, so that this stays readable. */
+export function ownTint(color: string): Tint {
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+  const [lightness, a, b] = oklab(red, green, blue);
+  const light = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) + 0.05;
+  const text = light / (linear(0x1f) + 0.05) >= READABLE ? DARK : 1.05 / light >= READABLE ? '#ffffff' : '#000000';
+  const away = text === '#ffffff' ? -0.04 : 0.04;
+  const inactive = hex(Math.min(1, Math.max(0, lightness + away)), Math.hypot(a, b) * 0.8, Math.atan2(b, a));
+  return { background: color, inactive, text };
 }
 
 const tints = new Map<number, Promise<Tint | null>>();

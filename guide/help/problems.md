@@ -37,7 +37,7 @@ Something that only happens in your game? Its [own guide](../games/README.md) ha
 | What you see                          | What to do                                                                                                   |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | It's locked                           | A game or tool is running. Close it, or press **Unlock**                                                     |
-| **Mod Manager Download** does nothing | Turn on **Nexus Mods Links** in the settings, under Windows                                                  |
+| **Mod Manager Download** does nothing | Turn on **Mod Manager Download Opens Stroma** in the settings                                                |
 | Your saves are gone                   | They aren't. The profile has **Own Saves**, or the other one does. The **Saves & Settings** view shows which |
 | A part of the window is missing       | [The Window](../setup/window.md)                                                                             |
 

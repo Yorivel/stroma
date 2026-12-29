@@ -31,6 +31,8 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
     ask: () => {},
     onboarding,
     offerLinks: () => void log.push('offer links'),
+    showTracked: () => void log.push('tracked'),
+    showWhatFor: () => void log.push('what for'),
     operations: {
       run: async (o: OperationOptions, work: () => Promise<unknown>) => {
         log.push(`run ${o.id}: ${o.title}`);
@@ -110,12 +112,15 @@ describe('NexusAccount', () => {
     nexus.refused(true);
     expect(nexus.badge).toEqual({ kind: 'number', description: 'Sign in requested' });
     expect(labels(nexus.menu)).toEqual([
-      'Ana (Nexus Mods)',
-      '> Account Status...',
-      '> -',
-      '> Sign Out',
+      'Sign In Again... (1)',
       '-',
-      'Sign in again to use Nexus Mods (1)',
+      'Ana · Premium (off)',
+      'Account Status...',
+      '-',
+      'Open Nexus Mods Profile (off)',
+      'Tracked Mods',
+      '-',
+      'Sign Out',
     ]);
   });
 
@@ -123,7 +128,7 @@ describe('NexusAccount', () => {
     const { h, calls, log } = host({ nexus_account: signedOut });
     const nexus = new NexusAccount(h);
     await nexus.load();
-    expect(labels(nexus.menu)).toEqual(['Sign in with Nexus Mods']);
+    expect(labels(nexus.menu)).toEqual(['Sign In to Nexus Mods...', '-', 'What Signing In Is For', 'Open Nexus Mods']);
     await nexus.signIn();
     expect(calls.at(-1)).toEqual(['open_link', { url: API_ACCESS_PAGE }]);
     nexus.keyAsk!.key = ' bad ';
@@ -169,5 +174,22 @@ describe('NexusAccount', () => {
     );
     expect(resetAt('2026-12-16 00:35:21 +0000')).toMatch(/^, resets /);
     expect(resetAt(null)).toBe('');
+  });
+
+  it('says first when no request is left, and leads to the profile once its number is known', async () => {
+    const { h, calls, log } = host({ nexus_limits: { dailyRemaining: 0, hourlyRemaining: 0 } });
+    const nexus = new NexusAccount(h);
+    await nexus.load();
+    nexus.account = { ...signedIn, account: { ...signedIn.account!, name: 'Ana & Ben' } };
+    expect(labels(nexus.menu)[0]).toBe('Requests Used Up for Now...');
+    nexus.limits = { ...nexus.limits!, hourlyRemaining: 5 };
+    expect(labels(nexus.menu)[0]).toBe('Ana & Ben · Free (off)');
+    const pick = (label: string) => nexus.menu.forEach((e) => typeof e === 'object' && e.label === label && e.run());
+    expect(labels(nexus.menu)).toContain('Open Nexus Mods Profile (off)');
+    nexus.account = { ...signedIn, account: { ...signedIn.account!, id: '42' } };
+    pick('Open Nexus Mods Profile');
+    expect(calls.at(-1)).toEqual(['open_link', { url: 'https://www.nexusmods.com/users/42' }]);
+    pick('Tracked Mods');
+    expect(log).toEqual(['tracked']);
   });
 });

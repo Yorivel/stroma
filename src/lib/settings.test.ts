@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byCategory, groupInView } from './settings';
+import { byCategory, groupInView, isFound } from './settings';
 import type { SettingInfo } from './types';
 
 const setting = (key: string, category: string) => ({ key, category }) as SettingInfo;
@@ -26,5 +26,18 @@ describe('the settings by category', () => {
     expect(groupInView(tops, 500, 600)).toBe(1);
     expect(groupInView(tops, 600, 600)).toBe(3); // (the end)
     expect(groupInView(tops, 0, 0)).toBe(0); // (all of it fits)
+  });
+
+  it('finds a setting by its words, its values and what people call it elsewhere', () => {
+    const theme = {
+      ...setting('color-theme', 'Look'),
+      title: 'Color Theme',
+      description: 'The colors of Stroma.',
+      words: 'dark mode night',
+      kind: { type: 'choice', choices: [{ value: 'light-plus', label: 'Light+', description: '' }] },
+    } as SettingInfo;
+    expect(['night', 'theme look', 'light+', 'color-theme'].every((q) => isFound(theme, q.split(' ')))).toBe(true);
+    expect(isFound(theme, ['dark', 'saves'])).toBe(false);
+    expect(isFound(theme, [])).toBe(true);
   });
 });

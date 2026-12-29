@@ -18,7 +18,7 @@ The first start of a game takes longer, because Stroma reads its files once.
 Stroma locks itself, because taking away a mod the game is using can crash it. The card says which profile is playing and whether its mods came in.
 
 - **Unlock** opens Stroma for the rest of this run. Changes to your mods count from the next start
-- **Don't Lock Again** turns the lock off for good. The setting **Games: Lock While Running** brings it back
+- **Don't Lock Again** turns the lock off for good. The setting **Lock Stroma While a Game Runs** brings it back
 
 ## Without Mods
 

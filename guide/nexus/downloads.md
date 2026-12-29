@@ -6,7 +6,7 @@ description: Free and Premium, download links, pause and resume
 
 ## Sign In
 
-Press the account icon at the bottom left and choose **Sign in with Nexus Mods**. From then on that menu has your name, with **Account Status...**, which lists what your account can do, and **Sign Out**.
+Press the account icon at the bottom left and choose **Sign In to Nexus Mods...**. From then on that menu has your name, **Account Status...**, which lists what your account can do, your **Tracked Mods** and **Sign Out**. When something needs you, such as signing in again, it is at the top.
 
 |                                         | Free                                                      | Premium                          |
 | --------------------------------------- | --------------------------------------------------------- | -------------------------------- |
@@ -34,14 +34,14 @@ Use the buttons on the download's notification. A paused download goes on from w
 
 ## Another Folder
 
-**Change Downloads Folder...** in the view's menu puts this game's downloads somewhere else, for example on a bigger drive. **Reset Downloads Folder** takes that back.
+**Change Downloads Folder...** in the view's menu puts this game's downloads somewhere else, for example on a bigger drive. **Reset Downloads Folder** takes that back. Both are also in the settings, in the game's tab.
 
 <details>
 <summary>Something isn't right</summary>
 
 | What you see                                               | What to do                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Mod Manager Download** opens another program, or nothing | Turn on **Nexus Mods Links** in Stroma's settings, under Windows                    |
+| **Mod Manager Download** opens another program, or nothing | Turn on **Mod Manager Download Opens Stroma** in the settings                       |
 | A download fails                                           | Its notification has **Retry**, and **Show Output** says why                        |
 | Stroma asks you to sign in again                           | Make sure the API key still exists on your Nexus Mods account, then sign in with it |
 

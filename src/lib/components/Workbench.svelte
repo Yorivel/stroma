@@ -110,7 +110,7 @@
   import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
-  import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
+  import { ACCOUNT_PAGE, API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
   import { Links } from '#lib/workbench/links.svelte.ts';
@@ -158,7 +158,8 @@
   import SideBar from '#lib/components/SideBar.svelte';
   import Steps from '#lib/components/Steps.svelte';
   import StatusBar from '#lib/components/StatusBar.svelte';
-  import { gameTint } from '#lib/tint.ts';
+  import { gameTint, ownTint, type Tint } from '#lib/tint.ts';
+  import { elsewhere, gameSettings } from '#lib/workbench/gamesettings.ts';
   import TitleBar from '#lib/components/TitleBar.svelte';
   import GetStartedPage from '#lib/components/GetStarted.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
@@ -2524,20 +2525,45 @@
     document.documentElement.classList.toggle('has-game', hasGame);
   });
 
-  // On a game's tab it takes the colour of the game's artwork (app.css, game-tint; #104).
-  const tintedGame = $derived((settings['status-bar-game-color'] && here?.game.appId) || null);
+  // On a game's tab it takes the colour of the game's artwork (app.css, game-tint; #104), or the user's own for the game
+  // (#131), and while one is being picked in Settings that one.
+  let artworkTint = $state.raw<Tint | null>(null);
+  let triedColor = $state<string | null>(null);
+  const artworkOf = $derived(here?.game.appId ?? null);
   $effect(() => {
-    const { classList, style } = document.documentElement;
     let wanted = true;
-    void (tintedGame === null ? Promise.resolve(null) : gameTint(tintedGame)).then((tint) => {
-      if (!wanted) return; // (another tab since)
-      classList.toggle('game-tint', !!tint);
-      if (!tint) return;
-      style.setProperty('--tint', tint.background);
-      style.setProperty('--tint-inactive', tint.inactive);
+    void (artworkOf === null ? Promise.resolve(null) : gameTint(artworkOf)).then((tint) => {
+      if (wanted) artworkTint = tint; // (else another tab since)
     });
     return () => (wanted = false);
   });
+  const shownTint = $derived.by(() => {
+    if (!here) return null;
+    if (triedColor && modal === 'settings') return ownTint(triedColor);
+    if (!settings['status-bar-game-color']) return null;
+    return here.game.color ? ownTint(here.game.color) : artworkTint;
+  });
+  $effect(() => {
+    const { classList, style } = document.documentElement;
+    classList.toggle('game-tint', !!shownTint);
+    if (!shownTint) return;
+    style.setProperty('--tint', shownTint.background);
+    style.setProperty('--tint-inactive', shownTint.inactive);
+    style.setProperty('--tint-text', shownTint.text);
+  });
+  async function setGameColor(game: string, color: string | null) {
+    const now = await call<Game>('set_game_color', { game, color });
+    if (now) {
+      games = games.map((g) => (g.id === game ? now : g));
+      views = Object.fromEntries(
+        Object.entries(views).map(([id, view]) => [
+          id,
+          view.game.id === game ? { ...view, game: { ...view.game, color: now.color } } : view,
+        ]),
+      );
+    }
+    triedColor = null;
+  }
 
   // --- Quick input: adding a game, naming and deleting profiles, the command palette
   let quick = $state.raw<QuickRequest | null>(null);
@@ -2696,6 +2722,12 @@
       return onboarding;
     },
     offerLinks: () => void links.offer(),
+    showTracked: () => {
+      if (!here || !nexusDomain) return openLink('https://www.nexusmods.com/mods/trackingcentre');
+      browse.choose(here.game.id, { show: 'tracked' });
+      void browse.open();
+    },
+    showWhatFor: () => openGuide('nexus/downloads.md#sign-in'),
     operations,
   });
   void nexus.load();
@@ -3154,6 +3186,64 @@
         ),
       );
     }
+  });
+
+  /** The setting of the open game that Settings opens at ('': the game's tab, at none of them). */
+  let settingsAt = $state<string | null>(null);
+  function openSettings(at: string | null = null) {
+    settingsAt = at;
+    modal = 'settings';
+  }
+  /** Choose Game's Color...: the open game's tab of Settings, at its color. */
+  const chooseColor = () => openSettings('game-color');
+  /** The open game's settings, for its tab there. */
+  const openGameSettings = $derived.by(() => {
+    if (modal !== 'settings' || !here) return null;
+    const { game, profiles } = here;
+    const profile = profiles.find((p) => p.name === game.profile);
+    if (!profile) return null;
+    return {
+      name: game.name,
+      settings: gameSettings({
+        game,
+        profile,
+        running: isRunning,
+        own: ownHost,
+        downloads: downloads.game === game.id ? downloads.view : null,
+        chooseDownloads: (reset) => void downloads.chooseFolder(reset),
+        toggleOutside: () => void storage.toggleOutside(game),
+        makeMain: () => void setMainProfile(game.id, profile.name),
+        artwork: artworkTint?.background ?? null,
+        colored: settings['status-bar-game-color'],
+        turnOnColors: () => void changeSetting('status-bar-game-color', true),
+        setColor: (color) => void setGameColor(game.id, color),
+        tryColor: (color) => (triedColor = color),
+      }),
+    };
+  });
+  /** The ways from Settings to what is set elsewhere: Settings closes first. */
+  const settingsElsewhere = $derived.by(() => {
+    const go = (run: () => unknown) => () => {
+      modal = null;
+      void tick().then(run);
+    };
+    const target = here?.game;
+    return elsewhere({
+      openGame: here ? undefined : go(pickProfile),
+      modList: here ? go(showModList) : undefined,
+      columns: here
+        ? go(async () => {
+            await showModList();
+            const head = document.querySelector('.mod-table .columns .monaco-table-tr')?.getBoundingClientRect();
+            if (head) contextMenu.show(columnsMenu(), head.left, head.bottom, true);
+          })
+        : undefined,
+      output: here ? go(() => openOutput()) : undefined,
+      withoutMods:
+        target && ofGame.playVanilla.enabled?.(target) !== false ? go(() => ofGame.playVanilla.run(target)) : undefined,
+      storage: go(openStorage),
+      adult: () => openLink(ACCOUNT_PAGE),
+    });
   });
 
   async function openStorage() {
@@ -4871,7 +4961,11 @@
   const homeMenu = ({ game, profiles }: HomeGame): MenuEntry[] =>
     (places.menu(homeRow(game)) ?? []).flatMap((e) =>
       typeof e === 'object' && e.label === 'Recount Sizes'
-        ? [browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile), gameSettingsEntry(game)]
+        ? [
+            browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
+            { label: "Choose Game's Color...", run: () => void showFromHome(game).then(chooseColor) },
+            gameSettingsEntry(game),
+          ]
         : [e],
     );
   const setHomeView = (view: SettingValues['home-view']) => void changeSetting('home-view', view);
@@ -5824,7 +5918,15 @@
       label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
       keys: ['Ctrl+,'],
       inModal: true,
-      run: () => (modal = 'settings'),
+      run: () => openSettings(),
+    },
+    {
+      id: 'game-settings',
+      label: "Preferences: Open Game's Settings", // (VS Code's workbench.action.openWorkspaceSettings)
+      also: 'Workspace Profile',
+      inModal: true,
+      enabled: () => !!here,
+      run: () => openSettings(''),
     },
     {
       id: 'keyboard-shortcuts',
@@ -6439,6 +6541,9 @@
       set={settingsSet}
       defaults={settingDefaults}
       onchange={(key, value) => changeSetting(key, value as never)}
+      game={openGameSettings}
+      elsewhere={settingsElsewhere}
+      at={settingsAt}
     />
   </Modal>
 {:else if modal === 'storage'}
@@ -6535,8 +6640,11 @@
         manage={[
           menuEntry(command('command-palette'), bindings),
           'separator',
-          menuEntry(command('storage'), bindings, 'Storage'), // (where VS Code's Profiles is)
           ...preferences,
+          menuEntry(command('storage'), bindings, 'Storage'), // (VS Code's Profiles)
+          'separator',
+          menuEntry(command('guide'), bindings, 'Guide'),
+          menuEntry(command('release-notes'), bindings, 'Release Notes'),
           ...(appUpdate.entry ? (['separator', appUpdate.entry] as MenuEntry[]) : []),
         ]}
         badge={appUpdate.badge}
@@ -7588,6 +7696,7 @@
       api={nexus.apiItem}
       gameColor={settings['status-bar-game-color']}
       ongamecolor={() => void changeSetting('status-bar-game-color', !settings['status-bar-game-color'])}
+      onchoosecolor={here ? chooseColor : undefined}
       bind:hidden={hiddenStatusItems}
       onhide={() => (statusBarVisible = false)}
     />{/if}

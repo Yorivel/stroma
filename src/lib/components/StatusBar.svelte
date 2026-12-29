@@ -35,6 +35,7 @@
     onenabled,
     gameColor,
     ongamecolor,
+    onchoosecolor,
     onhide,
   }: {
     /** The active profile's name; null: the open tab is of no game, and the game's items don't show. */
@@ -73,6 +74,8 @@
     /** The bar takes the colour of the game's artwork (a setting), and its switch in the menu. */
     gameColor: boolean;
     ongamecolor: () => void;
+    /** Choose Game's Color...; none while the open tab is of no game. */
+    onchoosecolor?: () => void;
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -174,6 +177,7 @@
     return [
       { label: 'Hide Status Bar', run: onhide },
       { label: "Game's Color", checked: gameColor, run: ongamecolor },
+      ...(onchoosecolor ? [{ label: "Choose Game's Color...", run: onchoosecolor }] : []),
       'separator',
       ...[...left, ...right].map((it) => ({
         label: it.name,
