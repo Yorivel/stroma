@@ -135,13 +135,21 @@ def running(name: str) -> list[psutil.Process]:
     return [p for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() == name.lower()]
 
 
-def _port_is_free() -> None:
-    """Ends the run when a program has the port already: this one would talk to that one's window, and change its data."""
-    for one in psutil.net_connections('tcp'):
-        if one.status == psutil.CONN_LISTEN and one.laddr.port == PORT:
-            chain = [psutil.Process(one.pid), *psutil.Process(one.pid).parents()] if one.pid else []
-            by = next((p for p in chain if 'webview' not in p.name().lower()), None)
-            sys.exit(f'port {PORT} is taken by {by.exe() if by else "a program"} ({by.pid if by else "?"}): close it first')
+def _port_is_free(seconds: float = 30) -> None:
+    """Ends the run when a program has the port already: this one would talk to that one's window, and change its data. Waits
+    `seconds` for it first: the web view of the run before can outlive its Stroma."""
+    until = time.time() + seconds
+    while taken := next((one for one in psutil.net_connections('tcp')
+                         if one.status == psutil.CONN_LISTEN and one.laddr.port == PORT), None):
+        if time.time() < until:
+            time.sleep(0.5)
+            continue
+        try:
+            chain = [psutil.Process(taken.pid), *psutil.Process(taken.pid).parents()] if taken.pid else []
+        except psutil.NoSuchProcess:
+            continue  # (it ended just now)
+        by = next((p for p in chain if 'webview' not in p.name().lower()), None) or next(iter(chain), None)
+        sys.exit(f'port {PORT} is taken by {by.exe() if by else "a program"} ({by.pid if by else "?"}): close it first')
 
 
 def beside_the_game(install: Path) -> dict[Path, bytes]:
