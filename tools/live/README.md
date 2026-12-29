@@ -15,6 +15,9 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `dmm.py`        | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                |
 | `cards.py`      | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods  |
 | `menus.py`      | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette           |
+| `gestures.py`   | A click, double click, Enter, right click and more on each kind of row; writes a table of what each does         |
+| `looks.py`      | Pictures of the same scenes at three widths, for before and after                                                |
+| `nowindow.py`   | Windows refuses Stroma its window: it comes later, or Stroma says so and ends                                    |
 | `relations.py`  | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                    |
 | `gamefolder.py` | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                        |
 | `nexustab.py`   | The Nexus Mods tab: how many requests it makes, the download history, stopped and gone on with                   |
@@ -55,4 +58,4 @@ else on the PC.
 - `game.py --data <folder>` uses Stroma's user data there instead of the real setup, for a library in `testing/`.
 - What the game and its mods wrote (Game Output) is in `runs/output` after a run, mods' logs among it.
 - `Live(..., STROMA_STEAM=<folder>)` has Stroma see only the made-up games in that folder (`gamefolder.py` makes one).
-- Test data names only libraries in `testing/`: a test on test data must never find a real library. User data without any library looks for them on every drive and finds the real ones: name the test's own in `User/Libraries.toml` first.
+- Test data names only libraries in `testing/`: a test on test data must never find a real library. User data without any library looks for them on every drive and finds the real ones: name the test's own in `User/Libraries.toml` first. The search is a first start's: `Live` refuses user data whose `User/State.toml` has no `last-version`.
