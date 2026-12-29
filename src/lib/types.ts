@@ -370,7 +370,8 @@ export interface GameSizes {
 export interface Profile {
   /** Its folder name in the game's Profiles folder. */
   name: string;
-  /** The game's main one: what Launch on Home and a start outside Stroma play. Only the user changes it. */
+  /** The game's main one: what Launch on Home and a start outside Stroma play. Only the user changes it; the first
+   *  mods from another manager bring theirs (othermanagers.ts). */
   main: boolean;
   /** How many mods it has on; null when its load order can't be read (the core logs why). */
   enabledCount: number | null;

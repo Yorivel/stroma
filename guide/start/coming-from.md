@@ -34,6 +34,8 @@ When you add a game that one of them has mods for, its empty mod list offers thi
 **Still using Vortex for this game?** Vortex puts its mods into the game's folder. Press **Purge Mods** in Vortex before you play with Stroma, or the game gets them twice.
 {% endhint %}
 
+If the game had no mods in Stroma yet, the profile you used last in the other manager becomes its [main profile](../play/profiles.md): the one that starts from Home, Steam and a shortcut.
+
 ## What Is Called What
 
 | Mod Organizer 2     | Stroma                                                                         |

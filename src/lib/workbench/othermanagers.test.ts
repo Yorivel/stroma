@@ -13,7 +13,7 @@ import type { Game, NoticeAction, QuickRequest } from '#lib/types.ts';
 
 const game = { id: 'L1/Night City', name: 'Night City', appId: 7 } as Game;
 const setup = (appId: number | null, name = 'Main') => ({
-  at: { manager: 'mo2', dir: `C:\\MO2\\${name}`, game: 'NC' },
+  at: { manager: 'mo2' as const, dir: `C:\\MO2\\${name}`, game: 'NC' },
   manager: 'Mod Organizer 2',
   name,
   game: 'Night City',
@@ -58,6 +58,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
   const told: [string, string, string, NoticeAction[]][] = [];
   const added: number[] = [];
   const reports: Imported[] = [];
+  const mains: string[] = [];
   const host = {
     call: async (command: string) => answers[command] ?? null,
     notify: (severity: string, message: string, more = '', action: NoticeAction | NoticeAction[] = []) =>
@@ -71,8 +72,9 @@ function start(games: Game[], answers: Record<string, unknown>) {
     addGame: async (appId: number) => (added.push(appId), game),
     refresh: async () => {},
     openProfile: () => {},
+    setMainProfile: async (_game: string, profile: string) => void mains.push(profile),
   } as unknown as OtherManagersHost;
-  return { others: new OtherManagers(host), quick, told, added, reports };
+  return { others: new OtherManagers(host), quick, told, added, reports, mains };
 }
 const takeAll = () =>
   void picks.answer(
@@ -129,6 +131,27 @@ describe('Import from Another Mod Manager', () => {
     takeAll();
     await settle();
     expect(told[0][1]).toBe('1 profile of Mod Organizer 2 came into Night City. The mods were in already.');
+  });
+
+  it("makes the profile in use there the main one, only in a game without mods of the user's own", async () => {
+    const mainsAfter = async (counts: Record<string, number | null>, main: string, more: Partial<Imported> = {}) => {
+      const profiles = Object.entries(counts).map(([name, enabledCount]) => ({
+        name,
+        enabledCount,
+        main: name === main,
+      }));
+      const { others, mains } = start([game], { game_view: { profiles } });
+      core.done = { ...done, profiles: ['Night', 'Test'], main: 'Night', ...more };
+      await others.bring(setup(7), game, ['Night', 'Test']);
+      return mains;
+    };
+    expect(await mainsAfter({ Default: 0, Night: 3, Test: 1 }, 'Default')).toEqual(['Night']);
+    expect(await mainsAfter({ Default: 1, Night: 3, Test: 1 }, 'Default')).toEqual([]);
+    expect(await mainsAfter({ Default: 0, Mine: 2, Night: 3 }, 'Default')).toEqual([]);
+    expect(await mainsAfter({ Default: null, Night: 3 }, 'Default')).toEqual([]); // (it can't be read)
+    expect(await mainsAfter({ Default: 0, Night: 3, Test: 1 }, 'Test')).toEqual([]);
+    expect(await mainsAfter({ Default: 0, Night: 3 }, 'Default', { stopped: true })).toEqual([]);
+    expect(await mainsAfter({ Default: 0 }, 'Default', { profiles: [], main: null })).toEqual([]);
   });
 
   it('is told in one message, with the report for the rest', async () => {

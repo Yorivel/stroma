@@ -8,7 +8,7 @@ import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
 import { inShort, profilesOf, type Imported } from '#lib/importreport.ts';
-import type { Game, NoticeAction, PickItem } from '#lib/types.ts';
+import type { Game, GameView, NoticeAction, PickItem } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { bytesTold, type Operations } from './operations.svelte';
 
@@ -45,6 +45,7 @@ export interface OtherManagersHost extends Workbench {
   /** The games, and the open one's profiles and mods, read again. */
   refresh(): Promise<void>;
   openProfile(game: string, profile: string): void;
+  setMainProfile(game: string, profile: string): Promise<void>;
   /** An import into the game is done: its report is there, and its tools may be new. */
   imported(game: Game, report: Imported): void;
   showReport(game: string): void;
@@ -161,8 +162,21 @@ export class OtherManagers {
     );
     // (what came in before it failed is there too)
     await host.refresh();
+    if (done && !done.stopped) await this.#play(game, done);
     if (done && !(done.stopped && quiet())) this.#tell(setup, game, done, again);
     return done ?? null;
+  }
+
+  /** In a game that had no mods, the profile in use there is the one played from here on. Else Launch on Home and a start
+   *  outside Stroma would play the empty profile the game was added with. One with mods on is the user's own choice. */
+  async #play(game: Game, done: Imported) {
+    const host = this.#host;
+    const [brought] = profilesOf(done);
+    const view = brought && (await host.call<GameView>('game_view', { game: game.id, profile: brought }));
+    if (!view) return;
+    const before = view.profiles.filter((p) => !done.profiles.includes(p.name));
+    if (before.some((p) => p.main) && before.every((p) => p.enabledCount === 0))
+      await host.setMainProfile(game.id, brought);
   }
 
   /** One message; the report has the rest. */

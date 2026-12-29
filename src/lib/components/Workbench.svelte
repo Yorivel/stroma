@@ -3517,6 +3517,7 @@
     addGame: (appId) => addFound(appId, true),
     refresh: refreshAll,
     openProfile,
+    setMainProfile,
     imported: (game, report) => {
       importReports.done(game.id, report);
       tools.changed(game.id);
