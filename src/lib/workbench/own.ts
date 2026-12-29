@@ -208,11 +208,10 @@ export interface SaveRow extends TreeRow {
 /** The key of the group of Stroma's copies. */
 const COPIES = 'k:copies';
 
-/** The Saves view's groups, by their keys: each kind the game names, and Stroma's copies when there are some. */
-export const saveGroups = (view: SavesView): string[] => [
-  ...view.kinds.map(({ kind }) => `k:${kind}`),
-  ...(view.copies.length ? [COPIES] : []),
-];
+/** The Saves view's groups, by their keys: each kind the game names, and after the saves Stroma's copies of them, when
+ *  there are some (the settings can be hundreds of files). */
+export const saveGroups = (view: SavesView): string[] =>
+  view.kinds.flatMap(({ kind }) => [`k:${kind}`, ...(kind === 'saves' && view.copies.length ? [COPIES] : [])]);
 
 /** The Saves view's rows: each group with its files (newest first, as the core lists them), and what each
  *  save needs (`needs`) and was made with (`made`), both by its path. */
@@ -250,7 +249,7 @@ export function saveRows(
       })),
     ];
   };
-  const kinds = view.kinds.flatMap(({ kind, own, items }) =>
+  const ofKind = ({ kind, own, items }: SavesView['kinds'][number]) =>
     rowsOf(
       {
         key: `k:${kind}`,
@@ -262,9 +261,7 @@ export function saveRows(
         foldable: items.length > 0,
       },
       items,
-    ),
-  );
-  if (!view.copies.length) return kinds;
+    );
   const copies: SaveRow = {
     key: COPIES,
     depth: 0,
@@ -278,7 +275,10 @@ export function saveRows(
     copy: true,
     foldable: true,
   };
-  return [...kinds, ...rowsOf(copies, view.copies)];
+  return view.kinds.flatMap((of) => [
+    ...ofKind(of),
+    ...(of.kind === 'saves' && view.copies.length ? rowsOf(copies, view.copies) : []),
+  ]);
 }
 
 /** What a save needs, in words: a line for each plugin, with where it is. */

@@ -243,16 +243,19 @@ describe('a profile’s own saves and settings', () => {
     const save = (path: string) => ({ name: '1.sav', path, folder: false, modified: 60, size: 1, parts: [] });
     const view: SavesView = {
       profile: 'P',
-      kinds: [{ kind: 'saves', own: false, items: [save('C:\\s\\1.sav')] }],
+      kinds: [
+        { kind: 'saves', own: false, items: [save('C:\\s\\1.sav')] },
+        { kind: 'settings', own: false, items: [] },
+      ],
       copies: [save('C:\\c\\two\\1.sav'), save('C:\\c\\one\\1.sav')],
     };
     const off = { mods: 1, off: ['A'], gone: [], changed: [], added: [], reordered: false };
     const rows = saveRows(view, {}, {}, { 'C:\\c\\one\\1.sav': off });
-    expect(rows.map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies', '1.sav', '1.sav']);
-    expect(new Set(rows.map((r) => r.key)).size).toBe(5);
+    expect(rows.map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies', '1.sav', '1.sav', 'Settings']);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(6);
     expect(rows[4].description).toBe('1 mod off');
-    expect(saveGroups(view)).toEqual(['k:saves', 'k:copies']);
-    expect(saveRows(view, { 'k:copies': true }).map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies']);
+    expect(saveGroups(view)).toEqual(['k:saves', 'k:copies', 'k:settings']);
+    expect(saveRows(view, { 'k:copies': true }).map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies', 'Settings']);
     const p = profile('P', false);
     const { h, edits } = host([p, profile('Q', true)]);
     // (a shared save has nowhere to go but Q; a copy may go to the shared ones too)
