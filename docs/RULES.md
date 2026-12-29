@@ -184,6 +184,7 @@ acted on.
 
    Go on only when it says "found no threats". Otherwise nothing is published: look at what it names, and send a wrong find to
    Microsoft (https://www.microsoft.com/wdsi/filesubmission). Clean here doesn't promise that SmartScreen or other scanners agree.
+
 5. `python tools/live/update.py <the release before> <x.y.z>`: the published Stroma updates itself to these files on test
    data, and nothing is lost.
 6. Publish three files, from `dist/<x.y.z>/`:
