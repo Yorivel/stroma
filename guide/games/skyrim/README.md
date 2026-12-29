@@ -28,7 +28,7 @@ As long as SKSE is on in your list, the game starts through it. You don't copy a
 
 Steam starts Skyrim without SKSE. For your mods, it has to go through Stroma, and that needs one line in Steam:
 
-1. Close your games, then click the plug on Skyrim's picture on Home
+1. After you first played it from Stroma, Stroma offers this by itself: choose **Set Up in Steam...**. At any other time, close your games and click the plug on Skyrim's picture on Home
 2. Press **Set Up in Steam**. Steam restarts, and the line is in Skyrim's **Launch Options**. What you had in there stays
 3. Press **Play** in Steam. Stroma opens and launches your main profile
 

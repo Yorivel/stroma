@@ -550,7 +550,12 @@ export class Downloads {
           game,
           `nxm://${domain}/mods/${modId}/files/${fileId}`,
           () => void this.getFile(modId, fileId, { ...options, into, asked: true }),
-          { within, name, arriving: this.#arriving(target, modId, name, place) },
+          {
+            within,
+            name,
+            profile: replace ? undefined : target.profile,
+            arriving: this.#arriving(target, modId, name, place),
+          },
         );
         if (!path) return null;
         const subject = { modId, fileId, name: this.#nameOf(game.id, modId) ?? name };
@@ -567,6 +572,7 @@ export class Downloads {
     }
     const called = this.#nameOf(game.id, modId) ?? name ?? 'A mod';
     const waits = { game: game.id, modId, name: called, target, place, fileId, replace, answers };
+    host.operations.failures.awaits(game.id, modId);
     this.#awaited = [...this.#awaited.filter((a) => a.game !== game.id || a.modId !== modId), waits];
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
     void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
@@ -594,7 +600,7 @@ export class Downloads {
   #arriving = (target: Target, modId: number, name = 'A mod', place?: ListPlace) =>
     place && { profile: target.profile, name: this.#nameOf(target.game, modId) ?? name, place };
 
-  /** The mods on their way to a place in the open profile's list. */
+  /** The mods on their way to a place in the open profile's list, and those that failed on it. */
   arriving = $derived.by((): Arriving[] => {
     const target = targetOf(this.#host.current);
     if (!target) return [];
@@ -609,21 +615,39 @@ export class Downloads {
       if (awaited.some((a) => modIds?.includes(a.modId))) return []; // (its own row says it)
       return [{ ...arriving, ...this.#runningRow(o) }];
     });
+    const failed = operations.failures.all.filter(
+      (f) => f.target.game === target.game && f.target.profile === target.profile,
+    );
     const waits = awaited.map((a) => {
+      const missed = failed.find((f) => f.modIds.includes(a.modId));
       const runs = operations.all.find((o) => o.about?.game === a.game && o.about.modIds?.includes(a.modId));
       return {
         name: a.name,
         place: this.#placeOf(a),
         ...(runs && this.#runningRow(runs)),
         key: `${a.modId}`,
-        detail: runs ? this.#runningRow(runs).detail : 'Waiting for the download from Nexus Mods',
+        detail: runs ? this.#runningRow(runs).detail : (missed?.why ?? 'Waiting for the download from Nexus Mods'),
+        ...(!runs && missed && { failed: true, retry: missed.retry }),
         cancel: () => {
           this.awaited(a.game, a.modId, true);
           if (runs) operations.cancel(runs.id);
+          if (missed) operations.failures.remove(missed.key);
         },
       };
     });
-    return [...waits, ...runs];
+    const entries = this.#host.current?.entries ?? [];
+    const stay = failed
+      .filter((f) => !awaited.some((a) => f.modIds.includes(a.modId))) // (its own row says it)
+      .map((f) => ({
+        key: f.key,
+        name: f.name,
+        place: f.place ?? placeAt(entries, entries.length),
+        detail: f.why,
+        failed: true,
+        retry: f.retry,
+        cancel: () => operations.failures.remove(f.key),
+      }));
+    return [...waits, ...runs, ...stay];
   });
   #runningRow(o: Operation) {
     const { operations } = this.#host;
@@ -1172,7 +1196,12 @@ export class Downloads {
     game: Game,
     link: string,
     again: () => void,
-    { within, name: given, arriving }: Pick<GetOptions, 'within' | 'name'> & Pick<About, 'arriving'> = {},
+    {
+      within,
+      name: given,
+      profile,
+      arriving,
+    }: Pick<GetOptions, 'within' | 'name'> & Pick<About, 'profile' | 'arriving'> = {},
   ): Promise<string | null> {
     const host = this.#host;
     const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
@@ -1195,6 +1224,7 @@ export class Downloads {
           doing: 'Downloading',
           modIds: [Number(modId)],
           fileIds: [Number(fileId)],
+          profile,
           arriving,
         },
         failed: `Couldn't download ${what}`,

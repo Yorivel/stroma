@@ -26,6 +26,7 @@ import { Downloads, type DownloadsHost } from './downloads.svelte';
 import { CHOOSE_PLACES } from './texts';
 import { picks, type PickRequest } from '#lib/picks.svelte.ts';
 import { placeAt } from '#lib/tree.ts';
+import { Failures } from './failures.svelte';
 import type { Installing } from './installing.svelte';
 import type { NeededMods } from './needed';
 import type { OperationOptions } from './operations.svelte';
@@ -82,6 +83,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       stopped: () => false,
       all: [],
       loads: { gather: (work: () => unknown) => work() },
+      failures: new Failures(),
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showEntries: (name) => [{ label: 'Show Mod', run: () => void log.push(`show ${name}`) }],
@@ -208,6 +210,39 @@ describe('Downloads', () => {
     const entries = host().current!.entries;
     expect(d.arriving.map((a) => [a.name, a.place])).toEqual([['New', placeAt(entries, entries.length)]]);
     expect(d.awaited('lib/Alba', 9)).toMatchObject({ fileId: 90, replace: 'Alpha' });
+  });
+
+  it('shows what failed where it would be, and in the row of a mod that is waited for', async () => {
+    const at = host();
+    const d = new Downloads(at);
+    const { failures } = at.operations;
+    const failed = (name: string, modId: number, profile = 'Default') => ({
+      target: { game: 'lib/Alba', profile },
+      name,
+      why: `Couldn't install: ${name} is broken`,
+      ...{ files: [`${name}.zip`], modIds: [modId], fileIds: [] },
+      retry: () => {},
+    });
+    failures.add(failed('Beta', 5));
+    failures.add(failed('Elsewhere', 6, 'Test'));
+    const entries = at.current!.entries;
+    expect(d.arriving).toMatchObject([
+      {
+        name: 'Beta',
+        detail: "Couldn't install: Beta is broken",
+        failed: true,
+        place: placeAt(entries, entries.length),
+      },
+    ]);
+    d.arriving[0].cancel?.();
+    expect(d.arriving).toEqual([]);
+    await d.getFile(8, 80, { name: 'New' });
+    failures.add(failed('New', 8));
+    expect(d.arriving.map((a) => [a.name, a.detail, a.failed])).toEqual([
+      ['New', "Couldn't install: New is broken", true],
+    ]);
+    await d.getFile(8, 80, { name: 'New' }); // (its page is opened anew: it is waited for again)
+    expect(d.arriving.map((a) => a.detail)).toEqual(['Waiting for the download from Nexus Mods']);
   });
 
   it('asks for a sign-in once for several dragged mods, and opens no page without one', async () => {

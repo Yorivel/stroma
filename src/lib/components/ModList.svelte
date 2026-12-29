@@ -678,7 +678,12 @@
     return menu(own.entry, selectedEntries());
   }
 
-  function arrivingMenu({ cancel, resume }: Arriving): MenuEntry[] {
+  function arrivingMenu({ cancel, resume, failed, retry }: Arriving): MenuEntry[] {
+    if (failed)
+      return [
+        ...(retry ? [{ label: 'Retry', run: retry }] : []),
+        { label: 'Remove', keybinding: 'Del', run: () => cancel?.() },
+      ];
     return [
       ...(resume ? [{ label: 'Resume', run: resume }] : []),
       { label: 'Cancel', keybinding: 'Del', disabled: !cancel, run: () => cancel?.() },
@@ -1368,14 +1373,21 @@
   {/each}
 {/snippet}
 
-<!-- A mod on its way to this place: what it waits for, or how far it is. -->
-{#snippet arrivingRow({ name, detail, cancel, resume }: Arriving)}
-  <div class="cell on"><span class="codicon codicon-cloud-download output-icon"></span></div>
+<!-- A mod on its way to this place: what it waits for, how far it is, or why it failed. -->
+{#snippet arrivingRow({ name, detail, cancel, resume, failed, retry }: Arriving)}
+  <div class="cell on">
+    <span class={['codicon output-icon', failed ? 'codicon-error' : 'codicon-cloud-download']}></span>
+  </div>
   <div class="cell">
     <span class="name" {@attach hover({ text: name, whenCut: true })}>{name}</span>
-    <span class="label-description">{detail}</span>
+    <span class="label-description" {@attach hover({ text: detail, whenCut: true })}>{detail}</span>
     <span class="spacer"></span>
     <div class="actions">
+      {#if failed && retry}
+        <button class="icon-button" tabindex="-1" aria-label="Retry" {@attach hover({ text: 'Retry' })} onclick={retry}>
+          <span class="codicon codicon-refresh"></span>
+        </button>
+      {/if}
       {#if resume}
         <button
           class="icon-button"
@@ -1391,8 +1403,8 @@
         <button
           class="icon-button"
           tabindex="-1"
-          aria-label="Cancel"
-          {@attach hover({ text: 'Cancel' })}
+          aria-label={failed ? 'Remove' : 'Cancel'}
+          {@attach hover({ text: failed ? 'Remove' : 'Cancel' })}
           onclick={cancel}
         >
           <span class="codicon codicon-close"></span>
@@ -1782,6 +1794,15 @@
     padding: 0 7px;
     font-size: 11px;
     line-height: 16px;
+  }
+  .arriving .codicon-error {
+    color: var(--error);
+  }
+  .arriving .label-description {
+    flex: 0 1000 auto; /* (its name stays whole for longer) */
+    min-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .monaco-list-row.arriving:not(.selected) .name {
     color: var(--fg-description);

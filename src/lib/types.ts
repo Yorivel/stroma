@@ -793,11 +793,15 @@ export interface Arriving {
   key: string;
   name: string;
   place: ListPlace;
-  /** How far it is, or what it waits for. */
+  /** How far it is, what it waits for, or why it failed. */
   detail: string;
+  /** Stops it; one that failed: takes its row away. */
   cancel?: () => void;
   /** It is paused: goes on with it. */
   resume?: () => void;
+  /** It failed; `retry` tries it again. */
+  failed?: boolean;
+  retry?: () => void;
 }
 
 /** A mod an install put in (core: commands::InstalledMod); `new`: it took no other's place. */
@@ -1071,7 +1075,8 @@ export interface UiState {
   /** What the Downloads view is sorted by. */
   'downloads-sort'?: DownloadsSort;
   /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
-   *  `launch`: a game ran with its mods, Get Started's last step; `conflict-order`: the lower mod in the list wins). */
+   *  `launch`: a game ran with its mods, Get Started's last step; `conflict-order`: the lower mod in the list wins;
+   *  `came-over`: what came along from another mod manager; `steam-<app id>`: Set Up in Steam was offered). */
   explained?: string[];
   /** The status bar: shown, and its items hidden by id (its context menu). */
   'status-bar': { visible: boolean; 'hidden-items': string[] };

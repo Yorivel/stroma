@@ -299,7 +299,7 @@ export class Collections {
     const recommended = plan?.newProfile ?? true;
     const where = await picks.one({
       title: `Install ${details.name}`,
-      detail: 'Where should its mods go?',
+      detail: `Where should its mods go?${this.#byHand(details)}`,
       rows: [
         {
           id: 'new',
@@ -322,6 +322,18 @@ export class Collections {
       into.target = { game, profile: made };
     }
     await this.#start(into, details, [...details.members.filter((m) => !m.optional), ...asked]);
+  }
+
+  /** What a free account is in for, before a collection starts (#125): Nexus Mods has it confirm each file. */
+  #byHand({ members }: CollectionDetails): string {
+    if (this.#host.account?.account?.premium) return '';
+    const left = (optional: boolean) =>
+      members.filter((m) => m.optional === optional && !['installed', 'downloaded'].includes(this.memberState(m).kind));
+    const [files, more] = [left(false).length, left(true).length];
+    if (!files && !more) return '';
+    const picked = more ? 'the optional ones you pick' : '';
+    const what = files ? [plural(files, 'file'), picked].filter(Boolean).join(', and ') : `only ${picked}`;
+    return ` With a free Nexus Mods account, you download them by hand, each on its own page: ${what}.`;
   }
 
   /** A collection's right-click menu in the Collections view: Open (`open`), what `more` adds, its page's links. */

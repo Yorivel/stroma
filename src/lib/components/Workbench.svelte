@@ -2877,6 +2877,7 @@
         if (played) void faultSearch.ended({ ...played, profile: payload.profile ?? played.profile });
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
         if (payload.plugins) void takeOverPlugins(payload.game, name, payload.plugins);
+        offerSteam(payload);
       }),
     ),
   );
@@ -3174,29 +3175,28 @@
     ask?.answer(on);
   }
 
-  /** Mods that only come along from Steam with something in the Launch Options (Cyberpunk's REDmods): said once a run. */
-  const STEAM_NOTICE = 'steam-options';
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- (only remembered)
-  const steamTold = new Set<string>();
-  $effect(() => {
-    if (settings['dismissed-notices'].includes(STEAM_NOTICE)) return;
-    for (const game of games) {
-      if (game.outside !== 'on' || game.throughSteam || game.steamOptions !== 'missing' || steamTold.has(game.id))
-        continue;
-      steamTold.add(game.id);
-      untrack(() =>
-        notify(
-          'info',
-          `Started from Steam, ${game.name} leaves out some of its mods: its Launch Options need setting up.`,
-          '',
-          [
-            { label: 'Set Up in Steam...', run: () => void storage.setInSteam(game, true) },
-            { label: "Don't Show Again", run: () => void call('dismiss_notice', { id: STEAM_NOTICE }) },
-          ],
-        ),
-      );
-    }
-  });
+  /** Set Up in Steam is offered once for each game that needs it, after it was played from Stroma (#125): Skyrim, which
+   *  Steam starts without any mods, and mods that only come along with something in the Launch Options (REDmods). */
+  const STEAM_NOTICE = 'steam-options'; // ("Don't Show Again" of earlier versions)
+  function offerSteam({ game: id, profile, tool, error, failed, withoutMods, crash, search }: GameEnded) {
+    const game = games.find((g) => g.id === id);
+    if (!game || !profile || tool || search || error || failed || withoutMods || crash) return;
+    if (game.steamOptions !== 'missing' || game.outside !== (game.throughSteam ? 'unasked' : 'on')) return;
+    const once = `steam-${game.appId}`;
+    if (explained.includes(once) || settings['dismissed-notices'].includes(STEAM_NOTICE)) return;
+    explained = [...explained, once];
+    notify(
+      'info',
+      game.throughSteam
+        ? `Started from Steam, ${game.name} has no mods: its Launch Options need setting up, once.`
+        : `Started from Steam, ${game.name} leaves out some of its mods: its Launch Options need setting up, once.`,
+      '',
+      {
+        label: 'Set Up in Steam...',
+        run: () => void (game.throughSteam ? storage.toggleOutside(game) : storage.setInSteam(game, true)),
+      },
+    );
+  }
 
   /** The setting of the open game that Settings opens at ('': the game's tab, at none of them). */
   let settingsAt = $state<string | null>(null);
@@ -3729,6 +3729,7 @@
     renamePlaces((of) => (of === old ? id : of));
     browse.gameMoved(old, id);
     collections.gameMoved(old, id);
+    operations.failures.forget(old);
     await refresh();
   }
 
@@ -3740,6 +3741,7 @@
     const main = current.profiles.find((p) => p.main)?.name;
     const view = await inTurn(command, { game, ...args });
     if (!view) return;
+    if (old) operations.failures.forget(game, old);
     const before = old && profileTabId(game, old);
     if (before && renamed) {
       renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));

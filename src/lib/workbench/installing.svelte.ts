@@ -184,6 +184,7 @@ export class Installing {
           files: names,
           modIds,
           fileIds: subjects.flatMap((s) => s.fileId ?? []),
+          profile: replace ? undefined : profile,
           arriving: place && { profile, name: names?.length === 1 ? (subjects[0]?.name ?? names[0]) : what, place },
         },
         failed: `Couldn't install ${what}`,
@@ -226,6 +227,7 @@ export class Installing {
       Object.assign(changes.renames, placed.renames);
       changes.tools.push(...placed.tools);
     }
+    if (!within) this.#keepFailed(target, failed, { answers, place });
     // (one of several downloads and installs: said with them)
     const together =
       !within &&
@@ -258,6 +260,26 @@ export class Installing {
     this.#host.operations.all.some(
       (o) => o.id.startsWith('install:') && o.about?.game === game && !!o.about.files?.includes(file),
     );
+
+  /** Those that failed keep a row in the list they were for (an update's mod has one). */
+  #keepFailed(target: Target, failed: FailedInstall[], options: InstallOptions) {
+    const { downloads, operations } = this.#host;
+    for (const { file, reason, replaces } of failed) {
+      if (replaces) continue;
+      const name = baseName(file);
+      const subject = downloads.subjectOf(target.game, name);
+      operations.failures.add({
+        target,
+        name: subject?.name ?? name,
+        place: options.place,
+        why: `Couldn't install: ${reason}`,
+        files: [name],
+        modIds: subject?.modId ? [subject.modId] : [],
+        fileIds: subject?.fileId ? [subject.fileId] : [],
+        retry: () => void this.install([file], { ...options, target }),
+      });
+    }
+  }
 
   /** One that failed, for the message about several. */
   #missed(failed: FailedInstall, options: InstallOptions): Missed {
@@ -515,9 +537,11 @@ export class Installing {
           game: target.game,
           doing: 'Installing',
           files: [baseName(pending.archive)],
+          profile: pending.replaces ? undefined : target.profile,
           arriving: place && { profile: target.profile, name: title, place },
         },
         failed: `Couldn't install '${title}'`,
+        again: pending.replaces ? undefined : () => void this.install([pending.archive], { target, place }),
       },
       () => host.core<InstallReport>('finish_install', { ...target, id, ...answered, place }),
     );

@@ -79,7 +79,7 @@ pub struct UiState {
     /// What the Downloads view is sorted by (the interface owns the names).
     pub downloads_sort: String,
     /// What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
-    /// `launch`: a game ran with its mods, Get Started's last step).
+    /// `launch`: a game ran with its mods, Get Started's last step; the others are the interface's).
     pub explained: Vec<String>,
     /// The status bar: shown, and its items hidden.
     pub status_bar: StatusBarState,

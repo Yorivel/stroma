@@ -11,6 +11,7 @@ import type { ListPlace } from '#lib/types.ts';
 import { log } from '#lib/log.ts';
 import type { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { InstallStep, Notice, NoticeAction } from '#lib/types.ts';
+import { Failures } from './failures.svelte';
 import { isLoad, Loads } from './loads.ts';
 
 /** How far it is: words ("3.8 MB of 9.5 MB"), 0 to 1 when it can say, and a download's bytes, done and in all. */
@@ -28,6 +29,8 @@ export interface About {
   fileIds?: number[];
   /** The archives' file names. */
   files?: string[];
+  /** The profile it is to be a new mod in: its row stays there when it fails (failures.svelte.ts). */
+  profile?: string;
   /** Where in a profile's mod list it goes, when that was asked for. */
   arriving?: { profile: string; name: string; place: ListPlace };
 }
@@ -123,6 +126,8 @@ export class Operations {
   #kept = new Map<string, OperationOptions>();
   /** Shows the downloads and installs, several in one notification. */
   readonly loads: Loads;
+  /** Those that failed on their way into a list. */
+  readonly failures = new Failures();
 
   constructor(host: OperationsHost) {
     this.#host = host;
@@ -180,6 +185,7 @@ export class Operations {
     if (o.within && this.stopped(o.within.id)) return null;
     this.#running.set(o.id, o);
     this.#drop(o.id); // (a paused one goes on)
+    if (o.about) this.failures.begun(o.about);
     this.all = [
       { id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about, step: !!o.within },
       ...this.all,
@@ -313,6 +319,17 @@ export class Operations {
         { label: 'Show Output', run: this.#host.showOutput },
       ]);
     const name = o.about?.name ?? o.title;
+    if (o.about?.profile) {
+      const { game, profile, doing, arriving, files = [], modIds = [], fileIds = [] } = o.about;
+      this.failures.add({
+        target: { game, profile },
+        name,
+        place: arriving?.place,
+        why: `Couldn't ${doing === 'Downloading' ? 'download' : 'install'}: ${reason}`,
+        ...{ files, modIds, fileIds },
+        retry: o.again,
+      });
+    }
     if (!isLoad(o) || !this.loads.fail(o.id, { name, reason, retry: o.again, say })) say();
   }
 

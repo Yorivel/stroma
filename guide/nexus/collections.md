@@ -12,7 +12,7 @@ A collection is a list of mods that someone put together and tested. Stroma inst
 
 1. Open the **Collections** view (`Ctrl+Shift+X`) and double-click one. The button for mod managers on the website works too
 2. Press **Install**
-3. Choose where it goes. **New Profile** is usually the better answer: your own list stays as it is
+3. Choose where it goes. A new profile is usually the better answer: your own list stays as it is. With a free account, Stroma also says here how many files you will download by hand
 4. Tick the optional mods you want, and choose **Install**
 
 | Your account | What happens then                                                                                                                               |

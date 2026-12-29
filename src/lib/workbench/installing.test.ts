@@ -94,6 +94,22 @@ describe('Installing', () => {
     ]);
   });
 
+  it('keeps a row for each archive that failed, but for an update', async () => {
+    const failed = [
+      { file: 'D:\\dl\\a.zip', reason: 'it is empty', replaces: null },
+      { file: 'D:\\dl\\b.zip', reason: 'it is empty', replaces: 'Mod' },
+    ];
+    const place = { above: null, group: null };
+    const { h, calls } = host({ install_mods: { ...report([]), failed } });
+    await new Installing(h).install(['D:\\dl\\a.zip', 'D:\\dl\\b.zip'], { target, place });
+    const [row, ...others] = h.operations.failures.all;
+    expect(others).toEqual([]);
+    expect(row).toMatchObject({ target, name: 'a.zip', place, why: "Couldn't install: it is empty" });
+    row.retry!();
+    expect(h.operations.failures.all).toEqual([]);
+    await vi.waitFor(() => expect(calls.at(-1)![1]).toMatchObject({ ...target, files: ['D:\\dl\\a.zip'], place }));
+  });
+
   it("says which saved games went into the profile's own saves", async () => {
     const added = { ...report([]), saves: ['slot101'] };
     const one = host({ install_mods: added });

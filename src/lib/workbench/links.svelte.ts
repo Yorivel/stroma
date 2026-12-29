@@ -120,7 +120,10 @@ export class Links {
   async #get(game: Game, link: string, modId: number) {
     const host = this.#host;
     const { loads } = host.operations;
-    const path = await host.downloads.downloadFile(game, link, () => void this.download(link));
+    // (one asked for in Stroma is on its way into a list: it keeps its row there when it fails)
+    const waits = host.downloads.awaited(game.id, modId);
+    const profile = waits?.replace ? undefined : waits?.target.profile;
+    const path = await host.downloads.downloadFile(game, link, () => void this.download(link), { profile });
     if (!path) return;
     // (one asked for in Stroma goes in at once, where it was meant for: dropped into a list, there; else a collection
     // that waits for the file comes first)

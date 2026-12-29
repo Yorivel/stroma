@@ -50,11 +50,11 @@ A paused download goes on from where it stopped, also after Stroma was closed or
 <details>
 <summary>Something isn't right</summary>
 
-| What you see                                               | What to do                                                                          |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Mod Manager Download** opens another program, or nothing | Turn on **Mod Manager Download Opens Stroma** in the settings                       |
-| A download fails                                           | Its notification says why and has **Retry**                                         |
-| Stroma asks you to sign in again                           | Make sure the API key still exists on your Nexus Mods account, then sign in with it |
+| What you see                                               | What to do                                                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Mod Manager Download** opens another program, or nothing | Turn on **Mod Manager Download Opens Stroma** in the settings                                                                                          |
+| A download or an install fails                             | Its notification says why and has **Retry**. A new mod also keeps a row in the mod list with both, until you try again, remove the row or close Stroma |
+| Stroma asks you to sign in again                           | Make sure the API key still exists on your Nexus Mods account, then sign in with it                                                                    |
 
 </details>
 

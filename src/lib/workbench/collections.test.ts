@@ -181,6 +181,25 @@ describe('Collections', () => {
     expect(records).toEqual([record(2)]);
   });
 
+  it('says before it starts how many files a free account downloads by hand', async () => {
+    const asked = async (account: { premium: boolean }, members: CollectionMember[]) => {
+      const { collections } = host({ answers: [null], account });
+      await collections.install('Alba', details(2, members));
+      return (vi.mocked(picks.ask).mock.lastCall![0] as { detail?: string }).detail;
+    };
+    const optional = { ...member(6, 60), optional: true };
+    const free = { premium: false };
+    const says =
+      'Where should its mods go? With a free Nexus Mods account, you download them by hand, each on its own page:';
+    // (one is installed, one downloaded)
+    const all = [member(1, 10), member(2, 20), member(4, 40), member(5, 50)];
+    expect(await asked(free, all)).toBe(`${says} 2 files.`);
+    expect(await asked(free, [...all, optional])).toBe(`${says} 2 files, and the optional ones you pick.`);
+    expect(await asked(free, [member(1, 10), optional])).toBe(`${says} only the optional ones you pick.`);
+    expect(await asked(free, [member(1, 10)])).toBe('Where should its mods go?');
+    expect(await asked({ premium: true }, all)).toBe('Where should its mods go?');
+  });
+
   it('is one running work that names each mod; Cancel ends it, and no other mod is fetched', async () => {
     const { h, log, records, collections } = host({ answers: ['current'], account: { premium: true } });
     const seen: string[] = [];
