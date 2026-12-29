@@ -213,7 +213,7 @@ pub(super) fn next_copy(name: &str, folder: bool) -> String {
 
 /// The moves of `moves` that still hold in the installed mod at `dir`: something deleted or renamed here and put back
 /// outside Stroma (from the Recycle Bin) is left out.
-fn still_held(dir: &Path, info: &ModInfo) -> Vec<Moved> {
+pub(super) fn still_held(dir: &Path, info: &ModInfo) -> Vec<Moved> {
     let covers = |a: &str, b: &str| below(a, b).is_some() || below(b, a).is_some();
     // (a folder counts by the files in it: an empty one of that name isn't what was there)
     let files: Vec<String> =
@@ -294,7 +294,7 @@ pub(super) fn clear_empty(path: &Path) -> Result<()> {
 
 /// Does `moves` to the new version in the folder `new`. Answers with those that count for it from now on: all but the
 /// ones that couldn't be done.
-fn apply(new: &Path, moves: &[Moved]) -> Result<Vec<Moved>> {
+pub(super) fn apply(new: &Path, moves: &[Moved]) -> Result<Vec<Moved>> {
     let files: Vec<String> = list(new, &[])?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
     let (_, done, lost) = replay(&files, moves);
     for m in done {

@@ -125,6 +125,7 @@
   import { LootMessages as LootArea, tabId as lootTabId } from '#lib/workbench/lootmessages.svelte.ts';
   import type { LootLink } from '#lib/loot.ts';
   import LootMessages from '#lib/components/LootMessages.svelte';
+  import { ArchiveChecks } from '#lib/workbench/archivechecks.svelte.ts';
   import { ImportReports, tabId as importReportTabId } from '#lib/workbench/importreports.svelte.ts';
   import { importTask, OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
@@ -3540,6 +3541,15 @@
       if (!report.stopped && !explained.includes(CAME_OVER)) cameOver = { game: game.id, from: report.manager };
     },
     showReport: (game) => void showImportReport(game),
+    compareArchives: (game) => archiveChecks.compare(game),
+  });
+  const archiveChecks: ArchiveChecks = new ArchiveChecks({
+    call,
+    notify,
+    get operations() {
+      return operations;
+    },
+    showReport: (game) => void showImportReport(game),
   });
   const importReports = new ImportReports();
   /** Opens the report of a game's last import. */
@@ -3570,6 +3580,12 @@
     const game = importReports.tabs[activeTab];
     if (game) untrack(() => void importReports.read(game));
   });
+  // (its mods may have been changed since: read again with each view of them, unless the comparison brings its own)
+  $effect(() => {
+    const game = importReports.tabs[activeTab];
+    void current;
+    if (game) untrack(() => archiveChecks.runs(game) || void archiveChecks.read(game));
+  });
   function openReportLink(game: Game, report: Imported, to: ReportLink) {
     if (to.to === 'mod') void showMod(to.name);
     else if (to.to === 'profile') openProfile(game.id, to.name);
@@ -3584,7 +3600,13 @@
       );
     } else if (to.to === 'tools') void showGameSide('tools');
     else if (to.to === 'again') void otherManagers.start(game);
-    else openGuide('start/coming-from.md');
+    else if (to.to === 'compare') void archiveChecks.compare(game);
+    else if (to.to === 'keep') void archiveChecks.keep(game.id, to.names).then(refresh);
+    else if (to.to === 'options') {
+      if (isRunning) return notify('info', `${game.name} is running. The options can be changed once it is closed.`);
+      const mod = modOf(to.name);
+      if (mod) void installing.changeOptions(mod);
+    } else openGuide('start/coming-from.md');
   }
   /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
   const newProfile = () => showSide('mods', () => sideBar?.newProfile());
@@ -3766,6 +3788,7 @@
     });
     conflictTabs.moved(old, id);
     importReports.moved(old, id);
+    archiveChecks.moved(old, id);
     loot.moved(old, id);
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
@@ -7143,6 +7166,8 @@
           {#if game && value}
             <ImportReport
               report={value}
+              check={archiveChecks.of[game.id] ?? null}
+              comparing={archiveChecks.runs(game.id)}
               game={game.name}
               has={(name) => current?.game.id === game.id && !!modOf(name)}
               hasProfile={(name) => current?.game.id === game.id && current.profiles.some((p) => p.name === name)}

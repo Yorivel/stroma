@@ -6,17 +6,22 @@
   import Markdown from './Markdown.svelte';
   import PageFind from './PageFind.svelte';
   import { takesFocus } from '#lib/focus.ts';
-  import { linkOf, reportBlocks, type Imported, type ReportLink } from '#lib/importreport.ts';
+  import { linkOf, reportBlocks, type ArchiveCheck, type Imported, type ReportLink } from '#lib/importreport.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
 
   let {
     report,
+    check,
+    comparing,
     game,
     has,
     hasProfile,
     onopen,
   }: {
     report: Imported;
+    /** Its mods against their archives, once that is known; and whether they are being compared. */
+    check: ArchiveCheck | null;
+    comparing: boolean;
     /** The game's name. */
     game: string;
     /** Whether the game still has the mod, and the profile. */
@@ -25,7 +30,7 @@
     onopen: (link: ReportLink) => void;
   } = $props();
 
-  const blocks = $derived(reportBlocks(report, game, has, hasProfile));
+  const blocks = $derived(reportBlocks(report, game, has, hasProfile, check, comparing));
   const from = $derived(report.setup === report.manager ? report.manager : `${report.manager}: ${report.setup}`);
 </script>
 

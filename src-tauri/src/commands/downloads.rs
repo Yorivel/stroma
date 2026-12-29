@@ -748,7 +748,7 @@ fn failure(archive: &std::path::Path, reason: String, replaces: Option<String>) 
 
 /// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it, or one inside it does (then without an error
 /// when it can't be had: the rest installs).
-async fn seven_zip_for(
+pub(super) async fn seven_zip_for(
     app: &tauri::AppHandle,
     archives: impl Iterator<Item = &std::path::Path>,
     task: Option<&Cancellable>,

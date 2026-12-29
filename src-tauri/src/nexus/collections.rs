@@ -294,9 +294,9 @@ struct Source {
     logical_filename: Option<String>,
 }
 
-/// A FOMOD installer's answers: `options` are its steps.
+/// A FOMOD installer's answers, as Vortex writes them: `options` are its steps.
 #[derive(Debug, Deserialize)]
-struct Choices {
+pub struct Choices {
     #[serde(default, rename = "type")]
     kind: String,
     #[serde(default)]
@@ -340,27 +340,25 @@ struct Reference {
     logical_file_name: Option<String>,
 }
 
+impl Choices {
+    /// The answers; none: another kind of installer's.
+    pub fn answers(&self) -> Option<Vec<Answer>> {
+        let of_step = |step: &Step| {
+            let answer = |group: &Group| Answer {
+                step: step.name.clone(),
+                group: group.name.clone(),
+                chosen: group.choices.iter().map(|o| o.name.clone()).collect(),
+            };
+            step.groups.iter().map(answer).collect::<Vec<_>>()
+        };
+        (self.kind == "fomod").then(|| self.options.iter().flat_map(of_step).collect())
+    }
+}
+
 impl Manifest {
     fn plan(&self) -> Plan {
-        let answers = self
-            .mods
-            .iter()
-            .filter_map(|m| {
-                let choices = m.choices.as_ref().filter(|c| c.kind == "fomod")?;
-                let answers = choices
-                    .options
-                    .iter()
-                    .flat_map(|step| {
-                        step.groups.iter().map(|group| Answer {
-                            step: step.name.clone(),
-                            group: group.name.clone(),
-                            chosen: group.choices.iter().map(|o| o.name.clone()).collect(),
-                        })
-                    })
-                    .collect();
-                Some((m.source.file_id?, answers))
-            })
-            .collect();
+        let answers =
+            self.mods.iter().filter_map(|m| Some((m.source.file_id?, m.choices.as_ref()?.answers()?))).collect();
         let file_of = |r: &Reference| {
             let same = |a: &Option<String>, b: &Option<String>| {
                 a.as_ref().zip(b.as_ref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))

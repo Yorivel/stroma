@@ -146,6 +146,45 @@ struct Step {
     groups: Vec<Group>,
 }
 
+impl Entry {
+    /// Where the archive's file `path` goes, if this installs it; `source`: its own source, from the archive's top.
+    fn place_of(&self, path: &str, source: &str) -> Option<String> {
+        let rest = inside(path, source)?;
+        let to = match (&self.destination, self.folder) {
+            (None, _) => join(&self.source, rest),
+            (Some(d), true) => join(d, rest),
+            (Some(d), false) => d.clone(),
+        };
+        (!to.is_empty() && (self.folder || rest.is_empty())).then_some(to)
+    }
+}
+
+/// What [`Installer::guess`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Guess {
+    /// Only these answers install what is there.
+    One(Vec<Answer>),
+    /// More than one set of answers does.
+    Several,
+    /// None does: files were changed since, or another version was installed.
+    None,
+    /// There are too many to try.
+    TooMany,
+}
+
+/// How many sets of answers [`Installer::guess`] tries at most: each goes through all of the archive's files.
+const MOST_TRIES: usize = 1000;
+
+/// [`Installer::guess`] at work.
+struct Search<'a> {
+    paths: &'a [String],
+    same: &'a dyn Fn(&str, &str) -> Option<bool>,
+    count: usize,
+    stop: &'a dyn Fn() -> bool,
+    tries: usize,
+    found: Vec<Vec<Answer>>,
+}
+
 /// An archive's installer.
 #[derive(Debug, Clone)]
 pub struct Installer {
@@ -705,18 +744,126 @@ impl Installer {
         for entry in chosen {
             let source = join(&self.base, &entry.source);
             for path in paths {
-                let Some(rest) = inside(path, &source) else { continue };
-                let to = match (&entry.destination, entry.folder) {
-                    (None, _) => join(&entry.source, rest),
-                    (Some(d), true) => join(d, rest),
-                    (Some(d), false) => d.clone(),
-                };
-                if !to.is_empty() && (entry.folder || rest.is_empty()) {
+                if let Some(to) = entry.place_of(path, &source) {
                     placed.insert(key(&to), (path.clone(), to));
                 }
             }
         }
         placed.into_values().collect()
+    }
+
+    /// The answers that install exactly the files that are there (#121). `paths`: the archive's files; `same`: whether the
+    /// archive's file (the first) is there at a path of the mod (the second), None: nothing is at that path; `count`: how
+    /// many files are there. `stop` ends it as [`Guess::TooMany`].
+    pub fn guess(
+        &self,
+        paths: &[String],
+        same: &dyn Fn(&str, &str) -> Option<bool>,
+        count: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Guess {
+        let mut search = Search { paths, same, count, stop, tries: 0, found: Vec::new() };
+        if self.try_groups(&mut search, &mut Vec::new()) {
+            return Guess::TooMany;
+        }
+        match search.found.len() {
+            0 => Guess::None,
+            1 => Guess::One(search.found.remove(0)),
+            _ => Guess::Several,
+        }
+    }
+
+    /// Tries what the first question without an answer in `given` could have been answered with, and so on through all of
+    /// them. Whether to end: there are too many, or it was stopped.
+    fn try_groups(&self, search: &mut Search, given: &mut Vec<Answer>) -> bool {
+        let (state, _) = self.walk(given);
+        let is = |a: &Answer, b: &Answer| a.step == b.step && a.group == b.group;
+        let Some(open) = state.answers.iter().find(|a| !given.iter().any(|g| is(g, a))) else {
+            search.tries += 1;
+            if search.tries > MOST_TRIES || (search.stop)() {
+                return true;
+            }
+            let plan = self.plan(given, search.paths);
+            let fits =
+                plan.len() == search.count && plan.iter().all(|(from, to)| (search.same)(from, to) == Some(true));
+            // (an option that can't be used counts as not chosen: the same answers again)
+            if fits && !search.found.contains(&state.answers) {
+                search.found.push(state.answers);
+            }
+            return false;
+        };
+        let steps = self.steps.iter().filter(|s| s.name == open.step);
+        let Some(group) = steps.flat_map(|s| &s.groups).find(|g| g.name == open.group) else { return false };
+        for chosen in self.candidates(group, search) {
+            given.push(Answer { step: open.step.clone(), group: open.group.clone(), chosen });
+            let end = self.try_groups(search, given);
+            given.pop();
+            // (two are enough to know that it can't be told)
+            if end || search.found.len() > 1 {
+                return end;
+            }
+        }
+        false
+    }
+
+    /// The answers to `group` that the files there allow: an option whose files aren't there wasn't chosen.
+    fn candidates(&self, group: &Group, search: &Search) -> Vec<Vec<String>> {
+        /// What the files there say of an option.
+        #[derive(PartialEq)]
+        enum Says {
+            Chosen,
+            Maybe,
+            /// It installs nothing and sets nothing: whether it was chosen can't be known, and makes no difference.
+            Nothing,
+        }
+        let says = |option: &Choice| {
+            let (mut any, mut all_same) = (false, true);
+            for entry in &option.files {
+                let source = join(&self.base, &entry.source);
+                for path in search.paths {
+                    let Some(to) = entry.place_of(path, &source) else { continue };
+                    // (there, but another one: a file of higher priority may have its place)
+                    all_same &= (search.same)(path, &to)?;
+                    any = true;
+                }
+            }
+            // (some name files their archive doesn't have)
+            if !any {
+                return Some(if option.flags.is_empty() { Says::Nothing } else { Says::Maybe });
+            }
+            Some(if all_same { Says::Chosen } else { Says::Maybe })
+        };
+        let options: Vec<(String, Says)> =
+            group.options.iter().filter_map(|o| Some((o.name.clone(), says(o)?))).collect();
+        let one = || {
+            let mut nothing = false;
+            let real = options.iter().filter(move |(_, says)| {
+                // (of several that do nothing the first)
+                *says != Says::Nothing || !std::mem::replace(&mut nothing, true)
+            });
+            real.map(|(name, _)| vec![name.clone()]).collect::<Vec<_>>()
+        };
+        match group.kind {
+            GroupKind::All => vec![group.options.iter().map(|o| o.name.clone()).collect()],
+            GroupKind::ExactlyOne => one(),
+            GroupKind::AtMostOne if options.iter().any(|(_, says)| *says == Says::Nothing) => one(),
+            GroupKind::AtMostOne => one().into_iter().chain([Vec::new()]).collect(),
+            GroupKind::Any | GroupKind::AtLeastOne => {
+                let sure = options.iter().filter(|(_, says)| *says == Says::Chosen).map(|(name, _)| name.clone());
+                let mut all: Vec<Vec<String>> = vec![sure.collect()];
+                for (name, _) in options.iter().filter(|(_, says)| *says == Says::Maybe) {
+                    let with = all.iter().map(|chosen| [&chosen[..], std::slice::from_ref(name)].concat());
+                    all = all.iter().cloned().chain(with).take(MOST_TRIES + 1).collect();
+                }
+                if group.kind == GroupKind::AtLeastOne && all[0].is_empty() {
+                    match options.iter().find(|(_, says)| *says == Says::Nothing) {
+                        Some((name, _)) => all[0].push(name.clone()),
+                        None => drop(all.remove(0)),
+                    }
+                }
+                all
+            }
+        }
     }
 }
 
@@ -823,6 +970,54 @@ mod tests {
         };
         assert!(nested(100).is_ok());
         assert!(nested(300).is_err_and(|e| e.contains("deep")));
+    }
+
+    #[test]
+    fn tells_the_answers_from_the_files() {
+        let paths: Vec<String> = PATHS.iter().map(|p| (*p).to_owned()).collect();
+        // (each file that is there, and whose content it has: an archive's file, or the user's own)
+        let guess = |there: &[(&str, &str)]| {
+            let same = |from: &str, to: &str| {
+                let of = there.iter().find(|(at, _)| same_name(at, to))?.1;
+                Some(from.ends_with(of))
+            };
+            installer(true).guess(&paths, &same, there.len(), &|| false)
+        };
+        let chosen = |guess: Guess| match guess {
+            Guess::One(answers) => answers.into_iter().map(|a| a.chosen.join("+")).collect::<Vec<_>>(),
+            other => vec![format!("{other:?}")],
+        };
+        let core = ("r6\\scripts\\Core.reds", "Core.reds");
+        let gold = [core, ("tex\\gun.tex", "Gold\\gun.tex"), ("docs\\gold.txt", "gold.txt")];
+        assert_eq!(chosen(guess(&[core, ("tex\\gun.tex", "Clean\\gun.tex")])), ["Clean", ""]);
+        // (a step that only shows for Gold, and a file that comes with its flag)
+        assert_eq!(chosen(guess(&gold)), ["Gold", "", ""]);
+        let more = [("tex\\shine.tex", "shine.tex"), ("r6\\scripts\\Patch.reds", "Patch.reds")];
+        assert_eq!(chosen(guess(&[&gold[..], &more].concat())), ["Gold", "Polished", "Phone patch"]);
+        // (changed by the user, one too many, one missing)
+        assert_eq!(chosen(guess(&[core, ("tex\\gun.tex", "mine")])), ["None"]);
+        assert_eq!(chosen(guess(&[&gold[..], &[("mine.txt", "mine")]].concat())), ["None"]);
+        assert_eq!(chosen(guess(&gold[1..])), ["None"]);
+        let stopped = installer(true).guess(&paths, &|_, _| Some(true), 2, &|| true);
+        assert_eq!(stopped, Guess::TooMany);
+    }
+
+    #[test]
+    fn says_so_when_several_answers_fit() {
+        let option = |name: &str, folder: &str| {
+            format!(r#"<plugin name="{name}"><files><folder source="{folder}" destination=""/></files></plugin>"#)
+        };
+        let config = format!(
+            r#"<config><installSteps><installStep name="S"><optionalFileGroups><group name="G" type="SelectExactlyOne">
+            <plugins>{}{}</plugins></group></optionalFileGroups></installStep></installSteps></config>"#,
+            option("A", "A"),
+            option("B", "B")
+        );
+        let it = Installer::parse(&config, String::new()).unwrap();
+        let paths = ["A\\x.txt", "B\\x.txt"].map(str::to_owned);
+        assert_eq!(it.guess(&paths, &|_, _| Some(true), 1, &|| false), Guess::Several);
+        let only_b = |from: &str, _: &str| Some(from.starts_with('B'));
+        assert!(matches!(it.guess(&paths, &only_b, 1, &|| false), Guess::One(a) if a[0].chosen == ["B"]));
     }
 
     #[test]

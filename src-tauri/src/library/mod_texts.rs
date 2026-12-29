@@ -104,6 +104,11 @@ fn hash(bytes: &[u8]) -> String {
     files::hex(&Sha256::digest(bytes))
 }
 
+/// The hash of the file at `path`, as `Mod.toml` keeps those of edited files.
+pub(super) fn hash_of(path: &Path) -> Result<String> {
+    std::fs::read(path).map(|bytes| hash(&bytes)).map_err(io("read", path))
+}
+
 /// Reads the text file at `file` for the editor (`shown`: its name in the refusals): too large or not text, refused.
 pub fn read_text(file: &Path, shown: &str) -> Result<TextView> {
     let refused = |reason: &str| Error::refused("File", shown, reason);

@@ -59,6 +59,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
   const added: number[] = [];
   const reports: Imported[] = [];
   const mains: string[] = [];
+  const compared: string[] = [];
   const host = {
     call: async (command: string) => answers[command] ?? null,
     notify: (severity: string, message: string, more = '', action: NoticeAction | NoticeAction[] = []) =>
@@ -69,12 +70,13 @@ function start(games: Game[], answers: Record<string, unknown>) {
     operations: { run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
     imported: (_game: Game, report: Imported) => void reports.push(report),
     showReport: () => {},
+    compareArchives: async (of: Game) => void compared.push(of.name),
     addGame: async (appId: number) => (added.push(appId), game),
     refresh: async () => {},
     openProfile: () => {},
     setMainProfile: async (_game: string, profile: string) => void mains.push(profile),
   } as unknown as OtherManagersHost;
-  return { others: new OtherManagers(host), quick, told, added, reports, mains };
+  return { others: new OtherManagers(host), quick, told, added, reports, mains, compared };
 }
 const takeAll = () =>
   void picks.answer(
@@ -85,7 +87,10 @@ const settle = () => new Promise((r) => setTimeout(r));
 
 describe('Import from Another Mod Manager', () => {
   it('brings the ticked profiles of the picked setup in, the game added first', async () => {
-    const { others, quick, told, added } = start([], { other_setups: [setup(null), setup(7)], plan_import: plan });
+    const { others, quick, told, added, compared } = start([], {
+      other_setups: [setup(null), setup(7)],
+      plan_import: plan,
+    });
     core.done = done;
     await others.start();
     expect(quick[0].items?.map((i) => [i.id, !!i.disabled])).toEqual([
@@ -103,6 +108,7 @@ describe('Import from Another Mod Manager', () => {
     expect(core.asked.at(-1)).toMatchObject({ game: game.id, at: setup(7).at, profiles: ['Default'] });
     expect(told).toHaveLength(1);
     expect(told[0][3][0].label).toBe("Open 'Default'");
+    expect(compared).toEqual(['Night City']);
   });
 
   it('says what is wrong before it copies: no room, or an instance of another game', async () => {

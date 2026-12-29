@@ -270,6 +270,8 @@ fn answer<T>(result: Result<T>) -> Answer<T> {
 
 // (each section takes what the commands share from here, with `use super::*`)
 #[allow(clippy::wildcard_imports)]
+mod archive_check;
+#[allow(clippy::wildcard_imports)]
 mod backups;
 #[allow(clippy::wildcard_imports)]
 mod browse;
@@ -310,6 +312,7 @@ mod tools;
 #[allow(clippy::wildcard_imports)]
 mod updates;
 
+pub use archive_check::*;
 pub use backups::*;
 pub use browse::*;
 pub use collections::*;

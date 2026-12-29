@@ -3,7 +3,7 @@
  * a look first, then what didn't come along, then what did. VS Code has nothing like it; its look is the release notes'.
  */
 import { byName, plural } from '#lib/format.ts';
-import type { Block, Inline } from '#lib/markdown.ts';
+import type { Block, Inline, Item } from '#lib/markdown.ts';
 
 /** What an import did (core: other_managers::Imported). */
 export interface Imported {
@@ -33,11 +33,28 @@ export interface Imported {
   'tools-left': string[];
 }
 
+/** The game's imported mods against the archives they came from (core: commands::ArchiveCheck). */
+export interface ArchiveCheck {
+  /** How many are as their archives have them. */
+  same: number;
+  /** Those whose installer's answers couldn't be told from their files. */
+  options: string[];
+  differs: { name: string; changed: string[]; added: string[]; missing: string[] }[];
+  /** How many have no archive on this PC. */
+  noArchive: number;
+  /** How many weren't compared yet. */
+  left: number;
+  /** What couldn't be compared, and why. */
+  failed: [string, string][];
+  stopped: boolean;
+}
+
 /** Where a link of the report goes. */
 export type ReportLink =
-  | { to: 'mod' | 'profile'; name: string }
+  | { to: 'mod' | 'profile' | 'options'; name: string }
   | { to: 'mods'; which: 'to-fix' | 'off' }
-  | { to: 'tools' | 'again' | 'guide' };
+  | { to: 'keep'; names: string[] }
+  | { to: 'tools' | 'again' | 'guide' | 'compare' };
 
 /** The report's links as addresses (`onpage`), and back. */
 const address = (link: ReportLink) => JSON.stringify(link);
@@ -58,6 +75,17 @@ export function inShort(r: Imported): string {
   return [looks, lefts].filter(Boolean).join(', ') + (look || left ? '.' : '');
 }
 
+/** "3 have other files, for 2 the installer's choices aren't known."; empty: nothing to say. */
+export function checkInShort({ differs, options, failed }: ArchiveCheck): string {
+  const parts = [
+    differs.length && `${differs.length} ${differs.length === 1 ? 'has' : 'have'} other files`,
+    options.length && `for ${options.length} the installer's choices aren't known`,
+    failed.length && `${failed.length} couldn't be compared`,
+  ].filter((part) => typeof part === 'string');
+  const said = parts.join(', ');
+  return said && `${said[0].toUpperCase()}${said.slice(1)}.`;
+}
+
 const text = (text: string): Inline => ({ kind: 'text', text });
 const link = (label: string, to: ReportLink): Inline => ({ kind: 'page', text: label, href: address(to) });
 const says = (...runs: (Inline | string)[]): Block => ({
@@ -66,21 +94,110 @@ const says = (...runs: (Inline | string)[]): Block => ({
 });
 const heading = (label: string): Block => ({ kind: 'heading', level: 2, text: [text(label)] });
 const strong = (label: string): Inline => ({ kind: 'bold', text: [text(label)] });
-const list = (items: Inline[][]): Block => ({ kind: 'list', items: items.map((text) => ({ text, items: [] })) });
+const item = (text: Inline[], items: Item[] = []): Item => ({ text, items });
 /** The items as a list, folded when there are many. */
-const listed = (items: Inline[][], noun: string): Block[] =>
-  !items.length
-    ? []
-    : items.length <= 10
-      ? [list(items)]
-      : [{ kind: 'fold', summary: [text(`Show all ${plural(items.length, noun)}`)], blocks: [list(items)] }];
+function itemized(items: Item[], noun: string): Block[] {
+  const list: Block = { kind: 'list', items };
+  if (items.length <= 10) return items.length ? [list] : [];
+  return [{ kind: 'fold', summary: [text(`Show all ${plural(items.length, noun)}`)], blocks: [list] }];
+}
+const listed = (items: Inline[][], noun: string) =>
+  itemized(
+    items.map((text) => item(text)),
+    noun,
+  );
 
-/** The page for `r`; `has`: whether the game still has the mod, `profile`: whether it still has the profile. */
+/** How many of a mod's files are named. */
+const FILES_NAMED = 8;
+
+/** The part on the archives; `running`: they are being compared. */
+function archiveBlocks(check: ArchiveCheck, running: boolean, has: (mod: string) => boolean): Block[] {
+  const { same, options, differs, noArchive, left, failed } = check;
+  const mod = (name: string) => (has(name) ? link(name, { to: 'mod', name }) : text(name));
+  const them = (names: unknown[], alone: string, many: string) => (names.length === 1 ? alone : many);
+  const blocks: Block[] = [];
+  if (running)
+    blocks.push(says('Stroma is comparing them now. You can go on meanwhile; what it finds shows here at the end.'));
+  else if (left)
+    blocks.push(
+      says(
+        `${plural(left, 'mod')} ${left === 1 ? "isn't" : "aren't"} compared yet. It shows which files you changed, so that updates don't simply replace them. `,
+        link('Compare Now', { to: 'compare' }),
+      ),
+    );
+  if (differs.length) {
+    const files = ({ changed, added, missing }: ArchiveCheck['differs'][number]): Item[] => {
+      const all = [
+        ...changed.map((file) => `${file} (changed)`),
+        ...added.map((file) => `${file} (not in the archive)`),
+        ...missing.map((file) => `${file} (missing)`),
+      ];
+      const more = all.length - FILES_NAMED;
+      const named = more > 1 ? [...all.slice(0, FILES_NAMED), `and ${more} more`] : all;
+      return named.map((file) => item([text(file)]));
+    };
+    const here = differs.filter((d) => has(d.name)).map((d) => d.name);
+    blocks.push(
+      says(
+        `${plural(differs.length, 'mod')} ${them(differs, "isn't as its archive has it", "aren't as their archives have them")}. Did you change ${them(differs, 'it', 'them')} yourself? Then keep that as your edits, and Stroma asks before an update replaces them. `,
+        ...(here.length > 1 ? [link('Keep All as My Edits', { to: 'keep', names: here })] : []),
+      ),
+      ...itemized(
+        differs
+          .toSorted((a, b) => byName(a.name, b.name))
+          .map((d) =>
+            item(
+              has(d.name)
+                ? [mod(d.name), text(': '), link('Keep as My Edits', { to: 'keep', names: [d.name] })]
+                : [text(d.name)],
+              files(d),
+            ),
+          ),
+        'mod',
+      ),
+    );
+  }
+  if (options.length)
+    blocks.push(
+      says(
+        `For ${plural(options.length, 'mod')} Stroma can't tell what you chose in ${them(options, 'its installer', 'their installers')}. ${them(options, 'It works', 'They work')} as ${them(options, 'it is', 'they are')}; choose again to have updates remember it.`,
+      ),
+      ...listed(
+        options
+          .toSorted(byName)
+          .map((name) =>
+            has(name) ? [mod(name), text(': '), link('Choose Again...', { to: 'options', name })] : [text(name)],
+          ),
+        'mod',
+      ),
+    );
+  if (failed.length)
+    blocks.push(
+      says(`${plural(failed.length, 'mod')} couldn't be compared. `, link('Try Again', { to: 'compare' })),
+      ...listed(
+        failed.map(([name, why]) => [strong(name), text(`: ${why.replace(/\.?$/, '.')}`)]),
+        'mod',
+      ),
+    );
+  if (same) blocks.push(says(`${plural(same, 'mod')} ${same === 1 ? 'is' : 'are'} fine.`));
+  if (noArchive)
+    blocks.push(
+      says(
+        `${plural(noArchive, 'mod')} can't be compared, as ${noArchive === 1 ? "its archive isn't" : "their archives aren't"} on this PC.`,
+      ),
+    );
+  return blocks;
+}
+
+/** The page for `r`; `has`: whether the game still has the mod, `hasProfile`: whether it still has the profile. `check`: its
+ *  mods against their archives, once known, and whether that runs now. */
 export function reportBlocks(
   r: Imported,
   game: string,
   has: (mod: string) => boolean,
   hasProfile: (profile: string) => boolean,
+  check: ArchiveCheck | null = null,
+  comparing = false,
 ): Block[] {
   const mod = (name: string): Inline[] => [has(name) ? link(name, { to: 'mod', name }) : text(name)];
   const one = (names: unknown[], alone: string, many: string) => (names.length === 1 ? alone : many);
@@ -194,6 +311,7 @@ export function reportBlocks(
       : []),
     ...under('Needs a Look', look),
     ...under("Didn't Come Along", missing),
+    ...under('Compared with Their Archives', check ? archiveBlocks(check, comparing, has) : []),
     ...(came.length ? under('Came Along', came) : [says('Nothing came in.')]),
   ];
 }

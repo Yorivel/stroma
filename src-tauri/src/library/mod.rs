@@ -17,6 +17,7 @@
 //! Names from the interface are checked ([`FolderName`]) and matched to the folders on disk without regard to case,
 //! as Windows does: asking for profile `default` finds `Default`.
 //!
+//! - [`archive_check`] compares a mod with the archive it came from.
 //! - [`downloads`] lists the archives in the game's downloads folder.
 //! - [`downloaded_saves`] puts saved games from an archive into a profile's own saves.
 //! - [`undo`] takes back the last changes to a profile's load order.
@@ -33,6 +34,7 @@
 //! - [`save_notes`] knows which mods each save was made with (`Save Notes.toml`).
 //! - [`tools`] reads and writes the game's tools (`Tools.toml`).
 
+pub mod archive_check;
 pub mod check;
 pub mod collections;
 pub mod downloaded_saves;

@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { inShort, linkOf, reportBlocks, type Imported, type ReportLink } from './importreport';
+import {
+  checkInShort,
+  inShort,
+  linkOf,
+  reportBlocks,
+  type ArchiveCheck,
+  type Imported,
+  type ReportLink,
+} from './importreport';
 import type { Block, Inline } from './markdown';
 
 const nothing: Imported = {
@@ -99,4 +107,56 @@ it('is short in the message', () => {
   expect(short({})).toBe('');
   expect(short({ off: ['A'] })).toBe('1 thing needs a look.');
   expect(short({ off: ['A', 'B'], gone: ['C'] })).toBe("2 things need a look, 1 didn't come along.");
+});
+
+const compared: ArchiveCheck = {
+  same: 3,
+  options: ['Asks'],
+  differs: [
+    { name: 'Mine', changed: ['a.txt'], added: ['b.txt'], missing: ['c.txt'] },
+    { name: 'Gone', changed: Array.from({ length: 12 }, (_, i) => `${i}.txt`), added: [], missing: [] },
+  ],
+  noArchive: 1,
+  left: 2,
+  failed: [['Broken', 'it is no archive']],
+  stopped: false,
+};
+
+it("says what isn't as its archive has it, and offers to keep it", () => {
+  links.length = 0;
+  const has = (name: string) => name !== 'Gone';
+  const blocks = reportBlocks(nothing, 'Skyrim', has, has, compared);
+  const said = lines(blocks);
+  const at = said.indexOf('# Compared with Their Archives');
+  expect(said.slice(at + 1, -1)).toEqual([
+    "2 mods aren't compared yet. It shows which files you changed, so that updates don't simply replace them. Compare Now",
+    "2 mods aren't as their archives have them. Did you change them yourself? Then keep that as your edits, and Stroma asks before an update replaces them. ",
+    '- Gone',
+    '- Mine: Keep as My Edits',
+    "For 1 mod Stroma can't tell what you chose in its installer. It works as it is; choose again to have updates remember it.",
+    '- Asks: Choose Again...',
+    "1 mod couldn't be compared. Try Again",
+    '- Broken: it is no archive.',
+    '3 mods are fine.',
+    "1 mod can't be compared, as its archive isn't on this PC.",
+  ]);
+  expect(links).toContainEqual({ to: 'keep', names: ['Mine'] });
+  expect(links).toContainEqual({ to: 'options', name: 'Asks' });
+  const list = blocks.find((b) => b.kind === 'list');
+  const files = list?.kind === 'list' ? list.items.map((i) => i.items.map((f) => words(f.text))) : [];
+  expect(files[0].slice(-2)).toEqual(['7.txt (changed)', 'and 4 more']);
+  expect(files[1]).toEqual(['a.txt (changed)', 'b.txt (not in the archive)', 'c.txt (missing)']);
+  expect(checkInShort(compared)).toBe(
+    "2 have other files, for 1 the installer's choices aren't known, 1 couldn't be compared.",
+  );
+});
+
+it('says nothing of the archives when there is nothing to compare, and only that it runs while it does', () => {
+  const clean: ArchiveCheck = { ...compared, same: 0, options: [], differs: [], noArchive: 0, left: 0, failed: [] };
+  const all = () => true;
+  expect(lines(reportBlocks(nothing, 'Skyrim', all, all, clean)).join()).not.toContain('Archives');
+  expect(checkInShort(clean)).toBe('');
+  const running = lines(reportBlocks(nothing, 'Skyrim', all, all, { ...clean, left: 2 }, true)).join();
+  expect(running).toContain('comparing them now');
+  expect(running).not.toContain('Compare Now');
 });

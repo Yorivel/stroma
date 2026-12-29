@@ -17,7 +17,7 @@
 //! FOMOD installer (`fomod.rs`) is laid out by its answers instead: the earlier version's, when they still fit, or the
 //! user's in the install dialog.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -26,7 +26,7 @@ use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
 use crate::library::check::{Judge, Kind, Look, Trouble};
 use crate::library::downloaded_saves;
-use crate::library::fomod::{self, FileState, Installer};
+use crate::library::fomod::{self, FileState, Guess, Installer};
 use crate::library::layout::Layout;
 use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
@@ -431,6 +431,44 @@ impl Staged {
             self.answer_fomod(&self.kept.clone(), judge)?;
         }
         Ok(())
+    }
+
+    /// The answers of its installer that install the files of the mod folder `there` (`files`: each as the game sees it,
+    /// with its path on the disk), which came from this archive by other means (#121). None: it has no installer, or that
+    /// asks nothing.
+    pub fn guess_fomod(
+        &self,
+        there: &Path,
+        files: &[(String, String)],
+        judge: Judge,
+        stop: &AtomicBool,
+    ) -> Result<Option<Guess>> {
+        let Some(installer) = self.fomod.as_ref().filter(|i| i.asks()) else { return Ok(None) };
+        let all = self.all();
+        let paths: Vec<String> = self.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        let on_disk: HashMap<String, &str> =
+            files.iter().map(|(shown, path)| (files::name_key(shown), path.as_str())).collect();
+        // (each pair is read once, however many answers it is tried for)
+        let compared = std::cell::RefCell::new(HashMap::new());
+        let guess = |start: &str| {
+            let same = |from: &str, to: &str| {
+                let path = *on_disk.get(&files::name_key(&super::layout::join(start, to)))?;
+                let pair = (from.to_owned(), path.to_owned());
+                let known = compared.borrow().get(&pair).copied();
+                Some(known.unwrap_or_else(|| {
+                    let same = super::archive_check::same_content(&all.join(from), &there.join(path)).unwrap_or(false);
+                    compared.borrow_mut().insert(pair, same);
+                    same
+                }))
+            };
+            installer.guess(&paths, &same, files.len(), &|| stop.load(Ordering::Relaxed))
+        };
+        // (its paths may be in the folder the game's mods start in, though none of them says so: `answer_fomod`)
+        let start = judge.plugin.and_then(GamePlugin::mods_start_in);
+        Ok(Some(match (guess(""), start) {
+            (Guess::None, Some(start)) => guess(start),
+            (plain, _) => plain,
+        }))
     }
 
     /// What its installer asks, while it is unanswered (it starts from the answers the mod it replaces was given).

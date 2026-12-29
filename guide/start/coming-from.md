@@ -36,6 +36,18 @@ When you add a game that one of them has mods for, its empty mod list offers thi
 
 If the game had no mods in Stroma yet, the profile you used last in the other manager becomes its [main profile](../play/profiles.md): the one that starts from Home, Steam and a shortcut.
 
+## Mods You Edited
+
+After the import Stroma compares your mods with the archives they came from. This runs by itself while you go on, and **Cancel** stops it. The import report then shows:
+
+| In the report                              | What to do                                                                                                                         |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A mod that isn't as its archive has it     | Did you change it yourself? Press **Keep as My Edits**. Stroma then asks before [an update](../mods/update.md) replaces your files |
+| A mod whose installer choices aren't known | It works as it is. Press **Choose Again...** if you want updates to remember your choices                                          |
+| Mods that aren't compared yet              | Press **Compare Now**. It goes on where it stopped                                                                                 |
+
+A mod can only be compared while its archive is still on your PC.
+
 ## What Is Called What
 
 | Mod Organizer 2     | Stroma                                                                         |

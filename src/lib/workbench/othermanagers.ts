@@ -49,6 +49,8 @@ export interface OtherManagersHost extends Workbench {
   /** An import into the game is done: its report is there, and its tools may be new. */
   imported(game: Game, report: Imported): void;
   showReport(game: string): void;
+  /** Compares the mods that came in with their archives, in the background. */
+  compareArchives(game: Game): Promise<void>;
 }
 
 /** A setup in a few words: "Mod Organizer 2 · Night City". */
@@ -164,6 +166,7 @@ export class OtherManagers {
     await host.refresh();
     if (done && !done.stopped) await this.#play(game, done);
     if (done && !(done.stopped && quiet())) this.#tell(setup, game, done, again);
+    if (done && !done.stopped) void host.compareArchives(game);
     return done ?? null;
   }
 

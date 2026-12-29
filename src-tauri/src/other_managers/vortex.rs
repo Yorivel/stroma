@@ -3,7 +3,10 @@
 //! The database is read from a copy, as opening it writes to it.
 //!
 //! - `persistent.mods.<game>.<mod>`: `installationPath` (its folder in the game's staging folder), `state`, `type`,
-//!   `attributes` (names, page, version) and `rules` (`before` / `after` another mod: the later one wins).
+//!   `attributes` (names, page, version, `installerChoices`), `archiveId` (its download) and `rules` (`before` / `after`
+//!   another mod: the later one wins).
+//! - `persistent.downloads.files.<id>`: `localPath` (its file in the game's downloads folder) and `game` (whose folder).
+//! - `settings.downloads.path`: the downloads folder, when it isn't `<Vortex>\downloads`.
 //! - `persistent.profiles.<id>`: `gameId`, `name`, `modState.<mod>.enabled`.
 //! - `settings.mods.installPath.<game>`: the staging folder, when it isn't `<Vortex>\<game>\mods`.
 //! - `settings.gameMode.discovered.<game>.path`: the game's folder.
@@ -22,6 +25,7 @@ use super::{Line, Manager, OtherMod, OtherProfile, OtherPrograms, Setup, SetupRe
 use crate::error::{io, Error, Result};
 use crate::library::install::mod_name;
 use crate::library::mod_info::ModInfo;
+use crate::nexus::collections::Choices;
 
 const STATE: &str = "state.v2";
 
@@ -74,8 +78,12 @@ fn read_database(copy: &Path, dir: &Path) -> Result<Value> {
     let mut state = Value::Object(Map::new());
     while let Some((key, value)) = entries.next() {
         let key = String::from_utf8_lossy(&key);
-        // (only what is needed: the state also holds every download and page Vortex ever saw)
-        if ["persistent###mods###", "persistent###profiles###", "settings###"].iter().any(|k| key.starts_with(k)) {
+        // (only what is needed: the state also holds every page Vortex ever saw, and all about every download)
+        let of_download = key.starts_with("persistent###downloads###files###")
+            && ["###localPath", "###game"].iter().any(|k| key.ends_with(k));
+        if of_download
+            || ["persistent###mods###", "persistent###profiles###", "settings###"].iter().any(|k| key.starts_with(k))
+        {
             if let Ok(value) = serde_json::from_slice(&value) {
                 put(&mut state, key.split("###"), value);
             }
@@ -112,6 +120,22 @@ fn number(state: &Value, path: &[&str]) -> Option<u64> {
     value.as_u64().or_else(|| value.as_str()?.trim().parse().ok()).filter(|&n| n > 0)
 }
 
+/// The archive the mod `m` of `game` was installed from, when it is still in Vortex's downloads.
+fn archive(state: &Value, base: &Path, game: &str, m: &Value) -> Option<PathBuf> {
+    let download = at(state, &["persistent", "downloads", "files", &text(m, &["archiveId"])?])?;
+    // (a file of the downloads folder's, never a way out of it)
+    let file = crate::files::FolderName::new(&text(download, &["localPath"])?).ok()?;
+    let user = base.display().to_string();
+    let all = text(state, &["settings", "downloads", "path"]).map_or_else(
+        || base.join("downloads"),
+        |path| base.join(path.replace("{USERDATA}", &user).replace("{userdata}", &user)),
+    );
+    // (one that fits several games lies in the first one's folder)
+    let of = at(download, &["game"]).and_then(|g| g.as_str().or_else(|| g.get(0)?.as_str())).unwrap_or(game);
+    let folder = crate::files::FolderName::new(of).ok()?;
+    Some(all.join(folder).join(file)).filter(|f| f.is_absolute() && f.is_file())
+}
+
 /// The setup of `game`; none without a mod or a profile.
 fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) -> Option<Setup> {
     let staging = text(state, &["settings", "mods", "installPath", game]).map_or_else(
@@ -135,7 +159,7 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
             let folder = text(m, &["installationPath"]).unwrap_or_else(|| (*id).clone());
             // (a folder of the staging folder's, never a way out of it)
             let dir = staging.join(crate::files::FolderName::new(&folder).ok()?);
-            dir.is_dir().then(|| other_mod(id, m, &folder, dir))
+            dir.is_dir().then(|| other_mod(id, m, &folder, dir, archive(state, base, game, m)))
         })
         .collect();
     let there: HashSet<&str> = mods.iter().map(|m| m.id.as_str()).collect();
@@ -184,12 +208,16 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
 }
 
 /// A mod, by the name Vortex shows, or its page's; else its folder's without what Nexus Mods adds.
-fn other_mod(id: &str, m: &Value, folder: &str, dir: PathBuf) -> OtherMod {
+fn other_mod(id: &str, m: &Value, folder: &str, dir: PathBuf, archive: Option<PathBuf>) -> OtherMod {
     let attribute = |name: &str| text(m, &["attributes", name]);
     let from_folder =
         || mod_name(Path::new(&format!("{folder}.zip")), None).map_or_else(|_| folder.into(), |n| n.to_string());
     let from_nexus = attribute("source").is_none_or(|s| s == "nexus");
+    let choices = at(m, &["attributes", "installerChoices"]).cloned();
+    let choices = choices.and_then(|c| serde_json::from_value::<Choices>(c).ok()).and_then(|c| c.answers());
     let info = ModInfo {
+        source: archive.map(|a| a.display().to_string()),
+        fomod: choices.unwrap_or_default(),
         version: attribute("version"),
         author: attribute("author"),
         description: attribute("shortDescription"),
@@ -296,6 +324,7 @@ pub(crate) mod tests {
             ("Patch-12-1-0-1600000001/r6/tweaks/a.yaml", ""),
         ];
         crate::testing::files(staging, &files);
+        crate::testing::files(base, &[("downloads/cyberpunk2077/Rain-9-1.zip", "")]);
         std::fs::create_dir_all(base).unwrap();
         let options = rusty_leveldb::Options { create_if_missing: true, ..rusty_leveldb::Options::default() };
         let mut db = rusty_leveldb::DB::open(base.join(STATE), options).unwrap();
@@ -314,6 +343,17 @@ pub(crate) mod tests {
             (format!("{mods}###Rain-9-1###attributes###fileMD5"), r#""abc""#),
             (format!("{mods}###Rain-9-1###attributes###installTime"), r#""2025-02-01T00:00:00Z""#),
             (format!("{mods}###Rain-9-1###state"), r#""installed""#),
+            (format!("{mods}###Rain-9-1###archiveId"), r#""dl1""#),
+            ("persistent###downloads###files###dl1###localPath".into(), r#""Rain-9-1.zip""#),
+            ("persistent###downloads###files###dl1###game".into(), r#"["cyberpunk2077"]"#),
+            (format!("{mods}###Patch-12-1-0-1600000001###archiveId"), r#""dl2""#),
+            ("persistent###downloads###files###dl2###localPath".into(), r#""..\\..\\state.v2""#),
+            (
+                // (each value on its own, as Vortex splits a tree of them; a list stays whole)
+                format!("{mods}###Rain-9-1###attributes###installerChoices###options"),
+                r#"[{"name":"Main","groups":[{"name":"Look","choices":[{"name":"Dark","idx":1}]}]}]"#,
+            ),
+            (format!("{mods}###Rain-9-1###attributes###installerChoices###type"), r#""fomod""#),
             (
                 format!("{mods}###Roads-107-1-2-1600000000###rules"),
                 r#"[{"type":"after","reference":{"fileMD5":"abc"}}]"#,

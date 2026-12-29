@@ -711,6 +711,10 @@ mod tests {
         assert_eq!(order(&game, "Default (2)"), ["+Cool Rain", "-My Roads", "-Patch"]);
         let roads = game.mod_info(&FolderName::new("My Roads").unwrap());
         assert_eq!((roads.nexus_id, roads.version.as_deref()), (Some(107), Some("1.2")));
+        let rain = game.mod_info(&FolderName::new("Cool Rain").unwrap());
+        assert!(rain.source.is_some_and(|a| a.ends_with(r"downloads\cyberpunk2077\Rain-9-1.zip")));
+        assert_eq!(rain.fomod[0].chosen, ["Dark"], "what its installer was answered there");
+        assert_eq!(game.mod_info(&FolderName::new("Patch").unwrap()).source, None, "never a way out of the downloads");
         assert!(!game.mods_dir().join(r"My Roads\__folder_managed_by_vortex").exists());
         let gone: Vec<_> = setup.profiles.iter().map(|p| (&*p.name, p.gone.len())).collect();
         assert_eq!(gone, [("Default", 1), ("Default (2)", 0)], "on, but its files are gone");

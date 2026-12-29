@@ -23,6 +23,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The first time two of your mods change the same file, one line under the list says that the lower one wins, with **Show Conflicts** (#125). It comes once and never again. Resting on the **Priority** heading says it too
 - **A download or an install that fails keeps a row in the mod list** (#125), where the mod would be: with why, **Retry** and **Remove**. Before, only its notification said so
+- **Mods you bring over keep your edits** (#121): after an import, Stroma compares the mods with the archives they came from, in the background. The import report names the files that differ, and **Keep as My Edits** has updates ask before they replace them. What you chose in a mod's installer is found from its files where only one answer fits, or read from Vortex; for the others there is **Choose Again...**
+- Mods from Vortex know the archive they came from (#121), so they can be installed again from it
 
 ### Changed
 
