@@ -77,11 +77,14 @@ export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
 
 const ownSaves = (p: Profile) => !!p.own.find((o) => o.kind === 'saves')?.on;
 
-/** A Copy ... To submenu of profile's saves: the other profiles, and the shared saves when it has its own. */
-function copyTo(host: OwnHost, profile: Profile, label: string, run: (to: string | null) => void): MenuEntry {
+/** A Copy ... To submenu of profile's saves: the other profiles, and the shared saves when it has its own. Of Stroma's
+ *  copies (`profile` null): every profile that has its own, and the shared saves. */
+function copyTo(host: OwnHost, profile: Profile | null, label: string, run: (to: string | null) => void): MenuEntry {
   // (shared saves to a profile sharing them too would copy them onto themselves)
-  const targets = host.profiles.filter((p) => p.name !== profile.name && (ownSaves(profile) || ownSaves(p)));
-  const shared = ownSaves(profile);
+  const targets = host.profiles.filter((p) =>
+    profile ? p.name !== profile.name && (ownSaves(profile) || ownSaves(p)) : ownSaves(p),
+  );
+  const shared = !profile || ownSaves(profile);
   return {
     label,
     // (nowhere to copy to: the only profile, sharing the game's saves)
@@ -193,6 +196,8 @@ export function ownText(profile: Profile): string {
 /** A row of the Saves view: a kind's group, or one of its files. */
 export interface SaveRow extends TreeRow {
   kind: OwnKind;
+  /** One of Stroma's copies, or their group. */
+  copy?: boolean;
   item?: SaveItem;
   /** What the save was written with and the game wouldn't load now. */
   needs?: NeededPlugin[];
@@ -200,7 +205,16 @@ export interface SaveRow extends TreeRow {
   made?: MadeThen;
 }
 
-/** The Saves view's rows: each kind the game names, with its files (newest first, as the core lists them), and what each
+/** The key of the group of Stroma's copies. */
+const COPIES = 'k:copies';
+
+/** The Saves view's groups, by their keys: each kind the game names, and Stroma's copies when there are some. */
+export const saveGroups = (view: SavesView): string[] => [
+  ...view.kinds.map(({ kind }) => `k:${kind}`),
+  ...(view.copies.length ? [COPIES] : []),
+];
+
+/** The Saves view's rows: each group with its files (newest first, as the core lists them), and what each
  *  save needs (`needs`) and was made with (`made`), both by its path. */
 export function saveRows(
   view: SavesView,
@@ -208,22 +222,14 @@ export function saveRows(
   needs: Record<string, NeededPlugin[]> = {},
   made: Record<string, MadeThen> = {},
 ): SaveRow[] {
-  return view.kinds.flatMap(({ kind, own, items }) => {
-    const key = `k:${kind}`;
-    const group: SaveRow = {
-      key,
-      depth: 0,
-      label: WORDS[kind].title,
-      description: own ? `${view.profile}'s own` : 'shared',
-      badge: items.length,
-      kind,
-      foldable: items.length > 0,
-    };
+  const rowsOf = (group: SaveRow, items: SaveItem[]): SaveRow[] => {
+    const { key, kind, copy } = group;
     if (folded[key]) return [group];
     return [
       group,
       ...items.map((item) => ({
-        key: `${key}/${item.name}`,
+        // (copies of one save have its name)
+        key: `${key}/${copy ? item.path : item.name}`,
         depth: 1,
         label: item.name,
         icon: item.folder ? 'folder' : 'file',
@@ -235,6 +241,7 @@ export function saveRows(
           ...(kind === 'saves' ? ['', madeText(made[item.path])] : []),
         ].join('\n'),
         kind,
+        copy,
         item,
         needs: needs[item.path],
         made: made[item.path],
@@ -242,7 +249,36 @@ export function saveRows(
         foldable: false,
       })),
     ];
-  });
+  };
+  const kinds = view.kinds.flatMap(({ kind, own, items }) =>
+    rowsOf(
+      {
+        key: `k:${kind}`,
+        depth: 0,
+        label: WORDS[kind].title,
+        description: own ? `${view.profile}'s own` : 'shared',
+        badge: items.length,
+        kind,
+        foldable: items.length > 0,
+      },
+      items,
+    ),
+  );
+  if (!view.copies.length) return kinds;
+  const copies: SaveRow = {
+    key: COPIES,
+    depth: 0,
+    label: 'Copies',
+    description: 'made by Stroma',
+    title:
+      'Before the game starts, Stroma copies your newest saves if mods they were made with are off, gone or another ' +
+      'version now.\nOne of them plays again once it is copied to your saves: Copy To in its right-click menu.',
+    badge: view.copies.length,
+    kind: 'saves',
+    copy: true,
+    foldable: true,
+  };
+  return [...kinds, ...rowsOf(copies, view.copies)];
 }
 
 /** What a save needs, in words: a line for each plugin, with where it is. */
@@ -333,7 +369,12 @@ export function saveMenu(
   const { item, kind } = row;
   const files = picked.filter((r) => r.item);
   const saves = files.flatMap((r) => (r.kind === 'saves' && r.item ? [r.item] : []));
-  if (!item) return [...ownEntries(host, profile), 'separator', { label: 'Refresh', run: refresh }];
+  if (!item)
+    return [
+      ...(row.copy ? [] : [...ownEntries(host, profile), 'separator' as const]),
+      { label: 'Refresh', run: refresh },
+    ];
+  const from = saves.length && files.every((r) => r.copy) ? null : profile;
   return [
     ...needsEntries(host, saves.length === files.length ? files : []),
     {
@@ -342,7 +383,7 @@ export function saveMenu(
       run: () => void host.act(host.target, [{ kind, path: item.path }], 'reveal'),
     },
     ...(saves.length === files.length
-      ? [copyTo(host, profile, 'Copy To', (to) => void copySome(host, profile.name, saves, to))]
+      ? [copyTo(host, from, 'Copy To', (to) => void copySome(host, profile.name, saves, to))]
       : []),
     'separator',
     { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSaves(host, files) },

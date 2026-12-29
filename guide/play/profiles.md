@@ -66,6 +66,17 @@ Each save remembers which mods it was made with. When some of them are off, gone
 Stroma has to be open when the game starts, and it writes this down when the game ends. For saves from before that, it says that it doesn't know. In The Witcher 3 it knows the names for older saves too, as the game notes them itself.
 {% endhint %}
 
+### Copies of your saves
+
+What a mod adds to a save, such as an item in your inventory, is gone once you play without the mod and save. Turning the mod on again doesn't bring it back. Only a save from before still has it.
+
+So Stroma looks at your five newest saves each time the game starts. If mods they were made with are off, gone or another version now, it copies those saves first. You find them in **Saves & Settings** under **Copies**, for every profile. To play one again:
+
+1. Turn its mods on again. The save's right-click menu does that
+2. Right-click the copy, choose **Copy To** and pick where your saves are: **Shared Saves**, or a profile with its own
+
+Stroma keeps about 20 copies and removes the oldest ones by itself. They take space in the game's folder in your library, under `Save Copies`.
+
 In Skyrim, a yellow **!** marks a save that was made with plugins that aren't loaded now. Rest the pointer on it to see which ones and where they are. If you have them, the right-click menu turns them on. Do that before you load the save: whatever it has from a missing plugin is lost once you play on and save.
 
 {% content-ref url="launch.md" %}

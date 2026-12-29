@@ -452,6 +452,8 @@ export interface MadeThen {
 export interface SavesView {
   profile: string;
   kinds: { kind: OwnKind; own: boolean; items: SaveItem[] }[];
+  /** What Stroma copied before a start with other mods, of every profile's saves. */
+  copies: SaveItem[];
 }
 
 /** One line of a profile's load order (core: commands::EntryView). */

@@ -30,7 +30,7 @@ use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::made_with::MadeWith;
-use crate::library::save_notes;
+use crate::library::{save_copies, save_notes};
 use crate::plugin_files::{Given, Rewritten};
 use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
@@ -626,10 +626,16 @@ fn note_outside(game: &ManagedGame, plays: Option<Plays>, since: SystemTime) {
     let since = crate::clock::secs(since);
     match plays {
         Some(Plays::Default) => match default_order(game) {
-            Ok(order) => return save_notes::begin(&game.setup, Some(&order), since),
+            Ok(order) => {
+                save_copies::before_quietly(game, Some(&order));
+                return save_notes::begin(&game.setup, Some(&order), since);
+            }
             Err(e) => log::warn!("{}: the mods it plays with can't be told: {e}", game.name),
         },
-        Some(Plays::Vanilla) => return save_notes::begin(&game.setup, None, since),
+        Some(Plays::Vanilla) => {
+            save_copies::before_quietly(game, None);
+            return save_notes::begin(&game.setup, None, since);
+        }
         _ => {}
     }
     save_notes::forget_run(&game.setup);

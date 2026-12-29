@@ -10,6 +10,7 @@
 //!   Generated\            merges and the serve list; rebuilt any time
 //!   Update notes.toml     the game updates' notes on mods (games::update)
 //!   Save Notes.toml       which mods each save was made with (save_notes)
+//!   Save Copies\          copies of saves whose mods are no longer the same (save_copies)
 //!   Tools.toml            the game's tools, for the Tools view (tools)
 //! ```
 //!
@@ -28,6 +29,7 @@
 //! - [`check`] tells whether the game gets anything from a mod.
 //! - [`layout`] is which of an archive's files make up the mod, and where they go.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
+//! - [`save_copies`] copies saves before a start with other mods than they were made with.
 //! - [`save_notes`] knows which mods each save was made with (`Save Notes.toml`).
 //! - [`tools`] reads and writes the game's tools (`Tools.toml`).
 
@@ -52,6 +54,7 @@ pub mod mod_texts;
 pub mod put_right;
 pub mod relations;
 pub mod rules;
+pub mod save_copies;
 pub mod save_notes;
 pub mod saved_order;
 pub mod tools;

@@ -187,7 +187,9 @@ pub async fn save_needs(
         // (many saves need the same ones: each is looked for once)
         let mut mods: HashMap<String, Option<String>> = HashMap::new();
         let mut needs = HashMap::new();
-        for save in items(plugin, &managed.setup.profile_dir(&name), Kind::Saves)? {
+        let mut saves = items(plugin, &managed.setup.profile_dir(&name), Kind::Saves)?;
+        saves.extend(crate::library::save_copies::listed(&managed.setup, plugin)?);
+        for save in saves {
             let of_save = match crate::plugin_saves::read(form, &save.path) {
                 Ok(of_save) => of_save,
                 Err(e) => {

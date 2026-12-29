@@ -541,6 +541,8 @@ pub fn copy_save(plugin: &dyn GamePlugin, from: &Path, item: &Item, to: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::testing::{keeps_under_local, Keeps};
 
     #[test]
     fn an_index_has_its_folders_file_beside_it() {
@@ -568,37 +570,11 @@ mod tests {
         assert_eq!(together(None, all.clone()), all, "(a game that says nothing of it)");
     }
 
-    /// A game whose saves are a folder and whose settings a file in `%LOCALAPPDATA%\<rel>`.
-    struct Keeps(ProfileFolders);
-    impl GamePlugin for Keeps {
-        fn game(&self) -> &stroma_game_api::Game {
-            &stroma_crimson_desert::GAME
-        }
-        fn profile_folders(&self) -> ProfileFolders {
-            self.0
-        }
-    }
-    fn keeps(rel: &Path) -> Keeps {
-        let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
-        let (saves, settings) = (
-            leak(format!(r"%LOCALAPPDATA%\{}\Saves", rel.display())),
-            leak(format!(r"%LOCALAPPDATA%\{}\Settings\a.ini", rel.display())),
-        );
-        Keeps(ProfileFolders {
-            saves: Box::leak(Box::new([saves])),
-            settings: Box::leak(Box::new([settings])),
-            optional: &[],
-            save: None,
-        })
-    }
-
     #[cfg(windows)]
     #[test]
     fn a_profile_has_its_own_saves_and_settings_and_shares_them_again() {
-        let local = crate::desktop::known_folder("%LOCALAPPDATA%").expect("(Windows has one)");
         let tmp = tempfile::tempdir().unwrap();
-        let Ok(under_local) = tmp.path().strip_prefix(&local) else { return }; // (a temp folder elsewhere: nothing to test)
-        let game = keeps(under_local);
+        let Some(game) = keeps_under_local(tmp.path()) else { return };
         let (real, profiles) = (tmp.path().to_owned(), tmp.path().join("Profiles"));
         crate::testing::files(
             &real,

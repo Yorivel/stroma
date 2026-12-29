@@ -1461,7 +1461,18 @@ pub async fn replaced_saves(
         let g = ManagedGame::open(&data, &game)?;
         let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
         let (from, to) = (dir(&from)?, to.as_deref().map(dir).transpose()?);
-        crate::profile_folders::replaced(own_folders_plugin(&g)?, kind, &from, to.as_deref(), paths.as_deref())
+        let plugin = own_folders_plugin(&g)?;
+        let mut places = vec![from];
+        if paths.is_some() {
+            places.extend(crate::library::save_copies::sets(&g.setup)?); // (some of them may be Stroma's copies)
+        }
+        let mut names = Vec::new();
+        for from in places {
+            names.extend(crate::profile_folders::replaced(plugin, kind, &from, to.as_deref(), paths.as_deref())?);
+        }
+        names.sort_unstable();
+        names.dedup();
+        Ok(names)
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
@@ -1491,6 +1502,8 @@ pub async fn reveal_own_folder(
 pub struct SavesView {
     profile: String,
     kinds: Vec<KindItems>,
+    /// What Stroma copied before a start with other mods (`save_copies`), of every profile's saves.
+    copies: Vec<crate::profile_folders::Item>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1521,7 +1534,8 @@ pub async fn saves_view(state: State<'_>, game: String, profile: Option<String>)
                 })
             })
             .collect::<Result<_>>()?;
-        Ok(Some(SavesView { profile: name.to_string(), kinds }))
+        let copies = crate::library::save_copies::listed(&g.setup, plugin)?;
+        Ok(Some(SavesView { profile: name.to_string(), kinds, copies }))
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
@@ -1539,11 +1553,34 @@ pub async fn saves_made(
         let g = ManagedGame::open(&data, &game)?;
         let Ok(plugin) = own_folders_plugin(&g) else { return Ok(HashMap::new()) };
         let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
-        let saves =
+        let mut saves =
             crate::profile_folders::items(plugin, &g.setup.profile_dir(&name), crate::profile_folders::Kind::Saves)?;
+        saves.extend(crate::library::save_copies::listed(&g.setup, plugin)?);
         crate::library::save_notes::made_then(&g.setup, plugin, &g.setup.load_order(&name)?.0, &saves)
     });
     answer(read.await.map_err(|e| e.to_string())?)
+}
+
+/// `files` as the Saves view lists them for the profile at `dir`, each with the folder it is copied from: the profile's, or
+/// the set of Stroma's copies (`save_copies`) it is in. An error when one is neither.
+fn listed_saves(
+    g: &ManagedGame,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    dir: &std::path::Path,
+    files: &[SaveFile],
+) -> Result<Vec<(std::path::PathBuf, crate::profile_folders::Item)>> {
+    let (mut found, mut own) = (Vec::new(), Vec::new());
+    for file in files {
+        match crate::library::save_copies::find(&g.setup, plugin, &file.path)? {
+            Some(copy) => found.push(copy),
+            None => own.push((file.kind, file.path.as_path())),
+        }
+    }
+    let own = crate::profile_folders::listed(plugin, dir, own.into_iter())?;
+    found.extend(own.into_iter().map(|item| (dir.to_owned(), item)));
+    // (of two with the same name the one written last is copied last, and stays)
+    found.sort_by_key(|(_, item)| item.modified);
+    Ok(found)
 }
 
 /// What the Saves view does with save or settings files (`files`, ones it listed for `profile`): Explorer shows them,
@@ -1564,10 +1601,10 @@ pub async fn save_action(
     let items = answer((|| {
         let plugin = own_folders_plugin(&g)?;
         let dir = g.setup.profile_dir(&g.setup.existing_profile(&profile)?);
-        crate::profile_folders::listed(plugin, &dir, files.iter().map(|f| (f.kind, f.path.as_path())))
+        listed_saves(&g, plugin, &dir, &files)
     })())?;
     if action == SaveAction::Reveal {
-        for item in items {
+        for (_, item) in items {
             super::launch::reveal_in_windows(item.path).await?;
         }
         return Ok(());
@@ -1576,12 +1613,15 @@ pub async fn save_action(
     answer(
         tauri::async_runtime::spawn_blocking(move || -> Result<()> {
             let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
-            let (from, to) = (dir(&profile)?, to.as_deref().map(dir).transpose()?);
-            for item in &items {
+            let to = to.as_deref().map(dir).transpose()?;
+            for (from, item) in &items {
                 match action {
-                    SaveAction::Delete => item.paths().try_for_each(|path| crate::files::recycle(path))?,
+                    SaveAction::Delete => {
+                        item.paths().try_for_each(|path| crate::files::recycle(path))?;
+                        crate::library::save_copies::tidy(&g.setup, &item.path);
+                    }
                     SaveAction::CopyTo => {
-                        crate::profile_folders::copy_save(own_folders_plugin(&g)?, &from, item, to.as_deref())?;
+                        crate::profile_folders::copy_save(own_folders_plugin(&g)?, from, item, to.as_deref())?;
                     }
                     SaveAction::Reveal => {}
                 }

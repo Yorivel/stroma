@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { deleteSaves, ownEntries, ownText, saveMenu, saveRows, type OwnHost } from './own';
+import { deleteSaves, ownEntries, ownText, saveGroups, saveMenu, saveRows, type OwnHost } from './own';
 import { picks } from '#lib/picks.svelte.ts';
 import type { MenuEntry, Profile, SavesView } from '#lib/types.ts';
 
@@ -101,6 +101,7 @@ describe('a profile’s own saves and settings', () => {
   it('lists the saves view’s files under their kinds, with a menu for each', async () => {
     const view = {
       profile: 'P',
+      copies: [],
       kinds: [
         {
           kind: 'saves' as const,
@@ -147,6 +148,7 @@ describe('a profile’s own saves and settings', () => {
     });
     const view: SavesView = {
       profile: 'P',
+      copies: [],
       kinds: [{ kind: 'saves', own: true, items: [save('1.ess'), save('2.ess'), save('3.ess')] }],
     };
     const off = { name: 'Off.esp', off: true, ofMod: null };
@@ -185,6 +187,7 @@ describe('a profile’s own saves and settings', () => {
     });
     const view: SavesView = {
       profile: 'P',
+      copies: [],
       kinds: [
         { kind: 'saves', own: true, items: [save('1'), save('2'), save('3'), save('4')] },
         { kind: 'settings', own: true, items: [save('a.ini')] },
@@ -236,6 +239,51 @@ describe('a profile’s own saves and settings', () => {
     expect(saveMenu(h, p, rows[2], () => {})[0]).toMatchObject({ label: 'Reveal in File Explorer' });
   });
 
+  it('lists the copies Stroma made in a group of their own, to copy anywhere', async () => {
+    const save = (path: string) => ({ name: '1.sav', path, folder: false, modified: 60, size: 1, parts: [] });
+    const view: SavesView = {
+      profile: 'P',
+      kinds: [{ kind: 'saves', own: false, items: [save('C:\\s\\1.sav')] }],
+      copies: [save('C:\\c\\two\\1.sav'), save('C:\\c\\one\\1.sav')],
+    };
+    const off = { mods: 1, off: ['A'], gone: [], changed: [], added: [], reordered: false };
+    const rows = saveRows(view, {}, {}, { 'C:\\c\\one\\1.sav': off });
+    expect(rows.map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies', '1.sav', '1.sav']);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(5);
+    expect(rows[4].description).toBe('1 mod off');
+    expect(saveGroups(view)).toEqual(['k:saves', 'k:copies']);
+    expect(saveRows(view, { 'k:copies': true }).map((r) => r.label)).toEqual(['Saves', '1.sav', 'Copies']);
+    const p = profile('P', false);
+    const { h, edits } = host([p, profile('Q', true)]);
+    // (a shared save has nowhere to go but Q; a copy may go to the shared ones too)
+    const places = (row: number, picked?: number[]) =>
+      item(
+        saveMenu(
+          h,
+          p,
+          rows[row],
+          () => {},
+          picked?.map((at) => rows[at]),
+        ),
+        'Copy To',
+      ).submenu!.map((e) => typeof e === 'object' && e.label);
+    expect(places(1)).toEqual(['Q']);
+    expect(places(3)).toEqual(['Q', false, 'Shared Saves']);
+    expect(places(3, [1, 3])).toEqual(['Q']);
+    item(
+      item(
+        saveMenu(h, p, rows[4], () => {}),
+        'Copy To',
+      ).submenu!,
+      'Shared Saves',
+    ).run();
+    await new Promise((done) => setTimeout(done));
+    expect(edits).toEqual([
+      ['copy-to', { game: 'l/G', profile: 'P', files: [{ kind: 'saves', path: 'C:\\c\\one\\1.sav' }], to: null }],
+    ]);
+    expect(saveMenu(h, p, rows[2], () => {})).toHaveLength(1);
+  });
+
   it('acts on several files at once: one question, each deleted or copied', async () => {
     const save = (name: string) => ({
       name,
@@ -255,6 +303,7 @@ describe('a profile’s own saves and settings', () => {
     };
     const view: SavesView = {
       profile: 'P',
+      copies: [],
       kinds: [
         { kind: 'saves', own: true, items: [save('Save1'), save('Save2')] },
         { kind: 'settings', own: true, items: [file] },

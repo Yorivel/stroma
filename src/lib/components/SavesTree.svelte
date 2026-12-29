@@ -8,7 +8,7 @@
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import { Folds } from '#lib/list.svelte.ts';
   import Tree from '#lib/components/Tree.svelte';
-  import { saveRows, type SaveRow } from '#lib/workbench/own.ts';
+  import { saveGroups, saveRows, type SaveRow } from '#lib/workbench/own.ts';
   import type { MadeThen, MenuEntry, NeededPlugin, SavesView } from '#lib/types.ts';
 
   let {
@@ -45,7 +45,7 @@
     tree?.focus();
   }
 
-  const groups = $derived((view?.kinds ?? []).map((k) => `k:${k.kind}`));
+  const groups = $derived(view ? saveGroups(view) : []);
   export const hasGroups = () => groups.length > 0;
   /** Every group is folded. */
   export const allFolded = () => groups.every((key) => folds.now[key]);

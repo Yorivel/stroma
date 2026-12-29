@@ -18,17 +18,27 @@ pub fn modified(meta: &std::fs::Metadata) -> u64 {
 }
 
 /// Today as the user's calendar has it (Windows' time zone), as `2026-12-26`: for names people read.
-#[allow(unsafe_code)] // (a call into Windows)
 pub fn today() -> String {
+    stamp()[..10].to_owned()
+}
+
+/// Now as the user's clock has it, as `2026-12-26 21.05.09`: for the names of folders, which sort by it.
+#[allow(unsafe_code)] // (a call into Windows)
+pub fn stamp() -> String {
     #[cfg(windows)]
     {
         // SAFETY: it takes nothing and answers with a plain value.
         let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+        format!(
+            "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+        )
     }
     #[cfg(not(windows))]
     {
-        crate::library::install::now().date.map_or_default(|d| d.to_string())
+        let now = crate::library::install::now();
+        let time = now.time.map_or_default(|t| format!("{:02}.{:02}.{:02}", t.hour, t.minute, t.second.unwrap_or(0)));
+        format!("{} {time}", now.date.map_or_else(|| "0000-00-00".to_owned(), |d| d.to_string()))
     }
 }
 

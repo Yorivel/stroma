@@ -6,6 +6,7 @@
 //! A save is known by its name and when it was written, which a copy keeps and playing on in it changes.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -226,7 +227,9 @@ pub fn end(setup: &GameSetup, plugin: &dyn GamePlugin) {
         if notes.played.iter().all(|played| played.running_since.is_none()) {
             return Ok(());
         }
-        let profiles: Vec<_> = setup.profile_names()?.iter().map(|name| setup.profile_dir(name)).collect();
+        let mut profiles: Vec<_> = setup.profile_names()?.iter().map(|name| setup.profile_dir(name)).collect();
+        // (laid out as a profile's own: the copies keep their notes)
+        profiles.extend(super::save_copies::sets(setup)?);
         // (one place that can't be read: nothing is noted, or its saves would lose their notes. The run stays open)
         notes.end(&every_save(plugin, &profiles)?);
         Ok(())
@@ -265,14 +268,8 @@ fn against_named(setup: &GameSetup, order: &LoadOrder, named: &[String]) -> Made
     then
 }
 
-/// For each of `saves` that has a note, or that the game itself says it of, by its path: what is different in `order` from
-/// when it was made.
-pub fn made_then(
-    setup: &GameSetup,
-    plugin: &dyn GamePlugin,
-    order: &LoadOrder,
-    saves: &[Item],
-) -> Result<HashMap<std::path::PathBuf, MadeThen>> {
+/// For each of `saves` that has a note, by its path: what is different in `order` from when it was made.
+pub fn noted(setup: &GameSetup, order: &LoadOrder, saves: &[Item]) -> Result<HashMap<PathBuf, MadeThen>> {
     let notes = SaveNotes::read(&setup.dir.join(FILE))?.unwrap_or_default();
     let now: Vec<(String, bool)> = order
         .entries
@@ -294,6 +291,17 @@ pub fn made_then(
             found.extend(of_run.map(|save| (save.path.clone(), then.clone())));
         }
     }
+    Ok(found)
+}
+
+/// As [`noted`]; for a save without a note, what the game itself says of it.
+pub fn made_then(
+    setup: &GameSetup,
+    plugin: &dyn GamePlugin,
+    order: &LoadOrder,
+    saves: &[Item],
+) -> Result<HashMap<PathBuf, MadeThen>> {
+    let mut found = noted(setup, order, saves)?;
     // (many saves have the same list)
     let mut lists: HashMap<Vec<String>, MadeThen> = HashMap::new();
     for save in saves {

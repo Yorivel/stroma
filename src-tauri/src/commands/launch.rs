@@ -164,6 +164,26 @@ fn what_plays(
     }
 }
 
+/// What is done for the saves as the game starts with `order`: those that these mods would take something from are copied
+/// (`save_copies`; not in the search for the faulty mod, which plays with copies), and the mods are noted for the ones it
+/// makes. What is said when the copying fails: the game starts all the same.
+fn before_it_saves(
+    setup: &crate::library::GameSetup,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    profile: &std::path::Path,
+    order: &LoadOrder,
+    said: Said,
+) -> Vec<String> {
+    use crate::library::{save_copies, save_notes};
+    let copied = if said.search { Ok(0) } else { save_copies::before(setup, plugin, Some(profile), order) };
+    save_notes::begin(setup, Some(order), crate::clock::now());
+    let failed = copied.err().map(|e| {
+        log::warn!("{}: the saves made with other mods aren't copied: {e}", setup.dir.display());
+        format!("Your saves made with other mods couldn't be copied before this start: {e}")
+    });
+    failed.into_iter().collect()
+}
+
 /// Whether the game may start with the mods of `order` that don't work with its version (`fits.rs`). Err: what the launch
 /// answers instead.
 fn check_mods(
@@ -288,8 +308,8 @@ pub async fn launch_game(
             let by_exe = matches!(start_of(plugin), Start::Exe { .. });
             if dll.is_none() && !by_exe {
                 put_in(&name, &setup, &order, &profile_dir, &folder, plugin)?;
-                crate::library::save_notes::begin(&setup, Some(&order), crate::clock::now());
-                return Ok(Ok(Ready { folder: checked, ..Ready::default() }));
+                let notes = before_it_saves(&setup, plugin, &profile_dir, &order, said);
+                return Ok(Ok(Ready { notes, folder: checked, ..Ready::default() }));
             }
             if waiting.stopped() {
                 return Ok(Err(Launch::Cancelled));
@@ -300,14 +320,14 @@ pub async fn launch_game(
             };
             let once = crate::session::new_to_tell(&setup, &ready.told);
             let clashes = if said.search { Vec::new() } else { session::new_clashes(&setup, &ready.clashes) };
-            let (notes, told) = add_settings(&setup, plugin, &profile_dir, &ready, &once);
+            let (mut notes, told) = add_settings(&setup, plugin, &profile_dir, &ready, &once);
             // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
             // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
             if let Some(dll) = dll {
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
-            crate::library::save_notes::begin(&setup, Some(&order), crate::clock::now());
+            notes.extend(before_it_saves(&setup, plugin, &profile_dir, &order, said));
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             let loader = loader_of(&name, plugin, &ready.index);
             Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
@@ -468,6 +488,7 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
         move || {
             let _alone = alone(&managed.id.to_string()); // (Mods Outside Stroma being switched puts it in)
             crate::folder_dll::take_out(&managed.setup)?;
+            crate::library::save_copies::before_quietly(&managed, None);
             crate::library::save_notes::begin(&managed.setup, None, crate::clock::now());
             Ok(())
         }
