@@ -416,7 +416,7 @@ impl GameSetup {
                 files::copy_dir(&path, &to)?;
             }
         }
-        fs::rename(&part, self.profile_dir(&to)).map_err(io("move", &part))?;
+        files::rename(&part, &self.profile_dir(&to)).map_err(io("move", &part))?;
         log::info!("profile copied: {from} -> {to}");
         Ok(to)
     }

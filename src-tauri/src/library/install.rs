@@ -338,15 +338,15 @@ impl Staged {
             let wrapper = content_root(&folder, judge);
             if !wrapper.is_empty() && judge.look(&folder, &ModInfo::default()).trouble.is_some() {
                 let into = self.staging.join("Unpacking");
-                std::fs::rename(folder.join(&wrapper), &into).map_err(io("move", folder.join(&wrapper)))?;
+                files::rename(&folder.join(&wrapper), &into).map_err(io("move", folder.join(&wrapper)))?;
                 std::fs::remove_dir(&folder).map_err(io("remove", &folder))?;
-                std::fs::rename(&into, &folder).map_err(io("move into place", &folder))?;
+                files::rename(&into, &folder).map_err(io("move into place", &folder))?;
             }
             // (Windows takes no name that ends in a dot or a space)
             let name = folder.file_stem().unwrap_or_default().to_string_lossy();
             let named = folder.with_file_name(name.trim_end_matches(['.', ' ']));
             if named.parent() == folder.parent() && !named.exists() {
-                std::fs::rename(&folder, &named).map_err(io("rename", &folder))?;
+                files::rename(&folder, &named).map_err(io("rename", &folder))?;
             }
         }
         Ok(true)
@@ -363,7 +363,7 @@ impl Staged {
         std::fs::create_dir_all(&into).map_err(io("create", &into))?;
         unpack(&archive, &into, unpacker)?;
         std::fs::remove_file(&archive).map_err(io("remove", &archive))?;
-        std::fs::rename(&into, &archive).map_err(io("move into place", &archive))
+        files::rename(&into, &archive).map_err(io("move into place", &archive))
     }
 
     /// Lays it out as the user sorted an earlier version (`kept`), when this one is like it, else as Stroma finds it.

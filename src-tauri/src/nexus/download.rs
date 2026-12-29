@@ -164,7 +164,13 @@ pub async fn file(
             return Ok(Done::Stopped(part));
         }
     }
-    std::fs::rename(&part, &to).map_err(io("save", &to))?;
+    // (off the async threads: it waits for a virus scanner that looks at the new file)
+    let (from, target) = (part.clone(), to.clone());
+    tauri::async_runtime::spawn_blocking(move || crate::files::rename(&from, &target))
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|renamed| renamed)
+        .map_err(io("save", &to))?;
     let _ = drop_part(&part); // (its notes)
     write_notes(&to, link, &details)?;
     Ok(Done::Saved(to))

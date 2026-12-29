@@ -50,6 +50,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Crimson Desert: after a game update that only moved things around in its program, the mods' packed files still reach the game (#110). Before, Stroma left all of them out until it had an update of its own. Found with game version 2.04, which works again too
 - Skyrim 1.5.97 and older: Stroma took the game for version 1.0.0, so it said that SKSE, Address Library and other mods don't fit, and had no file to offer (#116)
 - Skyrim 1.5.97 didn't start through Stroma: Steam showed "Application load error 3:0000065432" (#116). Other games that check their own program with Steam as they start can gain from this too
+- A finished download, an archive just unpacked, a backup or a copied profile no longer fails with "Access is denied" when a virus scanner looks at the new file at that moment: Stroma waits up to five seconds for it
 
 ## [0.65.0] - 2026-12-28
 

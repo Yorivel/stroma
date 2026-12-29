@@ -130,7 +130,7 @@ fn write_backup(
     let partial = to.with_extension("zip.partial");
     let written = write_zip(list, total, &partial, cancel, progress);
     if let Ok(true) = written {
-        std::fs::rename(&partial, to).map_err(io_error("rename", &partial))?;
+        files::rename(&partial, to).map_err(io_error("rename", &partial))?;
         log::info!("backup: {} -> {} ({total} bytes)", game.name, to.display());
         return Ok(true);
     }
