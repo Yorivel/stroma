@@ -13,6 +13,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -77,7 +78,7 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
     // (On Windows, rename replaces an existing file in one step: MoveFileEx with MOVEFILE_REPLACE_EXISTING.)
     let result =
         // (the file asked for is named, not the temporary one: that is what the user knows)
-        written.map_err(io("write", path)).and_then(|()| fs::rename(&tmp, path).map_err(io("replace", path)));
+        written.map_err(io("write", path)).and_then(|()| rename_within(WAIT_FOR_A_FILE, &tmp, path).map_err(io("replace", path)));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
@@ -310,19 +311,37 @@ pub fn copy_dir_with(
     Ok(true)
 }
 
+/// How long a folder's rename waits for who holds something in it, and a file's replacement (somebody may wait for that one).
+const WAIT_FOR_A_FOLDER: Duration = Duration::from_secs(5);
+const WAIT_FOR_A_FILE: Duration = Duration::from_secs(2);
+
 /// Renames `from` to `to`, waiting a few seconds for a virus scanner or Explorer that still holds something in it.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    const TRIES: u32 = 20;
-    const PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
-    // (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION)
-    let held = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32));
-    for _ in 1..TRIES {
+    rename_within(WAIT_FOR_A_FOLDER, from, to)
+}
+
+/// [`rename`], waiting for at most `wait`.
+fn rename_within(wait: Duration, from: &Path, to: &Path) -> std::io::Result<()> {
+    const PAUSE: Duration = Duration::from_millis(100);
+    let until = Instant::now() + wait;
+    loop {
         match fs::rename(from, to) {
-            Err(e) if held(&e) && from.exists() => std::thread::sleep(PAUSE),
+            Err(e) if is_held(&e) && Instant::now() < until && can_be_free(to) && from.exists() => {
+                std::thread::sleep(PAUSE);
+            }
             done => return done,
         }
     }
-    fs::rename(from, to)
+}
+
+/// Whether `error` is what Windows says of a file another program has open (`ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`).
+fn is_held(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+/// Whether something could take the place of `to` later on: never that of a folder or a read-only file.
+fn can_be_free(to: &Path) -> bool {
+    fs::metadata(to).map_or(true, |there| there.is_file() && !there.permissions().readonly())
 }
 
 /// Puts the file or folder `new` in the place of `target`. What was there goes to the Recycle Bin once the new one is
@@ -690,6 +709,31 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_file_somebody_holds_for_a_moment_is_written_once_it_is_free() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Profile.toml");
+        fs::write(&path, "old").unwrap();
+        // (as a virus scanner does: others may read it, not replace it)
+        let held = fs::File::options().read(true).share_mode(1).open(&path).unwrap();
+        std::thread::scope(|scope| {
+            let written = scope.spawn(|| write_atomic(&path, b"new"));
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            assert_eq!(fs::read(&path).unwrap(), b"old");
+            drop(held);
+            written.join().unwrap().unwrap();
+        });
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        let since = std::time::Instant::now();
+        let _ = write_atomic(&path, b"newer");
+        assert!(since.elapsed().as_millis() < 500, "nothing to wait for");
+    }
 
     #[test]
     fn files_named_like_a_device_get_an_ordinary_name_to_be_deleted() {
