@@ -454,7 +454,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    one's changes); it is made under a name of its own (`….stroma-copying`, `whole.rs`), written to the disk and only then
    renamed, so a process ended in the middle leaves no half file: the next start deletes what is left. **Different from
    Windows:** a handle that only reads, or was duplicated, before the first write goes on reading the original; byte-range
-   locks from before it aren't carried over; and until it, others can open the file although the share mode forbids it.
+   locks from before it aren't carried over; and until it, others can open the file although the share mode forbids it; and a write through a handle that stayed open while the file was deleted brings the file back.
    Deletes and renames (`deletes.rs`): a handle opened to delete or rename in
    the game's folder never gets that right on a mod's or the game's file; a delete is noted and done at close, as
    Windows does: the path goes on the session's deleted list (every lookup, listing and attribute query checks it

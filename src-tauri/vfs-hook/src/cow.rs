@@ -133,16 +133,19 @@ pub(crate) fn handle_for(handle: HANDLE, write: bool) -> Result<HANDLE, NTSTATUS
         return Ok(handle);
     }
     let key = handle.0 as usize;
-    let Some(cow) = tracked(key) else { return Ok(handle) };
+    // (every read comes by here: only what is needed is looked at, nothing copied)
+    let known = COWS.lock().ok().and_then(|cows| cows.get(&key).map(|cow| (cow.copy, cow.asked_at)));
+    let Some((copy, asked_at)) = known else { return Ok(handle) };
     let at = |copy: usize| HANDLE(copy as *mut c_void);
-    if let Some(copy) = cow.copy {
+    if let Some(copy) = copy {
         return Ok(at(copy));
     }
     if !write {
         let news = crate::output::news();
-        if cow.asked_at == Some(news) {
+        if asked_at == Some(news) {
             return Ok(handle);
         }
+        let Some(cow) = tracked(key) else { return Ok(handle) };
         if !is_made(&cow.path) {
             change(key, |cow| cow.asked_at = Some(news));
             return Ok(handle);
