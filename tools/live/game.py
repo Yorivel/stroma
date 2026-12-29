@@ -384,6 +384,7 @@ def main() -> int:
                            start='empty' if kind == 'saves' and args.saves_from else 'copy', off=None)
         if args.saves_from:  # (laid out as a profile's: `<the folder's name in the game>\...`)
             shutil.copytree(args.saves_from, profiles / PROFILE / 'Saves', dirs_exist_ok=True)
+        print('profile:', profiles / PROFILE)
         change_settings(profiles / PROFILE / 'Settings', args.setting)
         for path in args.files.rglob('*') if args.files else ():
             to = output / path.relative_to(args.files)
@@ -434,7 +435,7 @@ def main() -> int:
     good = ran and not any(found for changes in other.values() for found in changes.values())
     if changed := put_back_beside(beside, Path(game['install'])):
         print("beside the game's program, put back:", changed)
-        good = good and args.outside  # (set aside by the run itself)
+        good = good and (args.outside or bool(args.data))  # (set aside by the run itself, or the other Stroma's own)
     print('profiles and saves:', other)
     print('GOOD' if good else 'NOT GOOD')
     return 0 if good else 1

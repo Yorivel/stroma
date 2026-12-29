@@ -125,6 +125,15 @@ def _run_hidden(seconds: int) -> int:
     return code.value
 
 
+def join_hidden_desktop() -> None:
+    """Has the calling thread see the windows of the run that is going on. Before it touches any window."""
+    user32.OpenDesktopW.restype = ctypes.c_void_p
+    user32.SetThreadDesktop.argtypes = [ctypes.c_void_p]
+    desktop = user32.OpenDesktopW('StromaLive', 0, False, 0x10000000)
+    if not desktop or not user32.SetThreadDesktop(desktop):
+        raise RuntimeError('the hidden desktop is not there')
+
+
 def started(pid: int) -> None:
     """Remembers a program this run started."""
     with open(STARTED, 'a') as out:
@@ -359,16 +368,32 @@ def windows(pid: int, untitled: bool = False) -> list[int]:
     return found
 
 
-def press(window: int, key: int) -> None:
-    """Presses a key in the window by messages: a hidden desktop gets no other input."""
-    code = user32.MapVirtualKeyW(key, 0) << 16
-    if key in (0x25, 0x26, 0x27, 0x28):
-        code |= 1 << 24
+def size_of(window: int) -> tuple[int, int]:
+    """How large the window's inside is."""
+    size = wt.RECT()
+    user32.GetClientRect(window, ctypes.byref(size))
+    return size.right, size.bottom
+
+
+def hold(window: int, keys: list[int], seconds: float = 0.12) -> None:
+    """Holds keys down together in the window by messages (a hidden desktop gets no other input), repeated as a keyboard does."""
+    codes = [user32.MapVirtualKeyW(key, 0) << 16 | (key in (0x25, 0x26, 0x27, 0x28)) << 24 for key in keys]
     user32.PostMessageW(window, 0x06, 1, 0)  # (it is the active window)
     user32.PostMessageW(window, 0x07, 0, 0)
-    user32.PostMessageW(window, 0x100, key, code | 1)
-    time.sleep(0.12)
-    user32.PostMessageW(window, 0x101, key, code | 0xC0000001)
+    for key, code in zip(keys, codes, strict=True):
+        user32.PostMessageW(window, 0x100, key, code | 1)
+    until = time.time() + seconds
+    while (left := until - time.time()) > 0:
+        time.sleep(min(left, 0.05))
+        if seconds > 0.5:
+            user32.PostMessageW(window, 0x100, keys[-1], codes[-1] | 1 << 30 | 1)
+    for key, code in zip(keys, codes, strict=True):
+        user32.PostMessageW(window, 0x101, key, code | 0xC0000001)
+
+
+def press(window: int, key: int) -> None:
+    """Presses a key in the window."""
+    hold(window, [key])
 
 
 def click(window: int, x: int, y: int) -> None:
