@@ -12,22 +12,25 @@ Pictures go to `testing/runs/tour-crimson`. Ends with 1 when it wasn't whole, or
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import psutil
 from PIL import Image, ImageChops, ImageStat
 
-from live import ROOT, RUNS, click, hold, join_hidden_desktop, picture, running, size_of, windows
+from live import DATA, ROOT, RUNS, click, hold, join_hidden_desktop, picture, running, size_of, windows
 
 EXE, TO = 'CrimsonDesert.exe', RUNS / 'tour-crimson'
 SAVES = Path.home() / 'AppData/Local/Pearl Abyss/CD/save'
-#: The places below are for a window of this size, which the game has on the hidden desktop.
-SIZE = (1152, 864)
-RING, LINE, FREE = (5, 735, 120, 850), (60, 130, 500, 152), (0, 60, 1152, 700)
-OTHERS, SAVE, LOAD = (435, 135), (400, 332), (655, 332)
-#: The player's first own slot in the list (`slot100`), and how far apart they are.
-SLOT, APART = (252, 520), 61
+#: Places are for a window of 2560x1440. The menu gets as wide as the window and stays in its middle, also where that is 4:3 (some mods
+#: change the window); the small map and the title's keys stay at the bottom.
+WIDE, HIGH = 2560, 1440
+SIZES = ((2560, 1440), (1152, 864))
+TAB, RING, TITLE = (130, 50, 1110, 100), (10, 1140, 340, 1420), (1890, 1290, 2440, 1335)
+OTHERS, SAVE, LOAD = (965, 60), (870, 500), (1660, 500)
+#: The first row in the lists of saves, how far apart they are, and in each where its title is and the mark of a save made by hand.
+ROW, APART, ROWS, NAMED, MARKED = (560, 353), 137, 7, (180, -16, 345, 16), (165, -50, 250, -22)
 KEYS = {'esc': 0x1B, 'space': 0x20, 'shift': 0x10}
 #: How long a load may take, in seconds.
 LOADS = 240
@@ -41,7 +44,7 @@ class Tour:
     """The running game, played by its window."""
 
     def __init__(self, process: psutil.Process, window: int):
-        self.process, self.window, self.since, self.most = process, window, time.time(), 0
+        self.process, self.window, self.since, self.most, self.last = process, window, time.time(), 0, None
 
     def say(self, what: str) -> None:
         print(f'{time.time() - self.since:6.1f} s  {what}', flush=True)
@@ -52,8 +55,9 @@ class Tour:
         self.most = max(self.most, self.process.memory_info().private >> 20)
         picture(self.window, TO / f'{name}.png')
         seen = Image.open(TO / f'{name}.png').convert('RGB')
-        if seen.size != SIZE:
-            raise Ended(f'the window is {seen.size}, not {SIZE}')
+        if seen.size not in SIZES:
+            raise Ended(f'the window is {seen.size}, which nobody has looked at yet')
+        self.last = seen
         return seen
 
     def keys(self, what: str, seconds: float = 0.12, wait: float = 1) -> None:
@@ -61,7 +65,7 @@ class Tour:
         time.sleep(wait)
 
     def click(self, place: tuple[int, int], wait: float = 2) -> None:
-        click(self.window, *place)
+        click(self.window, *scaled(self.last, place))
         time.sleep(wait)
 
     def until(self, what: str, true, seconds: float, times: int = 1) -> None:
@@ -107,26 +111,50 @@ class Tour:
         return changed(before, self.look())
 
 
+def scaled(seen: Image.Image, box: tuple[int, ...], bottom: bool = False) -> tuple[int, ...]:
+    """Places for 2560x1440 in this window."""
+    scale = seen.width / WIDE
+    down = seen.height - HIGH * scale
+    return tuple(round(at * scale + (down if bottom else down / 2) * (number % 2)) for number, at in enumerate(box))
+
+
+def share(seen: Image.Image, box: tuple[int, ...], true, bottom: bool = False) -> float:
+    """How many of a thousand points in the box are of that kind."""
+    points = seen.crop(scaled(seen, box, bottom)).get_flattened_data()
+    return 1000 * sum(true(*point) for point in points) / len(points)
+
+
 def in_world(seen: Image.Image) -> bool:
     """Whether the small map's coloured ring is there."""
-    return sum(max(p) - min(p) > 90 for p in seen.crop(RING).get_flattened_data()) > 120
+    return share(seen, RING, lambda *point: max(point) - min(point) > 90, bottom=True) > 10
 
 
 def in_menu(seen: Image.Image) -> bool:
     """Whether a tab of the menu has its golden line."""
-    return sum(r > 190 and 120 < g < 215 and b < 130 and r - b > 80 for r, g, b in seen.crop(LINE).get_flattened_data()) > 40
+    return share(seen, TAB, lambda r, g, b: r > 190 and 120 < g < 215 and b < 130 and r - b > 80) > 3
 
 
 def at_title(seen: Image.Image) -> bool:
-    """The title is black but for its name and the line of keys at the bottom right."""
-    light = seen.convert('L').point(lambda value: 255 if value > 90 else 0)
-    share = ImageStat.Stat(light).mean[0] / 255
-    return share < 0.05 and ImageStat.Stat(light.crop((850, 795, 1100, 820))).mean[0] > 8
+    """The title is black but for its name and the keys at the bottom right."""
+    def light(r, g, b):
+        return min(r, g, b) > 90
+    return share(seen, (0, 0, WIDE, HIGH), light) < 60 and share(seen, TITLE, light, bottom=True) > 20
+
+
+def rows(seen: Image.Image, part: tuple[int, ...]) -> set[int]:
+    """The rows in the list of saves that have something golden there: a title (`NAMED`), or the mark of one made by hand (`MARKED`)."""
+    left, top, right, low = part
+    places = ((left, ROW[1] + row * APART + top, right, ROW[1] + row * APART + low) for row in range(ROWS))
+    return {row for row, box in enumerate(places) if share(seen, box, lambda r, g, b: r > 120 and r - b > 45 and g > 70) > 30}
+
+
+def place_of(row: int) -> tuple[int, int]:
+    return ROW[0], ROW[1] + row * APART
 
 
 def changed(one: Image.Image, other: Image.Image) -> float:
     """How far two pictures differ, 0 to 255, blurred: water and leaves that move count little (3 or so), a walk 14 and more."""
-    small = [seen.convert('L').crop(FREE).resize((72, 40), Image.Resampling.BOX) for seen in (one, other)]
+    small = [seen.convert('L').crop((0, seen.height // 14, seen.width, seen.height * 4 // 5)).resize((72, 40), Image.Resampling.BOX) for seen in (one, other)]
     return ImageStat.Stat(ImageChops.difference(*small)).mean[0]
 
 
@@ -141,7 +169,7 @@ def play(tour: Tour, saves: Path) -> None:
     tour.look('4-jumped')
     time.sleep(2)
     for name in ('5-drew', '6-struck', '7-struck'):
-        tour.click((SIZE[0] // 2, SIZE[1] // 2), 0.5)
+        tour.click((WIDE // 2, HIGH // 2), 0.5)
         tour.look(name)
     time.sleep(2)
     for key, name in (('m', '8-map'), ('i', '9-bag')):
@@ -152,39 +180,49 @@ def play(tour: Tour, saves: Path) -> None:
         tour.until('the world', in_world, 20)
     tour.say('fought, map and bag opened')
 
-    mine = next(folder for folder in saves.iterdir() if folder.is_dir())
-    if all((mine / f'slot{100 + number}').exists() for number in range(3)):
-        raise Ended('no empty slot in sight')
-    before = {file: file.stat().st_mtime for file in mine.rglob('*.save')}
+    before = {file: file.stat().st_mtime for file in saves.rglob('*.save')}
     tour.keys('esc', wait=2)
     tour.click(OTHERS)
     tour.click(SAVE, 3)
-    tour.click(place_of(next(number for number in range(3) if not (mine / f'slot{100 + number}').exists())))
+    seen = tour.look('10-to-save')
+    free, marked = min(set(range(ROWS)) - rows(seen, NAMED), default=None), rows(seen, MARKED)
+    if free is None or not in_menu(seen):
+        raise Ended('no empty slot in sight')
+    tour.click(place_of(free))
     tour.keys('space', wait=2)
-    tour.look('10-saving')
     tour.keys('space', 1.5, 5)
-    tour.look('11-saved')
-    new = {file.parent.name for file in mine.rglob('*.save') if before.get(file) != file.stat().st_mtime}
+    own = rows(tour.look('11-saved'), MARKED) - marked
+    new = {file.parent.name for file in saves.rglob('*.save') if before.get(file) != file.stat().st_mtime}
     tour.say(f'saved: {sorted(new)}')
-    own = [int(name[4:]) - 100 for name in new if name in ('slot100', 'slot101', 'slot102')]
-    if not own:
-        raise Ended('nothing was saved in a slot of its own')
-    tour.keys('esc', wait=2)
-    if not in_menu(tour.look()):  # (one step back is the page before, or the world)
+    if len(own) != 1 or not new:
+        raise Ended(f'saved in {sorted(new)}, in the list new: {own}')
+    for _ in range(3):  # (one step back at a time: the page before, then the world)
         tour.keys('esc', wait=2)
+        if in_world(tour.look()):
+            break
+    tour.keys('esc', wait=2)
     tour.click(OTHERS)
     tour.click(LOAD, 3)
-    tour.click(place_of(own[0]))
+    if not own <= rows(tour.look('12-to-load'), MARKED):
+        raise Ended('the new save is not in the list')
+    tour.click(place_of(*own))
     tour.keys('space', wait=2)
-    tour.look('12-loading')
     tour.keys('space', 1.5, 5)
     tour.until('the loading screen', lambda seen: not in_world(seen) and not in_menu(seen), 20)
     tour.into_the_world('13-loaded-again')
     tour.moves('14-walked', 'w', 4)
 
 
-def place_of(slot: int) -> tuple[int, int]:
-    return SLOT[0], SLOT[1] + slot * APART
+def without_controllers() -> Path:
+    """The files that keep a controller somebody plays another game with from this one."""
+    files, source = DATA / 'no-controller', Path(__file__).with_name('no_controller.rs')
+    plugin = files / 'bin64/StromaNoController.asi'
+    if not plugin.exists() or plugin.stat().st_mtime < source.stat().st_mtime:
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as made:
+            subprocess.run(['rustc', '--edition', '2024', '--crate-type', 'cdylib', '-O', source, '-o', Path(made) / plugin.name], check=True)
+            shutil.copyfile(Path(made) / plugin.name, plugin)
+    return files
 
 
 def profile_of(since: float) -> Path | None:
@@ -201,7 +239,7 @@ def main() -> int:
     shutil.rmtree(TO, ignore_errors=True)
     TO.mkdir(parents=True)
     command = [sys.executable, Path(__file__).with_name('game.py'), 'Crimson Desert', EXE, '1500', '--own-saves', '--own-settings',
-               '--saves', SAVES, '--anyway', *sys.argv[1:]]
+               '--saves', SAVES, '--anyway', '--files', without_controllers(), *sys.argv[1:]]
     how, since = 'the game did not start', time.time()
     with (TO / 'game.txt').open('w', encoding='utf-8') as out:
         run = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
@@ -215,7 +253,7 @@ def main() -> int:
                     time.sleep(1)
                     process = next(iter(running(EXE)), None)
                     # (the picture it starts with has a window of its own)
-                    window = next((w for w in windows(process.pid, untitled=True) if size_of(w) == SIZE), None) if process else None
+                    window = next((w for w in windows(process.pid, untitled=True) if size_of(w) in SIZES), None) if process else None
                 if window:
                     tour, how = Tour(process, window), 'whole'
                     try:

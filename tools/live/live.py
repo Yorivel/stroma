@@ -271,7 +271,7 @@ class Live:
     def __init__(self, exe: Path, data: Path | None = None, **more: str):
         self.port, self.exe = PORT, exe
         hidden = ('STROMA_', 'ELECTRON_', 'VSCODE_', 'WEBVIEW2', 'PYTHON')
-        env = {k: v for k, v in os.environ.items() if not k.startswith(hidden)}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(hidden) or k == 'STROMA_STEAM'}
         env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={PORT}'
         if data:
             ran_before(data)

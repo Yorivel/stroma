@@ -6,7 +6,7 @@
         --copy-of DefaultTest             the profile to start from (else the one in use)
         --on "Some Mod"                   a mod to turn on in the test's profile (again for more)
         --off "Some Mod"                  one to turn off (again for more)
-        --files <folder>                  game files (by their game paths) that win over all mods, for this run only
+        --files <folder>                  game files (by their game paths) that win over all mods, for this run only (again for more)
         --data <folder>                   Stroma's user data to run with, not the user's: a library in `testing/data`
         --own-saves                       the test's profile gets its own copy of the saves: a loaded game saves there
         --saves-from <folder>             its own saves are what is in that folder instead (an empty one: a new game)
@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import time
+import winreg
 from pathlib import Path
 from typing import NamedTuple
 
@@ -107,6 +108,20 @@ def installed_again(exe: Path) -> None:
                 print(f'  {game["name"]}:', named)
     finally:
         aside.rename(exe)
+
+
+def steam_has(app: int) -> Path | None:
+    """The folder Steam has the game in, as Stroma finds it."""
+    root = os.environ.get('STROMA_STEAM')
+    if not root:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam') as key:
+            root = winreg.QueryValueEx(key, 'SteamPath')[0]
+    listed = (Path(root) / 'steamapps/libraryfolders.vdf').read_text(encoding='utf-8')
+    for library in re.findall(r'"path"\s+"(.*)"', listed):
+        note = Path(library.replace('\\\\', '\\')) / 'steamapps' / f'appmanifest_{app}.acf'
+        if note.is_file():
+            return note.parent / 'common' / re.search(r'"installdir"\s+"(.*)"', note.read_text(encoding='utf-8'))[1]
+    return None
 
 
 def put_answer_back(data: Path, backup: Path, app: int) -> None:
@@ -328,7 +343,7 @@ def main() -> int:
     parser.add_argument('--saves-from', type=Path)
     parser.add_argument('--own-settings', action='store_true')
     parser.add_argument('--setting', action='append', default=[])
-    parser.add_argument('--files', type=Path)
+    parser.add_argument('--files', type=Path, action='append', default=[])
     parser.add_argument('--data', type=lambda path: Path(path).resolve())
     parser.add_argument('--at', action='append', default=[])
     parser.add_argument('--every', action='append', default=[])
@@ -362,6 +377,9 @@ def main() -> int:
     profiles = output = None
     try:
         game = next(game for game in stroma.ask('games') if game['name'] == args.game)
+        # (a launch goes to where Steam has the game, whatever the test library says: `STROMA_STEAM` names another Steam)
+        if (steam := steam_has(game['appId'])) and steam != Path(game['install']):
+            sys.exit(f"the test library means {game['install']}, but Steam has the game in {steam}")
         setup = Path(game['library']) / game['name']
         profiles, output = setup / 'Profiles', setup / 'Game Output'
         if (profiles / PROFILE).exists():
@@ -386,8 +404,8 @@ def main() -> int:
             shutil.copytree(args.saves_from, profiles / PROFILE / 'Saves', dirs_exist_ok=True)
         print('profile:', profiles / PROFILE)
         change_settings(profiles / PROFILE / 'Settings', args.setting)
-        for path in args.files.rglob('*') if args.files else ():
-            to = output / path.relative_to(args.files)
+        for folder, path in ((folder, path) for folder in args.files for path in folder.rglob('*')):
+            to = output / path.relative_to(folder)
             if path.is_file() and not to.exists():  # (removed with what the run wrote)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, to)

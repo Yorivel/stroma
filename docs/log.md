@@ -4,10 +4,11 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-29, 22:35)
+## Where things stand (2026-12-30, 02:20)
 
 - **0.66.0 is released** (tag v0.66.0, f7af3f8d), the first one GitHub built. TESTED with the release's own files, hidden: the update from 0.65.0 with nothing lost, The Witcher 3 with 19 mods, Skyrim with 1,055 plugins, Pandora, BodySlide, TexGen and DynDOLOD with their marks and running them again. The published setup is the file GitHub attested. NOT tried: running that `StromaSetup.exe` (its script is 0.65.0's), Cyberpunk 2077 and Crimson Desert with the release's own file (both ran the same day with the same VFS in another build). **#149 is built** (Vortex's mods out of the game's folder, below). **In hand in the app's session:** #132 (its mover and Move to Library... are built, below; next the import's Move), then #141.
 - **Games and tests (#135):** released with 0.66.0: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma, saves that remember their mods, and copies of them before a start with other mods (#128). The rehearsal of a Crimson Desert update is done (#110). Marks for mods whose packed files an update changed (#139, done), faster folder listings (#137) and one copy for all who write a file (#136) are on `main` too. An hour with Skyrim and 30 starts without Stroma's window (#126) went well; Cyberpunk 2077's saves are read too (#128). The Witcher 3's saves in the view are tried, and Skyrim's start is timed (#137, done). **#116's run after a change is done** (all four tools, below). **The tour through Skyrim** runs in Stroma and in Mod Organizer 2 (below); its speeds aren't settled, that needs an idle PC. **A small Wabbajack list is imported whole and played** (#63, below). **A large one too:** Nordic Souls, 1,359 mods, is imported and plays through Stroma as in its own Mod Organizer 2 (below). **The tour through The Witcher 3** runs (`tools/live/tour_witcher.py`, below). **In hand:** #150, what takes the time before a large list's game starts: first each step's time in the log. **Then, in this order:** the rest of #126 (Play in Steam itself, sleep, a full drive for real) and of #128 (Hogwarts Legacy's and Crimson Desert's saves; worn or stored items, a quest, another version, another order); then 0.66.0's own files with Skyrim, one of its tools and The Witcher 3, once they are there.
+- **Crimson Desert** (#126, unreleased, below): the tour runs whole without mods, with a real list and with 28 mods. It led to a better merge of XML lists. Found besides: #152. **Next:** the rest of #126 (Play in Steam itself, sleep, a full drive, an hour with the other games), then #128 and #151.
 - **Hogwarts Legacy** (#114, unreleased): a profile's own saves work again after the game changed its folder. A new character plays and saves there. Not tried: walking about.
 - **#150 is built** (unreleased, below): next, a start with nothing in memory yet, which is where the long waits come from.
 - The test setup for Skyrim (`testing/data/skytools`) has all its mods on again. Two of the tests' own, Stroma Save Lab and Stroma Lab Things, are off on purpose.
@@ -21,6 +22,16 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-30, Crimson Desert played by itself, and lists two mods add to (#126)
+
+- **TESTED** hidden (`tools/live/tour_crimson.py`): whole without mods, with a real profile (928 packed files, 20 plugins) and with 28 mods. The last save loads, the player walks, runs, jumps and fights, map and bag open, a save is made and loaded again. Profiles, the shared saves and the game's folder were as before.
+- The window is 1152x864 or 2560x1440, by the mods; the tour knows both. A controller used in another game reaches the hidden one: `no_controller.rs`, an ASI plugin the tour builds, keeps it out.
+- **FOUND:** an entry of an XML list was known only by nine attributes (`Name`, `Key`, ...). Lists named by another (`PartName`, `BoneName`, `ItemID`) were the last mod's alone: of two sheath mods, one lost its pike. And a whole list from a mod kept the mod's own wrong `Count`.
+- **Built** (`merge.rs`, `xml.rs`): eight more names, used only where no two entries of a list share one; entries without any name no longer make the named ones beside them count as another list; lists a mod brings are counted.
+- **TESTED** on 7,787 of the game's XML files (`merge` alone): a single mod's copy comes out as that mod has it in all 63,736 cases but for attributes the game writes twice; what two mods add to one list stays from both in 10,653 of 14,817, before 6,768. The rest have no name to go by. The dry run with the 28 mods: only the two files concerned changed, both as meant. NOT tried: the running game with the new merge.
+- **Left as it is:** a mod made for an older version of the game lacks entries the game has since, and the merge takes that for removing them. The two can't be told apart from the file.
+- A run with a test library went to the folder Steam names, not the library's: #152. `game.py` stops now where the two differ.
 
 ## 2026-12-29, Hogwarts Legacy keeps its saves elsewhere (#114)
 
