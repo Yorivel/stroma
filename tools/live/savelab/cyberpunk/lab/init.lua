@@ -2,7 +2,7 @@
 -- to report.txt what is there of the made-up mod "Stroma Lab Things", and has the game save.
 local give = 0
 local item = 'Items.StromaLabThing'
-local wait, asked = nil, false
+local wait, asked, looked, tries = nil, false, false, 0
 
 local function say(text)
 	local file = io.open('report.txt', 'a')
@@ -19,6 +19,19 @@ local function look()
 	local keeper = Game.GetScriptableSystemsContainer():Get('StromaLabKeeper')
 	local remembers = keeper and keeper:Next() or 'nothing'
 	say('items ' .. things:GetItemQuantity(player, id) .. ', the script remembers ' .. tostring(remembers))
+end
+
+-- Why the game doesn't let the player save now; nil when it does.
+local function locked()
+	local is, locks = Game.IsSavingLocked()
+	if not is then
+		return nil
+	end
+	local reasons = {}
+	for _, lock in ipairs(locks or {}) do
+		table.insert(reasons, tostring(lock.reason))
+	end
+	return 'saving is locked: ' .. table.concat(reasons, ', ')
 end
 
 registerForEvent('onInit', function()
@@ -47,9 +60,20 @@ registerForEvent('onUpdate', function(seconds)
 	end
 	wait = wait - seconds
 	if wait <= 0 then
+		if not looked then
+			looked = true
+			look()
+		end
+		local why = locked()
+		tries = tries + 1
+		if why and tries < 20 then
+			if tries % 5 == 1 then
+				say(why)
+			end
+			wait = 5
+			return
+		end
 		wait = nil
-		look()
-		say('may save: ' .. tostring(not Game.IsSavingLocked()))
 		say('saves: ' .. tostring(pcall(function() Game.GetSystemRequestsHandler():ManualSave('Stroma Save Lab') end)))
 	end
 end)

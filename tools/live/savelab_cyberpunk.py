@@ -31,8 +31,10 @@ def make(mod: Path, give: int) -> None:
     (mod / CET_MOD).mkdir(parents=True, exist_ok=True)
     script = (OWN / 'lab/init.lua').read_text(encoding='utf-8').replace('local give = 0', f'local give = {give}')
     (mod / CET_MOD / 'init.lua').write_text(script, encoding='utf-8')
-    # (F10: without a key for its window, Cyber Engine Tweaks asks for one over the game)
-    (mod / CET_MOD.parents[1] / 'bindings.json').write_text('{"cet": {"overlay_key": %d}}\n' % (0x79 << 48), encoding='utf-8')
+    # (F10: without a key for its window, Cyber Engine Tweaks asks for one over the game; where the game writes it, which counts first)
+    keys = mod.parents[1] / 'Game Output' / CET_MOD.parents[1] / 'bindings.json'
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text('{"cet": {"overlay_key": %d}}\n' % (0x79 << 48), encoding='utf-8')
 
 
 def make_things(mod: Path) -> None:
