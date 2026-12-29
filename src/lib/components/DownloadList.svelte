@@ -5,7 +5,7 @@
    * button; "Install..." asks which of several files) and, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
    */
   import { bytes, shortDate, sizeOf } from '#lib/format.ts';
-  import { filesTold, type PageFile } from '#lib/pagefiles.ts';
+  import { filesTold, versionTold, type PageFile } from '#lib/pagefiles.ts';
   import type { Dragged } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
@@ -85,7 +85,7 @@
     const author = page?.author ?? (d.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods');
     return {
       name: page?.name ?? d.name,
-      version: d.installed[0]?.version ?? d.archives[0]?.version ?? '',
+      version: versionTold(d, filesWaiting(d), page?.version),
       summary: page?.summary ?? d.archives[0]?.title ?? '',
       publisher: [
         filesTold(d, filesWaiting(d)),

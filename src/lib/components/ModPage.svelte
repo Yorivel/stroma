@@ -18,6 +18,7 @@
   let {
     download,
     page,
+    version,
     pageUrl,
     nexus,
     waiting,
@@ -32,6 +33,8 @@
   }: {
     download: Download;
     page?: NexusPage;
+    /** The version it tells (lib/pagefiles.ts). */
+    version: string;
     /** Its page's address, if it has one. */
     pageUrl: string | null;
     /** The Nexus Mods tab, for a download whose page is known. */
@@ -55,7 +58,6 @@
   } = $props();
 
   const work = $derived(doing({ modId: download.modId, files: download.archives.map((a) => a.file) }));
-  const version = $derived(download.archives[0]?.version);
 </script>
 
 <div class="mod-page page">

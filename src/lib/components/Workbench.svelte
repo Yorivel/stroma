@@ -107,6 +107,7 @@
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
   import { focusPart } from '#lib/parts.ts';
+  import { versionTold } from '#lib/pagefiles.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { FaultSearch } from '#lib/workbench/faultsearch.svelte.ts';
@@ -7571,6 +7572,7 @@
         <ModPage
           download={openDownload}
           page={openPage}
+          version={versionTold(openDownload, downloads.waiting(openDownload), openPage?.version)}
           pageUrl={openDownload.modId !== null && nexusDomain
             ? `https://www.nexusmods.com/${nexusDomain}/mods/${openDownload.modId}`
             : null}

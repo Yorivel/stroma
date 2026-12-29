@@ -115,3 +115,12 @@ export function filesTold(download: Download, waiting: PageFile[]): string {
   if (all < 2 || !waiting.length) return '';
   return installed ? `${installed} of ${all} installed` : `${all} files`;
 }
+
+/** The version a mod's row and page tell: the installed one, else that of the file Install suggests, never an extra's. With
+ *  several files and its page's files not read, the one that has the page's version (`onPage`); empty when none does. */
+export function versionTold(download: Download, waiting: PageFile[], onPage?: string | null): string {
+  if (download.installed.length) return download.installed[0].version ?? '';
+  if (waiting.length < 2) return (waiting[0] ?? download.archives[0])?.version ?? '';
+  if (waiting.some((f) => f.file)) return suggested(waiting)?.version ?? '';
+  return waiting.find((f) => f.version && f.version === onPage)?.version ?? '';
+}

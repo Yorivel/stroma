@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filesOf, filesTold, suggested, waitingFiles } from './pagefiles';
+import { filesOf, filesTold, suggested, versionTold, waitingFiles } from './pagefiles';
 import type { Download, DownloadArchive, DownloadUpdate, ModFile } from './types';
 
 const archive = (title: string, version: string, fileId: number | null, installed: string[] = []) =>
@@ -81,5 +81,16 @@ describe("A mod's files, each once (#144)", () => {
     expect(count(download([...extra, archive('Neon', '2.0', 20, ['Neon'])], isIn))).toBe('1 of 3 installed');
     expect(count(download([archive('Neon', '2.0', 20)]))).toBe('');
     expect(count(download([archive('Neon', '2.0', 20, ['Neon'])], isIn))).toBe('');
+  });
+
+  it("tells the main file's version, not an extra's downloaded later", () => {
+    const d = download([archive('Asphalt', '1.0', 30), archive('Neon', '2.0', 20), archive('Neon', '1.9', 19)]);
+    expect(versionTold(d, waitingFiles(d, files), '2.0')).toBe('2.0');
+    // (the page's files aren't read yet: the page's own version, if that file is here)
+    expect(versionTold(d, waitingFiles(d), '2.0')).toBe('2.0');
+    expect(versionTold(d, waitingFiles(d), '3.0')).toBe('');
+    const one = download([archive('Neon', '1.9', 19)]);
+    expect(versionTold(one, waitingFiles(one), '2.0')).toBe('1.9');
+    expect(versionTold(download(d.archives, [{ name: 'Neon', version: '1.9', fileId: 19 }]), [], '2.0')).toBe('1.9');
   });
 });
