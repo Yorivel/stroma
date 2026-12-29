@@ -4,6 +4,8 @@ use super::*;
 use crate::folder_dll::ModsLoader;
 use crate::games::fits::{self, Misfits};
 use crate::library::fault_search;
+use crate::session::Mods;
+use crate::steps::Steps;
 
 /// What a launch answers.
 #[derive(Debug, Serialize)]
@@ -185,21 +187,25 @@ fn before_it_saves(
 }
 
 /// Whether the game may start with the mods of `order` that don't work with its version (`fits.rs`). Err: what the launch
-/// answers instead.
+/// answers instead. Ok: the mods as they were read for it, if they were.
 fn check_mods(
     managed: &ManagedGame,
     order: &LoadOrder,
     folder: &std::path::Path,
     plugin: &dyn stroma_game_api::GamePlugin,
     said: Said,
-) -> Result<std::result::Result<(), Launch>> {
-    let Some(unfit) = fits::find(managed, order, folder, plugin)? else { return Ok(Ok(())) };
+) -> Result<std::result::Result<Option<Mods>, Launch>> {
+    if !plugin.judges_versions() {
+        return Ok(Ok(None));
+    }
+    let mods = crate::session::read(&managed.setup, order, folder, Some(plugin))?;
+    let Some(unfit) = fits::find_in(managed, order, &mods, folder, plugin) else { return Ok(Ok(Some(mods))) };
     if !fits::accept(&managed.setup, &unfit, said.unfit)? {
         return Ok(Err(Launch::Unfit { unfit }));
     }
     let files: Vec<_> = unfit.files.iter().map(|m| format!("{} {}", m.file, m.why)).collect();
     log::info!("{}: played though not all fits {}: {}", managed.name, unfit.version, files.join("; "));
-    Ok(Ok(()))
+    Ok(Ok(Some(mods)))
 }
 
 /// How the game is started. A live test (`tools/live/game.py`) has Stroma start each game itself: Steam would open it on
@@ -239,6 +245,84 @@ struct Ready {
     folder: Folder,
 }
 
+/// Everything a launch does before the game's program starts: its questions, then the mods prepared. Err inside: what the launch
+/// answers instead of starting the game. The log says how long each step took (#150).
+fn get_ready(
+    app: &tauri::AppHandle,
+    data: &UserData,
+    managed: &ManagedGame,
+    steam_app: &SteamApp,
+    steam: &std::path::Path,
+    plugin: &dyn stroma_game_api::GamePlugin,
+    said: Said,
+) -> Result<std::result::Result<Ready, Launch>> {
+    use crate::session;
+    let (name, setup, folder) = (managed.name.as_str(), &managed.setup, steam_app.folder.as_path());
+    let mut steps = Steps::begin();
+    let (order, _) = managed.load_order()?;
+    let profile_dir = setup.profiles_dir().join(managed.profile());
+    if let Some(asks) = check_update(managed, &order, steam_app, plugin, said)? {
+        return Ok(Err(asks));
+    }
+    if let Some(ended) = session::end(setup)? {
+        log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
+    }
+    steps.done("look for an update");
+    let checked = match check_folder(app, data, managed, steam_app, steam, said.anyway)? {
+        Ok(checked) => checked,
+        Err(instead) => return Ok(Err(instead)),
+    };
+    steps.done("check the game's files");
+    // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
+    // (it may take a moment to come, Mods Outside Stroma being switched: the card's Cancel counts then too)
+    let waiting = Cancellable::start(VANILLA_TASK.to_owned());
+    let _alone = alone(&managed.id.to_string());
+    if waiting.stopped() {
+        return Ok(Err(Launch::Cancelled));
+    }
+    steps.done("wait for its turn");
+    managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
+    let (order, _) = managed.load_order()?;
+    let (order, profile_dir) = what_plays(setup, plugin, profile_dir, order, said)?;
+    let read = match check_mods(managed, &order, folder, plugin, said)? {
+        Ok(read) => read,
+        Err(instead) => return Ok(Err(instead)),
+    };
+    steps.done("see that the mods fit");
+    let dll = plugin.folder_dll();
+    let by_exe = matches!(start_of(plugin), Start::Exe { .. });
+    if dll.is_none() && !by_exe {
+        put_in(name, setup, &order, &profile_dir, folder, plugin)?;
+        let notes = before_it_saves(setup, plugin, &profile_dir, &order, said);
+        return Ok(Ok(Ready { notes, folder: checked, ..Ready::default() }));
+    }
+    if waiting.stopped() {
+        return Ok(Err(Launch::Cancelled));
+    }
+    let ready = match prepare_mods(app, name, setup, (&order, read), &profile_dir, folder, plugin) {
+        Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
+        ready => ready?,
+    };
+    steps.done("make the index");
+    let once = crate::session::new_to_tell(setup, &ready.told);
+    let clashes = if said.search { Vec::new() } else { session::new_clashes(setup, &ready.clashes) };
+    let (mut notes, told) = add_settings(setup, plugin, &profile_dir, &ready, &once);
+    // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
+    // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
+    if let Some(dll) = dll {
+        crate::folder_dll::install(data, setup, folder, dll, Plays::Launched)?;
+    }
+    crate::games::version::accept(setup, steam_app, plugin)?;
+    mark_packed(data, setup, steam_app, plugin, &ready.brought);
+    steps.done("put the settings and the DLL there");
+    notes.extend(before_it_saves(setup, plugin, &profile_dir, &order, said));
+    steps.done("look after the saves");
+    log::info!("{name}: ready to start in {steps}");
+    managed.keep_index_current(); // (for the starts outside Stroma after it)
+    let loader = loader_of(name, plugin, &ready.index);
+    Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
+}
+
 /// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
 /// then the game's folder is compared with what Steam installed (the quick vanilla check, [`check_folder`]: `anyway`
 /// is the user's word to play it as it is) and the mods are compiled. A game
@@ -274,65 +358,8 @@ pub async fn launch_game(
     }
     let profile = managed.profile().to_string();
     let prepared = tauri::async_runtime::spawn_blocking({
-        let (app, name) = (app.clone(), name.clone());
-        let (data, managed, steam_app) = (data.clone(), managed.clone(), steam_app.clone());
-        let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
-        // (Err: what the launch answers instead of starting the game)
-        move || -> Result<std::result::Result<Ready, Launch>> {
-            let (order, _) = managed.load_order()?;
-            let profile_dir = setup.profiles_dir().join(managed.profile());
-            if let Some(asks) = check_update(&managed, &order, &steam_app, plugin, said)? {
-                return Ok(Err(asks));
-            }
-            if let Some(ended) = session::end(&setup)? {
-                log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
-            }
-            let checked = match check_folder(&app, &data, &managed, &steam_app, &steam, said.anyway)? {
-                Ok(checked) => checked,
-                Err(instead) => return Ok(Err(instead)),
-            };
-            // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
-            // (it may take a moment to come, Mods Outside Stroma being switched: the card's Cancel counts then too)
-            let waiting = Cancellable::start(VANILLA_TASK.to_owned());
-            let _alone = alone(&managed.id.to_string());
-            if waiting.stopped() {
-                return Ok(Err(Launch::Cancelled));
-            }
-            managed.save_mod_list()?; // (launching saves, as VS Code's debug.saveBeforeStart)
-            let (order, _) = managed.load_order()?;
-            let (order, profile_dir) = what_plays(&setup, plugin, profile_dir, order, said)?;
-            if let Err(instead) = check_mods(&managed, &order, &folder, plugin, said)? {
-                return Ok(Err(instead));
-            }
-            let dll = plugin.folder_dll();
-            let by_exe = matches!(start_of(plugin), Start::Exe { .. });
-            if dll.is_none() && !by_exe {
-                put_in(&name, &setup, &order, &profile_dir, &folder, plugin)?;
-                let notes = before_it_saves(&setup, plugin, &profile_dir, &order, said);
-                return Ok(Ok(Ready { notes, folder: checked, ..Ready::default() }));
-            }
-            if waiting.stopped() {
-                return Ok(Err(Launch::Cancelled));
-            }
-            let ready = match prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin) {
-                Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
-                ready => ready?,
-            };
-            let once = crate::session::new_to_tell(&setup, &ready.told);
-            let clashes = if said.search { Vec::new() } else { session::new_clashes(&setup, &ready.clashes) };
-            let (mut notes, told) = add_settings(&setup, plugin, &profile_dir, &ready, &once);
-            // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
-            // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
-            if let Some(dll) = dll {
-                crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
-            }
-            crate::games::version::accept(&setup, &steam_app, plugin)?;
-            mark_packed(&data, &setup, &steam_app, plugin, &ready.brought);
-            notes.extend(before_it_saves(&setup, plugin, &profile_dir, &order, said));
-            managed.keep_index_current(); // (for the starts outside Stroma after it)
-            let loader = loader_of(&name, plugin, &ready.index);
-            Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
-        }
+        let (app, data, managed, steam_app) = (app.clone(), data.clone(), managed.clone(), steam_app.clone());
+        move || get_ready(&app, &data, &managed, &steam_app, &steam, plugin, said)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -398,12 +425,12 @@ fn put_in(
 
 /// Builds the index of the mods the game (or a tool, #65) runs with ([`crate::folder_dll::LAUNCH_INDEX`]), telling
 /// its progress as "Preparing Mods" (`prepare-progress` and the status bar); its notes are logged. [`Error::Stopped`]
-/// once it is cancelled (`cancel_task`).
+/// once it is cancelled (`cancel_task`). `read`: the mods, if they were just read.
 pub(super) fn prepare_mods(
     app: &tauri::AppHandle,
     name: &str,
     setup: &crate::library::GameSetup,
-    order: &LoadOrder,
+    (order, read): (&LoadOrder, Option<Mods>),
     profile: &std::path::Path,
     folder: &std::path::Path,
     plugin: &dyn stroma_game_api::GamePlugin,
@@ -426,7 +453,11 @@ pub(super) fn prepare_mods(
         Ok(())
     };
     let launched = crate::folder_dll::LAUNCH_INDEX;
-    let ready = crate::session::prepare(setup, order, profile, folder, Some(plugin), launched, &progress);
+    let (plugin, progress) = (Some(plugin), &progress);
+    let ready = match read {
+        Some(mods) => crate::session::prepare_read(setup, mods, profile, folder, plugin, launched, progress),
+        None => crate::session::prepare(setup, order, profile, folder, plugin, launched, progress),
+    };
     crate::progress::done(app, PREPARE_TASK);
     let ready = ready?;
     for note in &ready.notes {

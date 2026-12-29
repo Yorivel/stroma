@@ -214,26 +214,30 @@ pub struct GameView {
 pub(super) fn entry_views(
     order: &LoadOrder,
     report: &SyncReport,
-    info_of: impl Fn(&FolderName) -> Result<ModInfo>,
-    trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
+    info_of: impl Fn(&FolderName) -> Result<ModInfo> + Sync,
+    trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble> + Sync,
     includes: impl Fn(&str, &str) -> bool,
     notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
 ) -> Vec<EntryView> {
     let mut broken = std::collections::HashMap::new();
     // (each mod's Mod.toml read once; the pages the profile's mods come from, for their requirements)
-    let infos: Vec<Option<ModInfo>> = order
-        .entries
-        .iter()
-        .map(|e| match e {
-            Entry::Mod { name, .. } if !report.missing.iter().any(|m| m == name.as_str()) => {
-                Some(info_of(name).unwrap_or_else(|e| {
-                    broken.insert(name.to_string(), e.to_string());
-                    ModInfo::default()
-                }))
-            }
-            _ => None,
-        })
-        .collect();
+    let looked = crate::files::at_once(&order.entries, |e| {
+        let Entry::Mod { name, .. } = e else { return None };
+        if report.missing.iter().any(|m| m == name.as_str()) {
+            return None;
+        }
+        let (info, unread) = info_of(name).map_or_else(|e| (ModInfo::default(), Some(e.to_string())), |i| (i, None));
+        let trouble = trouble_of(name, &info);
+        Some((info, unread, trouble))
+    });
+    let mut found = Vec::new();
+    let mut infos: Vec<Option<ModInfo>> = Vec::new();
+    for (entry, looked) in order.entries.iter().zip(looked) {
+        let (info, unread, trouble) = looked.map_or((None, None, None), |(info, unread, t)| (Some(info), unread, t));
+        broken.extend(entry.mod_name().zip(unread).map(|(name, why)| (name.to_string(), why)));
+        infos.push(info);
+        found.push(trouble);
+    }
     let ids: std::collections::HashMap<&FolderName, u64> = order
         .entries
         .iter()
@@ -246,9 +250,9 @@ pub(super) fn entry_views(
     let pages = pages_of(order, |name| ids.get(name).copied());
     let mut troubles: std::collections::HashMap<&str, Trouble> = std::collections::HashMap::new();
     let mut mods: Vec<Listed> = Vec::new();
-    for (entry, info) in order.entries.iter().zip(&infos) {
+    for ((entry, info), trouble) in order.entries.iter().zip(&infos).zip(found) {
         let (Entry::Mod { name, enabled, .. }, Some(info)) = (entry, info) else { continue };
-        troubles.extend(trouble_of(name, info).map(|trouble| (name.as_str(), trouble)));
+        troubles.extend(trouble.map(|trouble| (name.as_str(), trouble)));
         // (what a launch leaves out: `GameSetup::without_broken`)
         let on = *enabled
             && info.tool != Some(crate::library::mod_info::ToolFiles::Own)

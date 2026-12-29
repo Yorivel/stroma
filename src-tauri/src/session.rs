@@ -32,6 +32,7 @@ use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
 use crate::library::rules::{Rule, Rules};
 use crate::library::GameSetup;
+use crate::steps::Steps;
 
 /// The session's record in `Generated\`.
 const RECORD: &str = "Session.toml";
@@ -259,21 +260,26 @@ pub fn prepare(
     name: &str,
     progress: Progress,
 ) -> Result<Prepared> {
+    progress(0.0, "Reading the mods")?;
+    prepare_read(setup, read(setup, order, folder, plugin)?, profile, folder, plugin, name, progress)
+}
+
+/// [`prepare`] for `mods` that were just read ([`read`]): nothing may have changed them since.
+pub fn prepare_read(
+    setup: &GameSetup,
+    mods: Mods,
+    profile: &Path,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+    name: &str,
+    progress: Progress,
+) -> Result<Prepared> {
     // (the parts of the work, roughly by how long they take)
     const COMPILED: f32 = 0.1;
     const MADE_ALL: f32 = 0.8;
-    progress(0.0, "Reading the mods")?;
-    let judge = Judge { plugin, game: Some(folder) };
-    let (order, mut left) = setup.without_broken(order, judge);
-    let mut layers = layers(setup, &order);
-    let parts = leave_out_dlc_parts(setup, &mut layers, judge);
-    left.extend(
-        parts.iter().map(|part| format!("{part} was left out. It needs the game's DLC, which isn't installed.")),
-    );
-    left.extend(leave_out_the_exe(&mut layers, plugin).into_iter().map(|(name, exe)| {
-        format!("{name}: its {exe} isn't used, as Stroma starts the game's own. Delete it from the mod to not be told again.")
-    }));
-    let mut index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
+    let Mods { order, mut index, mut layers, mut left, mut steps } = mods;
+    steps.go_on();
+    no_clash(setup, &index, &layers)?;
     let mut brought = brought_by(&index, &layers);
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
@@ -292,10 +298,12 @@ pub fn prepare(
         }
     }
     let clashes = crate::clash_news::between(&clashes, &order, &layers);
+    steps.done("have the plugin make files");
     progress(MADE_ALL, "")?; // (the last time it can be stopped: nothing is written yet)
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
     write_made(&made, &dir, &|done, doing| progress(MADE_ALL + done * (1.0 - MADE_ALL), doing))?;
+    steps.done("write them");
     // (a stale list of the game's packs, laid over the game's own, could keep it from finding its files)
     for layer in layers.iter_mut().filter(|_| !unready.is_empty()) {
         layer.skip.extend(unready.iter().cloned());
@@ -312,6 +320,7 @@ pub fn prepare(
     }
     if !made.is_empty() || !unready.is_empty() || !unused.is_empty() {
         index = compile_layers(setup, &layers, &order.rules, folder, plugin)?;
+        steps.done("compile it again");
     }
     // (that file itself, not the one standing in for it: a copy on a drive without hard links)
     for file in &made {
@@ -322,6 +331,7 @@ pub fn prepare(
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
+    steps.done("write the index");
     let listed = plugin
         .and_then(GamePlugin::plugin_files)
         .zip(plugin.map(|p| p.game().exe))
@@ -329,20 +339,10 @@ pub fn prepare(
     let crate::plugin_files::Written { maps: mut first, notes: plugin_notes, told: of_plugins } =
         listed.transpose()?.unwrap_or_default();
     told.extend(of_plugins);
-    let mod_order = plugin.and_then(GamePlugin::mod_order);
-    for (real, bytes) in outside {
-        let bytes = with_users(mod_order.as_ref(), real, folder, bytes);
-        let file = real.rsplit('\\').next().unwrap_or(real);
-        let own = path.with_file_name(name.replace(INDEX, file));
-        files::write_atomic(&own, &bytes)?;
-        let to = own.to_string_lossy().into_owned();
-        first.extend(crate::profile_folders::real(real).into_iter().map(|real| Mapping {
-            from: real.to_string_lossy().into_owned(),
-            to: to.clone(),
-            file: true,
-        }));
-    }
+    first.extend(stand_ins(outside, plugin, folder, &path, name)?);
     crate::profile_folders::write(plugin, profile, first, &path)?;
+    steps.done("write the lists beside it");
+    log::info!("{}: {name} made in {steps}", setup.dir.display());
     let _ = progress(1.0, "");
     left.extend(notes);
     left.extend(plugin_notes);
@@ -355,6 +355,32 @@ pub fn prepare(
         ));
     }
     Ok(Prepared { index, layers, notes: left, told, clashes, arguments, settings, brought })
+}
+
+/// The files the plugin makes for places outside the game's folder (`outside`: each place and its bytes), written beside the index
+/// at `path`, called `name`, and laid over the real ones.
+fn stand_ins(
+    outside: Vec<(&'static str, Vec<u8>)>,
+    plugin: Option<&dyn GamePlugin>,
+    folder: &Path,
+    path: &Path,
+    name: &str,
+) -> Result<Vec<Mapping>> {
+    let mod_order = plugin.and_then(GamePlugin::mod_order);
+    let mut maps = Vec::new();
+    for (real, bytes) in outside {
+        let bytes = with_users(mod_order.as_ref(), real, folder, bytes);
+        let file = real.rsplit('\\').next().unwrap_or(real);
+        let own = path.with_file_name(name.replace(INDEX, file));
+        files::write_atomic(&own, &bytes)?;
+        let to = own.to_string_lossy().into_owned();
+        maps.extend(crate::profile_folders::real(real).into_iter().map(|real| Mapping {
+            from: real.to_string_lossy().into_owned(),
+            to: to.clone(),
+            file: true,
+        }));
+    }
+    Ok(maps)
 }
 
 /// The mods that bring each file of `index`, `Game Output` left out.
@@ -399,13 +425,41 @@ pub fn compile(
     folder: &Path,
     plugin: Option<&dyn stroma_game_api::GamePlugin>,
 ) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
-    let judge = Judge { plugin, game: Some(folder) };
-    let (order, _) = setup.without_broken(order, judge);
-    let mut layers = layers(setup, &order);
-    leave_out_dlc_parts(setup, &mut layers, judge);
-    leave_out_the_exe(&mut layers, plugin);
-    let index = index_of(&layers, &order.rules, folder, plugin)?;
+    let Mods { index, layers, .. } = read(setup, order, folder, plugin)?;
     Ok((index, layers))
+}
+
+/// The enabled mods of a profile, read and compiled ([`read`]): a launch looks at them for what doesn't fit and then plays
+/// them, without reading all of it twice (#150).
+#[derive(Debug)]
+pub struct Mods {
+    /// The load order without the broken ones.
+    order: LoadOrder,
+    pub index: Index,
+    pub layers: Vec<Layer>,
+    /// What was left out, in words for the user.
+    left: Vec<String>,
+    steps: Steps,
+}
+
+/// Reads the enabled mods of `order` over the game in `folder` ([`compile`]).
+pub fn read(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Mods> {
+    let mut steps = Steps::begin();
+    let judge = Judge { plugin, game: Some(folder) };
+    let (order, mut left) = setup.without_broken(order, judge);
+    steps.done("look for broken mods");
+    let mut layers = layers(setup, &order);
+    let parts = leave_out_dlc_parts(setup, &mut layers, judge);
+    left.extend(
+        parts.iter().map(|part| format!("{part} was left out. It needs the game's DLC, which isn't installed.")),
+    );
+    left.extend(leave_out_the_exe(&mut layers, plugin).into_iter().map(|(name, exe)| {
+        format!("{name}: its {exe} isn't used, as Stroma starts the game's own. Delete it from the mod to not be told again.")
+    }));
+    steps.done("list what is on");
+    let index = index_of(&layers, &order.rules, folder, plugin)?;
+    steps.done("compile the index");
+    Ok(Mods { order, index, layers, left, steps })
 }
 
 /// The index of `layers` over the game in `folder`, with `rules` in it (not where the plugin merges the mods' files and all of
@@ -479,6 +533,12 @@ fn compile_layers(
     plugin: Option<&dyn GamePlugin>,
 ) -> Result<Index> {
     let index = index_of(layers, rules, folder, plugin)?;
+    no_clash(setup, &index, layers)?;
+    Ok(index)
+}
+
+/// Refuses an `index` of `layers` in which a path is a file in one place and a folder in another (each logged).
+fn no_clash(setup: &GameSetup, index: &Index, layers: &[Layer]) -> Result<()> {
     for c in index.clashes() {
         log::warn!(
             "mod list: {} is a file in one place and a folder in another ({:?} / {:?})",
@@ -505,7 +565,7 @@ fn compile_layers(
             ),
         ));
     }
-    Ok(index)
+    Ok(())
 }
 
 /// A session's record (`Generated\Session.toml`): what [`end`] undoes.

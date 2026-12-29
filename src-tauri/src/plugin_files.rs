@@ -190,11 +190,13 @@ pub fn arrange(files: &PluginFiles, folder: &Path, saved: &[PluginEntry], found:
     let own: HashMap<String, usize> =
         fixed(files, folder).iter().enumerate().map(|(at, name)| (name_key(name), at)).collect();
     let places: HashMap<String, usize> = saved.iter().enumerate().map(|(at, p)| (name_key(&p.name), at)).collect();
+    let headers = crate::files::at_once(&found, |found| Header::read(&found.file));
     let mut plugins: Vec<((u8, usize), Plugin)> = found
         .into_iter()
-        .map(|found| {
+        .zip(headers)
+        .map(|(found, header)| {
             let key = name_key(&found.name);
-            let (header, damaged) = match Header::read(&found.file) {
+            let (header, damaged) = match header {
                 Ok(header) => (header, None),
                 Err(e) => (Header::default(), Some(e.to_string())),
             };

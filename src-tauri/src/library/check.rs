@@ -179,17 +179,23 @@ impl GameSetup {
         // (a tool's output mod may well be empty before its first run: the list marks it, nothing is amiss)
         let tools = super::tools::tools(self).unwrap_or_default();
         let waits = |name: &str| tools.iter().any(|t| files::same_name(&t.output, name));
-        for entry in &mut order.entries {
+        // (each mod that is on: None is gone, else whether its files stay with it, and what is wrong with it)
+        let looked = files::at_once(&was.entries, |entry| {
+            let Entry::Mod { name, enabled: true, .. } = entry else { return None };
+            let dir = self.mods_dir().join(name);
+            let info = dir.is_dir().then(|| self.mod_info(name))?;
+            let own = info.tool == Some(mod_info::ToolFiles::Own);
+            Some((own, if own { None } else { judge.trouble(&dir, &info) }))
+        });
+        for (entry, looked) in order.entries.iter_mut().zip(looked) {
             let Entry::Mod { name, enabled: enabled @ true, .. } = entry else { continue };
-            let dir = self.mods_dir().join(&*name);
-            if !dir.is_dir() {
+            let Some((own, trouble)) = looked else {
                 *enabled = false; // (the mod list says it is gone)
                 continue;
-            }
-            let info = self.mod_info(name);
-            if info.tool == Some(mod_info::ToolFiles::Own) {
+            };
+            if own {
                 *enabled = false;
-            } else if let Some(trouble) = judge.trouble(&dir, &info) {
+            } else if let Some(trouble) = trouble {
                 *enabled = false;
                 if trouble.kind != Kind::Empty || !waits(name) {
                     left.push(format!("{name} was left out. {}", trouble.why));

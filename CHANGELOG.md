@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A large mod list starts sooner** (#150): Stroma reads the mods once before the game starts, not twice. A Skyrim list with over a thousand mods got from Play to the game's start in about 2 seconds instead of 4, with its files already in memory
+
 ## [0.66.0] - 2026-12-29
 
 ### Added

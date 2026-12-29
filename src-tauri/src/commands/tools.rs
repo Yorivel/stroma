@@ -331,7 +331,7 @@ pub async fn run_program(
             leave_out(&mut order, &crate::library::tools::made_into(&list, &tool));
         }
         let profile_dir = managed.setup.profiles_dir().join(managed.profile());
-        let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
+        let ready = prepare_mods(&app, &name, &managed.setup, (&order, None), &profile_dir, &steam_app.folder, plugin)?;
         drop(turn);
         let profile = managed.profile().to_owned();
         let in_game = place_in_game(&ready.index, &exe);

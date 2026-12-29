@@ -132,13 +132,23 @@ pub fn find(
     folder: &Path,
     plugin: &dyn GamePlugin,
 ) -> Result<Option<Misfits>> {
-    let setup = &managed.setup;
     if !plugin.judges_versions() {
         return Ok(None);
     }
-    let (index, layers) = session::compile(setup, order, folder, Some(plugin))?;
-    let over = session::wins_over(order, &layers);
-    let mut misfits = among(Some(plugin), folder, &session::mod_files(&index, &layers, &over), &layers);
+    Ok(find_in(managed, order, &session::read(&managed.setup, order, folder, Some(plugin))?, folder, plugin))
+}
+
+/// [`find`] among `mods`, those of `order` as they were just read.
+pub fn find_in(
+    managed: &ManagedGame,
+    order: &LoadOrder,
+    mods: &session::Mods,
+    folder: &Path,
+    plugin: &dyn GamePlugin,
+) -> Option<Misfits> {
+    let (setup, layers) = (&managed.setup, &mods.layers);
+    let over = session::wins_over(order, layers);
+    let mut misfits = among(Some(plugin), folder, &session::mod_files(&mods.index, layers, &over), layers);
     for misfit in misfits.iter_mut().flat_map(|m| &mut m.files) {
         let Some(page) = misfit.page else { continue };
         let of_page = order.entries.iter().filter_map(|entry| match entry {
@@ -149,7 +159,7 @@ pub fn find(
         });
         misfit.fix = Some(fix(page, misfit.of.as_deref(), of_page.collect()));
     }
-    Ok(misfits)
+    misfits
 }
 
 /// What puts right a misfit of the mod `of` (none: something is missing) for which `page` has the right file. `there`: the

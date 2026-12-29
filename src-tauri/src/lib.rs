@@ -57,6 +57,7 @@ mod setup;
 mod shell;
 mod steam_options;
 mod steam_start;
+mod steps;
 mod storage;
 #[cfg(test)]
 mod testing;
