@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UserConfig>
+	<Group id="StromaTour" displayName="Mods.StromaTour">
+		<VisibleVars>
+			<Var id="Said" displayName="Said" displayType="SLIDER:0;1;1"/>
+		</VisibleVars>
+	</Group>
+</UserConfig>
