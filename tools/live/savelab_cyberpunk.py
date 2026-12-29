@@ -2,8 +2,7 @@
 Tweaks), and a made-up mod, `THINGS`, with what other mods have: an item (TweakXL) and a script that remembers a number
 (redscript). The helper writes what is there of both to its `report.txt`, which lands in the library's `Game Output`.
 
-Not tried in the game yet: it stops at its user agreement when the player hasn't accepted the newest one. That is the player's to do;
-the helper loads nothing past it, so start the game yourself first.
+Not tried to its end yet. When the game shows its user agreement the helper loads nothing past it: accepting is the player's to do.
 """
 import shutil
 from pathlib import Path

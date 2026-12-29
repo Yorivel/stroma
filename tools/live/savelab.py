@@ -35,6 +35,9 @@ GAMES = {
 }
 TRIES = 3
 HERE = Path(__file__).parent / 'savelab'
+#: What lies beside the saves and isn't one: Cyberpunk 2077 takes the player for a new one without it, and asks for its user
+#: agreement again. It holds the player's sign-in: only ever in the test's profile, never shown or kept.
+REMEMBERS = ('user.gls',)
 #: Where a game's settings say whether it sends saves to an account of the player's: the files, and the line that must be off.
 #: (Skyrim has none of its own, and Steam's looks at the folder the profile's saves stand in for, which stays as it is.)
 CLOUD = {
@@ -157,6 +160,7 @@ def main() -> int:
         for kind in ('saves', 'settings'):
             ask('set_own_folders', name=PROFILE, kind=kind, on=True, start='copy', off=None)
         saves = next(folder for folder in (setup / 'Profiles' / PROFILE / 'Saves').iterdir() if folder.is_dir())
+        remembered = {name: (saves / name).read_bytes() for name in REMEMBERS if (saves / name).is_file()}
         make_helper('')
         if helper == 'skyrim':
             skyrim.make_things(install, setup / 'Mods' / skyrim.THINGS)
@@ -174,6 +178,8 @@ def main() -> int:
             for _ in range(TRIES):
                 shutil.rmtree(saves)
                 shutil.copytree(first, saves)
+                for name, content in remembered.items():
+                    (saves / name).write_bytes(content)
                 if helper == 'skyrim':
                     skyrim.with_log(setup / 'Profiles' / PROFILE / 'Settings')
                     skyrim.LOG.unlink(missing_ok=True)
@@ -187,7 +193,7 @@ def main() -> int:
                     break
             if new:
                 shutil.rmtree(out / name, ignore_errors=True)
-                shutil.copytree(saves, out / name)
+                shutil.copytree(saves, out / name, ignore=shutil.ignore_patterns(*REMEMBERS))
             else:
                 missing.append(name)
             print(name, on[1 + len(always):], f'{time.time() - since:.0f} s:', [save.name for save in new] or f'no save ({json.dumps(answer)[:200]})', flush=True)

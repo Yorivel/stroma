@@ -169,23 +169,21 @@ def play(stroma: Live, game: dict, name: str, seconds: int, acts: list[tuple[int
     return run
 
 
-def play_often(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tuple[int, str]]) -> Run:
-    """Launches it `--times` times; each start is written down, and the first that went wrong is the answer."""
-    way = 'empty' if args.empty else 'mods'
-    core, runs = psutil.Process(stroma.process.pid), []
+def play_often(stroma: Live | None, game: dict, args: argparse.Namespace, acts: list[tuple[int, str]]) -> Run:
+    """Launches it `--times` times (without Stroma: its exe); each start is written down, and the first that went wrong is
+    the answer."""
+    way = ('empty' if args.empty else 'mods') + ' hard' * args.hard + ' outside' * args.outside
+    core, runs = stroma and psutil.Process(stroma.process.pid), []
+    exe = next(Path(game['install']).rglob(args.exe)) if args.outside else None
     for number in range(1, args.times + 1):
-        since = time.time()
-        try:
-            run = play(stroma, game, args.exe, args.seconds, acts.copy(), bool(args.data), args.anyway, args.hard)
-        except RuntimeError as error:  # (Stroma refused)
-            run = Run(False, str(error))
-        until = time.time() + 60
-        while stroma.ask('running_games') and time.time() < until:
-            time.sleep(0.2)
-        if stroma.ask('running_games') and run.good:
-            run = run._replace(good=False, why='Stroma still calls it running a minute after its end')
-        told = {'game': args.game, 'way': way + ' hard' * args.hard, 'number': number, 'at': time.strftime('%F %T'), **run._asdict(),
-                'took': round(time.time() - since, 1), 'stroma MB': core.memory_info().rss >> 20, 'stroma handles': core.num_handles()}
+        since, size = time.time(), {'stroma MB': 0, 'stroma handles': 0}
+        if core:
+            run = play_once(stroma, game, args, acts.copy())
+            size = {'stroma MB': core.memory_info().rss >> 20, 'stroma handles': core.num_handles()}
+        else:
+            run = play_outside(exe, game['appId'], args.seconds, acts.copy(), args.hard)
+        told = {'game': args.game, 'way': way, 'number': number, 'at': time.strftime('%F %T'), **run._asdict(),
+                'took': round(time.time() - since, 1), **size}
         with (RUNS / 'starts.jsonl').open('a', encoding='utf-8') as log:
             log.write(json.dumps(told) + '\n')
         print('start:', json.dumps(told), flush=True)
@@ -193,12 +191,26 @@ def play_often(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tu
     return next((run for run in runs if not run.good), runs[0])
 
 
-def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]]) -> Run:
+def play_once(stroma: Live, game: dict, args: argparse.Namespace, acts: list[tuple[int, str]]) -> Run:
+    """Launches it through Stroma, which has to know that it ended, too."""
+    try:
+        run = play(stroma, game, args.exe, args.seconds, acts, bool(args.data), args.anyway, args.hard)
+    except RuntimeError as error:  # (Stroma refused)
+        run = Run(False, str(error))
+    until = time.time() + 60
+    while stroma.ask('running_games') and time.time() < until:
+        time.sleep(0.2)
+    if stroma.ask('running_games') and run.good:
+        run = run._replace(good=False, why='Stroma still calls it running a minute after its end')
+    return run
+
+
+def play_outside(exe: Path, app: int, seconds: int, acts: list[tuple[int, str]], hard: bool = False) -> Run:
     """Starts the game's own exe as Steam does, and watches it."""
     ids = {name: str(app) for name in ('SteamAppId', 'SteamGameId')}
     subprocess.Popen([exe], cwd=exe.parent, env=os.environ | ids, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     run = watch(exe.name, seconds, acts)
-    end_game(exe.name)
+    end_game(exe.name, hard)
     return run
 
 
@@ -329,7 +341,7 @@ def main() -> int:
             stroma.ask('set_mods_outside', game=game['id'], on=True)
             time.sleep(20)  # (the default profile's mods are made ready after the answer)
             print('Stroma:', stroma.close())
-            ran = play_outside(next(Path(game['install']).rglob(args.exe)), game['appId'], args.seconds, acts).good
+            ran = play_often(None, game, args, acts).good
             stroma = Live(args.stroma, args.data, **{HIDDEN: '1'})
         else:
             ran = play_often(stroma, game, args, acts).good

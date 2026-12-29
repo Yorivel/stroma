@@ -3,7 +3,7 @@ what it changes; other live tests can take their turn between two sets.
 
     python tools/live/stress.py                      every game that is set up here, ten starts each way
         --game "The Witcher 3"                       only this one (again for more)
-        --way mods                                   only this way (again for more): mods, empty, hard
+        --way mods                                   only this way (again for more): mods, empty, hard, outside
         --times 3 --seconds 20                       so many starts, each watched for so long
         --stroma dist/0.66.0/Stroma.exe              another Stroma than the installed one: only a release's own
         --table 2026-12-28                           only the table, of the starts since then
@@ -11,7 +11,8 @@ what it changes; other live tests can take their turn between two sets.
 The test's profile has copies of the saves and settings, so a game ended hard can't damage the user's.
 
 The ways: `mods` is the profile in use with all its mods, `empty` one with none, `hard` the mods again, the game ended as if
-it crashed and started again at once. A start is good when the game shows a window, has Stroma's file system in it and runs
+it crashed and started again at once, `outside` its exe started without Stroma, as Steam or a shortcut does (only the games
+with a test library: what it changes is in the library, not in the test's profile). A start is good when the game shows a window, has Stroma's file system in it and runs
 until it is ended. Play Vanilla isn't among them: Steam starts the game then, which opens on the user's desktop.
 """
 import argparse
@@ -36,7 +37,9 @@ GAMES = {
     'The Witcher 3': ('witcher3.exe', HOME / 'Documents/The Witcher 3', ['--anyway']),
     SKYRIM: ('SkyrimSE.exe', HOME / 'Documents/My Games' / SKYRIM, ['--data', str(TESTING / 'data/skytools/user')]),
 }
-WAYS = {'mods': [], 'empty': ['--empty'], 'hard': ['--hard']}
+WAYS = {'mods': [], 'empty': ['--empty'], 'hard': ['--hard'], 'outside': ['--outside']}
+#: The user data of a test library, where the game above plays the user's own list.
+TEST_DATA = {'Hogwarts Legacy': TESTING / 'data/hogdata', 'The Witcher 3': TESTING / 'data/w3ndata'}
 
 
 def table(since: str) -> bool:
@@ -71,8 +74,12 @@ def main() -> int:
     for game in args.game or GAMES:
         exe, saves, more = GAMES[game]
         for way in args.way or WAYS:
+            data = ['--data', str(TEST_DATA[game])] if way == 'outside' and game in TEST_DATA else []
+            if way == 'outside' and '--data' not in more + data:
+                print(f'{game}, {way}: no test library')
+                continue
             command = [sys.executable, Path(__file__).with_name('game.py'), game, exe, str(args.seconds), '--times', str(args.times)]
-            command += ['--own-saves', '--own-settings'] + WAYS[way] + more + (['--saves', saves] if saves.is_dir() else [])
+            command += ['--own-saves', '--own-settings'] + WAYS[way] + more + data + (['--saves', saves] if saves.is_dir() else [])
             command += ['--stroma', args.stroma] if args.stroma else []
             log = RUNS / 'stress' / f'{game} {way}.txt'
             log.parent.mkdir(exist_ok=True)
