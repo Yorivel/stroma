@@ -39,7 +39,8 @@
   let failedOn: unknown;
 
   function keep(error: unknown, reset: () => void) {
-    log.error(`${what} couldn't be shown: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    // (the error itself: hooks.client.ts)
+    log.error(`${what} couldn't be shown: ${(error as { message?: string } | null)?.message ?? String(error)}`);
     failedOn = of;
     again = reset;
   }

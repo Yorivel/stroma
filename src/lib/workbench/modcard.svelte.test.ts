@@ -8,6 +8,7 @@ vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 import { ModCard, type ModCardHost } from './modcard.svelte';
 import { FileClip } from './modwindow.svelte';
 import type { Tools } from './tools.svelte';
+import { READING, there } from '#lib/loaded.ts';
 import type { Entry, GameView } from '#lib/types.ts';
 
 const mod = (name: string, nexusId?: number) =>
@@ -66,6 +67,17 @@ describe('ModCard', () => {
     expect([c.name, c.mod?.name]).toEqual(['Alpha', 'Omega']);
     c.rename('lib/Alba', 'Alpha', 'Omega');
     expect(c.mod?.name).toBe('Omega');
+  });
+
+  it('changes the mod and its files in one step, and only once', async () => {
+    const { c, show } = card();
+    await show(alpha);
+    c.area.files = there([]);
+    await c.follow(beta); // (without the workbench's effect)
+    expect([c.area.open.name, c.area.files]).toEqual(['Beta', READING]);
+    c.area.files = there([]);
+    c.turn();
+    expect(c.area.files).not.toBe(READING);
   });
 
   it('keeps the tab chosen, also past a mod that has no such tab', async () => {

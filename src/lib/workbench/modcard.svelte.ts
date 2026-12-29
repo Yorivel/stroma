@@ -25,6 +25,8 @@ export class ModCard {
   #tab: ModWindowTab = 'conflicts';
   /** The mod shows only because the selection went to it. */
   passing = false;
+  /** The {@link place} the files are of. */
+  #turned: string | undefined;
   #host: ModCardHost;
 
   constructor(host: ModCardHost, clipboard: FileClip) {
@@ -114,6 +116,8 @@ export class ModCard {
     if (game === undefined) return;
     const { [game]: _, ...others } = this.#names;
     this.#names = place ? { ...others, [game]: place.slice(bar + 1) } : others;
+    // (its files in the same step: the view would come up with those of the mod before, and break as they go)
+    this.turn();
   }
 
   /** Whether the mod of a {@link place} can still be shown. */
@@ -129,9 +133,11 @@ export class ModCard {
     if (this.#names[game] === old) this.#names = { ...this.#names, [game]: now };
   }
 
-  /** The files follow the mod shown (an effect's body: of its name, and of the game). */
+  /** The files follow the mod shown (also an effect's body, of its name and of the game: it can change without `put`). */
   turn() {
-    const { mod } = this;
+    const { mod, place } = this;
+    if (mod && place === this.#turned) return;
+    this.#turned = mod && place;
     if (!mod) return;
     const tab = this.#tab === 'nexus' && mod.nexusId == null ? 'conflicts' : this.#tab;
     this.area.turnTo(mod, tab);

@@ -34,6 +34,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The Mod view no longer fails with "This view couldn't be shown" when you pick another mod while its **Files** tab is open
 - A launch no longer stops over a file that isn't Stroma's when it is the DLL of another copy of Stroma, installed and portable for example, that has the same game
 - The Witcher 3: some merged scripts came out wrong without a word (#123). Two mods that change one number no longer give a third one, a line stays under the `if` it was written for, and a change isn't lost in what another mod made a comment
 - The Witcher 3: two mods that each add a function or a variable of the same name show in **Conflicts**; before, one of them was dropped silently (#123). When a mod calls a function in a way that no longer fits, or two mods add the same call, Stroma tells you at the start
