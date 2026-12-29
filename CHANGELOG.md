@@ -21,6 +21,8 @@ All notable changes to Stroma are recorded here. The format follows
 - The settings have a tab for the open game (#131): its color, **Load Mods When Started Outside Stroma**, its downloads folder, and what is the open profile's own. Until now these were only in menus
 - Crimson Desert: after a game update, the warning flag in the mod list also names mods that replace a file inside the game's packs, such as a texture or a screen, when the update changed that file (#139). It counts for mods you played with before the update
 
+- The first time two of your mods change the same file, one line under the list says that the lower one wins, with **Show Conflicts** (#125). It comes once and never again. Resting on the **Priority** heading says it too
+
 ### Changed
 
 - **Several downloads share one notification** (#143) instead of filling the corner: how far all of them are, with **Pause All** and **Cancel All**. It opens to a row for each mod, from its download until it is installed. At the end one message says what came in, and if something failed, which, why and with **Retry**. Downloads that wait for **Install** share one too, with **Install All**. When many other notifications come at once, three show and the rest are behind the bell

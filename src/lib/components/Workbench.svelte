@@ -66,6 +66,7 @@
     shownPath,
     thereEntries,
     withoutIgnored,
+    losesByOrder,
     type ConflictRow,
   } from '#lib/tree.ts';
   import Notifications from '#lib/components/Notifications.svelte';
@@ -4339,6 +4340,15 @@
   let downloadsQuery = $state('');
   /** What was explained once, by name. */
   let explained = $state.raw<string[]>([]);
+  /** Which mod wins, said once under the list, the first time its order decides it (#125). */
+  const ORDER_EXPLAINED = 'conflict-order';
+  const losesFirst = $derived(
+    explained.includes(ORDER_EXPLAINED) || !inLoadOrder(listSort) ? undefined : losesByOrder(conflicts, OUTPUT),
+  );
+  function orderExplained() {
+    explained = [...explained, ORDER_EXPLAINED];
+    focusContent();
+  }
   let statusBarVisible = $state(true);
   let hiddenStatusItems = $state<string[]>([]);
   let titleBar = $state<TitleBarShown>({
@@ -6955,6 +6965,23 @@
             doing={downloads.doing}
             onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
           />
+          {#if losesFirst}
+            {const loser = $derived(losesFirst)}
+            <Banner
+              below
+              message="Two of your mods change the same file. The lower one in the list wins."
+              actions={[
+                {
+                  label: 'Show Conflicts',
+                  run: () => {
+                    orderExplained();
+                    void showConflicts(loser);
+                  },
+                },
+                { label: 'Got It', run: orderExplained },
+              ]}
+            />
+          {/if}
         {:else if homeShown}
           <Home
             games={homeList}

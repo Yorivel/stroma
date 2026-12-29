@@ -150,6 +150,14 @@ export interface ConflictRow extends TreeRow {
 export const anyIgnored = (mods: ModConflicts[]): boolean =>
   mods.some((m) => [...m.wins, ...m.loses].some((c) => c.ignored?.length));
 
+/** The first mod that loses a file only because it stands further up the list than the winner: no rule, no merging, no
+ *  plugin and not the game's own output decides it. */
+export function losesByOrder(mods: ModConflicts[], output: string): string | undefined {
+  const byOrder = ({ decided, merged, mods: [winner] }: Contest) =>
+    !merged && (!decided || decided.by === 'list') && winner !== output;
+  return mods.find((m) => m.name !== output && m.loses.some(byOrder))?.name;
+}
+
 /** The conflicts without the ignored ones (#84): a file ignored with some of its mods stays for the others, and a mod
  *  with none left goes. */
 export function withoutIgnored(mods: ModConflicts[]): ModConflicts[] {

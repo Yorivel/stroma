@@ -3,7 +3,7 @@
    * VS Code's banner (workbench/browser/parts/banner/bannerPart.ts, media/bannerpart.css), its neutral kind: a 26 px
    * row under the title bar, on the side bar's background, with an icon, the message, its actions as underlined links
    * and a close button ("Close Banner"). Stroma shows one: the reminder to update an outdated version
-   * (outdatedBuildReminder.ts).
+   * (outdatedBuildReminder.ts). `below`: the same row under what it is about (the mod list), told once (#125).
    */
   import { hover } from '#lib/hover.ts';
 
@@ -12,17 +12,20 @@
     message,
     actions,
     onclose,
+    below = false,
   }: {
     icon?: string;
     message: string;
     actions: { label: string; run: () => void }[];
-    onclose: () => void;
+    /** Missing: one of the actions closes it. */
+    onclose?: () => void;
+    below?: boolean;
   } = $props();
 </script>
 
-<div class="part banner neutral" role="banner" aria-label={message}>
+<div class={['part banner neutral', { below }]} role={below ? 'status' : 'banner'} aria-label={message}>
   <div class="icon-container"><span class="codicon codicon-{icon}"></span></div>
-  <div class="message-container"><p>{message}</p></div>
+  <div class="message-container" {@attach hover({ text: message, whenCut: true })}><p>{message}</p></div>
   <div class="message-actions-container">
     {#each actions as action (action.label)}
       <!-- svelte-ignore a11y_invalid_attribute -->
@@ -37,14 +40,14 @@
       </a>
     {/each}
   </div>
-  <div class="action-container">
-    <button
-      class="icon-button codicon codicon-close"
-      aria-label="Close Banner"
-      {@attach hover({ text: 'Close Banner' })}
-      onclick={onclose}
-    ></button>
-  </div>
+  {#if onclose}<div class="action-container">
+      <button
+        class="icon-button codicon codicon-close"
+        aria-label="Close Banner"
+        {@attach hover({ text: 'Close Banner' })}
+        onclick={onclose}
+      ></button>
+    </div>{/if}
 </div>
 
 <style>
@@ -62,6 +65,10 @@
     background-color: var(--surface);
     color: var(--fg);
     border-bottom: 1px solid var(--contrast-border);
+  }
+  .banner.below {
+    border-bottom: 0;
+    border-top: 1px solid var(--surface-border);
   }
   .icon-container {
     display: flex;

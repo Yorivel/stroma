@@ -1079,7 +1079,7 @@ export interface UiState {
   /** What the Downloads view is sorted by. */
   'downloads-sort'?: DownloadsSort;
   /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
-   *  `launch`: a game ran with its mods, Get Started's last step). */
+   *  `launch`: a game ran with its mods, Get Started's last step; `conflict-order`: the lower mod in the list wins). */
   explained?: string[];
   /** The status bar: shown, and its items hidden by id (its context menu). */
   'status-bar': { visible: boolean; 'hidden-items': string[] };

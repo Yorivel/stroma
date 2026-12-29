@@ -25,6 +25,7 @@ import {
   thereRows,
   TypeAhead,
   withArriving,
+  losesByOrder,
   withoutIgnored,
   type Row,
 } from './tree';
@@ -314,6 +315,19 @@ describe('conflict rows', () => {
       ['C', 'x.ini', false, false],
     ]);
     expect(withoutIgnored(shown)).toBe(shown);
+  });
+  it('names a mod that loses by the order of the list, and none where something else decides (#125)', () => {
+    const loser = (loses: ModConflicts['loses'], name = 'A') =>
+      losesByOrder([{ name, wins: [], loses, overridden: false }], 'Game Output');
+    const lost = { path: 'x.ini', mods: ['B'] };
+    expect(loser([lost])).toBe('A');
+    expect(loser([{ ...lost, decided: { by: 'list' } }])).toBe('A');
+    expect(loser([])).toBeUndefined();
+    expect(loser([{ ...lost, merged: true }])).toBeUndefined();
+    expect(loser([{ ...lost, decided: { by: 'rule', rule: { winner: 'B', loser: 'A' } } }])).toBeUndefined();
+    expect(loser([{ ...lost, decided: { by: 'loose' } }])).toBeUndefined();
+    expect(loser([{ ...lost, mods: ['Game Output'] }])).toBeUndefined(); // (what the game wrote is in no list)
+    expect(loser([lost], 'Game Output')).toBeUndefined();
   });
   it('tells a packed file by its path inside, and offers no ignoring of those without one', () => {
     const inside = (name: string | null) => ({ path: 'a.archive', inside: { name, files: 1 }, mods: ['B'] });

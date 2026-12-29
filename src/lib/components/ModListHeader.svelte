@@ -18,6 +18,7 @@
     type Sort,
     type SortKey,
   } from '#lib/modcolumns.ts';
+  import { hover } from '#lib/hover.ts';
   import { trackPointer } from '#lib/pointer.ts';
   import { sash } from '#lib/sash.ts';
   import type { MenuEntry } from '#lib/types.ts';
@@ -45,9 +46,13 @@
   const DRAG_THRESHOLD = 4;
 
   const titles = $derived([
-    { id: 'on' as const, label: 'On' },
-    { id: 'name' as const, label: 'Name' },
-    ...columns.map((id) => ({ id, label: COLUMNS[id].label })),
+    { id: 'on' as const, label: 'On', tip: undefined },
+    { id: 'name' as const, label: 'Name', tip: undefined },
+    ...columns.map((id) => ({
+      id,
+      label: COLUMNS[id].label,
+      tip: id === 'priority' ? 'When two mods change the same file, the lower one in the list wins' : undefined,
+    })),
   ]);
 
   let header = $state<HTMLDivElement>();
@@ -106,7 +111,7 @@
 <!-- (a table of its own to screen readers, as the rows under it are a tree's) -->
 <div class="columns" role="table" aria-label="Columns">
   <div class="monaco-table-tr" role="row" tabindex="-1" bind:this={header} {@attach contextmenu(menu)}>
-    {#each titles as { id, label }, n (id)}
+    {#each titles as { id, label, tip }, n (id)}
       {const edge = $derived(n > 1 ? edgeOf(n - 2) : null)}
       <div
         class={[
@@ -122,6 +127,8 @@
         tabindex="-1"
         aria-sort={sort.by === id ? (sort.descending ? 'descending' : 'ascending') : 'none'}
         data-column={n > 1 ? id : undefined}
+        aria-label={tip && `${label}: ${tip}`}
+        {@attach tip ? hover({ text: tip }) : undefined}
         onpointerdown={(e) => press(e, id)}
       >
         {label}{#if sort.by === id}<span class="codicon codicon-chevron-{sort.descending ? 'down' : 'up'}"></span>{/if}

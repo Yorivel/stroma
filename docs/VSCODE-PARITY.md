@@ -801,6 +801,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   button to the last game, as VS Code's Explorer does with no folder open. The game's status bar items go, its commands are off, and
   Ctrl+P has the games. The panel is the same on every tab.
 
+### A line under the mod list, once (#125)
+
+- Deliberate: the first time the list's order decides between two mods, a row under the list says that the lower one wins (`Banner.svelte`
+  with `below`: VS Code's banner, whose place is under the title bar). It is about this list and tells something for good, so it isn't a
+  notification that goes away. **Got It** closes it, in place of the banner's close button.
+
 ### Several downloads and installs in one notification (#143)
 
 - From the source (main, 2026-12-29): VS Code shows three toasts at most, and of those that come within 800 ms only the first
