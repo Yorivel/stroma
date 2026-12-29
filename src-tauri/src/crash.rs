@@ -4,6 +4,9 @@
 //! What it says is a hint, not a verdict. The file the game crashed in is where it went wrong, mostly the right mod to
 //! look at. The others on the probable call stack only were at work. The rest of the log, a scan of the whole stack and the
 //! objects in it, names whatever lay about, so it isn't read.
+//!
+//! A crash of a game that was closing already is nobody's concern (some mods do so at every end, as `RaceMenu`'s DLL as it
+//! clears up): it is only noted in Stroma's log.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -36,7 +39,7 @@ pub struct Crash {
 }
 
 /// The crash that a run of `profile` since `since` left a log of. A run of the search for the faulty mod (`is_search`) left it
-/// in the copies it played.
+/// in the copies it played. None as well for one that came while the game was closing.
 pub fn of_run(managed: &ManagedGame, profile: &str, is_search: bool, since: SystemTime) -> Option<Crash> {
     let plugin = managed.plugin()?;
     let logs = plugin.crash_logs()?;
@@ -62,16 +65,24 @@ pub fn of_run(managed: &ManagedGame, profile: &str, is_search: bool, since: Syst
             _ => None,
         })
     };
-    let (inside, near) = read(&String::from_utf8_lossy(&text), of_mod);
+    let text = String::from_utf8_lossy(&text);
+    let (inside, near) = read(&text, of_mod);
     let names = |all: &[Named]| all.iter().map(|n| format!("{} ({})", n.file, n.of_mod)).collect::<Vec<_>>().join(", ");
     log::info!(
-        "{} crashed, by {}: in {}; at work: {}",
+        "{} crashed{}, by {}: in {}; at work: {}",
         managed.name,
+        if while_closing(&text) { " while it was closing" } else { "" },
         path.file_name().map_or_default(|name| name.to_string_lossy()),
         inside.as_ref().map_or_else(|| "none of the mods".into(), |n| names(std::slice::from_ref(n))),
         names(&near)
     );
-    Some(Crash { path, inside, near })
+    (!while_closing(&text)).then_some(Crash { path, inside, near })
+}
+
+/// Whether the log `text` says, before what it tells of the crash, that the game was closing already.
+fn while_closing(text: &str) -> bool {
+    let mut head = text.lines().take_while(|line| !line.starts_with("Unhandled exception"));
+    head.any(|line| line.contains("already exiting when this crash happened"))
 }
 
 /// The newest crash log in `folder` written since `since`.
@@ -148,6 +159,15 @@ mod tests {
         assert_eq!(read(shouted, of_mod), (Some(named("WATER.DLL", "The Water")), vec![]));
         assert_eq!(read("", of_mod), (None, vec![]));
         assert_eq!(read("Unhandled exception\nCALL STACK:\n[0] 0x1 .dll+\n0x.dll+", of_mod), (None, vec![]));
+    }
+
+    #[test]
+    fn a_crash_of_a_closing_game_is_told_apart() {
+        let closing = format!(
+            "CrashLoggerSSE v1-29-5-0\nThe game was already exiting when this crash happened; system details are omitted.\n\n{NEWER}"
+        );
+        assert!(while_closing(&closing));
+        assert!(!while_closing(NEWER) && !while_closing(OLDER) && !while_closing(""));
     }
 
     #[test]

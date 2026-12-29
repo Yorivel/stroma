@@ -26,6 +26,7 @@ Install [Crash Logger](https://www.nexusmods.com/skyrimspecialedition/mods/59818
 - **"crashed in Example.dll, a file of the mod 'Example'":** start with that mod. Look for an update, or turn it off and see whether that ends it
 - **"names 'A', 'B'":** they were at work at that moment, but it may be something else
 - **"names none of your mods":** press **Show Crash Log**. The file is what others need to help you
+- **Nothing:** the game crashed while it was closing. Some mods do that each time, and nothing is lost by it
 
 Still no idea? [Find the Faulty Mod](../../help/faulty-mod.md) starts the game a few times and narrows it down.
 
