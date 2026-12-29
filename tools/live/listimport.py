@@ -1,0 +1,102 @@
+"""Imports a list that Wabbajack installed (a portable Mod Organizer 2) into a new test library, and compares the two (#63).
+
+    python tools/live/listimport.py <the list's folder> "<game>" <Steam app> <the game's folder> [Stroma.exe]
+
+Hidden, with the copy made by Stroma's own import. Then both are read from the disk: the same mods with the same files, the
+same order, and for each file of the game the same mod that wins, in every profile. Neither the list's folder nor the game's
+may change. The library stays in `testing/data/lists/<list>` for what comes after. Ends with 1 when something differs.
+"""
+import json
+import shutil
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+from live import DATA, HIDDEN, ROOT, Live, compared, made_library, on_hidden_desktop
+
+NUMBER = '1157ab1e1157ab1e1157ab1e1157ab1e'
+#: Beside a mod's files, not of them: Mod Organizer 2's and Stroma's own notes.
+NOTES = {'meta.ini', 'mod.toml'}
+
+
+def listing(folder: Path) -> dict[str, tuple[int, int]]:
+    """A folder's files, as Windows compares their names: size and time."""
+    return {str(path.relative_to(folder)).lower(): (path.stat().st_size, int(path.stat().st_mtime))
+            for path in folder.rglob('*') if path.is_file() and str(path.relative_to(folder)).lower() not in NOTES}
+
+
+def theirs(profile: Path) -> list[tuple[str, bool]]:
+    """Mod Organizer 2's mods with whether each is on, the winning ones last."""
+    lines = (profile / 'modlist.txt').read_text(encoding='utf-8').splitlines()
+    return [(line[1:], line[0] == '+') for line in reversed(lines) if line[:1] in ('+', '-') and not line.endswith('_separator')]
+
+
+def ours(profile: Path) -> list[tuple[str, bool]]:
+    order = tomllib.loads((profile / 'Load order.toml').read_text(encoding='utf-8'))
+    return [(one['mod'], one.get('enabled', False)) for one in order['entry'] if 'mod' in one]
+
+
+def winners(order: list[tuple[str, bool]], files: dict[str, dict]) -> dict[str, str]:
+    return {file: mod for mod, on in order if on for file in files.get(mod, ())}
+
+
+def main() -> int:
+    given, name, app, install = Path(sys.argv[1]).resolve(), sys.argv[2], int(sys.argv[3]), Path(sys.argv[4]).resolve()
+    exe = Path(sys.argv[5]).resolve() if len(sys.argv) > 5 else ROOT / 'src-tauri/target/release/Stroma.exe'
+    on_hidden_desktop(3600)
+    where = DATA / 'lists' / given.name
+    shutil.rmtree(where, ignore_errors=True)
+    setup = made_library(where, name, app, install, NUMBER)
+    # (the game is large: names, sizes and times are enough to see that nobody wrote to it)
+    game_before, list_before = listing(install), listing(given)
+    wrong = []
+    stroma = Live(exe, where / 'user', **{HIDDEN: '1'})
+    stroma.page._socket().settimeout(3000)
+    try:
+        game = next(game for game in stroma.ask('games') if game['name'] == name)
+        at = {'manager': 'mo2', 'dir': str(given), 'game': name}
+        since = time.time()
+        plan = stroma.ask('plan_import', game=game['id'], at=at)
+        print(f'planned in {time.time() - since:.1f} s:', json.dumps(plan), flush=True)
+        since = time.time()
+        # (nobody listens to its progress)
+        done = stroma.ask('import_setup', game=game['id'], at=at, profiles=[one['name'] for one in plan['profiles']],
+                          progress='__CHANNEL__:0')
+        print(f'imported in {time.time() - since:.1f} s:', flush=True)
+        print(json.dumps({key: value if not isinstance(value, list) or len(value) < 9 else f'{len(value)}: {value[:4]}...'
+                          for key, value in done.items()}, indent=1), flush=True)
+        since = time.time()
+        again = stroma.ask('plan_import', game=game['id'], at=at)
+        print(f'planned again in {time.time() - since:.1f} s: {again["mods"]} left to copy, {again["already"]} there', flush=True)
+    finally:
+        print('Stroma:', stroma.close())
+    mods, copies = ({mod.name: listing(mod) for mod in folder.iterdir() if mod.is_dir()} for folder in (given / 'mods', setup / 'Mods'))
+    for profile in sorted((given / 'profiles').iterdir()):
+        their, our = theirs(profile), ours(setup / 'Profiles' / profile.name)
+        # (mods only the list's other profiles have come after them, turned off)
+        our, others = our[:len(their)], our[len(their):]
+        if their != our or any(on for _, on in others):
+            wrong.append(f'{profile.name}: another order or switch')
+            print([pair for pair in zip(their, our) if pair[0] != pair[1]][:5], others[:5])
+        first, second = winners(their, mods), winners(our, copies)
+        differ = {file for file in first.keys() | second.keys() if first.get(file) != second.get(file)}
+        contested = sum(len(files) for mod, files in mods.items() if (mod, True) in their) - len(first)
+        print(f'{profile.name}: {len(their)} mods, {sum(on for _, on in their)} on, {len(first)} files for the game, '
+              f'{contested} overwritten, {len(differ)} with another winner', sorted(differ)[:5])
+        if differ:
+            wrong.append(f'{profile.name}: other winners')
+    listed = {mod for profile in (given / 'profiles').iterdir() for mod, _ in theirs(profile)}
+    other = [mod for mod in listed if mods.get(mod) != copies.get(mod)]
+    print('mods whose files differ:', other[:8], '| folders in no profile, so left out:', sorted(m for m in mods.keys() - listed if not m.endswith('_separator')))
+    wrong += ['files of mods differ'] if other else []
+    for what, before, folder in (("the game's folder", game_before, install), ("the list's folder", list_before, given)):
+        changed = {kind: files[:5] for kind, files in compared(before, listing(folder)).items() if files}
+        print(what, 'is as before' if not changed else f'CHANGED: {changed}')
+        wrong += [what] if changed else []
+    print('GOOD' if not wrong else f'NOT GOOD: {wrong}')
+    return 1 if wrong else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

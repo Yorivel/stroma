@@ -175,7 +175,8 @@ def made_library(where: Path, name: str, app: int, install: Path, number: str) -
     (setup / 'Profiles/Default').mkdir(parents=True)
     for folder in ('Mods', 'Game Output', 'Generated', 'Downloads'):
         (setup / folder).mkdir()
-    (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {app}\nprofile = "Default"\n', encoding='utf-8')
+    # (without its last line Stroma's DLL goes into the game's folder, the PC's own, as soon as the window opens)
+    (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {app}\nprofile = "Default"\nmods-outside-stroma = false\n', encoding='utf-8')
     user.mkdir(parents=True)
     like = (DATA / 'w3ndata/User/Libraries.toml').read_text(encoding='utf-8')
     volume = next(line for line in like.splitlines() if line.startswith('volume'))

@@ -15,6 +15,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `saves.py`        | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                           |
 | `tour.py`         | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns          |
 | `toolchain.py`    | Skyrim's tools one after another, then again after the mods they work with changed: what is marked, what they make anew     |
+| `listimport.py`   | A Wabbajack list, installed by Wabbajack, imported into a new library: the same files, order and winners as in its Mod Organizer 2 |
 | `savelab.py`      | What a mod leaves in a save (The Witcher 3, Skyrim; Cyberpunk 2077 untried): the same save loaded and saved with other mods |
 | `savelab_read.py` | Compares what the steps of `savelab.py` saved                                                                               |
 | `dmm.py`          | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                           |

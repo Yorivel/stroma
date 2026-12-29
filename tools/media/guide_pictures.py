@@ -102,8 +102,6 @@ def prepared() -> Path:
     """A library made anew from the copy; its user data."""
     shutil.rmtree(OUT, ignore_errors=True)
     setup = made_library(OUT, GAME, 1091500, INSTALL, LIBRARY)
-    with open(setup / 'Game.toml', 'a', encoding='utf-8') as game:
-        game.write('mods-outside-stroma = false\n')  # (never asked: a yes would go into the real game's folder)
     for folder in ('Mods', 'Downloads'):
         shutil.copytree(SET / folder, setup / folder, dirs_exist_ok=True)
     for note in (setup / 'Mods').glob('*/Mod.toml'):
