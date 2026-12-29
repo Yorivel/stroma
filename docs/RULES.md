@@ -167,7 +167,8 @@ acted on.
 
 1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,
    `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `python tools/release/releases.py --history` puts it on the guide's
-   page of all versions. Collect small fixes into one release instead of publishing each.
+   page of all versions. Collect small fixes into one release instead of publishing each; once Stroma is officially out on Nexus
+   Mods, releases come less often still.
 2. Commit, push, and push the tag `v<x.y.z>`. GitHub builds Stroma.exe and StromaSetup.exe from it and attests them
    (`.github/workflows/release.yml`); it publishes nothing. `gh run watch` waits for it.
 3. With the tag checked out: `python tools/release/release.py --github` takes these files, checks that GitHub built them from
@@ -175,7 +176,7 @@ acted on.
    private half is `%USERPROFILE%\.stroma\stroma-update.key` (or `STROMA_UPDATE_KEY`); it never goes in the repo, a secret or
    a workflow, and must be backed up: without it no update can be signed again. Its public half, `src-tauri/update-key.pub`,
    is built into Stroma, which refuses anything it didn't sign.
-4. Scan the finished files with Microsoft Defender, its definitions brought up to date first (PowerShell):
+4. Only once Stroma is officially out on Nexus Mods, from that release on: scan the finished files with Microsoft Defender, its definitions brought up to date first (PowerShell):
 
    ```
    & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -SignatureUpdate
