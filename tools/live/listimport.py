@@ -13,6 +13,7 @@ import shutil
 import sys
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from live import DATA, HIDDEN, ROOT, Live, compared, made_library, on_hidden_desktop
@@ -25,8 +26,27 @@ NOTES = {'meta.ini', 'mod.toml'}
 
 def listing(folder: Path) -> dict[str, tuple[int, int]]:
     """A folder's files, as Windows compares their names: size and time."""
-    return {str(path.relative_to(folder)).lower(): (path.stat().st_size, int(path.stat().st_mtime))
-            for path in folder.rglob('*') if path.is_file() and str(path.relative_to(folder)).lower() not in NOTES}
+    top = str(folder)
+    paths = [os.path.join(at, name) for at, _, names in os.walk(top) for name in names]
+
+    def one(path: str) -> tuple[str, tuple[int, int]]:
+        # (each file is asked itself: what its folder says is out of date for a hard link written to elsewhere)
+        found = os.stat(path)
+        return path[len(top) + 1:].lower(), (found.st_size, int(found.st_mtime))
+
+    # (side by side, as a large list has some 300,000 files)
+    with ThreadPoolExecutor(8) as pool:
+        return {name: found for name, found in pool.map(one, paths, chunksize=256) if name not in NOTES}
+
+
+def by_mod(files: dict[str, tuple[int, int]], mods: Path) -> dict[str, dict[str, tuple[int, int]]]:
+    """The files of a folder of mods, for each mod in it, without its notes."""
+    found = {mod.name.lower(): (mod.name, {}) for mod in mods.iterdir() if mod.is_dir()}
+    for path, what in files.items():
+        mod, _, file = path.partition(os.sep)
+        if file and file not in NOTES:
+            found[mod][1][file] = what
+    return dict(found.values())
 
 
 def theirs(profile: Path) -> list[tuple[str, bool]]:
@@ -52,7 +72,8 @@ def main() -> int:
     shutil.rmtree(where, ignore_errors=True)
     setup = made_library(where, name, app, install, NUMBER)
     # (the game is large: names, sizes and times are enough to see that nobody wrote to it)
-    game_before, list_before = listing(install), listing(given)
+    with ThreadPoolExecutor(2) as pool:
+        game_before, list_before = pool.map(listing, (install, given))
     wrong = []
     stroma = Live(exe, where / 'user', **{HIDDEN: '1'})
     stroma.page._socket().settimeout(3000)
@@ -74,7 +95,11 @@ def main() -> int:
         print(f'planned again in {time.time() - since:.1f} s: {again["mods"]} left to copy, {again["already"]} there', flush=True)
     finally:
         print('Stroma:', stroma.close())
-    mods, copies = ({mod.name: listing(mod) for mod in folder.iterdir() if mod.is_dir()} for folder in (given / 'mods', setup / 'Mods'))
+    with ThreadPoolExecutor(3) as pool:
+        game_after, list_after, copied = pool.map(listing, (install, given, setup / 'Mods'))
+    inside = 'mods' + os.sep
+    mods = by_mod({path[len(inside):]: what for path, what in list_after.items() if path.startswith(inside)}, given / 'mods')
+    copies = by_mod(copied, setup / 'Mods')
     for profile in sorted((given / 'profiles').iterdir()):
         their, our = theirs(profile), ours(setup / 'Profiles' / profile.name)
         # (mods only the list's other profiles have come after them, turned off)
@@ -94,8 +119,8 @@ def main() -> int:
     left = sorted(mod for mod in mods.keys() - listed if not mod.endswith('_separator'))
     print('mods whose files differ:', other[:8], '| folders in no profile, so left out:', left)
     wrong += ['files of mods differ'] if other else []
-    for what, before, folder in (("the game's folder", game_before, install), ("the list's folder", list_before, given)):
-        changed = {kind: files[:5] for kind, files in compared(before, listing(folder)).items() if files}
+    for what, before, after in (("the game's folder", game_before, game_after), ("the list's folder", list_before, list_after)):
+        changed = {kind: files[:5] for kind, files in compared(before, after).items() if files}
         print(what, 'is as before' if not changed else f'CHANGED: {changed}')
         wrong += [what] if changed else []
     print('GOOD' if not wrong else f'NOT GOOD: {wrong}')
