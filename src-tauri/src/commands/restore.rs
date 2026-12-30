@@ -240,7 +240,8 @@ pub async fn restore_mods(
             }
             told(done, total);
             done += waiting.recipe.archive.size;
-            let seven_zip = waiting.recipe.needs_seven_zip().then(|| seven_zip.get()).transpose();
+            let rar = waiting.recipe.needs_seven_zip() || crate::library::install::needs_seven_zip(archive);
+            let seven_zip = rar.then(|| seven_zip.get()).transpose();
             let made = seven_zip.and_then(|seven_zip| {
                 let unpacker = Unpacker { seven_zip: seven_zip.as_deref(), stop: Some(&task.1), told: None };
                 let turn = || super::mod_list::alone(&managed.id.to_string());

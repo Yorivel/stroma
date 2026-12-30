@@ -631,21 +631,50 @@ pub fn archives_named() -> String {
     }
 }
 
-/// Whether unpacking `path` takes 7-Zip (a rar archive).
+/// Whether unpacking `path` takes 7-Zip (a rar archive), by what is in it where it can be read, else by its name.
 pub fn needs_seven_zip(path: &Path) -> bool {
-    extension(path).as_deref() == Some("rar")
+    Format::of(path, path) == Format::Rar
+}
+
+/// What an archive is packed as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Zip,
+    SevenZip,
+    Rar,
+}
+
+impl Format {
+    /// By how the file at `path` begins, as 7-Zip goes by it: some authors name a rar archive ".zip". Else by the ending of
+    /// `named` (it can't be read, or a zip archive has something before it).
+    fn of(path: &Path, named: &Path) -> Self {
+        let mut start = [0; 6];
+        // (a path inside an archive is only a name)
+        let read = path.is_absolute()
+            && std::fs::File::open(path).is_ok_and(|mut file| std::io::Read::read_exact(&mut file, &mut start).is_ok());
+        match &start {
+            b"Rar!\x1a\x07" if read => Self::Rar,
+            b"7z\xbc\xaf\x27\x1c" if read => Self::SevenZip,
+            [b'P', b'K', 3, 4, ..] if read => Self::Zip,
+            _ => match extension(named).as_deref() {
+                Some("rar") => Self::Rar,
+                Some("7z") => Self::SevenZip,
+                _ => Self::Zip,
+            },
+        }
+    }
 }
 
 /// Whether a zip or 7z archive has one inside that only 7-Zip unpacks.
 pub fn holds_one_for_seven_zip(path: &Path) -> bool {
     let is_one = |name: &str| needs_seven_zip(Path::new(name));
-    match extension(path).as_deref() {
-        Some("zip") => std::fs::File::open(path)
+    match Format::of(path, path) {
+        Format::Zip => std::fs::File::open(path)
             .ok()
             .and_then(|file| zip::ZipArchive::new(file).ok())
             .is_some_and(|zip| zip.file_names().flatten().any(|name| is_one(&name))),
-        Some("7z") => sevenz_rust2::Archive::open(path).is_ok_and(|a| a.files.iter().any(|f| is_one(f.name()))),
-        _ => false,
+        Format::SevenZip => sevenz_rust2::Archive::open(path).is_ok_and(|a| a.files.iter().any(|f| is_one(f.name()))),
+        Format::Rar => false,
     }
 }
 
@@ -1111,9 +1140,10 @@ pub(super) fn unpack(archive: &Path, into: &Path, unpacker: Unpacker) -> Result<
     unpack_as(archive, archive, into, unpacker)
 }
 
-/// [`unpack`] for an archive that may have another name by now: `named` has the ending that says its type.
+/// [`unpack`] for an archive that may have another name by now: `named` has the ending it came with.
 pub(super) fn unpack_as(archive: &Path, named: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
-    if needs_seven_zip(named) {
+    let format = Format::of(archive, named);
+    if format == Format::Rar {
         let seven_zip = unpacker.seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
         return crate::tools::extract(seven_zip, archive, into, unpacker.stop);
     }
@@ -1126,8 +1156,8 @@ pub(super) fn unpack_as(archive: &Path, named: &Path, into: &Path, unpacker: Unp
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
     let size = file.metadata().map_or(0, |m| m.len());
     let file = Watched { file, size, read: 0, unpacker };
-    match extension(named).as_deref() {
-        Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| {
+    match format {
+        Format::SevenZip => sevenz_rust2::decompress(file, into).map_err(|e| {
             use sevenz_rust2::Error::{FileOpen, Io};
             let known = if let Io(source, _) | FileOpen(source, _) = &e { refused(source) } else { None };
             known.unwrap_or_else(|| bad(e.to_string()))
@@ -1741,6 +1771,29 @@ mod tests {
         }
         zip.finish().unwrap();
         lib.stage(&outer, CRIMSON, Unpacker::default(), None).unwrap()
+    }
+
+    #[test]
+    fn an_archive_is_what_it_holds_not_what_it_is_called() {
+        let (dir, lib) = library();
+        let at = |name: &str| dir.path().join(name);
+        zip_with(&at("a.zip"), &[("ui/x.css", "x")]);
+        std::fs::rename(at("a.zip"), at("a.7z")).unwrap();
+        assert_eq!(laid(&lib.stage(&at("a.7z"), CRIMSON, Unpacker::default(), None).unwrap()), ["ui\\x.css"]);
+
+        std::fs::create_dir_all(at("in/ui")).unwrap();
+        std::fs::write(at("in/ui/y.css"), "y").unwrap();
+        sevenz_rust2::compress_to_path(at("in"), at("b.zip")).unwrap();
+        assert_eq!(laid(&lib.stage(&at("b.zip"), CRIMSON, Unpacker::default(), None).unwrap()), ["ui\\y.css"]);
+
+        std::fs::write(at("c.zip"), b"Rar!\x1a\x07\x01\0").unwrap();
+        assert!(needs_seven_zip(&at("c.zip")) && !needs_seven_zip(&at("a.7z")));
+        let why = lib.stage(&at("c.zip"), CRIMSON, Unpacker::default(), None).unwrap_err().to_string();
+        assert!(why.contains("7-Zip"), "{why}");
+        // (not there, or something else before it: its name says it)
+        std::fs::write(at("d.rar"), "no archive").unwrap();
+        assert!(needs_seven_zip(&at("d.rar")) && needs_seven_zip(Path::new("Pick/A.rar")));
+        assert!(!needs_seven_zip(Path::new("Pick/A.zip")));
     }
 
     #[test]
