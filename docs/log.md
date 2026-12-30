@@ -45,7 +45,7 @@ or mod lists, private paths or unreleased matters of others in it.
 
 ## 2026-12-30, the mod list's look (before #146)
 
-- **Decided by the user:** the groups of #146 are built as planned there, single rows when sorted by another column. **First** the mod list gets a look that reads less like a text editor; they choose from `docs/mockups/mod-list.html` (today, A table, B two lines, C order first; the groups are in all but today's). Nothing of it is built.
+- **Decided by the user:** the groups of #146 are built as planned there, single rows when sorted by another column. **First** the mod list gets a look that reads less like a text editor; they choose from `docs/mockups/mod-list.html` (today and three others; the groups are in all but today's). Nothing of it is built. The first three (pictures, signs in words, filter buttons, lines between mods) were turned down: too busy, and no longer VS Code. The second three keep today's signs, colors and row height: 1 a tidied table, 2 a list as the Explorer's, 3 the groups on cards.
 
 ## 2026-12-30, a drive that is full or pulled out (#132)
 
