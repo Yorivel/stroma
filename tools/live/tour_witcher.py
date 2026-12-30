@@ -1,11 +1,11 @@
 """Plays The Witcher 3 by itself on a desktop nobody sees, on the test library's mods (#126).
 
-    python tools/live/tour_witcher.py <folder of saves> [mod,mod,... or all,-mod,...] [Stroma.exe]
+    python tools/live/tour_witcher.py <folder of saves> [mod,mod,... or all,-mod,...] [Stroma.exe] [stream]
 
 A helper (`savelab/witcher3_tour`) loads the last save, walks, runs, calls the horse, meets a wolf, changes time and weather, saves
 and goes elsewhere. Scripts can't write files: what it says goes through the game's settings, which are the test profile's own. The
-game's cloud saves are off there, and the game's folder may not change. Pictures go to `testing/runs/tour-witcher`. Ends with 1 when
-it wasn't whole.
+game's cloud saves are off there, and the game's folder may not change. Pictures go to `testing/runs/tour-witcher`. With `stream` it only
+flies fast over Novigrad and Velen and back, and counts every pause between two pictures. Ends with 1 when it wasn't whole.
 """
 import os
 import re
@@ -48,7 +48,8 @@ def told(folders: list[Path]) -> list[str]:
 
 def main() -> int:
     first = Path(sys.argv[1]).resolve()
-    mods = next((a.split(',') for a in sys.argv[2:] if not a.endswith('.exe')), [])
+    mods = next((a.split(',') for a in sys.argv[2:] if not a.endswith('.exe') and a != 'stream'), [])
+    streams = 'stream' in sys.argv[2:]
     exe = next((Path(a).resolve() for a in sys.argv[2:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     data, library = rough.SETUPS[NAME]
     install = rough.installs()[list(rough.SETUPS).index(NAME)]
@@ -60,6 +61,11 @@ def main() -> int:
     for left in (helper, profile):  # (from a run that was cut short)
         shutil.rmtree(left, ignore_errors=True)
     shutil.copytree(os.environ.get('STROMA_TOUR_HELPER') or Path(__file__).parent / 'savelab/witcher3_tour', helper)
+    if streams:
+        script = next(helper.rglob('stromaTour.ws'))
+        text = script.read_text(encoding='utf-8')
+        assert text.count('return false;') == 1
+        script.write_text(text.replace('return false;', 'return true;'), encoding='utf-8')
     before, own = fingerprint(install), fingerprint(documents)
     mine = {str(file) for file in beside_the_game(install)}
     log = data / 'Logs/stroma.log'
@@ -125,6 +131,14 @@ def main() -> int:
                 waited += 1
                 for number, window in enumerate(windows(process.pid, untitled=True)):
                     picture(window, TO / f'waiting-{waited * 30}-{number}.png')
+            given = setup / 'Generated/Launch mods.settings'  # (the game writes there which mods it switched off)
+            try:
+                refused = re.search(r'(?i)\[modStromaTour\]\s+(Priority=\d+\s+)?Enabled=(0|false)', given.read_text(encoding='utf-8', errors='replace'))
+            except OSError:
+                refused = None
+            if refused and not said:
+                how = 'the game switched the helper off, its script does not compile with these mods'
+                break
             if said and said[-1] == 'done':
                 how = 'whole'
                 break
@@ -161,7 +175,7 @@ def main() -> int:
     print("the player's own folder is as before" if not others else f"the player's own folder CHANGED: {others}")
     if off:  # (it plays on without those whose scripts don't fit)
         print('the game switched mods OFF:', off)
-    fine = how == 'whole' and new and not touched and not others and not off
+    fine = how == 'whole' and (new or streams) and not touched and not others and not off
     print('GOOD' if fine else 'NOT GOOD')
     return 0 if fine else 1
 

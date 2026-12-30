@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psutil
@@ -413,7 +414,12 @@ def picture(window: int, to: Path) -> str:
     import win32gui
     import win32ui
     from PIL import Image
-    left, top, right, bottom = win32gui.GetClientRect(window)
+    if not user32.SendMessageTimeoutW(window, 0, 0, 0, 2, 5000, ctypes.byref(ctypes.c_size_t())):  # (it would be waited for without end)
+        return 'none: the window does not answer'
+    try:
+        left, top, right, bottom = win32gui.GetClientRect(window)
+    except win32gui.error:
+        return 'none: the window has just closed'
     size = (right - left, bottom - top)
     screen = win32gui.GetDC(window)
     source = win32ui.CreateDCFromHandle(screen)
@@ -465,6 +471,37 @@ def level(pid: int, seconds: float = 4) -> str:
         heard.append(max(meter.GetPeakValue() for meter in meters))
         time.sleep(0.02)
     return f'{sum(heard) / len(heard):.4f} on average, {max(heard):.4f} at most' if heard else 'no sound yet'
+
+
+def out_of_memory(others: Path) -> float:
+    """Pushes what earlier runs read out of Windows' memory, as after a restart, by reading as much as the PC has memory (and a
+    quarter more) from other files, `others`. It leaves nothing changed. How many GB it read; what Windows itself keeps of the
+    folders' lists may stay, so this isn't quite a restart."""
+    enough, size = psutil.virtual_memory().total * 5 // 4, 16 << 20
+    files = sorted((file for file in others.rglob('*') if file.is_file()), key=lambda file: -file.stat().st_size)
+
+    def through(file: Path) -> int:
+        buffer, got = bytearray(size), 0
+        with open(file, 'rb', buffering=0) as data:
+            while part := data.readinto(buffer):
+                got += part
+        return got
+
+    chosen, sizes = [], 0
+    for file in files:
+        if sizes < enough:
+            chosen.append(file)
+            sizes += file.stat().st_size
+    if sizes < enough:
+        raise RuntimeError(f'{others} has only {sizes >> 30} GB, {enough >> 30} are needed')
+    # (on the second half of the processors, the slower ones: what is timed afterwards gets the others rested)
+    me, every = psutil.Process(), psutil.cpu_count() or 1
+    me.cpu_affinity(list(range(every // 2, every)) or [0])
+    try:
+        with ThreadPoolExecutor(6) as pool:
+            return sum(pool.map(through, chosen)) / (1 << 30)
+    finally:
+        me.cpu_affinity(list(range(every)))
 
 
 def fingerprint(folder: Path, but: tuple[str, ...] = ()) -> dict[str, str]:

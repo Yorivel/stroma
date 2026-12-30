@@ -1,9 +1,10 @@
 """Plays Skyrim with a whole Wabbajack list by itself, through Stroma and through the list's own Mod Organizer 2 (#63, #126).
 
-    python tools/live/tour_list.py <the list's folder> <profile> [runs] [Stroma.exe] [ways="stroma,mo2"]
+    python tools/live/tour_list.py <the list's folder> <profile> [runs] [Stroma.exe] [ways="stroma,mo2"] [stream] [start]
+                                       [cold=<folder with much in it>]
 
 The library is the one `listimport.py` made from that folder, with the list's own copy of the game (its `gamePath`) as the game.
-Both ways get the same tour as in `tour.py`, the same save, and a profile of their own copied from `profile`, with two mods more: the
+Both ways get the same tour as in `tour.py` (with `stream`: its fast flight across the map), the same save, and a profile of their own copied from `profile`, with two mods more: the
 tour's helper and Start On Save. All of that is taken away again, and what a run wrote into the list's mods, its game and the
 documents is named or put back. Pictures and logs go to `testing/runs/tour-list`. A profile with ENB isn't for this: its licence is
 the player's to accept.
@@ -19,10 +20,14 @@ import winreg
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import win32api
+import win32con
+import win32gui
+
 import savelab_skyrim as skyrim
 import tour
 from listimport import LISTS, listing
-from live import HIDDEN, ROOT, RUNS, Live, compared, on_hidden_desktop, picture, running, windows
+from live import HIDDEN, ROOT, RUNS, Live, compared, on_hidden_desktop, out_of_memory, picture, running, windows
 
 PROFILE, TO, STARTS = 'Stroma Tour', RUNS / 'tour-list', 'Start On Save'
 #: Start On Save has a DLL per version of the game: this one is for 1.6.1170, which such lists bring.
@@ -69,6 +74,27 @@ def steam_with(install: Path, steam: Path) -> Path:
     return game
 
 
+def press_run(manager: int) -> None:
+    """Presses Run in Mod Organizer 2's window, as its user does. (Told through a shortcut while its window is open, 2.5.2 ended by itself in
+    two starts of three, in its web page part, which may be the hidden desktop's doing.) The button is where the window's picture has it, right of the program's name."""
+    window = next(iter(windows(manager)))
+    left, top, right, _ = win32gui.GetClientRect(window)
+    at = win32api.MAKELONG(right - left - 90, 112)
+    for message, keys in ((win32con.WM_MOUSEMOVE, 0), (win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON), (win32con.WM_LBUTTONUP, 0)):
+        win32gui.PostMessage(window, message, keys, at)
+
+
+def shut(program: subprocess.Popen) -> None:
+    """Closes the window of a Stroma that was started from outside."""
+    for window in windows(program.pid):
+        win32gui.PostMessage(window, win32con.WM_CLOSE, 0, 0)
+    try:
+        program.wait(20)
+    except subprocess.TimeoutExpired:
+        print('Stroma still ran: ended')
+        program.kill()
+
+
 def with_log(ini: Path) -> None:
     """Has the game write its scripts' log, and pause for nothing when nobody looks at it."""
     text = ini.read_text(encoding='latin-1')
@@ -82,8 +108,9 @@ def with_log(ini: Path) -> None:
 def main() -> int:
     given, like = Path(sys.argv[1]).resolve(), sys.argv[2]
     runs = next((int(a) for a in sys.argv[3:] if a.isdigit()), 1)
-    exe = next((Path(a) for a in sys.argv[3:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
+    exe = next((Path(a).resolve() for a in sys.argv[3:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     ways = next((a[5:].split(',') for a in sys.argv[3:] if a.startswith('ways=')), ['stroma', 'mo2'])
+    only_start, cold = 'start' in sys.argv[3:], next((Path(a[5:]) for a in sys.argv[3:] if a.startswith('cold=')), None)
     on_hidden_desktop(runs * len(ways) * (tour.LONGEST + 120) + 600)
     where = LISTS / given.name
     setup, theirs, mods = where / 'lib' / tour.NAME, given / 'profiles' / PROFILE, given / 'mods'
@@ -110,7 +137,7 @@ def main() -> int:
         stromas = steam_with(install, where / 'steam')
         places.unlink()
         helper, starts = (setup / 'Mods' / name for name in (skyrim.TOUR, STARTS))
-        skyrim.make_tour(tour.GAME, helper, tour.MODS / 'SKSE64/Data/scripts/Source')
+        skyrim.make_tour(tour.GAME, helper, tour.MODS / 'SKSE64/Data/scripts/Source', 'stream' in sys.argv[3:])
         (helper / 'Data' / skyrim.ASKS).unlink()  # (the list's own mods need the real one)
         crashes = next(mods.glob('*/SKSE/Plugins/CrashLogger.ini'), None)
         if crashes:  # (else it opens each crash's log in the program the player has for it)
@@ -148,26 +175,58 @@ def main() -> int:
                 # (the game's list of Creations: 1.6.1170 ends as it starts when a newer Skyrim on the PC wrote it)
                 for file in (catalog, *(ours / 'Settings').rglob(catalog.name)):  # (a profile of Stroma's has its own)
                     file.unlink(missing_ok=True)
-                if way == 'stroma':
+                if way.startswith('stroma'):
                     stroma = Live(exe, where / 'user', **{HIDDEN: '1', 'STROMA_STEAM': str(where / 'steam')})
                     stroma.page._socket().settimeout(600)
                     game = next(game for game in stroma.ask('games') if game['name'] == tour.NAME)
                     assert game['install'] and Path(game['install']) == stromas, game['install']
-                    asked = time.time()
-                    answer = stroma.ask('launch_game', game=game['id'], profile=PROFILE, said={'updated': True, 'anyway': True, 'unfit': True})
-                    if answer['kind'] != 'started':
-                        raise RuntimeError(f'not started: {json.dumps(answer)[:900]}')
-                    result = tour.tour(TO / f'{turn}-{way}', asked)
+                    if way == 'stroma outside':
+                        was = game['profile']
+                        stroma.ask('switch_profile', game=game['id'], profile=PROFILE)
+                        stroma.ask('set_mods_outside', game=game['id'], on=True)
+                        time.sleep(20)  # (the mods are made ready after the answer)
+                        print('Stroma:', stroma.close())
+                        stroma = None
+                    time.sleep(20)  # (somebody who opened it a moment ago; the other manager gets the same)
+                    if cold:
+                        print(f'{out_of_memory(cold):.0f} GB of other files read', flush=True)
+                    if way == 'stroma outside':
+                        asked = time.time()
+                        # (what Steam's launch line ends in while Stroma is closed. The line itself has Windows' Explorer start Stroma:
+                        # on the user's desktop and with the user's own data, so no test may use it without its Stroma being open)
+                        opened = subprocess.Popen([exe, '--play', game['id']], cwd=stromas, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                  env=os.environ | tour.STEAM_SAYS | {'STROMA_USER_DATA': str(where / 'user'), 'STROMA_STEAM': str(where / 'steam')})
+                    else:
+                        asked = time.time()
+                        answer = stroma.ask('launch_game', game=game['id'], profile=PROFILE, said={'updated': True, 'anyway': True, 'unfit': True})
+                        if answer['kind'] != 'started':
+                            raise RuntimeError(f'not started: {json.dumps(answer)[:900]}')
+                    result = tour.tour(TO / f'{turn}-{way}', asked, only_start)
                     time.sleep(4)
+                    if way == 'stroma outside':
+                        shut(opened)
+                        stroma = Live(exe, where / 'user', **{HIDDEN: '1', 'STROMA_STEAM': str(where / 'steam')})
+                        stroma.ask('set_mods_outside', game=game['id'], on=False)
+                        stroma.ask('switch_profile', game=game['id'], profile=was)
                     print('Stroma:', stroma.close())
                     stroma = None
                 else:
                     env = {k: v for k, v in os.environ.items() if not k.startswith(('STROMA_', 'PYTHON'))}
+                    shortcut = [given / 'ModOrganizer.exe', '-p', PROFILE, f'moshortcut://:{title}']
+                    if way == 'mo2 window':
+                        manager = subprocess.Popen(shortcut[:-1], cwd=given, env=env | tour.STEAM_SAYS)
+                        time.sleep(30)
+                        for number, window in enumerate(windows(manager.pid)):
+                            picture(window, TO / f'{turn}-{way}-{number}.png')
+                    if cold:
+                        print(f'{out_of_memory(cold):.0f} GB of other files read', flush=True)
                     asked = time.time()
-                    manager = subprocess.Popen([given / 'ModOrganizer.exe', '-p', PROFILE, f'moshortcut://:{title}'], cwd=given,
-                                               env=env | tour.STEAM_SAYS)
+                    if way == 'mo2 window':
+                        press_run(manager.pid)
+                    else:
+                        manager = subprocess.Popen(shortcut, cwd=given, env=env | tour.STEAM_SAYS)
                     try:
-                        result = tour.tour(TO / f'{turn}-{way}', asked)
+                        result = tour.tour(TO / f'{turn}-{way}', asked, only_start)
                         for number, window in enumerate(windows(manager.pid)):
                             picture(window, TO / f'{turn}-{way}' / f'manager-{number}.png')
                         try:  # (it takes Root Builder's files out of the game's folder once the game is over)
@@ -175,6 +234,8 @@ def main() -> int:
                         except subprocess.TimeoutExpired:
                             print('Mod Organizer 2 still ran: ended')
                     finally:
+                        for loader in running('skse64_loader.exe'):
+                            loader.kill()
                         manager.kill()
                 results.append((way, result))
                 print(f'{turn} {way}:', {key: value for key, value in result.items() if key != 'said'}, flush=True)
@@ -212,12 +273,16 @@ def main() -> int:
         touched = {kind: [file for file in files if not file.endswith('mod.toml')] for kind, files in compared(before, now).items()}
         print(f'{what}, changed:', {kind: (len(files), files[:6]) for kind, files in touched.items() if files} or 'nothing')
     print("Stroma's Game Output:", len([file for file in output.rglob('*') if file.is_file()]), 'files')
+    if only_start:
+        times = {way: [result['manager s'] for one, result in results if one == way] for way in ways}
+        print('until the game is there, s:', times)
+        return 0 if all(all(every) for every in times.values()) else 1
     loaded = {way: {tuple(line for line in result['said'] if 'plugin ' in line) for one, result in results if one == way and result['said']}
               for way in ways}
     same = len(set().union(*loaded.values())) == 1 and all(loaded.values())
     alike = tour.did_the_same([result for _, result in results])
     print('the same plugins in the same order:', same, {way: [len(one) for one in every] for way, every in loaded.items()}, '| did the same:', alike)
-    whole = all(result['how'] == 'whole' for way, result in results if way == 'stroma')
+    whole = all(result['how'] == 'whole' for way, result in results if way.startswith('stroma'))
     print('GOOD' if same and alike and whole else 'NOT GOOD', [(way, result['how']) for way, result in results])
     return 0 if same and alike and whole else 1
 

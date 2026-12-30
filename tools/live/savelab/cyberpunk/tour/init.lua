@@ -3,6 +3,10 @@
 -- (its Lua has no coroutines: the steps are a queue, each part with the seconds to wait before it)
 local asked, begun, queue = false, false, {}
 local frames, longest, slow = 0, 0, 0
+local streams = false -- (tour_cyberpunk.py turns this on: only the fast flight over the city)
+local flight = nil -- the way that is flown now: from, to, metres done, what
+local pictures = nil -- when each picture of the flight came, in seconds (`frames.py`: a plugin that hooks the game's own way of showing them
+-- and one of a list's went in circles)
 
 local function say(text)
 	local file = io.open('report.txt', 'a')
@@ -111,6 +115,51 @@ local function drive()
 	look(6, 'vehicle')
 end
 
+-- Straight over the city, through whatever stands in the way and far faster than any car, so that the game has to load all the time.
+-- `onUpdate` moves the player a little with each picture.
+local function fly(from, to, what)
+	local turned = math.deg(math.atan2(from.x - to.x, to.y - from.y))
+	after(0, function() Game.GetTeleportationFacility():Teleport(player(), from, EulerAngles.new(0, 0, turned)) end)
+	after(10, function()
+		say('stream ' .. what .. ' begins')
+		flight, pictures = { from = from, to = to, done = 0, turned = turned }, {}
+	end)
+	local function wait(left)
+		after(1, function()
+			local at = player():GetWorldPosition()
+			say(string.format('at %.0f, %.0f, %.0f', at.x, at.y, at.z))
+			if flight and left > 0 then
+				wait(left - 1)
+				return
+			end
+			flight = nil
+			local file = io.open('pictures-' .. what .. '.txt', 'w')
+			file:write(table.concat(pictures, '\n'))
+			file:close()
+			pictures = nil
+			say('stream ' .. what .. ' ends')
+			say(string.format('%s: %.0f m from its end', what, apart(at, to)))
+			if apart(at, to) > 50 then
+				error('the flight did not get there')
+			end
+			look(4, what)
+		end)
+	end
+	wait(90)
+end
+
+local function fly_on(seconds)
+	local whole = apart(flight.from, flight.to)
+	flight.done = math.min(whole, flight.done + math.min(seconds, 0.25) * 150)
+	local share = flight.done / whole
+	local at = Vector4.new(flight.from.x + (flight.to.x - flight.from.x) * share, flight.from.y + (flight.to.y - flight.from.y) * share,
+		flight.from.z, 1)
+	Game.GetTeleportationFacility():Teleport(player(), at, EulerAngles.new(0, 0, flight.turned))
+	if share >= 1 then
+		flight = nil
+	end
+end
+
 local function skies()
 	local time, weather = Game.GetTimeSystem(), Game.GetWeatherSystem()
 	time:SetGameTimeByHMS(12, 0, 0)
@@ -144,6 +193,14 @@ local function play()
 		look(3, 'start')
 	end)
 	step('dismount', 0, dismount)
+	if streams then
+		-- (from the harbour in the north to the coast in the south, and the same way back)
+		local north, south = Vector4.new(-1300, 3000, 90, 1), Vector4.new(-1300, -2600, 90, 1)
+		step('there', 0, function() fly(north, south, 'there') end)
+		step('back', 0, function() fly(south, north, 'back') end)
+		step('end', 0, function() say('done') end)
+		return
+	end
 	step('run', 0, function() run(3, 'slow') run(8, 'fast') run(20, 'very fast') end)
 	step('somebody', 0, somebody)
 	step('drive', 0, drive)
@@ -183,6 +240,12 @@ end)
 registerForEvent('onUpdate', function(seconds)
 	frames, longest = frames + 1, math.max(longest, seconds)
 	slow = slow + (seconds > 0.1 and 1 or 0)
+	if pictures then
+		table.insert(pictures, string.format('%.3f', os.clock()))
+	end
+	if flight then
+		fly_on(seconds)
+	end
 	local next = queue[1]
 	if not next then
 		return

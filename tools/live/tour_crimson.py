@@ -1,14 +1,16 @@
 """Plays Crimson Desert by itself on a desktop nobody sees, with the mods of a profile (#126).
 
-    python tools/live/tour_crimson.py [what `game.py` takes: --stroma <exe>, --copy-of <profile>, --empty, --on <mod>, --files <folder>]
+    python tools/live/tour_crimson.py [--minutes <how long>] [what `game.py` takes: --stroma <exe>, --copy-of <profile>, --empty, --on <mod>, --files <folder>]
 
 `game.py` starts the game in a test profile with its own copy of the saves and settings, and puts everything back. This script plays
 beside it, by keys and clicks as messages: loads the last save, walks, runs, jumps, fights, opens the map and the bag, saves into an
-empty slot, loads that save and walks again. It goes by what the game shows (the ring of the small map, the line under the menu's tab),
+empty slot, loads that save and walks again. With `--minutes` it goes on for so long: it loads that save, walks about, fights and
+opens the menus, again and again, and writes down what the game holds each time (`rounds.tsv`). It goes by what the game shows (the ring of the small map, the line under the menu's tab),
 not by time. Never touched: Cross-Save, which goes online, and Delete.
 
 Pictures go to `testing/runs/tour-crimson`. Ends with 1 when it wasn't whole, or when `game.py` found something else changed.
 """
+import argparse
 import shutil
 import subprocess
 import sys
@@ -158,7 +160,8 @@ def changed(one: Image.Image, other: Image.Image) -> float:
     return ImageStat.Stat(ImageChops.difference(*small)).mean[0]
 
 
-def play(tour: Tour, saves: Path) -> None:
+def play(tour: Tour, saves: Path) -> set[int]:
+    """The tour. The row of the save it made."""
     tour.until('the title', at_title, 180, 2)
     tour.say('at the title')
     tour.keys('e')
@@ -200,17 +203,58 @@ def play(tour: Tour, saves: Path) -> None:
         tour.keys('esc', wait=2)
         if in_world(tour.look()):
             break
+    load(tour, own, '12-to-load', '13-loaded-again')
+    tour.moves('14-walked', 'w', 4)
+    return own
+
+
+def load(tour: Tour, own: set[int], listed: str, loaded: str) -> None:
+    """Loads the save the tour made, from the world."""
     tour.keys('esc', wait=2)
     tour.click(OTHERS)
     tour.click(LOAD, 3)
-    if not own <= rows(tour.look('12-to-load'), MARKED):
+    if not own <= rows(tour.look(listed), MARKED):
         raise Ended('the new save is not in the list')
     tour.click(place_of(*own))
     tour.keys('space', wait=2)
     tour.keys('space', 1.5, 5)
     tour.until('the loading screen', lambda seen: not in_world(seen) and not in_menu(seen), 20)
-    tour.into_the_world('13-loaded-again')
-    tour.moves('14-walked', 'w', 4)
+    tour.into_the_world(loaded)
+
+
+def go_on(tour: Tour, own: set[int], minutes: float) -> None:
+    """Plays on in rounds that each begin with loading the save, so that none depends on where the one before ended."""
+    end, number = time.time() + minutes * 60, 0
+    with (TO / 'rounds.tsv').open('w', encoding='utf-8') as table:
+        print('round', 'minutes', 'MB', 'handles', 'threads', 'moves', sep='\t', file=table, flush=True)
+        while time.time() < end:
+            number += 1
+            load(tour, own, 'round-to-load', f'round-{number:02}')
+            moved = 0
+            # (another way each round, so that other parts of the world are loaded)
+            side = 'ad'[number % 2]
+            for what in ('shift+w', f'shift+w+{side}', 'shift+w', 'w', f'shift+w+{side}', 'shift+w', 'shift+w'):
+                before = tour.look()
+                tour.keys(what, 6 + number % 5)
+                moved += changed(before, tour.look()) >= 10
+                tour.keys('space')
+            for _ in range(4):
+                tour.click((WIDE // 2, HIGH // 2), 0.6)
+            tour.look(f'round-{number:02}-after')
+            for key in 'mi':
+                tour.keys(key, wait=3)
+                tour.look()
+                tour.keys('esc', wait=2)
+            for _ in range(4):  # (a talk, a page or a menu he ran into)
+                if in_world(tour.look()):
+                    break
+                tour.keys('esc', wait=3)
+            now = tour.process
+            print(number, f'{(time.time() - tour.since) / 60:.1f}', now.memory_info().private >> 20, now.num_handles(), now.num_threads(),
+                  moved, sep='\t', file=table, flush=True)
+            if not moved:
+                raise Ended(f'round {number}: nothing moved')
+    tour.say(f'{number} more rounds, each with the save loaded again')
 
 
 def without_controllers() -> Path:
@@ -236,10 +280,13 @@ def profile_of(since: float) -> Path | None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--minutes', type=float, default=0)
+    asked, others = parser.parse_known_args()
     shutil.rmtree(TO, ignore_errors=True)
     TO.mkdir(parents=True)
-    command = [sys.executable, Path(__file__).with_name('game.py'), 'Crimson Desert', EXE, '1500', '--own-saves', '--own-settings',
-               '--saves', SAVES, '--anyway', '--files', without_controllers(), *sys.argv[1:]]
+    command = [sys.executable, Path(__file__).with_name('game.py'), 'Crimson Desert', EXE, str(1500 + round(asked.minutes * 60)), '--own-saves', '--own-settings',
+               '--saves', SAVES, '--anyway', '--files', without_controllers(), *others]
     how, since = 'the game did not start', time.time()
     with (TO / 'game.txt').open('w', encoding='utf-8') as out:
         run = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
@@ -257,7 +304,9 @@ def main() -> int:
                 if window:
                     tour, how = Tour(process, window), 'whole'
                     try:
-                        play(tour, profile / 'Saves')
+                        own = play(tour, profile / 'Saves')
+                        if asked.minutes:
+                            go_on(tour, own, asked.minutes)
                     except Ended as why:
                         how = f'broken off: {why}'
                     tour.say(f'{how}, most {tour.most} MB')

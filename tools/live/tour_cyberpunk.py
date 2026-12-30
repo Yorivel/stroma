@@ -1,11 +1,12 @@
 """Plays Cyberpunk 2077 by itself on a desktop nobody sees, with a list that `listimport.py` brought in (#126, #63).
 
-    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe]
+    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream]
 
 A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
 time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
 tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
-game's folder may not change. Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
+game's folder may not change. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
+counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
 import re
 import shutil
@@ -14,6 +15,7 @@ import time
 import tomllib
 from pathlib import Path
 
+import frames
 import savelab_cyberpunk as cyberpunk
 from listimport import LISTS, listing
 from live import HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, keeping_beside, mute, on_hidden_desktop, picture, running, windows
@@ -27,7 +29,8 @@ LONGEST, SILENT, STARTS = 600, 90, 300
 
 def main() -> int:
     given, like, first = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
-    exe = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else ROOT / 'src-tauri/target/release/Stroma.exe'
+    exe = next((Path(a).resolve() for a in sys.argv[4:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
+    streams = 'stream' in sys.argv[4:]
     where = LISTS / given
     setup = where / 'lib' / cyberpunk.NAME
     known = tomllib.loads((where / 'user/User/Games.toml').read_text(encoding='utf-8'))['games']
@@ -39,7 +42,9 @@ def main() -> int:
     shutil.rmtree(output)  # (what earlier runs left there would win over the list's files)
     output.mkdir()
     (helper / MOD).mkdir(parents=True, exist_ok=True)
-    shutil.copy(Path(__file__).parent / 'savelab/cyberpunk/tour/init.lua', helper / MOD)
+    script = (Path(__file__).parent / 'savelab/cyberpunk/tour/init.lua').read_text(encoding='utf-8')
+    assert 'local streams = false' in script
+    (helper / MOD / 'init.lua').write_text(script.replace('local streams = false', f'local streams = {str(streams).lower()}'), encoding='utf-8')
     keys = output / MOD.parents[1] / 'bindings.json'
     keys.parent.mkdir(parents=True)
     keys.write_text('{"cet": {"overlay_key": %d}}\n' % (0x79 << 48), encoding='utf-8')
@@ -118,6 +123,12 @@ def main() -> int:
         print('Stroma:', stroma.close())
         shutil.rmtree(setup / 'Profiles' / PROFILE, ignore_errors=True)
         shutil.rmtree(helper, ignore_errors=True)
+    for way in ('there', 'back') if streams else ():
+        pictures = output / MOD / f'pictures-{way}.txt'
+        if pictures.is_file():
+            shutil.copy(pictures, TO)
+            came = [float(at) for at in pictures.read_text(encoding='utf-8').split()]
+            print(f'{way}: {frames.between(came, came[0], came[-1])}')
     logs = [path for path in output.rglob('*.log') if path.is_file() and path.stat().st_size]
     for path in logs:
         text = path.read_text(encoding='utf-8', errors='replace')
@@ -130,7 +141,7 @@ def main() -> int:
     touched = {kind: files[:5] for kind, files in touched.items() if files}
     print("the game's folder is as before" if not touched else f"the game's folder CHANGED: {touched}")
     failed = [line for line in said if line.startswith('FAILED')]
-    fine = how == 'whole' and new and not touched and not failed
+    fine = how == 'whole' and (new or streams) and not touched and not failed
     print('GOOD' if fine else 'NOT GOOD')
     return 0 if fine else 1
 

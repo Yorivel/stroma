@@ -10,6 +10,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import frames
+
 SCRIPT = Path(__file__).parent / 'savelab/skyrim' / 'StromaSaveLab.psc'
 #: The quest's number in the plugin, and the item's.
 QUEST, ITEM = 0x800, 0x801
@@ -74,9 +76,16 @@ def make_things(game: Path, mod: Path) -> None:
     (mod / 'Data' / f'{KEEPER}.esp').write_bytes(plugin(KEEPER, item=True))
 
 
-def make_tour(game: Path, mod: Path, skse: Path) -> None:
-    """The helper of `tour.py`, in `mod`. `skse`: the folder with SKSE's script sources."""
-    _compile(game, mod, TOUR, (SCRIPT.parent / f'{TOUR}.psc').read_text(encoding='utf-8'), skse)
+def make_tour(game: Path, mod: Path, skse: Path, streams: bool = False) -> None:
+    """The helper of `tour.py`, in `mod`. `skse`: the folder with SKSE's script sources. `streams`: only the fast run across the map."""
+    script = (SCRIPT.parent / f'{TOUR}.psc').read_text(encoding='utf-8')
+    if streams:
+        assert 'bool streams = false' in script
+        script = script.replace('bool streams = false', 'bool streams = true')
+    _compile(game, mod, TOUR, script, skse)
+    plugins = mod / 'Data/SKSE/Plugins'
+    plugins.mkdir(parents=True, exist_ok=True)
+    shutil.copy(frames.plugin(), plugins)
     (mod / 'Data' / f'{TOUR}.esp').write_bytes(plugin(TOUR, item=False))
     (mod / 'Data' / ASKS).write_bytes(_header(0))
 

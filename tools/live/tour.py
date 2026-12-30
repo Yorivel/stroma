@@ -1,11 +1,12 @@
 """Plays Skyrim by itself on a desktop nobody sees, through Stroma and through Mod Organizer 2 in turns (#126, #116).
 
-    python tools/live/tour.py [runs] [Stroma.exe] [ways="stroma,mo2 window"]      # without: 3 runs each, the release build, `WAYS`
+    python tools/live/tour.py [runs] [Stroma.exe] [ways="stroma,mo2 window"] [stream]     # without: 3 runs each, the release build, `WAYS`
 
 A helper mod (`savelab/skyrim/StromaTour.psc`) loads into the save, runs at several speeds, fights, travels, looks at far places
 and uses what the mods add. Skyrim can crash by itself on such a tour, so a crash counts against Stroma only when Mod Organizer 2
 doesn't have it: both get the same mods (the same files on the disk), order, plugins, settings and save, on the same copy of the
-game. What can't be the same: SKSE's program lies in the game's folder for Mod Organizer 2, as it has to, and comes from its mod
+game. With `stream` it only flies straight across the map and back, through everything and far faster than anybody travels, so that the
+land is loaded all the time, and every pause between two pictures counts (`frames.py`). What can't be the same: SKSE's program lies in the game's folder for Mod Organizer 2, as it has to, and comes from its mod
 in Stroma. Each manager starts it from its window and as from outside. Needs `testing/data/skytools`, `testing/games/mo2` and a copy of the game, `testing/games/skyrim/steamapps`.
 """
 import ctypes
@@ -19,6 +20,7 @@ import time
 import tomllib
 from pathlib import Path
 
+import frames
 import savelab_skyrim as skyrim
 from live import (DATA, HIDDEN, ROOT, RUNS, TESTING, Live, beside_the_game, compared, fingerprint, mute, on_hidden_desktop, picture,
                   running, set_aside, windows)
@@ -140,12 +142,14 @@ def documents_back(documents: dict, copies: dict) -> None:
     print('put back in the documents:', {what: len(files) for what, files in differ.items()})
 
 
-def tour(where: Path, asked: float) -> dict:
+def tour(where: Path, asked: float, only_start: bool = False) -> dict:
     """Follows the game to the end of the tour, with pictures of the steps that ask for one. `asked`: when its start was asked for.
-    The manager's part (until the game's process is there) and the game's own (from there to the loaded save) are told apart."""
+    The manager's part (until the game's process is there) and the game's own (from there to the loaded save) are told apart.
+    `only_start`: ended as soon as the game's process is there."""
     where.mkdir(parents=True)
     since, heard, last, code, most = time.time(), 0, time.time(), None, 0
-    how, loaded, began, used = 'not started', None, None, {}
+    how, loaded, began, used, when = 'not started', None, None, {}, []
+    frames.WRITTEN.unlink(missing_ok=True)
     while time.time() - since < LONGEST:
         game = next(iter(running('SkyrimSE.exe')), None)
         if not game:
@@ -162,6 +166,9 @@ def tour(where: Path, asked: float) -> dict:
             break
         if not code:
             code, how, began = ended_by(game.pid), 'too long', game.create_time()
+            if only_start:
+                how = 'started'
+                break
         try:
             mute(game.pid)
             most = max(most, game.memory_info().private >> 20)
@@ -173,6 +180,7 @@ def tour(where: Path, asked: float) -> dict:
         for line in said[heard:]:
             loaded = loaded or skyrim.LOG.stat().st_mtime - began
             last = time.time()
+            when.append((last, line))
             if line.lower().startswith('look '):
                 time.sleep(1.5)
                 for window in windows(game.pid, untitled=True)[:1]:
@@ -181,7 +189,8 @@ def tour(where: Path, asked: float) -> dict:
         if said and said[-1].lower() == 'done':  # (the game's scripts know no upper and lower case)
             how = 'whole'
             break
-        if time.time() - last > SILENT + (120 if not heard else 0):
+        flying = said and any(line.lower().startswith('stream ') and line.lower().endswith('begins') for line in said[-40:])
+        if time.time() - last > (60 if flying else SILENT + (120 if not heard else 0)):  # (it says every second where it is)
             how = 'stuck'
             for window in windows(game.pid, untitled=True)[:1]:
                 picture(window, where / 'stuck.png')
@@ -194,7 +203,9 @@ def tour(where: Path, asked: float) -> dict:
     if skyrim.LOG.is_file() and heard:
         shutil.copy(skyrim.LOG, where / 'Papyrus.log')
     (where / 'said.txt').write_text('\n'.join(said), encoding='utf-8')
-    return {'how': how, 'manager s': round(began - asked, 1) if began else None, 'to the save s': round(loaded, 1) if loaded else None,
+    if frames.WRITTEN.is_file():
+        shutil.copy(frames.WRITTEN, where)
+    return {'how': how, **frames.streamed(when), 'manager s': round(began - asked, 1) if began else None, 'to the save s': round(loaded, 1) if loaded else None,
             'seconds': round(time.time() - since), 'most MB': most, **used, 'said': said}
 
 
@@ -231,7 +242,7 @@ def main() -> int:
 
     try:
         shutil.rmtree(helper, ignore_errors=True)
-        skyrim.make_tour(GAME, helper, MODS / 'SKSE64/Data/scripts/Source')
+        skyrim.make_tour(GAME, helper, MODS / 'SKSE64/Data/scripts/Source', 'stream' in sys.argv[1:])
         with open(order, 'a', encoding='utf-8') as out:
             out.write(f'\n[[entry]]\nmod = "{skyrim.TOUR}"\nenabled = true\n\n[[plugin]]\nname = "{skyrim.TOUR}.esp"\nenabled = true\n')
         skyrim.with_log(PROFILE / 'Settings')

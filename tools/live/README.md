@@ -3,40 +3,42 @@
 Tests with a real window, a real update or a real game. They run on a hidden desktop: nothing shows on the screen, the mouse
 and keyboard stay the user's, and a game is muted. Programs a run started are ended with it, also when it is cut short.
 
-| Tool                | What it does                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `update.py`         | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost                            |
-| `follow.py`         | After a release: the installed Stroma updates itself to it with its own button, and shows what it did before                       |
-| `game.py`           | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back                                    |
-| `stress.py`         | Many starts of every game, with its mods, with none and ended hard, and a table of how they went                                   |
-| `faulty.py`         | The search for the faulty mod with the real Skyrim and a mod made up to end it at its start                                        |
-| `rough.py`          | What goes wrong at a bad moment: Play pressed twice, two games, Stroma ended hard, a mod switched while starting                   |
-| `gameupdate.py`     | An update of Crimson Desert, rehearsed with an older version of it: the question, the mods, what is made anew                      |
-| `saves.py`          | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                                  |
-| `tour.py`           | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns                 |
-| `launch_steps.py`   | How long each step before a large list's game starts takes, from Stroma's log (#150)                                               |
-| `tour_cyberpunk.py` | Plays Cyberpunk 2077 by itself with a list `listimport.py` brought in: moves, travels, meets somebody, saves                       |
-| `tour_list.py`      | The tour through Skyrim with a whole Wabbajack list, in Stroma and in the list's own Mod Organizer 2                               |
-| `tour_witcher.py`   | Plays The Witcher 3 by itself: moves, calls the horse, fights, sees night and rain, saves, travels; with one mod or a whole list   |
-| `tour_crimson.py`   | Plays Crimson Desert by itself, by keys: moves, fights, opens map and bag, saves, loads that save; with a profile's mods           |
-| `no_controller.rs`  | An ASI plugin `tour_crimson.py` builds and gives the hidden game: it sees no controller, so one used elsewhere doesn't reach it    |
-| `toolchain.py`      | Skyrim's tools one after another, then again after the mods they work with changed: what is marked, what they make anew            |
-| `listimport.py`     | A Wabbajack list, installed by Wabbajack, imported into a new library: the same files, order and winners as in its Mod Organizer 2 |
-| `savelab.py`        | What a mod leaves in a save (The Witcher 3, Skyrim; Cyberpunk 2077 untried): the same save loaded and saved with other mods        |
-| `savelab_read.py`   | Compares what the steps of `savelab.py` saved                                                                                      |
-| `dmm.py`            | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                                  |
-| `cards.py`          | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods                    |
-| `merges.py`         | Script merges of The Witcher 3 compared with those of KDiff3, which Script Merger uses, for each pair of a folder of mods          |
-| `menus.py`          | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette                             |
-| `gestures.py`       | A click, double click, Enter, right click and more on each kind of row; writes a table of what each does                           |
-| `looks.py`          | Pictures of the same scenes at three widths, for before and after                                                                  |
-| `page.py`           | A mod's page beside the list: opened, followed, large and back, its notes, narrow windows                                          |
-| `nowindow.py`       | Windows refuses Stroma its window: it comes later, or Stroma says so and ends                                                      |
-| `relations.py`      | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                                      |
-| `gamefolder.py`     | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                                          |
-| `nexustab.py`       | The Nexus Mods tab: how many requests it makes, the download history, stopped and gone on with                                     |
-| `questions.py`      | Stroma's questions: their look measured, the keys, the core's, several at once, closing, Windows' dialog instead                   |
-| `live.py`           | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders                           |
+| Tool                | What it does                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `update.py`         | Before each release: a published Stroma updates itself to the new files in `dist/`, and nothing is lost                                             |
+| `follow.py`         | After a release: the installed Stroma updates itself to it with its own button, and shows what it did before                                        |
+| `game.py`           | Starts a real game through Stroma in a profile of its own, watches it, and puts everything back                                                     |
+| `stress.py`         | Many starts of every game, with its mods, with none and ended hard, and a table of how they went                                                    |
+| `faulty.py`         | The search for the faulty mod with the real Skyrim and a mod made up to end it at its start                                                         |
+| `rough.py`          | What goes wrong at a bad moment: Play pressed twice, two games, Stroma ended hard, a mod switched while starting                                    |
+| `full_drive.py`     | What Stroma does with a full drive: each change is refused with the reason, nothing is lost, and it goes on once there is room                      |
+| `gameupdate.py`     | An update of Crimson Desert, rehearsed with an older version of it: the question, the mods, what is made anew                                       |
+| `saves.py`          | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                                                   |
+| `tour.py`           | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns                                  |
+| `frames.py`         | When each picture of a game came (`frame_times.rs`, a plugin): how smooth a stretch was. `tour.py ... stream` uses it: a fast flight across the map |
+| `launch_steps.py`   | How long each step before a large list's game starts takes, from Stroma's log (#150)                                                                |
+| `tour_cyberpunk.py` | Plays Cyberpunk 2077 by itself with a list `listimport.py` brought in: moves, travels, meets somebody, saves                                        |
+| `tour_list.py`      | The tour through Skyrim with a whole Wabbajack list, in Stroma and in the list's own Mod Organizer 2                                                |
+| `tour_witcher.py`   | Plays The Witcher 3 by itself: moves, calls the horse, fights, sees night and rain, saves, travels; with one mod or a whole list                    |
+| `tour_crimson.py`   | Plays Crimson Desert by itself, by keys: moves, fights, opens map and bag, saves, loads that save; with a profile's mods                            |
+| `no_controller.rs`  | An ASI plugin `tour_crimson.py` builds and gives the hidden game: it sees no controller, so one used elsewhere doesn't reach it                     |
+| `toolchain.py`      | Skyrim's tools one after another, then again after the mods they work with changed: what is marked, what they make anew                             |
+| `listimport.py`     | A Wabbajack list, installed by Wabbajack, imported into a new library: the same files, order and winners as in its Mod Organizer 2                  |
+| `savelab.py`        | What a mod leaves in a save (The Witcher 3, Skyrim; Cyberpunk 2077 untried): the same save loaded and saved with other mods                         |
+| `savelab_read.py`   | Compares what the steps of `savelab.py` saved                                                                                                       |
+| `dmm.py`            | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                                                   |
+| `cards.py`          | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods                                     |
+| `merges.py`         | Script merges of The Witcher 3 compared with those of KDiff3, which Script Merger uses, for each pair of a folder of mods                           |
+| `menus.py`          | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette                                              |
+| `gestures.py`       | A click, double click, Enter, right click and more on each kind of row; writes a table of what each does                                            |
+| `looks.py`          | Pictures of the same scenes at three widths, for before and after                                                                                   |
+| `page.py`           | A mod's page beside the list: opened, followed, large and back, its notes, narrow windows                                                           |
+| `nowindow.py`       | Windows refuses Stroma its window: it comes later, or Stroma says so and ends                                                                       |
+| `relations.py`      | What mods say about other mods, in Stroma's window: marks, menu, undo, the place of a new mod                                                       |
+| `gamefolder.py`     | Mods in a made-up game's own folder: shown, moved to Stroma by menu and by drag, and back                                                           |
+| `nexustab.py`       | The Nexus Mods tab: how many requests it makes, the download history, stopped and gone on with                                                      |
+| `questions.py`      | Stroma's questions: their look measured, the keys, the core's, several at once, closing, Windows' dialog instead                                    |
+| `live.py`           | What they share, for a new test: the hidden desktop, starting and asking Stroma, comparing whole folders                                            |
 
 ```
 python tools/live/update.py 0.59.1 0.60.0
@@ -72,5 +74,6 @@ else on the PC.
 - `game.py` refuses to start while Stroma or the same game runs (another game may be played meanwhile), never touches the user's profiles, and says so if one changed.
 - `game.py --data <folder>` uses Stroma's user data there instead of the real setup, for a library in `testing/`.
 - What the game and its mods wrote (Game Output) is in `runs/output` after a run, mods' logs among it.
+- `Stroma.exe --launch` only while the test's own Stroma is open: with none open it has Windows' Explorer start one, which shows on the user's desktop with the user's own data. `--play <the game's id>` is the same start without that.
 - `Live(..., STROMA_STEAM=<folder>)` has Stroma see only the made-up games in that folder (`gamefolder.py` makes one).
 - Test data names only libraries in `testing/`: a test on test data must never find a real library. User data without any library looks for them on every drive and finds the real ones: name the test's own in `User/Libraries.toml` first. The search is a first start's: `Live` refuses user data whose `User/State.toml` has no `last-version`.

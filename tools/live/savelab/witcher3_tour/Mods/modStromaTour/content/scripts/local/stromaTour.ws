@@ -26,6 +26,12 @@ function OnConfigUI()
 	}
 }
 
+// (tour_witcher.py turns this on: only the fast flight over the land)
+function StromaTourStreams() : bool
+{
+	return false;
+}
+
 @addField(W3PlayerWitcher)
 var stromaTourStep : int;
 @addField(W3PlayerWitcher)
@@ -54,6 +60,127 @@ function StromaTourWent(how : string)
 	stromaTourFrom = GetWorldPosition();
 }
 
+@addField(W3PlayerWitcher)
+var stromaFlightFrom : Vector;
+@addField(W3PlayerWitcher)
+var stromaFlightTo : Vector;
+@addField(W3PlayerWitcher)
+var stromaFlightWays : int;
+@addField(W3PlayerWitcher)
+var stromaFlightPictures : int;
+@addField(W3PlayerWitcher)
+var stromaFlightOver50 : int;
+@addField(W3PlayerWitcher)
+var stromaFlightOver100 : int;
+@addField(W3PlayerWitcher)
+var stromaFlightOver500 : int;
+@addField(W3PlayerWitcher)
+var stromaFlightDone : float;
+@addField(W3PlayerWitcher)
+var stromaFlightLast : float;
+@addField(W3PlayerWitcher)
+var stromaFlightSince : float;
+@addField(W3PlayerWitcher)
+var stromaFlightWorst : float;
+@addField(W3PlayerWitcher)
+var stromaFlightLost : float;
+
+// Straight over the land, through whatever stands in the way and far faster than any horse, so that the game has to load all the
+// time. The player is moved a little with each picture, and each picture's time is measured here: no plugin loads in this game.
+@addMethod(W3PlayerWitcher)
+function StromaTourFly(from : Vector, to : Vector)
+{
+	stromaFlightFrom = from;
+	stromaFlightTo = to;
+	stromaFlightDone = 0;
+	stromaFlightLast = 0;
+	EnableCollisions(false);
+	Teleport(from);
+	AddTimer('StromaTourFlight', 0.001, true);
+}
+
+@addMethod(W3PlayerWitcher)
+timer function StromaTourFlight(passed : float, id : int)
+{
+	var now, took, share : float;
+	var whole : float = VecDistance(stromaFlightFrom, stromaFlightTo);
+	var way : string;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	if (stromaFlightLast == 0)
+	{
+		stromaFlightLast = now;
+		stromaFlightSince = now;
+	}
+	if (now - stromaFlightSince < 10) // (the start of the way is loaded first)
+	{
+		Teleport(stromaFlightFrom);
+		stromaFlightLast = now;
+		return;
+	}
+	if (stromaFlightWays == 0)
+	{
+		way = "there";
+	}
+	else
+	{
+		way = "back";
+	}
+	took = now - stromaFlightLast;
+	stromaFlightLast = now;
+	if (stromaFlightDone == 0)
+	{
+		StromaTourSay("stream " + way + " begins");
+		stromaFlightPictures = 0;
+		stromaFlightOver50 = 0;
+		stromaFlightOver100 = 0;
+		stromaFlightOver500 = 0;
+		stromaFlightWorst = 0;
+		stromaFlightLost = 0;
+		stromaFlightDone = 0.01;
+		return;
+	}
+	stromaFlightPictures += 1;
+	if (stromaFlightPictures > 5) // (saying something writes a file, which takes a moment)
+	{
+		stromaFlightWorst = MaxF(stromaFlightWorst, took);
+		if (took > 0.05)
+		{
+			stromaFlightOver50 += 1;
+			stromaFlightLost += took - 0.05;
+		}
+		if (took > 0.1)
+		{
+			stromaFlightOver100 += 1;
+		}
+		if (took > 0.5)
+		{
+			stromaFlightOver500 += 1;
+		}
+	}
+	stromaFlightDone += MinF(took, 0.25) * 80;
+	share = MinF(1, stromaFlightDone / whole);
+	Teleport(stromaFlightFrom + (stromaFlightTo - stromaFlightFrom) * share);
+	if (share < 1)
+	{
+		return;
+	}
+	StromaTourSay(way + ": " + FloatToStringPrec(whole, 0) + " m in " + FloatToStringPrec(now - stromaFlightSince - 10, 1) + " s, " + stromaFlightPictures
+		+ " pictures, worst " + FloatToStringPrec(stromaFlightWorst * 1000, 0) + " ms, over 50 ms " + stromaFlightOver50 + ", over 100 ms " + stromaFlightOver100
+		+ ", over 500 ms " + stromaFlightOver500 + ", s lost " + FloatToStringPrec(stromaFlightLost, 2));
+	StromaTourSay("look " + way);
+	RemoveTimer('StromaTourFlight');
+	stromaFlightWays += 1;
+	if (stromaFlightWays == 1)
+	{
+		StromaTourFly(stromaFlightTo, stromaFlightFrom);
+	}
+	else
+	{
+		StromaTourSay("done");
+	}
+}
+
 @addMethod(W3PlayerWitcher)
 timer function StromaTour(passed : float, id : int)
 {
@@ -70,6 +197,14 @@ timer function StromaTour(passed : float, id : int)
 		case 1:
 			StromaTourSay("loaded");
 			SetImmortalityMode(AIM_Invulnerable, AIC_Scene);
+			if (StromaTourStreams())
+			{
+				StromaTourSay("in " + theGame.GetWorld().GetDepotPath() + " at " + VecToString(GetWorldPosition()));
+				RemoveTimer('StromaTour');
+				// (Novigrad and south through Velen: the most the game has to load anywhere)
+				StromaTourFly(Vector(700, 2000, 70), Vector(700, -1000, 70));
+				return;
+			}
 			stromaTourFrom = GetWorldPosition();
 			ActionMoveToAsync(StromaTourAhead(30), MT_Walk);
 			break;

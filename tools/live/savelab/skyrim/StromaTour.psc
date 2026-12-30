@@ -5,6 +5,7 @@ speeds, travels, fights and uses what the mods add, and writes each step with wh
 Actor player
 ObjectReference goal
 ObjectReference start
+bool streams = false ; (tour.py turns this on: only the fast run across the map)
 
 Event OnInit()
 	RegisterForSingleUpdate(8.0)
@@ -17,13 +18,17 @@ Event OnUpdate()
 	start = player.PlaceAtMe(Game.GetForm(0x3B), 1, true) ; (a marker that shows nothing)
 	(Game.GetForm(0x38) as GlobalVariable).SetValue(12.0) ; (the hour: pictures need light)
 	Plugins()
-	Speeds()
-	Keys()
-	Bodies()
-	Bones()
-	Fight()
-	Travel()
-	Skies()
+	if streams
+		Stream()
+	else
+		Speeds()
+		Keys()
+		Bodies()
+		Bones()
+		Fight()
+		Travel()
+		Skies()
+	endif
 	Game.RequestSave()
 	Utility.Wait(5.0)
 	Say("done")
@@ -235,4 +240,40 @@ Function Skies()
 	(Game.GetForm(0x38) as GlobalVariable).SetValue(0.0)
 	Show("night")
 	Weather.ReleaseOverride()
+EndFunction
+
+; Straight across the map and back, through everything in the way and far faster than anybody travels, so that the game has to load
+; the land all the time. On the way back much of it is in Windows' memory. The game moves the player along a line by itself: keys
+; do nothing here with collisions off, and this way every run is the same.
+Function Stream()
+	Game.ForceFirstPerson()
+	Debug.ToggleCollisions()
+	player.SetPosition(-140000.0, 16000.0, 5000.0)
+	Utility.Wait(10.0)
+	Leg("there", 90.0, 130000.0)
+	Leg("back", 270.0, -140000.0)
+	player.MoveTo(start)
+	Debug.ToggleCollisions()
+	Utility.Wait(3.0)
+EndFunction
+
+; One way of it, east or west, until `end`: 7,500 units a second are almost two of the squares the land is loaded in.
+Function Leg(string what, float angle, float end)
+	float x = player.GetPositionX()
+	float y = player.GetPositionY()
+	float since = Utility.GetCurrentRealTime()
+	float before = x - 1000.0
+	Say("stream " + what + " begins")
+	player.TranslateTo(end, 16000.0, 5000.0, 0.0, 0.0, angle, 7500.0)
+	while Math.abs(player.GetPositionX() - end) > 500.0 && Math.abs(player.GetPositionX() - before) > 100.0
+		before = player.GetPositionX()
+		Utility.Wait(1.0)
+		Say("at " + player.GetPositionX() as int + ", " + player.GetPositionY() as int + ", " + player.GetPositionZ() as int)
+	endwhile
+	Say("stream " + what + " ends")
+	player.StopTranslation()
+	Say(what + ": " + Apart(x, y) as int + " units in " + (Utility.GetCurrentRealTime() - since) + " s")
+	Utility.Wait(4.0)
+	Say("look " + what)
+	Utility.Wait(4.0)
 EndFunction
