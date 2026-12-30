@@ -19,6 +19,7 @@ pub(crate) fn by_words(own: &[&str], versions: &[(usize, Vec<String>)], script: 
     }
     let old_text = own.join("\n");
     let old = pieces(&old_text);
+    let old_silent = if script { comments(&old_text) } else { Vec::new() };
     let mut all: Vec<Change> = Vec::new();
     let texts: Vec<String> = versions.iter().map(|(_, lines)| lines.join("\n")).collect();
     for text in &texts {
@@ -32,7 +33,14 @@ pub(crate) fn by_words(own: &[&str], versions: &[(usize, Vec<String>)], script: 
                 return None;
             }
             let from: usize = new[..there.start].iter().map(|piece| piece.len()).sum();
-            all.push(Change { is_code: is_seen(&to, from, &silent), at, to });
+            // (words that are only taken out leave nothing to see but the place)
+            let is_code = if to.trim().is_empty() {
+                let start = old[..at.start].iter().map(|piece| piece.len()).sum();
+                is_seen(&old[at.clone()].concat(), start, &old_silent) && !is_within(text, from, &silent)
+            } else {
+                is_seen(&to, from, &silent)
+            };
+            all.push(Change { at, to, is_code });
         }
     }
     all.sort_by_key(|change| change.at.start);
@@ -51,7 +59,14 @@ pub(crate) fn by_words(own: &[&str], versions: &[(usize, Vec<String>)], script: 
     text.extend(old[done..].iter().copied());
     if script {
         let silent = comments(&text);
-        let is_lost = |part: &[usize]| !is_seen(&text[part[0]..part[1]], part[0], &silent);
+        let is_lost = |part: &[usize]| {
+            let its = &text[part[0]..part[1]];
+            if its.trim().is_empty() {
+                is_within(&text, part[0], &silent)
+            } else {
+                !is_seen(its, part[0], &silent)
+            }
+        };
         let in_pairs = |text: &str| brackets(text) == (0, 0);
         if placed.chunks(2).any(is_lost)
             || !in_pairs(&text) && in_pairs(&old_text) && texts.iter().all(|text| in_pairs(text))
@@ -65,6 +80,13 @@ pub(crate) fn by_words(own: &[&str], versions: &[(usize, Vec<String>)], script: 
 /// Whether `part`, which starts at the byte `from`, has something outside of the comments `silent`.
 fn is_seen(part: &str, from: usize, silent: &[Range<usize>]) -> bool {
     part.char_indices().any(|(at, c)| !c.is_whitespace() && !silent.iter().any(|one| one.contains(&(from + at))))
+}
+
+/// Whether the place `at` in `text` lies in one of its comments `silent`.
+fn is_within(text: &str, at: usize, silent: &[Range<usize>]) -> bool {
+    // (one that ends with its line goes on at its end)
+    let goes_on = |one: &Range<usize>| at < one.end || at == one.end && text[one.start..].starts_with("//");
+    silent.iter().any(|one| one.start < at && goes_on(one))
 }
 
 /// How many round brackets the code opens less those it closes, and the same for square ones.

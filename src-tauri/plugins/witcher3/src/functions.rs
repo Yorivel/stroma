@@ -3,6 +3,8 @@
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
+use crate::merge::plain;
+
 /// A function: the class (or state) it is in, and its name.
 pub type Key = (String, String);
 
@@ -333,6 +335,15 @@ fn code_of(text: &str) -> (Vec<(Key, Vec<String>)>, Vec<String>) {
     (all, outside)
 }
 
+/// The words of a line of code, but for those that name a part of something else (`its.name`).
+fn not_of_another(code: &str) -> impl Iterator<Item = &str> {
+    let is_part = |word: &str| {
+        let at = word.as_ptr() as usize - code.as_ptr() as usize;
+        code[..at].trim_end().ends_with('.')
+    };
+    words(code).filter(move |word| !is_part(word))
+}
+
 /// The functions of `made` that don't hold together though they do in the `texts` it was put together from: one uses a
 /// variable that it declares in one of those and here no more, declares one twice, or has words that it has in none of them.
 pub fn broken(made: &str, texts: &[&str]) -> Vec<Key> {
@@ -347,21 +358,52 @@ pub fn broken(made: &str, texts: &[&str]) -> Vec<Key> {
     let is_broken = |(key, code): &&(Key, Vec<String>)| {
         let versions: Vec<&Vec<String>> =
             before.iter().flatten().filter(|(other, _)| other == key).map(|(_, code)| code).collect();
-        if versions.contains(&code) {
+        let said = |code: &Vec<String>| code.iter().map(|line| plain(line)).filter(|line| !line.is_empty()).collect();
+        let its: Vec<String> = said(code);
+        if versions.iter().any(|code| said(code) == its) {
             return false; // (as one of them has it)
         }
         let names: HashSet<String> = declared(code).into_iter().collect();
         let theirs: HashSet<String> = versions.iter().flat_map(|code| declared(code)).collect();
         let used: HashSet<&str> = code.iter().flat_map(|line| words(line)).collect();
+        let alone: HashSet<&str> = code.iter().flat_map(|line| not_of_another(line)).collect();
         let lost = theirs
             .iter()
-            .any(|name| used.contains(name.as_str()) && !names.contains(name) && !members.contains(name.as_str()));
+            .any(|name| alone.contains(name.as_str()) && !names.contains(name) && !members.contains(name.as_str()));
         // (lines of another function, where the changes of two mods lie across both)
         let known: HashSet<&str> = versions.iter().flat_map(|code| code.iter()).flat_map(|line| words(line)).collect();
         let strays = !versions.is_empty() && !used.is_subset(&known);
         lost || strays || twice(code) && !versions.iter().any(|code| twice(code))
     };
     functions.iter().filter(is_broken).map(|(key, _)| key.clone()).collect()
+}
+
+/// The first function of `made` after which it goes on otherwise than any of the `texts` it was put together from: it closes too
+/// early or too late, which another one further on may make up for, so that the braces are in pairs all the same.
+pub fn out_of_place(made: &str, texts: &[&str]) -> Option<Key> {
+    let of: Vec<_> = texts.iter().map(|text| code_of(text)).collect();
+    let known: HashSet<&Key> = of.iter().flat_map(|(functions, _)| functions).map(|(key, _)| key).collect();
+    let outside: HashSet<&str> = of.iter().flat_map(|(_, outside)| outside).flat_map(|line| words(line)).collect();
+    let lines = code_lines(made);
+    let heads = |code: &[String]| code.iter().filter(|line| head(line).is_some()).count();
+    let has_others = |key: &Key, code: &[String]| {
+        let same = of.iter().flat_map(|(functions, _)| functions).filter(|(other, _)| other == key);
+        heads(code) > same.map(|(_, code)| heads(code)).max().unwrap_or(1).max(1)
+    };
+    let (mut before, mut done) = (None, 0);
+    for Function { key, lines: its } in functions(made) {
+        let between = &lines[done.min(its.start)..its.start];
+        let strays = between.iter().flat_map(|line| words(line)).any(|word| !outside.contains(word));
+        if strays || !known.contains(&key) {
+            return before.or(Some(key));
+        }
+        if has_others(&key, &lines[its.clone()]) {
+            return Some(key);
+        }
+        (before, done) = (Some(key), its.end);
+    }
+    let strays = lines[done..].iter().flat_map(|line| words(line)).any(|word| !outside.contains(word));
+    before.filter(|_| strays)
 }
 
 #[cfg(test)]
@@ -415,5 +457,13 @@ mod tests {
             "it moved out"
         );
         assert_eq!(broken(&SCRIPT.replace("Say(", "Tell("), &[SCRIPT]), one, "a line of another function");
+        // (as a mod has it but for its spaces, and a part of something else that has the name)
+        let (other, spaced) = (SCRIPT.replace("var f : int;", "var g : int;"), "var g : int; ");
+        assert_eq!(
+            broken(&SCRIPT.replace("var f : int;", spaced).replace("\t\t", "\t\t\n\t\t"), &[SCRIPT, &other]),
+            []
+        );
+        let part = SCRIPT.replace("var f : int; f =", "b = a.f; a . f =");
+        assert_eq!(broken(&part, &[SCRIPT]), []);
     }
 }

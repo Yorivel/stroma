@@ -180,6 +180,9 @@ fn a_change_in_a_new_comment_is_told() {
         &[("\t\tShowHit( dmg );\n", "\t\t/* off:\n\t\tShowHit( dmg );*/\n")],
         &[("ShowHit( dmg )", "ShowHit( amount )")],
     );
+    // (words that are only taken out)
+    clashes(&[(LINE, "// amount = dmg * 1.5;")], &[(" * 1.5", "")]);
+    clashes(&[(LINE, "/* amount = dmg * 1.5; */")], &[(" * 1.5", "")]);
     // (beside it, both are there)
     goes_together(
         &[(LINE, "amount = dmg * 1.5; // more")],
@@ -192,6 +195,36 @@ fn a_change_in_a_new_comment_is_told() {
 #[test]
 fn brackets_stay_in_pairs() {
     clashes(&[("if ( dmg > 5 )", "if ( (dmg > 5 || Is()) )")], &[("if ( dmg > 5 )", "if ( ( dmg > 5 ) )")]);
+}
+
+/// Each function ends where it did, though one that closes too early and another too late have their braces in pairs together.
+#[test]
+fn a_function_does_not_run_into_the_next() {
+    let game = "class CHero\n{\n\tfunction A()\n\t{\n\t\tif ( a )\n\t\t{\n\t\t\tOne();\n\t\t}\n\t}\n\n\tfunction B()\n\t{\n\t\tif ( b )\n\t\t{\n\t\t\tTwo();\n\t\t}\n\t}\n\n\tfunction C()\n\t{\n\t}\n}\n";
+    let early = game.replace("\t\t\tOne();\n", "\t\t\tOne();\n\t\t}\n");
+    let both = early.replace("\t\t\tTwo();\n\t\t}\n", "\t\t\tTwo();\n");
+    let place = |made: &str| crate::functions::out_of_place(made, &[game]).map(|(_, name)| name);
+    assert_eq!(crate::functions::depth(&both), 0, "in pairs all the same");
+    assert_eq!((place(game), place(&both).as_deref()), (None, Some("A")));
+    let late = game
+        .replace("\t\t\tOne();\n\t\t}\n", "\t\t\tOne();\n")
+        .replace("\tfunction C()\n\t{\n\t}\n", "\tfunction C()\n\t{\n\t}\n\t}\n");
+    assert_eq!((crate::functions::depth(&late), place(&late).as_deref()), (0, Some("A")));
+}
+
+/// Two mods with the same change, one with an empty line more, have nothing to be told about.
+#[test]
+fn an_empty_line_is_no_difference() {
+    const LINE: &str = "\t\tShowHit( dmg );\n";
+    let block = |after: &str| format!("\t\tif ( Is() )\n\t\t{{\n\t\t\tShowHit( dmg );{after}\n\t\t}}\n");
+    let (one, other) = (block(""), block("\n"));
+    goes_together(&[(LINE, &one)], &[(LINE, &one)], &[(LINE, &one)], &[]);
+    for mods in [[&one, &other], [&other, &one]] {
+        let made = made(&a_mod(&[(LINE, mods[0])]), &a_mod(&[(LINE, mods[1])]), &[]);
+        let said = |text: &str| lines(text).into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>();
+        assert_eq!(said(&made.text), said(&a_mod(&[(LINE, &one)])));
+        assert_eq!(made.clashes, []);
+    }
 }
 
 #[test]

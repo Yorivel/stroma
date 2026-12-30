@@ -359,13 +359,17 @@ fn add_variables(made: &mut String, own: &Parts, its: &Parts) {
     *made = text(&there.lines);
 }
 
-/// Puts the functions that `its` adds to the game's script into `made`, beside those they are beside there.
-fn add_functions(made: &mut String, own: &Parts, its: &Parts) {
+/// Puts the functions that `its` adds to the game's script, or has otherwise than it, into `made`, beside those they are beside there.
+fn add_functions(made: &mut String, own_parts: &Parts, its: &Parts) {
     let mut there = Parts::of(made);
     let mut new: Vec<(usize, &Named)> = Vec::new();
-    let (known, now) = (keys(&own.functions), keys(&there.functions));
+    let now = keys(&there.functions);
+    let text_in = |parts: &Parts, one: &Named| plain(&parts.lines[one.lines.clone()].join("\n"));
+    let known: HashMap<_, _> = own_parts.functions.iter().map(|one| (one.key(), one)).collect();
     for (at, one) in its.functions.iter().enumerate() {
-        if known.contains(&one.key()) || now.contains(&one.key()) {
+        // (one that another mod's copy lacks comes back as the mod has it that changed it)
+        let is_games = || known.get(&one.key()).is_some_and(|own| text_in(own_parts, own) == text_in(its, one));
+        if now.contains(&one.key()) || is_games() {
             continue;
         }
         let find = |other: &Named| {
@@ -568,6 +572,10 @@ mod tests {
         for what in ["\tE_One,\n\tE_Two,\n\tE_Size,\n", "{\n\tvar a : int;\n", "\tfunction One()\n\t{\n\t}\n}\n"] {
             assert!(made.contains(what), "{what} in {made}");
         }
+        // (and what another mod made of it comes back so)
+        let its = GAME.replace("One()\n\t{\n", "One()\n\t{\n\t\tMine();\n");
+        let made = complete(&old, GAME, &[&old, &its], GAME).0.replace("\r\n", "\n");
+        assert!(made.contains("\tfunction One()\n\t{\n\t\tMine();\n\t}\n}\n"), "{made}");
     }
 
     #[test]

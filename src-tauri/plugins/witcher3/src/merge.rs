@@ -276,7 +276,7 @@ impl Judge for First {}
 pub fn merge(game: &str, mods: &[&str]) -> Merged {
     let own: Vec<&str> = game.lines().collect();
     let all = changes(&own, mods, Kind::Script);
-    let mut made = merge_changes(game, mods, all.clone(), game, &First);
+    let mut made = merge_changes(game, mods, &all, game, &First);
     for clash in two_of_a_name(&made.text, game, mods) {
         // (told already where both stand at one place)
         let is_told = |other: &Clash| {
@@ -397,13 +397,16 @@ fn join(parts: &mut Vec<(Range<usize>, Range<usize>)>, more: Vec<(Range<usize>, 
 /// is now, whose parts all stay.
 pub(crate) fn merge_by(game: &str, mods: &[&str], installed: &str, judge: &dyn Judge) -> Merged {
     let own: Vec<&str> = game.lines().collect();
-    merge_changes(game, mods, changes(&own, mods, Kind::Script), installed, judge)
+    merge_changes(game, mods, &changes(&own, mods, Kind::Script), installed, judge)
 }
 
+/// How often more functions are taken whole until the script holds together.
+const ROUNDS: usize = 8;
+
 /// [`merge_by`], with `all` that the mods change.
-fn merge_changes(game: &str, mods: &[&str], mut all: Vec<(usize, Hunk)>, installed: &str, judge: &dyn Judge) -> Merged {
+fn merge_changes(game: &str, mods: &[&str], all: &[(usize, Hunk)], installed: &str, judge: &dyn Judge) -> Merged {
     let own: Vec<&str> = game.lines().collect();
-    let made = put(&own, all.clone(), Kind::Script);
+    let made = put(&own, all.to_vec(), Kind::Script);
     let texts: Vec<&str> = std::iter::once(game).chain(mods.iter().copied()).collect();
     let (sound, mut broken) = check(&made.text, &texts);
     let functions = functions(game);
@@ -422,41 +425,60 @@ fn merge_changes(game: &str, mods: &[&str], mut all: Vec<(usize, Hunk)>, install
     // (each function that is used whole, with the mods that change it, the one whose it is first)
     let within =
         |hunk: &Hunk, of: &Range<usize>| hunk.at.start < of.end && of.start < hunk.at.end.max(hunk.at.start + 1);
-    let mut given: Vec<(&Function, Vec<usize>)> = Vec::new();
-    for function in functions.iter().filter(|function| broken.contains(&function.key)) {
-        let mut by: Vec<usize> =
-            all.iter().filter(|(_, hunk)| within(hunk, &function.lines)).map(|(by, _)| *by).collect();
-        by.sort_unstable();
-        by.dedup();
-        if by.len() > 1 {
-            let of = |text: &str| text_of_function(text, &function.key);
-            first_that_fits(&mut by, of(game).as_deref(), |at| of(mods[at]), judge);
-            given.push((function, by));
+    let given = |broken: &[Key]| {
+        let mut given: Vec<(&Function, Vec<usize>)> = Vec::new();
+        for function in functions.iter().filter(|function| broken.contains(&function.key)) {
+            let mut by: Vec<usize> =
+                all.iter().filter(|(_, hunk)| within(hunk, &function.lines)).map(|(by, _)| *by).collect();
+            by.sort_unstable();
+            by.dedup();
+            if by.len() > 1 {
+                let of = |text: &str| text_of_function(text, &function.key);
+                first_that_fits(&mut by, of(game).as_deref(), |at| of(mods[at]), judge);
+                given.push((function, by));
+            }
         }
-    }
-    all.retain(|(by, hunk)| !given.iter().any(|(function, has)| *by != has[0] && within(hunk, &function.lines)));
-    let changes: Vec<Vec<(usize, String)>> = given
-        .iter()
-        .map(|(function, by)| {
-            let its = |at: &usize| (*at, told(&own, mods[*at], function));
-            let text = |at: usize| text_of_function(mods[at], &function.key).unwrap_or_default();
-            let first = text(by[0]);
-            let differs = |at: &&usize| **at == by[0] || !first.lines().map(plain).eq(text(**at).lines().map(plain));
-            by.iter().filter(differs).map(its).collect()
-        })
-        .collect();
-    let mut again = put(&own, all, Kind::Script);
-    again.text = with_functions(&again.text, given.iter().map(|(function, by)| (&function.key, mods[by[0]])));
-    if !check(&again.text, &texts).0 {
+        given
+    };
+    // (one that ends too early or too late hides others further on: those are found once it is whole)
+    let mut round = 0;
+    let (given, again) = loop {
+        let given = given(&broken);
+        let mut left = all.to_vec();
+        left.retain(|(by, hunk)| !given.iter().any(|(function, has)| *by != has[0] && within(hunk, &function.lines)));
+        let mut again = put(&own, left, Kind::Script);
+        again.text = with_functions(&again.text, given.iter().map(|(function, by)| (&function.key, mods[by[0]])));
+        let (sound, more) = check(&again.text, &texts);
+        if sound {
+            break (given, again);
+        }
+        round += 1;
+        let known = broken.len();
+        broken.extend(more.into_iter().filter(|key| !broken.contains(key)).collect::<Vec<_>>());
+        if broken.len() > known && round < ROUNDS {
+            continue;
+        }
         if let Some(made) = by_functions(game, mods, installed, judge) {
             return made;
         }
         let mods_there = (0..mods.len()).map(|at| (at, String::new())).collect();
         let whole = Clash { line: 0, function: None, mods: mods_there, own: 0..own.len() };
         return Merged { text: mods[0].to_owned(), clashes: vec![whole], ..Merged::default() };
-    }
+    };
+    let changes: Vec<Vec<(usize, String)>> = given
+        .iter()
+        .map(|(function, by)| {
+            let its = |at: &usize| (*at, told(&own, mods[*at], function));
+            let text = |at: usize| text_of_function(mods[at], &function.key).unwrap_or_default();
+            let first = text(by[0]);
+            let differs = |at: &&usize| **at == by[0] || !same_text(&first, &text(**at));
+            by.iter().filter(differs).map(its).collect()
+        })
+        .collect();
     let mut clashes = again.clashes;
-    clashes.extend(given.iter().zip(changes).map(|((function, _), mods)| Clash {
+    // (where they all have the same there is nothing to tell)
+    let contested = given.iter().zip(changes).filter(|(_, mods)| mods.len() > 1);
+    clashes.extend(contested.map(|((function, _), mods)| Clash {
         line: function.lines.start + 1,
         function: Some(function.key.1.clone()),
         mods,
@@ -538,7 +560,6 @@ impl Skeleton {
 /// The script with each function that a mod changed as that mod has it, whole, and what lies outside of them line by line:
 /// where the changes don't go together otherwise. None: it doesn't hold together so either.
 fn by_functions(game: &str, mods: &[&str], installed: &str, judge: &dyn Judge) -> Option<Merged> {
-    let same = |one: &str, other: &str| one.lines().map(plain).eq(other.lines().map(plain));
     let (own, theirs) = (Skeleton::of(game), mods.iter().map(|text| Skeleton::of(text)).collect::<Vec<_>>());
     let own_lines: Vec<&str> = own.lines.iter().map(String::as_str).collect();
     let its_lines: Vec<String> = theirs.iter().map(|its| its.lines.join("\n")).collect();
@@ -562,15 +583,17 @@ fn by_functions(game: &str, mods: &[&str], installed: &str, judge: &dyn Judge) -
         };
         let before = own.functions.get(&key).map(String::as_str);
         let is_changed = |at: &usize| match (theirs[*at].functions.get(&key), before) {
-            (Some(its), Some(before)) => !same(its, before),
+            (Some(its), Some(before)) => !same_text(its, before),
             (its, _) => its.is_some(),
         };
         let mut by: Vec<usize> = (0..mods.len()).filter(is_changed).collect();
-        if by.len() > 1 && !by.iter().all(|at| same(&theirs[*at].functions[&key], &theirs[by[0]].functions[&key])) {
+        if by.len() > 1 && !by.iter().all(|at| same_text(&theirs[*at].functions[&key], &theirs[by[0]].functions[&key]))
+        {
             first_that_fits(&mut by, before, |at| theirs[at].functions.get(&key).cloned(), judge);
             if let Some(place) = places.iter().find(|place| place.key == key) {
-                let differs =
-                    |at: &&usize| **at == by[0] || !same(&theirs[**at].functions[&key], &theirs[by[0]].functions[&key]);
+                let differs = |at: &&usize| {
+                    **at == by[0] || !same_text(&theirs[**at].functions[&key], &theirs[by[0]].functions[&key])
+                };
                 let changes = by.iter().filter(differs);
                 let changes = changes.map(|at| (*at, told(&game_lines, mods[*at], place))).collect();
                 let own = place.lines.clone();
@@ -609,7 +632,8 @@ fn told(own: &[&str], text: &str, function: &Function) -> String {
 
 /// Whether the script `made` holds together as far as the `texts` it came from do, and the functions in which it doesn't.
 fn check(made: &str, texts: &[&str]) -> (bool, Vec<Key>) {
-    let broken = crate::functions::broken(made, texts);
+    let mut broken = crate::functions::broken(made, texts);
+    broken.extend(crate::functions::out_of_place(made, texts));
     let sound = broken.is_empty() && (depth(made) == 0 || texts.iter().any(|text| depth(text) != 0));
     (sound, broken)
 }
@@ -735,9 +759,19 @@ fn settle(
     (versions[0].1.clone(), Some(std::iter::once(first).chain(losing).collect()))
 }
 
-/// Whether two stretches say the same, however they are moved in.
+/// Whether two stretches say the same, however they are moved in and spaced.
 fn same_lines(one: &[String], other: &[String]) -> bool {
-    one.iter().map(|line| plain(line)).eq(other.iter().map(|line| plain(line)))
+    same(one.iter().map(String::as_str), other.iter().map(String::as_str))
+}
+
+/// Whether two texts say the same, line by line, but for empty lines.
+fn same_text(one: &str, other: &str) -> bool {
+    same(one.lines(), other.lines())
+}
+
+fn same<'a>(one: impl Iterator<Item = &'a str>, other: impl Iterator<Item = &'a str>) -> bool {
+    let said = |line: &String| !line.is_empty();
+    one.map(plain).filter(said).eq(other.map(plain).filter(said))
 }
 
 /// What several mods add at one place: all of it, unless one brings what another does too. `again`: what further mods add that

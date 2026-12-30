@@ -17,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The Witcher 3: better script merges, found by comparing 1,384 pairs of mods with what Script Merger's KDiff3 makes of them. With large overhauls a merged function could run into the next one, or a script could come out twice, so the game wouldn't start. A line that one mod changes and another turns off is now shown as a conflict instead of being lost. Fewer functions are taken whole from one mod, so more changes of both are used
 - **Hogwarts Legacy: a profile's own saves and settings work again** (#114). The game now keeps them in `%LOCALAPPDATA%\Phoenix` on some PCs, where Stroma only knew `Hogwarts Legacy`, so such a profile played the shared ones. Stroma knows both now
 - Crimson Desert: when two mods add entries to the same list, both stay in more kinds of lists: where weapons and tools hang on a character, sockets, bones, shapes and some settings. Before, such a list was the lower mod's alone, so a sheath mod could lose its pike to another one. **Conflicts** names the single entries there too
 - Crimson Desert: where Stroma puts several mods' copies of one of the game's XML files together, a mod made before a game update no longer takes out what that update added. An entry goes only if the mod still has it as a comment, as most authors leave it. Characters' looks and what models are covered with are as before: what a mod leaves out there is gone
