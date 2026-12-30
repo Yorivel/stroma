@@ -47,6 +47,20 @@ A list that stays easy to read:
 
 </details>
 
+## Change How It Looks
+
+The **View** button is at the right above the list.
+
+| Choose              | To                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| **Groups on Cards** | Show each separator and its mods on a card, or as a plain table                              |
+| **Column Headers**  | Show or hide the titles over the columns. Without them, the version is behind the mod's name |
+| **Columns**         | Pick what shows beside each mod: notes, author, size and more                                |
+| **Sort By**         | Sort inside each separator. **Load Order** brings back the order the game uses               |
+| **Reset View**      | Go back to how it was at first                                                               |
+
+It looks the same for all your games.
+
 ## Save
 
 A dot on the list's tab means you changed something that isn't saved yet. Press `Ctrl+S`. When you close the tab or Stroma first, it asks whether to save, and **Don't Save** brings the list back as it was.

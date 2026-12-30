@@ -15,13 +15,22 @@ export interface OpenContextMenu {
   x: number;
   y: number;
   keyboard: boolean;
+  /** The button it belongs to. */
+  from?: string;
 }
 
 class ContextMenuState {
   open = $state<OpenContextMenu | null>(null);
 
-  show(entries: MenuEntry[], x: number, y: number, keyboard: boolean) {
-    this.open = { entries, x, y, keyboard };
+  show(entries: MenuEntry[], x: number, y: number, keyboard: boolean, from?: string) {
+    this.open = { entries, x, y, keyboard, from };
+  }
+
+  /** The menu of a button (`from`: its name), under it; pressed while its menu is open, it closes it. */
+  toggle(from: string, button: HTMLElement, keyboard: boolean, entries: () => MenuEntry[]) {
+    if (this.open?.from === from) return this.close();
+    const r = button.getBoundingClientRect();
+    this.show(entries(), r.left, r.bottom, keyboard, from);
   }
 
   close() {

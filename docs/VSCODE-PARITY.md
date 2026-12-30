@@ -437,6 +437,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   column lines fading in (0.2s ease-out, `tree.tableColumnsBorder`) while the pointer is over the table; rows 24px,
   square, edge to edge, cells 10px in; 4px sashes in the header that trade width between two neighbours. No striped
   rows (the user's word; the Keyboard Shortcuts editor has them).
+- **On cards (#157, the user's choice of 2026-12-30, the default):** a separator and its mods stand on a card, 4% of the
+  text's color over the editor's background, 8px corners, 4px around the rows and 8px to the next; in High Contrast it has
+  the contrast border. The rows stand 14px in (6px in a list under 500px) with a tree's 4px corners, and the column lines
+  stay in the header. Off: the table as described here, with 10px above each separator. Without column headers the rows
+  stand 8px in, as a tree's, and the version is the name's description. Separators are semibold in all of them. The View
+  button is at the right of the breadcrumbs, where VS Code has nothing.
 - In it, the tree below. A separator runs across the columns, over their lines; a mod's checkbox sits 30px in, under
   the separator's name, its parts' checkboxes in the Name column.
 - The separator whose mods are at the top stays there, pushed up by the next one (the Explorer's sticky scroll, one

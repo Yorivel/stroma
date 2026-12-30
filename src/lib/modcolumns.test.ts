@@ -84,6 +84,8 @@ describe('columns', () => {
     const widths = { name: 300, flags: 200 };
     expect(resizeColumns(['flags'], widths, 'name', 400, 500)).toEqual({ name: 370, flags: 130 });
     expect(gridOf(['flags'], widths)).toBe('62px minmax(140px, 300fr) minmax(130px, 200fr)');
+    // (rows that stand in: the name gives up that room, so they stay in a narrow list)
+    expect(gridOf(['flags'], widths, 12)).toBe('62px minmax(128px, 300fr) minmax(130px, 200fr)');
   });
 });
 

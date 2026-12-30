@@ -52,10 +52,88 @@ export function revealTop(
   rowHeight = ROW_HEIGHT,
   covered = 0,
 ): number {
-  const top = index * rowHeight;
+  return spanTop({ top: index * rowHeight, bottom: (index + 1) * rowHeight }, scrollTop, viewHeight, covered);
+}
+
+/** The same for what stands from `top` to `bottom`. */
+function spanTop(
+  { top, bottom }: { top: number; bottom: number },
+  scrollTop: number,
+  viewHeight: number,
+  covered: number,
+): number {
   if (top - covered < scrollTop) return Math.max(0, top - covered);
-  if (top + rowHeight > scrollTop + viewHeight) return top + rowHeight - viewHeight;
-  return scrollTop;
+  return bottom > scrollTop + viewHeight ? bottom - viewHeight : scrollTop;
+}
+
+/** Rows that stand together, `first` .. `last` (`last` not included): from where to where, with the room around them. */
+export interface Block {
+  first: number;
+  last: number;
+  top: number;
+  bottom: number;
+}
+/** Where the rows of a list in blocks stand (the mod list's: a separator with its mods). */
+export interface Layout {
+  /** Each row's top. */
+  tops: number[];
+  blocks: Block[];
+  height: number;
+  rowHeight: number;
+  /** The room in a block above its first row and below its last. */
+  pad: number;
+}
+
+/** Lays rows out in the blocks that begin at `starts`, `gap` between two of them. */
+export function layOut(
+  starts: number[],
+  count: number,
+  { rowHeight, pad, gap }: { rowHeight: number; pad: number; gap: number },
+): Layout {
+  const tops: number[] = [];
+  const blocks: Block[] = [];
+  let height = 0;
+  starts.forEach((first, n) => {
+    const last = starts[n + 1] ?? count;
+    const top = n ? height + gap : 0;
+    for (let i = first; i < last; i++) tops.push(top + pad + (i - first) * rowHeight);
+    height = top + 2 * pad + (last - first) * rowHeight;
+    blocks.push({ first, last, top, bottom: height });
+  });
+  return { tops, blocks, height, rowHeight, pad };
+}
+
+/** The last of `count` whose `top` is at `y` or above it (-1: none). */
+function lastAt(count: number, y: number, top: (i: number) => number): number {
+  let [low, high] = [0, count];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (top(middle) <= y) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+/** The row at `y`, or the last one above it (-1: `y` is above all). */
+export const rowAt = ({ tops }: Layout, y: number): number => lastAt(tops.length, y, (i) => tops[i]);
+/** The block at `y`, or the last one above it. */
+export const blockAt = ({ blocks }: Layout, y: number): Block | undefined =>
+  blocks[lastAt(blocks.length, y, (i) => blocks[i].top)];
+
+/** {@link shownRange} for rows laid out in blocks. */
+export function shownIn(layout: Layout, scrollTop: number, viewHeight: number): { first: number; last: number } {
+  const count = layout.tops.length;
+  const first = Math.min(count, Math.max(0, rowAt(layout, scrollTop) - OVERSCAN));
+  const last = Math.min(count, rowAt(layout, scrollTop + viewHeight) + 1 + OVERSCAN);
+  return { first, last: Math.max(first, last) };
+}
+
+/** {@link revealTop} for rows laid out in blocks: the first and the last of one with the block's edge. */
+export function revealIn(layout: Layout, index: number, scrollTop: number, viewHeight: number, covered = 0): number {
+  const at = layout.tops[index];
+  const block = blockAt(layout, at)!;
+  const top = index === block.first ? block.top : at;
+  const bottom = index === block.last - 1 ? block.bottom : at + layout.rowHeight;
+  return spanTop({ top, bottom }, scrollTop, viewHeight, covered);
 }
 
 /** Where to scroll so row `index`, which the user came to from elsewhere, is in the middle with what is around it; it stays
@@ -669,6 +747,17 @@ export function withArriving(
     });
   }
   return out;
+}
+
+/** The rows that begin a block of the mod list: each separator, with its mods; those that are in no separator's group; and
+ *  Game Output (`alone`: its key), which is nobody's. */
+export function blockStarts(rows: Row[], alone: string): number[] {
+  let grouped = false;
+  return rows.flatMap((row, i) => {
+    const starts = i === 0 || row.entry.isSeparator || row.key === alone || (grouped && row.depth === 0);
+    if (starts) grouped = row.entry.isSeparator;
+    return starts ? [i] : [];
+  });
 }
 
 /** An entry as the core finds it (load_order.rs EntryRef): by what it is, never by its place, which may have changed. */

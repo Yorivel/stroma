@@ -1057,6 +1057,10 @@ export interface ModListState {
   folded: Record<string, string[]>;
   /** Whether ignored conflicts show too (#84). */
   'show-ignored-conflicts': boolean;
+  /** Each separator with its mods on a card. */
+  'groups-on-cards': boolean;
+  /** The titles over the columns. */
+  'column-headers': boolean;
 }
 
 /** What the Downloads view is sorted by (its "..." menu). */

@@ -15,6 +15,7 @@
     items,
     picker,
     onpicker,
+    actions,
   }: {
     /** The path, outermost first: the game, the profile, what the editor shows. */
     items: Crumb[];
@@ -23,6 +24,8 @@
     picker?: Snippet<[string, () => void]>;
     /** A picker is about to open: what it shows is read again first. */
     onpicker?: () => Promise<void>;
+    /** Buttons at the right end of the row (Stroma's own: VS Code has its editor's in the tab row). */
+    actions?: Snippet;
   } = $props();
 
   let stop = $state(0);
@@ -79,27 +82,30 @@
 <svelte:window onresize={() => close()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav
-  bind:this={bar}
-  class="breadcrumbs"
-  aria-label="Location"
-  onkeydown={(e) => rove(e, e.currentTarget, '.item', { orientation: 'horizontal', wrap: false, homeEnd: false })}
->
-  {#each items as item, i}
-    <button
-      class={['item', { selected: open?.index === i }]}
-      tabindex={i === Math.min(stop, items.length - 1) ? 0 : -1}
-      aria-haspopup={item.picker ? 'tree' : undefined}
-      aria-expanded={item.picker ? open?.index === i : undefined}
-      onfocus={() => (stop = i)}
-      onclick={(e) => void toggle(e, i)}
-    >
-      {#if item.icon}<span class="icon codicon codicon-{item.icon}"></span>{/if}
-      <span class="label">{item.label}</span>
-      <span class="separator codicon codicon-chevron-right"></span>
-    </button>
-  {/each}
-</nav>
+<div class="row">
+  <nav
+    bind:this={bar}
+    class="breadcrumbs"
+    aria-label="Location"
+    onkeydown={(e) => rove(e, e.currentTarget, '.item', { orientation: 'horizontal', wrap: false, homeEnd: false })}
+  >
+    {#each items as item, i}
+      <button
+        class={['item', { selected: open?.index === i }]}
+        tabindex={i === Math.min(stop, items.length - 1) ? 0 : -1}
+        aria-haspopup={item.picker ? 'tree' : undefined}
+        aria-expanded={item.picker ? open?.index === i : undefined}
+        onfocus={() => (stop = i)}
+        onclick={(e) => void toggle(e, i)}
+      >
+        {#if item.icon}<span class="icon codicon codicon-{item.icon}"></span>{/if}
+        <span class="label">{item.label}</span>
+        <span class="separator codicon codicon-chevron-right"></span>
+      </button>
+    {/each}
+  </nav>
+  {#if actions}<div class="actions">{@render actions()}</div>{/if}
+</div>
 {#if open && items[open.index]?.picker}
   <!-- svelte-ignore a11y_no_static_element_interactions (Escape in the tree) -->
   <div
@@ -123,15 +129,25 @@
 {/if}
 
 <style>
-  .breadcrumbs {
+  .row {
     height: 22px;
     flex-shrink: 0;
+    display: flex;
+    background: var(--editor-bg);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    margin-right: 8px;
+  }
+  .breadcrumbs {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     padding-left: 16px;
     overflow: hidden;
     color: var(--breadcrumb-fg);
-    background: var(--editor-bg);
   }
   .item {
     max-width: 80%;

@@ -31,6 +31,7 @@
   import Guard, { giveOutputOpener } from '#lib/components/Guard.svelte';
   import ViewPanes from '#lib/components/ViewPanes.svelte';
   import ActivityBar from '#lib/components/ActivityBar.svelte';
+  import { menuButton } from '#lib/menubutton.ts';
   import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
   import DragLabel from './DragLabel.svelte';
   import EditorTabs from '#lib/components/EditorTabs.svelte';
@@ -196,6 +197,7 @@
     COLUMN_IDS,
     COLUMNS,
     DEFAULT_COLUMNS,
+    DEFAULT_LOOK,
     shownColumns,
     toggleColumn,
     type Flags,
@@ -679,7 +681,12 @@
 
   /** The mod list's columns (once for every game), each profile's folded separators by tab id, and whether ignored
    *  conflicts show (State.toml's mod-list). */
-  let listState = $state<ModListState>({ ...DEFAULT_COLUMNS, folded: {}, 'show-ignored-conflicts': false });
+  let listState = $state<ModListState>({
+    ...DEFAULT_COLUMNS,
+    ...DEFAULT_LOOK,
+    folded: {},
+    'show-ignored-conflicts': false,
+  });
   /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; a failure
    *  (the game isn't installed) shows in the Conflicts view only: the mod list works without them. */
   let conflictsRead = $state.raw<Loaded<ModConflicts[]>>(READING);
@@ -743,6 +750,29 @@
     })),
     'separator',
     { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
+  ];
+  const toggleLook = (what: keyof typeof DEFAULT_LOOK) => (listState[what] = !listState[what]);
+  function resetListView() {
+    listState = { ...listState, ...DEFAULT_COLUMNS, ...DEFAULT_LOOK };
+    delete sorts[profileTab];
+  }
+  /** How the mod list looks (#157): the headings' right-click menu, View > Mod List View and, with the columns and the
+   *  sorting, the View button beside its path. */
+  const lookEntries = (): MenuEntry[] => [
+    {
+      label: 'Groups on Cards',
+      checked: listState['groups-on-cards'],
+      run: () => toggleLook('groups-on-cards'),
+    },
+    { label: 'Column Headers', checked: listState['column-headers'], run: () => toggleLook('column-headers') },
+  ];
+  const listViewMenu = (): MenuEntry[] => [
+    ...lookEntries(),
+    'separator',
+    { label: 'Columns', run: () => {}, submenu: columnsMenu() },
+    { label: 'Sort By', run: () => {}, submenu: sortEntries() },
+    'separator',
+    { label: 'Reset View', run: resetListView },
   ];
   /** Sort By: the headings' right-click menu and View > Sort Mod List By (Priority ascending: the load order). */
   const sortEntries = (): MenuEntry[] => {
@@ -3494,7 +3524,11 @@
       columns: here
         ? go(async () => {
             await showModList();
-            const head = document.querySelector('.mod-table .columns .monaco-table-tr')?.getBoundingClientRect();
+            // (its titles, or without them the View button)
+            const head = (
+              document.querySelector('.mod-table .columns .monaco-table-tr') ??
+              document.querySelector('.list-view-button')
+            )?.getBoundingClientRect();
             if (head) contextMenu.show(columnsMenu(), head.left, head.bottom, true);
           })
         : undefined,
@@ -5697,6 +5731,9 @@
       label: `Home: View as ${label}`,
       run: () => setHomeView(id),
     })),
+    { id: 'mod-list-cards', label: 'Mod List: Toggle Groups on Cards', run: () => toggleLook('groups-on-cards') },
+    { id: 'mod-list-headers', label: 'Mod List: Toggle Column Headers', run: () => toggleLook('column-headers') },
+    { id: 'mod-list-reset-view', label: 'Mod List: Reset View', run: resetListView },
     ...HOME_ORDERS.map(([id, label]) => ({
       id: `home-order-${id}`,
       label: `Home: Order by ${label}`,
@@ -6592,6 +6629,11 @@
         submenu: sortEntries(),
       },
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
+      {
+        label: 'Mod List View',
+        run: () => {},
+        submenu: [...lookEntries(), 'separator', { label: 'Reset View', run: resetListView }],
+      },
       '-',
       'mod-view',
       'output',
@@ -7247,6 +7289,20 @@
                 onkey={places.key}
               />
             {/snippet}
+            {#snippet actions()}
+              <button
+                class="icon-button list-view-button"
+                aria-label="View"
+                aria-haspopup="menu"
+                {@attach hover({ text: 'View' })}
+                aria-expanded={contextMenu.open?.from === 'list-view'}
+                {@attach menuButton((button, keyboard) =>
+                  contextMenu.toggle('list-view', button, keyboard, listViewMenu),
+                )}
+              >
+                <span class="codicon codicon-list-flat"></span>
+              </button>
+            {/snippet}
           </Breadcrumbs>
           <ModList
             bind:this={modList}
@@ -7298,7 +7354,11 @@
               { label: 'Sort By', run: () => {}, submenu: sortEntries() },
               'separator',
               ...columnsMenu(),
+              'separator',
+              ...lookEntries(),
             ]}
+            cards={listState['groups-on-cards']}
+            headers={listState['column-headers']}
             sort={listSort}
             onsort={(sort) => (sorts[profileTab] = sort)}
             collapsed={listFolded}

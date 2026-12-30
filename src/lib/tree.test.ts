@@ -21,6 +21,13 @@ import {
   centredTop,
   revealTop,
   shownRange,
+  shownIn,
+  NO_ENTRY,
+  revealIn,
+  rowAt,
+  layOut,
+  blockAt,
+  blockStarts,
   thereEntries,
   thereRows,
   TypeAhead,
@@ -244,6 +251,50 @@ describe('virtual rows', () => {
     expect(centredTop(5, 0, 220)).toBe(0);
     expect(centredTop(20, 0, 220)).toBe(341);
     expect(centredTop(1, 220, 220)).toBe(0);
+  });
+});
+
+describe('rows in blocks', () => {
+  // (three groups of 3, 1 and 20 rows, each with 4 px around its rows, 8 px apart)
+  const layout = layOut([0, 3, 4], 24, { rowHeight: 24, pad: 4, gap: 8 });
+
+  it('stands each row in its block, with room between the blocks', () => {
+    expect(layout.tops.slice(0, 5)).toEqual([4, 28, 52, 92, 132]);
+    expect(layout.blocks).toEqual([
+      { first: 0, last: 3, top: 0, bottom: 80 },
+      { first: 3, last: 4, top: 88, bottom: 120 },
+      { first: 4, last: 24, top: 128, bottom: 616 },
+    ]);
+    expect(layout.height).toBe(616);
+    expect(layOut([], 0, { rowHeight: 24, pad: 4, gap: 8 }).height).toBe(0);
+  });
+  it('stands rows as a plain list does without room around them', () => {
+    const plain = layOut([0], 300, { rowHeight: 22, pad: 0, gap: 0 });
+    expect(shownIn(plain, 2200, 219)).toEqual(shownRange(2200, 219, 300));
+    expect(revealIn(plain, 10, 0, 220)).toBe(revealTop(10, 0, 220));
+  });
+  it('finds the row and the block at a height, between two the one above', () => {
+    expect([0, 4, 27, 28, 85, 91, 92, 9999].map((y) => rowAt(layout, y))).toEqual([-1, 0, 0, 1, 2, 2, 3, 23]);
+    expect([0, 84, 88, 700].map((y) => blockAt(layout, y)?.first)).toEqual([0, 0, 3, 4]);
+    expect(blockAt(layout, -1)).toBeUndefined();
+  });
+  it('keeps the rows in view in the page, none of an empty list', () => {
+    expect(shownIn(layout, 0, 100)).toEqual({ first: 0, last: 14 });
+    expect(shownIn(layout, 516, 100)).toEqual({ first: 10, last: 24 });
+    expect(shownIn(layOut([], 0, { rowHeight: 24, pad: 4, gap: 8 }), 0, 100)).toEqual({ first: 0, last: 0 });
+  });
+  it("shows a block's first and last row with its edge, another under the sticky one", () => {
+    expect(revealIn(layout, 0, 50, 100)).toBe(0);
+    expect(revealIn(layout, 23, 0, 100)).toBe(516);
+    expect(revealIn(layout, 5, 200, 100, 28)).toBe(128);
+  });
+  it('begins one with a separator, with what is in no group, and with Game Output', () => {
+    const row = (name: string, depth: number, isSeparator = false) => ({
+      ...{ entry: { ...NO_ENTRY, name, isSeparator }, key: name, index: 0, depth, group: [] },
+    });
+    const rows = [row('there', 0, true), row('a', 1), row('b', 0), row('part', 1), row('c', 0), row('S', 0, true)];
+    expect(blockStarts([...rows, row('d', 1), row('o:', 0)], 'o:')).toEqual([0, 2, 5, 7]);
+    expect(blockStarts([row('a', 0), row('o:', 0)], 'o:')).toEqual([0, 1]);
   });
 });
 

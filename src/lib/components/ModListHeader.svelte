@@ -167,6 +167,14 @@
     border-bottom: 1px solid transparent;
     transition: border-color 0.2s ease-out;
   }
+  /* (over rows that stand in on their cards; the column lines would run through the room between those) */
+  :global(.cards) > .columns > .monaco-table-tr {
+    margin: 0 var(--row-inset);
+  }
+  :global(.cards) > .lines {
+    inset: 0 var(--row-inset) auto;
+    height: 30px;
+  }
   .monaco-table-th {
     position: relative;
     padding-left: 10px;

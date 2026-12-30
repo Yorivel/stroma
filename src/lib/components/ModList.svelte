@@ -11,6 +11,10 @@
    * group). The separator whose mods are at the top of the view stays there (the Explorer's sticky scroll, one
    * level). A folded one sums up its mods' updates and checks.
    *
+   * How it looks is the user's (#157, the View button): `cards`, each separator with its mods on a card, or only some room
+   * between them; `headers`, the titles over the columns, or none and the version behind the name. Where each row stands
+   * comes from `layout` (lib/tree.ts layOut) alone; the cards are drawn behind the rows.
+   *
    * Focus and selection are VS Code's: the list itself holds the keyboard focus; one row is focused (outlined while the
    * list has focus) and any number are selected (blue while the list has focus, grey otherwise). Click selects; Ctrl+
    * click adds or removes a row; Shift+click selects from the anchor. Keys move the focus only, as in VS Code's
@@ -108,8 +112,12 @@
     thereRows,
     withArriving,
     movedTogether,
-    revealTop,
-    shownRange as shownRangeOf,
+    blockAt,
+    blockStarts,
+    layOut,
+    revealIn,
+    rowAt as rowAtY,
+    shownIn,
     TABLE_ROW_HEIGHT as ROW_HEIGHT,
     type Landing,
     type Row,
@@ -178,6 +186,8 @@
     oncolumns,
     onwidths,
     columnsMenu,
+    cards,
+    headers,
     sort,
     onsort,
     collapsed,
@@ -264,6 +274,10 @@
     onwidths: (widths: Record<string, number>) => void;
     /** The header's right-click menu: which columns show. */
     columnsMenu: () => MenuEntry[];
+    /** Each separator with its mods on a card. */
+    cards: boolean;
+    /** The titles over the columns. */
+    headers: boolean;
     sort: Sort;
     onsort: (sort: Sort) => void;
     /** The folded separators of this profile, by name. */
@@ -287,6 +301,9 @@
 
   /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
   const FIND_ROOM = 41;
+  /** The room between the separators' groups, and in a card above and below its rows. */
+  const ON_CARDS = { pad: 4, gap: 8 };
+  const PLAIN = { pad: 0, gap: 10 };
   /** What a folded separator's counts say of the mods that conflict with the selected ones. */
   const STANDINGS: [Standing, string][] = [
     ['wins', 'Win over the selected mods'],
@@ -301,7 +318,12 @@
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
-  const columns = $derived(fittingColumns(chosen, areaWidth));
+  const fitting = $derived(fittingColumns(chosen, areaWidth));
+  /** Without titles the version stands behind the name, not in a column. */
+  const columns = $derived(headers ? fitting : fitting.filter((id) => id !== 'version'));
+  /** How far the rows stand in from the list's edges: less in a narrow one. */
+  const inset = $derived(cards ? (areaWidth > 0 && areaWidth < 500 ? 6 : 14) : headers ? 0 : 8);
+  const versionBehind = $derived(!headers && fitting.includes('version'));
   let viewHeight = $state(0);
   let scrollTop = $state(0);
 
@@ -553,10 +575,24 @@
   });
   const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
 
-  /** The rows in the page (virtual: tree.ts shownRange). */
+  /** Where the rows stand: a separator with its mods is a block. */
+  const layout = $derived(
+    layOut(blockStarts(rows, OUTPUT_KEY), rows.length, { rowHeight: ROW_HEIGHT, ...(cards ? ON_CARDS : PLAIN) }),
+  );
+  /** The rows in the page (virtual: tree.ts shownIn). */
   const room = $derived(findOpen ? FIND_ROOM : 0);
-  const shownRange = $derived(shownRangeOf(scrollTop - room, viewHeight, rows.length, ROW_HEIGHT));
+  const shownRange = $derived(shownIn(layout, scrollTop - room, viewHeight));
   const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
+  /** The cards in the page. */
+  const shownBlocks = $derived(
+    cards ? layout.blocks.filter((b) => b.first < shownRange.last && b.last > shownRange.first) : [],
+  );
+  /** The room above row `i`, after the one before it. */
+  const roomAbove = (i: number) => layout.tops[i] - layout.tops[i - 1] - ROW_HEIGHT;
+  const spaceAbove = $derived(room + (layout.tops[shownRange.first] ?? 0));
+  const spaceBelow = $derived(
+    shownRange.last ? layout.height - layout.tops[shownRange.last - 1] - ROW_HEIGHT : layout.height,
+  );
   // (scrolled, the rows stay where they are while the find box makes its room or gives it back)
   let roomMade = 0;
   $effect(() => {
@@ -564,13 +600,13 @@
     roomMade = room;
     if (by && untrack(() => scrollTop) > 0) scroller?.scrollBy(0, by);
   });
+  const stickyHeight = $derived(layout.pad + ROW_HEIGHT);
   /** The separator that stays at the top over its mods, and how far the next one pushes it up. */
   const sticky = $derived.by(() => {
     const top = scrollTop - room;
-    const at = Math.min(rows.length - 1, Math.floor(top / ROW_HEIGHT));
-    const own = top > 0 ? rows.findLastIndex((r, i) => i <= at && r.entry.isSeparator) : -1;
-    if (own < 0 || own * ROW_HEIGHT === top) return null;
-    return { row: rows[own], i: own, up: rows[at + 1]?.entry.isSeparator ? at * ROW_HEIGHT - top : 0 };
+    const block = top > 0 ? blockAt(layout, top) : undefined;
+    if (!block || block.top === top || !rows[block.first].entry.isSeparator) return null;
+    return { row: rows[block.first], i: block.first, up: Math.min(0, block.bottom - top - stickyHeight) };
   });
 
   /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57); or those of the
@@ -608,7 +644,8 @@
       )
       .filter((i) => i >= 0);
     const top = scroller.scrollTop - room;
-    const inSight = (i: number) => i * ROW_HEIGHT >= top + ROW_HEIGHT && (i + 1) * ROW_HEIGHT <= top + viewHeight;
+    const inSight = (i: number) =>
+      layout.tops[i] >= top + stickyHeight && layout.tops[i] + ROW_HEIGHT <= top + viewHeight;
     if (!at.length || at.some(inSight)) return;
     revealRow(Math.max(...at));
     revealRow(Math.min(...at));
@@ -628,8 +665,8 @@
     // (behind a page that has its place, the list has no height and can't scroll: as it shows again)
     if (!scroller.clientHeight) return void (revealLater = true);
     // (a mod isn't left under its separator's sticky row)
-    const covered = rows[index].depth > 0 ? ROW_HEIGHT : 0;
-    const to = revealTop(index, scroller.scrollTop - room, scroller.clientHeight, ROW_HEIGHT, covered) + room;
+    const covered = rows[index].depth > 0 ? stickyHeight : 0;
+    const to = revealIn(layout, index, scroller.scrollTop - room, scroller.clientHeight, covered) + room;
     if (to !== scroller.scrollTop) scroller.scrollTop = to;
     // (the window follows at once, so the row is in the page before the next tick)
     scrollTop = scroller.scrollTop;
@@ -1053,6 +1090,20 @@
     });
   }
 
+  /** The row the pointer is over, and how far down in it. */
+  function overRow(element: HTMLElement, y: number): { i: number; fraction: number } {
+    const box = element.getBoundingClientRect();
+    return { i: rows.findIndex((r) => r.key === element.dataset.key), fraction: (y - box.top) / box.height };
+  }
+  /** The same between two groups or beside the rows: the row at that height, or the end of the one above; below all of
+   *  them none (-1), which is the list's end. */
+  function besideRows(y: number): { i: number; fraction: number } {
+    const at = y - (tree?.getBoundingClientRect().top ?? 0) - room;
+    if (at >= layout.height) return { i: -1, fraction: 1 };
+    const i = Math.max(0, rowAtY(layout, at));
+    return { i, fraction: Math.min(1, Math.max(0, (at - layout.tops[i]) / ROW_HEIGHT)) };
+  }
+
   /** Where the drag over the list would land. */
   let landing = $state<Landing | null>(null);
   const drops: DropPlace = {
@@ -1067,7 +1118,7 @@
       if (dragged.kind === 'mods' && dragged.game !== game)
         return dragged.files ? null : { accept: false, says: 'From another game' };
       const over = element.closest<HTMLElement>('[data-key]');
-      const i = rows.findIndex((r) => r.key === over?.dataset.key);
+      const { i, fraction } = over ? overRow(over, y) : besideRows(y);
       const row = rows[i];
       const moving = dragged.kind === 'entries' ? dragged.entries : [];
       const groups = moving.some((e) => e.isSeparator);
@@ -1076,8 +1127,6 @@
           ? { key: row.key, run: () => folded(row) && fold(row.entry, true) }
           : undefined;
       if (ordered) {
-        const box = over?.getBoundingClientRect();
-        const fraction = box ? (y - box.top) / box.height : 1;
         const lands = landingAt(entries, rows, i, fraction, { folded: filtering ? {} : collapsed, groups });
         if (moving.length && !movedTogether(entries, moving, lands.to)) return { accept: false, open };
         landing = lands;
@@ -1272,6 +1321,7 @@
       {@render renameBox(entry)}
     {:else}
       {@render label(entry, hits.get(entry.name))}
+      {#if versionBehind && entry.version}<span class="label-description version">{entry.version}</span>{/if}
       {#if entry.there}
         {const text = $derived(signText(entry.there))}
         <span
@@ -1425,7 +1475,7 @@
 {/snippet}
 
 <!-- `pinned`: the sticky separator (its own row may be in the page too). -->
-{#snippet rowAt(row: Row, i: number, pinned: boolean)}
+{#snippet rowAt(row: Row, i: number, pinned: boolean, above = 0)}
   {const entry = $derived(row.entry)}
   {const edge = $derived(pinned ? null : dropEdge(i))}
   {const part = $derived(row.part)}
@@ -1453,6 +1503,7 @@
         'drop-target-after': edge === 'after',
       },
     ]}
+    style:margin-top={above ? `${above}px` : undefined}
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
@@ -1485,21 +1536,28 @@
   </div>
 {/snippet}
 
-<div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
+<div
+  class={['mod-table', { cards, inset: inset > 0 }]}
+  style:--columns={gridOf(columns, widths, 2 * inset)}
+  style:--row-inset="{inset}px"
+  bind:clientWidth={areaWidth}
+>
   {#if shownEntries.length === 0 && !there.length && !output && !arriving.length}
     <div class="empty" {@attach takesDrops(emptyDrops)} {@attach contextmenu(() => menu(null, []))}>
       {@render empty()}
     </div>
   {:else}
-    <ModListHeader
-      {columns}
-      {widths}
-      {sort}
-      onsort={(by) => onsort(sortBy(sort, by))}
-      onmove={(order) => oncolumns(reorderColumns(chosen, order))}
-      onresize={onwidths}
-      menu={columnsMenu}
-    />
+    {#if headers}
+      <ModListHeader
+        {columns}
+        {widths}
+        {sort}
+        onsort={(by) => onsort(sortBy(sort, by))}
+        onmove={(order) => oncolumns(reorderColumns(chosen, order))}
+        onresize={onwidths}
+        menu={columnsMenu}
+      />
+    {/if}
     <div class="body list-frame" {@attach finds({ open: openFind, next: findNext })}>
       <FindWidget
         bind:this={finder}
@@ -1549,12 +1607,19 @@
         >
           {#if sticky}
             <div class="sticky">
-              <div style:transform="translateY({sticky.up}px)">{@render rowAt(sticky.row, sticky.i, true)}</div>
+              <div class={['pinned', { leaving: sticky.up < 0 }]} style:transform="translateY({sticky.up}px)">
+                {@render rowAt(sticky.row, sticky.i, true)}
+              </div>
             </div>
           {/if}
-          <div class="spacer-rows" style:height="{room + shownRange.first * ROW_HEIGHT}px"></div>
-          {#each shownRows as row, n (row.key)}{@render rowAt(row, shownRange.first + n, false)}{/each}
-          <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
+          {#each shownBlocks as { first, top, bottom } (rows[first].key)}
+            <div class="card" aria-hidden="true" style:top="{room + top}px" style:height="{bottom - top}px"></div>
+          {/each}
+          <div class="spacer-rows" style:height="{spaceAbove}px"></div>
+          {#each shownRows as row, n (row.key)}
+            {@render rowAt(row, shownRange.first + n, false, n ? roomAbove(shownRange.first + n) : 0)}
+          {/each}
+          <div class="spacer-rows" style:height="{spaceBelow}px"></div>
           {#if !rows.length}
             <p class="none">{noneText}</p>
           {/if}
@@ -1564,10 +1629,10 @@
         {/if}
       </div>
       {#if ruler.length}
-        {const length = $derived(room + rows.length * ROW_HEIGHT)}
+        {const length = $derived(room + layout.height)}
         <div class="ruler" aria-hidden="true" style:height="{Math.min(viewHeight, length)}px">
           {#each ruler as { i, as } (i)}
-            <span class={as} style:top="{((room + (i + 0.5) * ROW_HEIGHT) / length) * 100}%"></span>
+            <span class={as} style:top="{((room + layout.tops[i] + ROW_HEIGHT / 2) / length) * 100}%"></span>
           {/each}
         </div>
       {/if}
@@ -1638,6 +1703,32 @@
     display: grid;
     grid-template-columns: var(--columns);
   }
+  /* On cards, and without titles, the rows stand in from the edges with round corners, as a tree's. */
+  .mod-table {
+    --card-bg: color-mix(in srgb, var(--editor-fg) 4%, var(--editor-bg));
+  }
+  .cards {
+    --card-inset: calc(var(--row-inset) - 4px);
+  }
+  .mod-table.inset .monaco-list-row {
+    margin: 0 var(--row-inset);
+    border-radius: var(--radius-s);
+  }
+  .tree-list {
+    position: relative;
+  }
+  .card {
+    position: absolute;
+    left: var(--card-inset);
+    right: var(--card-inset);
+    border: 1px solid var(--contrast-border);
+    border-radius: 8px;
+    background: var(--card-bg);
+    pointer-events: none;
+  }
+  .separator > .name {
+    font-weight: 600;
+  }
   /* A separator runs across the columns, over their lines (ModListHeader.svelte's are at 2). */
   .mod-table .monaco-list-row.separator {
     z-index: 3;
@@ -1649,12 +1740,41 @@
   .dragging .separator:not(.selected) {
     background: var(--editor-bg);
   }
+  /* (the column lines not through the room above it either) */
+  .mod-table:not(.cards) .separator {
+    box-shadow: 0 -10px var(--editor-bg);
+  }
+  .cards .separator:not(.selected):not(:hover),
+  .cards .dragging .separator:not(.selected) {
+    background: var(--card-bg);
+  }
   .sticky {
     position: sticky;
     top: 0;
     z-index: 4;
     height: 0;
     flex-shrink: 0;
+  }
+  .pinned {
+    background: var(--editor-bg);
+  }
+  /* (the top of its card, over the mods that scroll under it) */
+  .cards .pinned {
+    position: relative;
+    padding-top: 4px;
+  }
+  .cards .pinned::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--card-inset);
+    border: 1px solid var(--contrast-border);
+    border-bottom-color: transparent;
+    border-radius: 8px 8px 0 0;
+    background: var(--card-bg);
+  }
+  .cards .pinned.leaving::before {
+    border-bottom-color: var(--contrast-border);
+    border-radius: 8px;
   }
   .cell {
     position: relative;
@@ -1835,6 +1955,10 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .version {
+    flex: none;
+    font-variant-numeric: tabular-nums;
   }
   /* Where a mod in the game's folder is from: CurseForge's sign (simple-icons), or a folder. */
   .sign {

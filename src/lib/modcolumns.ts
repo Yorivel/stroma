@@ -44,6 +44,13 @@ export const DEFAULT_COLUMNS: Pick<ModListState, 'columns' | 'widths'> = {
   widths: {},
 };
 
+/** How the list looks as it starts, and as Reset View puts it: `groups-on-cards`, each separator with its mods on a card;
+ *  `column-headers`, the titles over the columns (without them the version stands behind the name). */
+export const DEFAULT_LOOK: Pick<ModListState, 'groups-on-cards' | 'column-headers'> = {
+  'groups-on-cards': true,
+  'column-headers': true,
+};
+
 /** The columns that show, in order (a name State.toml has that isn't one, or twice, is left out). */
 export const shownColumns = (saved: string[]): ColumnId[] => [...new Set(saved)].filter(isColumn);
 
@@ -51,12 +58,14 @@ export const shownColumns = (saved: string[]): ColumnId[] => [...new Set(saved)]
 const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): number =>
   widths[id] > 0 ? widths[id] : id === 'name' ? NAME_WIDTH : COLUMNS[id].width;
 
-/** The grid the header and every row lay out on. */
-export const gridOf = (shown: ColumnId[], widths: Record<string, number>): string =>
+/** The grid the header and every row lay out on; `inset`: the room beside rows that stand in from the list's edges, which
+ *  Name gives up in a narrow one. */
+export const gridOf = (shown: ColumnId[], widths: Record<string, number>, inset = 0): string =>
   [
     `${ON_WIDTH}px`,
     ...(['name', ...shown] as const).map(
-      (id) => `minmax(${id === 'flags' || id === 'name' ? `${minOf(id)}px` : 0}, ${widthOf(id, widths)}fr)`,
+      (id) =>
+        `minmax(${id === 'name' ? `${minOf(id) - inset}px` : id === 'flags' ? `${minOf(id)}px` : 0}, ${widthOf(id, widths)}fr)`,
     ),
   ].join(' ');
 
