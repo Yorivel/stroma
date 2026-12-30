@@ -51,24 +51,11 @@
     font-size: inherit !important;
     line-height: 1 !important;
   }
-  .text {
-    position: absolute;
-    left: 52px;
-    top: 200px;
-    transform: translateY(-50%);
-    width: 440px;
-  }
-  .text p {
-    margin-top: 16px;
-    color: #b8b8b8;
-    font-size: 28px;
-    line-height: 1.35;
-  }
   /* hero: Stroma's window over the headline, its list running through a real one */
   #hero h1 {
     position: absolute;
     left: 52px;
-    top: 214px;
+    top: 164px;
     font-size: 58px;
     line-height: 1.12;
     font-weight: 600;
@@ -77,7 +64,7 @@
   #hero .name {
     position: absolute;
     left: 52px;
-    top: 96px;
+    top: 54px;
     display: flex;
     align-items: center;
     gap: 22px;
@@ -90,7 +77,7 @@
   #hero .promise {
     position: absolute;
     left: 52px;
-    top: 372px;
+    top: 318px;
     width: 440px;
     font-size: 28px;
     color: #b8b8b8;
@@ -98,9 +85,9 @@
   .window {
     position: absolute;
     left: 560px;
-    top: 44px;
+    top: 36px;
     width: 720px;
-    height: 532px;
+    height: 436px;
     background: #181818;
     border: 2px solid #4a4a4a;
     border-radius: 10px 0 0 10px;
@@ -127,9 +114,9 @@
     display: grid;
     align-content: start;
     justify-items: center;
-    gap: 26px;
-    padding-top: 18px;
-    font-size: 30px;
+    gap: 20px;
+    padding-top: 16px;
+    font-size: 28px;
     color: #868686;
   }
   .window .activity .codicon:nth-child(2) {
@@ -194,18 +181,18 @@
   }
   /* race: the measured seconds, as long as they really are */
   #race {
-    padding: 40px 52px 0;
+    padding: 28px 52px 0;
   }
   #race .under {
     color: #b8b8b8;
     font-size: 28px;
-    margin: 8px 0 28px;
+    margin: 4px 0 18px;
   }
   .lane {
     position: relative;
-    height: 142px;
-    margin-bottom: 18px;
-    padding: 18px 24px;
+    height: 106px;
+    margin-bottom: 14px;
+    padding: 10px 24px;
     border: 2px solid #3c3c3c;
     border-radius: 8px;
     background: #181818;
@@ -216,18 +203,18 @@
   }
   .lane .time {
     position: absolute;
-    right: 150px;
-    top: 6px;
-    font-size: 48px;
+    right: 120px;
+    top: 0;
+    font-size: 44px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .lane .track {
     position: absolute;
     left: 24px;
-    right: 150px;
-    bottom: 24px;
-    height: 30px;
+    right: 120px;
+    bottom: 16px;
+    height: 24px;
     border-radius: 6px;
     background: #2f2f2f;
     overflow: hidden;
@@ -243,9 +230,9 @@
   .lane img {
     position: absolute;
     right: 24px;
-    top: 10px;
-    width: 79px;
-    height: 118px;
+    top: 7px;
+    width: 59px;
+    height: 88px;
     object-fit: cover;
     border-radius: 4px;
     filter: grayscale(1) brightness(0.35);
@@ -260,59 +247,38 @@
     font-size: 24px;
     color: #a8a8a8;
   }
-  /* the parts of the page: Stroma's tabs, the open one is where you are */
+  /* the parts of the page: Stroma's tabs in one line, the open one says where you are */
   .part {
-    background: #1e1e1e;
-    border: 2px solid #3c3c3c;
-    border-radius: 10px;
-  }
-  .part .tabs {
-    display: flex;
-    height: 62px;
-    padding: 8px 8px 0;
+    display: none;
+    align-items: end;
     gap: 4px;
+    padding: 8px 8px 0;
     background: #303031;
+    border: 2px solid #3c3c3c;
+    border-radius: 10px 10px 0 0;
   }
-  .part .tabs span {
+  .part.on {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 22px;
-    font-size: 24px;
-    color: #9d9d9d;
-    white-space: nowrap;
   }
-  .part .tabs .open {
-    background: #1e1e1e;
-    color: #fff;
-    border-radius: 8px 8px 0 0;
-  }
-  .part .tabs .open .codicon {
-    color: #3794ff;
-  }
-  .part h2 {
-    padding: 24px 32px 0;
-  }
-  /* what is said under a picture, as its status bar */
-  .strip {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 58px;
-    padding: 0 28px;
+  .part span {
+    height: 100%;
     display: flex;
     align-items: center;
     gap: 14px;
-    border-top: 2px solid #333;
-    background: #181818;
-    color: #ccc;
-    font-size: 25px;
-    white-space: nowrap;
+    padding: 0 20px;
+    font-size: 26px;
+    color: #9d9d9d;
   }
-  .strip .codicon {
+  .part .open {
+    padding-right: 28px;
+    background: #1e1e1e;
+    border-radius: 8px 8px 0 0;
+    font-size: 32px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .part .open .codicon {
     color: #3794ff;
-    font-size: 28px !important;
   }
   /* buttons: pictures with a link */
   .button {
@@ -333,23 +299,59 @@
     background: #0078d4;
     border-color: #0078d4;
   }
-  /* play */
-  .starts {
+  /* features: four in one picture, two beside each other */
+  #features {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+  }
+  #features.on {
+    display: grid;
+  }
+  #features > div {
+    position: relative;
+    height: 334px;
+    padding: 24px 28px;
+    border-top: 2px solid #333;
+  }
+  #features > div:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  #features > div:nth-child(even) {
+    border-left: 2px solid #333;
+  }
+  #features h3 {
+    font-size: 36px;
+    line-height: 1.2;
+    font-weight: 600;
+  }
+  #features p {
+    font-size: 24px;
+    color: #b8b8b8;
+    white-space: nowrap;
+  }
+  .demo {
     position: absolute;
-    left: 545px;
-    top: 62px;
-    width: 270px;
+    left: 28px;
+    right: 28px;
+    top: 122px;
+    height: 180px;
+    display: flex;
+    gap: 14px;
+  }
+  .starts {
+    width: 300px;
+    display: grid;
+    gap: 12px;
   }
   .starts div {
-    height: 78px;
-    margin-bottom: 21px;
     border-radius: 6px;
     background: #2a2d2e;
     border: 2px solid #3c3c3c;
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 0 22px;
+    gap: 14px;
+    padding: 0 18px;
+    font-size: 24px;
     color: #b8b8b8;
   }
   .starts div.hot {
@@ -357,147 +359,88 @@
     border-color: #007acc;
     color: #fff;
   }
-  .starts .codicon {
-    font-size: 30px !important;
+  .demo > .codicon-arrow-right {
+    align-self: center;
+    font-size: 34px !important;
+    color: #6cb8ff;
   }
-  #play .wire {
-    position: absolute;
-    left: 815px;
-    top: 0;
-  }
-  #play .game {
-    position: absolute;
-    left: 895px;
-    top: 44px;
-    width: 260px;
-    height: 312px;
+  .running {
+    flex: 1;
+    position: relative;
     border-radius: 6px;
     overflow: hidden;
-    box-shadow: 0 0 0 3px #3c3c3c;
   }
-  #play .game img {
+  .running img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: 50% 30%;
   }
-  #play .pill {
+  .running span {
     position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: 14px;
+    left: 8px;
+    bottom: 8px;
+    padding: 4px 12px;
+    border-radius: 6px;
     background: #1f1f1fee;
-    border-radius: 10px;
     font-size: 24px;
-    padding: 9px 12px;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    white-space: nowrap;
   }
-  #play .pill .codicon {
-    color: #73c991;
-  }
-  /* conflicts */
   .list {
-    position: absolute;
-    left: 545px;
-    top: 46px;
-    width: 610px;
+    width: 100%;
   }
   .list div {
-    height: 56px;
+    height: 58px;
+    margin-bottom: 3px;
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding: 0 18px;
-    font-size: 25px;
+    gap: 10px;
+    padding: 0 14px;
+    font-size: 23px;
     white-space: nowrap;
-    color: #d8d8d8;
-    border-radius: 8px;
-  }
-  .list .codicon-check {
-    color: #b8b8b8;
-    font-size: 24px !important;
+    border-radius: 6px;
   }
   .list b {
     font-weight: 400;
     margin-left: auto;
-    font-size: 24px;
   }
   .list .win {
     background: #3a4a25;
-    color: #fff;
   }
   .list .lose {
     background: #5a2424;
-    color: #fff;
   }
   .list .pick {
     outline: 2px solid #007acc;
     outline-offset: -2px;
     background: #04395e;
-    color: #fff;
-  }
-  /* bring */
-  .from {
-    position: absolute;
-    left: 545px;
-    top: 70px;
-    width: 230px;
-  }
-  .from div {
-    height: 112px;
-    margin-bottom: 34px;
-    border-radius: 6px;
-    background: #2a2d2e;
-    border: 2px solid #3c3c3c;
-    display: grid;
-    place-content: center;
-    text-align: center;
-    font-size: 28px;
-    line-height: 1.2;
-  }
-  .ways {
-    position: absolute;
-    left: 830px;
-    top: 46px;
-    width: 325px;
   }
   .ways div {
-    height: 92px;
-    margin-bottom: 16px;
+    flex: 1;
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    padding: 0 16px;
     border-radius: 6px;
-    padding: 12px 20px;
-    background: #10314b;
-    border: 2px solid #1f6fae;
-    font-size: 28px;
-    line-height: 1.2;
+    border: 2px solid #3c3c3c;
+    background: #2a2d2e;
+    font-size: 27px;
     font-weight: 600;
+    line-height: 1.25;
   }
-  .ways small {
+  .ways small,
+  .sets small {
     display: block;
     font-size: 24px;
     font-weight: 400;
-    color: #b9d8f0;
+    color: #b8b8b8;
   }
-  .arrow {
-    position: absolute;
-    left: 783px;
-    top: 176px;
-    font-size: 40px !important;
-    color: #6cb8ff;
-  }
-  /* profiles */
-  .sets {
-    position: absolute;
-    left: 545px;
-    top: 44px;
-    display: flex;
-    gap: 20px;
+  .ways .codicon {
+    font-size: 32px !important;
+    color: #4daafc;
+    margin-bottom: 10px;
   }
   .sets > div {
-    width: 190px;
-    height: 312px;
+    flex: 1;
     border-radius: 6px;
     overflow: hidden;
     position: relative;
@@ -510,6 +453,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: 50% 20%;
   }
   .sets > div:not(.hot) img {
     filter: saturate(0.35) brightness(0.55);
@@ -519,17 +463,11 @@
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 44px 14px 12px;
+    padding: 34px 12px 8px;
     background: linear-gradient(transparent, #000d 45%);
-    font-size: 27px;
+    font-size: 25px;
     font-weight: 600;
     line-height: 1.2;
-  }
-  .sets small {
-    display: block;
-    font-size: 24px;
-    font-weight: 400;
-    color: #d0d0d0;
   }
   /* games: what Stroma does for each, and beside it a button to its pages of the guide. Two pictures in one line are shown at their own size,
      so these two are drawn as large as the others end up on the page (1020 wide), and a little narrower together. */
@@ -539,23 +477,23 @@
   .known img {
     position: absolute;
     left: 18px;
-    top: 12px;
-    width: 83px;
-    height: 124px;
+    top: 9px;
+    width: 64px;
+    height: 96px;
     object-fit: cover;
     border-radius: 4px;
   }
   .known h3 {
-    font-size: 25px;
+    font-size: 23px;
     font-weight: 600;
     line-height: 1.2;
-    margin: 17px 0 9px 119px;
+    margin: 9px 0 5px 100px;
   }
   .known ul {
-    margin-left: 119px;
+    margin-left: 100px;
     display: grid;
-    grid-template-columns: 372px 372px;
-    gap: 5px 8px;
+    grid-template-columns: 376px 400px;
+    gap: 1px 8px;
     list-style: none;
     color: #ccc;
   }
@@ -579,7 +517,7 @@
     display: grid;
     align-content: center;
     justify-items: center;
-    gap: 10px;
+    gap: 6px;
     border: 2px solid #4a4a4a;
     border-radius: 8px;
     background: #313131;
@@ -587,7 +525,7 @@
     font-weight: 600;
   }
   #open_guide .codicon {
-    font-size: 34px !important;
+    font-size: 30px !important;
     color: #4daafc;
   }
   /* hand, vortex, mo2: the same task now and in Stroma, as in the compare editor */
@@ -664,7 +602,7 @@
 </style>
 <script src="numbers.js"></script>
 
-<section id="hero" data-height="620" data-bleeds class="card" data-film="22" data-ms="90" data-hold="4000">
+<section id="hero" data-height="510" data-bleeds class="card" data-film="22" data-ms="90" data-hold="4000">
   <div class="name"><img src="logo-small.svg" />Stroma</div>
   <h1>All your mods.<br />None of the mess.</h1>
   <p class="promise">Your mods stay in their own folders. Your game's own files stay as they are.</p>
@@ -680,22 +618,21 @@
   </div>
 </section>
 
-<section id="race" data-height="556" class="card" data-film="39" data-ms="100" data-hold="4500"></section>
+<section id="race" data-height="448" class="card" data-film="39" data-ms="100" data-hold="4500"></section>
 
-<section id="part_games" data-height="170" class="part"></section>
-<section id="part_switch" data-height="170" class="part"></section>
-<section id="part_care" data-height="170" class="part"></section>
-<section id="part_start" data-height="170" class="part"></section>
-<section id="part_help" data-height="170" class="part"></section>
+<section id="part_games" data-height="70" class="part"></section>
+<section id="part_switch" data-height="70" class="part"></section>
+<section id="part_care" data-height="70" class="part"></section>
+<section id="part_start" data-height="70" class="part"></section>
 
-<section id="game_skyrim" data-height="152" data-width="908" class="card known"></section>
-<section id="game_cyberpunk" data-height="152" data-width="908" class="card known"></section>
-<section id="game_witcher3" data-height="152" data-width="908" class="card known"></section>
-<section id="game_crimson" data-height="152" data-width="908" class="card known"></section>
-<section id="game_hogwarts" data-height="152" data-width="908" class="card known"></section>
-<section id="game_witcher" data-height="152" data-width="908" class="card known"></section>
+<section id="game_skyrim" data-height="118" data-width="908" class="card known"></section>
+<section id="game_cyberpunk" data-height="118" data-width="908" class="card known"></section>
+<section id="game_witcher3" data-height="118" data-width="908" class="card known"></section>
+<section id="game_crimson" data-height="118" data-width="908" class="card known"></section>
+<section id="game_hogwarts" data-height="118" data-width="908" class="card known"></section>
+<section id="game_witcher" data-height="118" data-width="908" class="card known"></section>
 
-<section id="open_guide" data-height="152" data-width="108">
+<section id="open_guide" data-height="118" data-width="108">
   <div><i class="codicon codicon-book"></i>Guide</div>
 </section>
 <section id="get" data-height="68" data-width="280" class="button first">
@@ -706,80 +643,48 @@
   <i class="codicon codicon-github-inverted"></i>Source code
 </section>
 
-<section id="play" data-height="458" data-bleeds class="card" data-frames="3">
-  <div class="text">
-    <h2>Press Play.<br />Anywhere.</h2>
-    <p>From Stroma, Steam or a shortcut: your mods are there.</p>
-  </div>
-  <div class="starts">
-    <div><i class="codicon codicon-layers"></i>Stroma</div>
-    <div><i class="codicon codicon-play"></i>Steam</div>
-    <div><i class="codicon codicon-link-external"></i>Shortcut</div>
-  </div>
-  <svg class="wire" width="80" height="400" fill="none" stroke="#3c3c3c" stroke-width="4">
-    <path d="M0 101C50 101 30 200 80 200" />
-    <path d="M0 200H80" />
-    <path d="M0 299C50 299 30 200 80 200" />
-  </svg>
-  <div class="game">
-    <img src="292030.jpg" />
-    <div class="pill"><i class="codicon codicon-check"></i>Playing Main</div>
-  </div>
-  <div class="strip">
-    <i class="codicon codicon-debug-disconnect"></i>Stroma doesn't have to be open. One click turns it off for a game.
-  </div>
-</section>
-
-<section id="conflicts" data-height="458" class="card" data-frames="3">
-  <div class="text">
-    <h2>One barrel.<br />Three mods.</h2>
-    <p>All three remake Skyrim's barrel. Click one, and see whose you get.</p>
-  </div>
-  <div class="list"></div>
-  <div class="strip">
-    <i class="codicon codicon-git-compare"></i>One button turns it round, Ctrl+Z takes it back. Also inside .bsa and
-    .archive files.
-  </div>
-</section>
-
-<section id="bring" data-height="458" class="card">
-  <div class="text">
-    <h2>Bring your setup.<br />Or just try.</h2>
-    <p>Mods, profiles and order come along. And you can go back.</p>
-  </div>
-  <div class="from">
-    <div>Mod<br />Organizer 2</div>
-    <div>Vortex</div>
-  </div>
-  <i class="codicon codicon-arrow-right arrow"></i>
-  <div class="ways">
-    <div>Copy<small>Your old setup stays</small></div>
-    <div>Move<small>From MO2, saves room</small></div>
-    <div>Try Out<small>From MO2, for a while</small></div>
-  </div>
-  <div class="strip">
-    <i class="codicon codicon-cloud-download"></i>Works with the Wabbajack lists you have installed, too.
-  </div>
-</section>
-
-<section id="profiles" data-height="458" class="card" data-frames="3">
-  <div class="text">
-    <h2>One game.<br />Every way you play it.</h2>
-    <p>Each profile has its own mods and order, and its own saves if you like.</p>
-  </div>
-  <div class="sets">
-    <div>
-      <img src="1091500.jpg" /><span>Main<small>Long run</small></span>
-    </div>
-    <div>
-      <img src="1091500.jpg" /><span>Welcome to Night City<small>Collection</small></span>
-    </div>
-    <div>
-      <img src="1091500.jpg" /><span>Test<small>New mods</small></span>
+<section id="features" data-height="672" class="card" data-frames="3">
+  <div>
+    <h3>Press Play. Anywhere.</h3>
+    <p>Stroma doesn't even have to be open.</p>
+    <div class="demo">
+      <div class="starts">
+        <div><i class="codicon codicon-layers"></i>Stroma</div>
+        <div><i class="codicon codicon-play"></i>Steam</div>
+        <div><i class="codicon codicon-link-external"></i>Shortcut</div>
+      </div>
+      <i class="codicon codicon-arrow-right"></i>
+      <div class="running"><img src="292030.jpg" /><span>Playing</span></div>
     </div>
   </div>
-  <div class="strip">
-    <i class="codicon codicon-layers"></i>A collection can get a profile of its own. Your list stays as it is.
+  <div>
+    <h3>One barrel. Three mods.</h3>
+    <p>Click one, and see which Skyrim barrel you get.</p>
+    <div class="demo"><div class="list"></div></div>
+  </div>
+  <div>
+    <h3>Bring your setup. Or just try.</h3>
+    <p>From Vortex, Mod Organizer 2 or Wabbajack.</p>
+    <div class="demo ways">
+      <div><i class="codicon codicon-copy"></i>Copy<small>Keeps both</small></div>
+      <div><i class="codicon codicon-arrow-right"></i>Move<small>From MO2</small></div>
+      <div><i class="codicon codicon-beaker"></i>Try Out<small>From MO2</small></div>
+    </div>
+  </div>
+  <div>
+    <h3>One game. Every way you play.</h3>
+    <p>Mods, order and saves for each profile.</p>
+    <div class="demo sets">
+      <div>
+        <img src="1091500.jpg" /><span>Main<small>Long run</small></span>
+      </div>
+      <div>
+        <img src="1091500.jpg" /><span>Night City<small>Collection</small></span>
+      </div>
+      <div>
+        <img src="1091500.jpg" /><span>Test<small>New mods</small></span>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -849,22 +754,22 @@
     e.innerHTML = `<img src="${cover}"><h3>${name}</h3><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul>`;
   });
   const PARTS = [
-    ['game', 'Your game', 'Built for each game, not one size for all'],
-    ['arrow-swap', 'Switching', 'How do you mod now?'],
-    ['shield', 'Safety net', 'It looks out for you'],
-    ['rocket', 'Start', 'Start in three steps'],
-    ['question', 'Good to know', 'Good to know'],
+    ['game', 'Built for each game, not one size for all'],
+    ['arrow-swap', 'How do you mod now?'],
+    ['shield', 'It looks out for you'],
+    ['rocket', 'Start in three steps'],
   ];
   all('.part').forEach((e, at) => {
-    const tabs = PARTS.map(([sign, name], i) => `<span class="${i === at ? 'open' : ''}">${icon(sign)}${name}</span>`);
-    e.innerHTML = `<div class="tabs">${tabs.join('')}</div><h2>${PARTS[at][2]}</h2>`;
+    e.innerHTML = PARTS.map(([sign, name], i) =>
+      i === at ? `<span class="open">${icon(sign)}${name}</span>` : `<span>${icon(sign)}</span>`,
+    ).join('');
   });
   // Real: in Nordic Souls 3.2.3 these three have meshes\\clutter\\barrel01.nif, in this order. Counted: the files each two of them share.
   // Clicked: each in turn. The lower one wins.
   const order = ['Static Mesh Improvement Mod', 'Skyland Bits and Bobs', "Rally's Barrels"];
   const shared = { '0,1': 280, '0,2': 12, '1,2': 16 };
   const at = [1, 2, 0][frame % 3];
-  $('.list').innerHTML = ['SkyUI', ...order, 'INIGO']
+  $('.list').innerHTML = order
     .map((m) => {
       const i = order.indexOf(m);
       let c = '',
@@ -878,12 +783,6 @@
     })
     .join('');
   all('.starts div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
-  all('#play path').forEach((p, i) => {
-    if (i === frame % 3) {
-      p.setAttribute('stroke', '#007acc');
-      p.parentNode.append(p);
-    }
-  });
   all('.sets>div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
   const N = window.NUMBERS;
   // Films: frame 0 is how it ends and stays longest, also where a page doesn't play them. Drawn into the section or a copy of it.
@@ -1008,9 +907,8 @@
     all('section.on').forEach((e, i) => draw(e, from + i, +piece.dataset.film));
   }
   // (what doesn't fit isn't cut off quietly: the picture stays empty, and the script stops there)
-  if (
-    !('bleeds' in piece.dataset) &&
-    (piece.scrollHeight > piece.clientHeight || piece.scrollWidth > piece.clientWidth)
-  )
+  const tight = (e) =>
+    e.clientWidth && (e.scrollWidth > e.clientWidth || (e === piece && e.scrollHeight > e.clientHeight));
+  if (!('bleeds' in piece.dataset) && [piece, ...all('*', piece)].some(tight))
     all('section.on').forEach((e) => e.classList.remove('on'));
 </script>
