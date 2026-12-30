@@ -77,7 +77,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Built** (`completed`, `merge::kept`): an XML file of the game that only one mod brings gets what the game added since, by the rule for several mods' copies: what is left as a comment in the mod's file goes, what is only missing stays. A copy that lacks nothing goes to the game as it is, byte for byte. Characters' looks and what covers a model aren't touched.
 - **What was kept is told once at a start**, with the mod, the file and the first three entries; also where several copies are merged.
 - **TESTED** with 28 real mods (a dry run, no game started): one key bindings file from before an update had taken eight entries away, among them keys for housing. They are back, and nothing of the mod's own is lost; every other file came out as before. All of the plugin's tests, Clippy.
-- NOT tried: the game with the completed file, the notice in the window. **Left of #153:** the kept entries in Conflicts, with a way to take one out from there; until then a comment in the mod's file does it (in the guide).
+- **TESTED in the game**, hidden, with the 28 mods: loaded, walked, fought, menus, saved and loaded again, whole. The launch answers with the three mods that lack entries, by name. NOT tried: how that notice looks in the window. **Left of #153:** the kept entries in Conflicts, with a way to take one out from there; until then a comment in the mod's file does it (in the guide).
 
 ## 2026-12-30, an import that moves the mods (#132, steps 3 and 4)
 
