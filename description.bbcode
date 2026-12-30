@@ -25,20 +25,23 @@ A collection can go into a profile of its own, so your own list stays as it is.[
 
 [line]
 
-[center][size=5][color=#6cb8ff][b]Your game[/b][/color][/size][/center]
+[center][size=5][color=#6cb8ff][b]Built for each game, not one size for all[/b][/color][/size][/center]
+
 [center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-games.png[/img][/center]
 
-Stroma starts these six with their mods. For any other Steam game it installs, sorts and updates mods, but can't start it with them yet.
+Every game has its own way with mods. So Stroma learns a game before it starts it with mods: where files go, what has to be merged, and who wins. That's why there are six, and not sixty.
 
-[size=4][b]What it does for each of them[/b][/size]
+For any other Steam game it installs, sorts and updates mods, but can't start it with them yet.
+
+[size=4][b]What that means in your game[/b][/size]
 [spoiler]
 [list]
-[*][b]Skyrim Special Edition:[/b] starts through SKSE when you have it as a mod. Each profile has its own plugin order, and LOOT, SSEEdit, Pandora, BodySlide, DynDOLOD and more work with your mods. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/skyrim/README.md][color=#3794ff]Guide[/color][/url]
-[*][b]Cyberpunk 2077:[/b] Cyber Engine Tweaks, RED4ext, redscript, ArchiveXL and TweakXL go in like any other mod. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/cyberpunk-2077/README.md][color=#3794ff]Guide[/color][/url]
-[*][b]The Witcher 3:[/b] scripts that several mods change are merged before the game starts. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/the-witcher-3/README.md][color=#3794ff]Guide[/color][/url]
-[*][b]Crimson Desert:[/b] takes mods made for Definitive Mod Manager, and joins what several of them change in one file. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/crimson-desert/README.md][color=#3794ff]Guide[/color][/url]
-[*][b]Hogwarts Legacy:[/b] packed mods win in the order of your list, and mods from the game's own menu show beside yours. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/hogwarts-legacy/README.md][color=#3794ff]Guide[/color][/url]
-[*][b]The Witcher:[/b] loose files find their place by themselves. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/the-witcher/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]Skyrim Special Edition:[/b] SKSE is started for you, and Stroma says so when it's missing or made for another version. Plugins have their own order in each profile, with LOOT's warnings beside them. LOOT, SSEEdit, BodySlide, Pandora, DynDOLOD and more are set up by themselves, and what they make can become a mod. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/skyrim/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]Cyberpunk 2077:[/b] in packed files the game goes by their names, so Stroma shows those conflicts and lets you decide with a rule. It builds REDmods before the start, and launches past REDlauncher. Cyber Engine Tweaks, RED4ext, redscript, ArchiveXL and TweakXL go in like any mod. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/cyberpunk-2077/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]The Witcher 3:[/b] scripts, tables and settings that several mods change are merged before the start. A script mod made for an older version gets what the game has added since, where that works. Keys and menus a mod brings as a file are added for you. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/the-witcher-3/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]Crimson Desert:[/b] mods made for Definitive Mod Manager go in as they are, prebuilt packs too. Changes of several mods to one file are joined, and an old copy gets back what a game update has added. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/crimson-desert/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]Hogwarts Legacy:[/b] the lower mod wins, without renaming files. Several Engine.ini mods work together, script mods are on when they're on in your list, and mods from the game's own menu show beside yours. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/hogwarts-legacy/README.md][color=#3794ff]Guide[/color][/url]
+[*][b]The Witcher:[/b] loose files go where the game looks for them. It finds files by name alone, so Stroma gives it the one from the mod lower in your list. [url=https://github.com/Yorivel/stroma/blob/main/guide/games/the-witcher/README.md][color=#3794ff]Guide[/color][/url]
 [*][b]Another game?[/b] [url=https://github.com/Yorivel/stroma/blob/main/guide/games/add-a-game.md][color=#3794ff]Ask for it, or add it yourself[/color][/url]
 [/list]
 [/spoiler]
@@ -46,6 +49,7 @@ Stroma starts these six with their mods. For any other Steam game it installs, s
 [line]
 
 [center][size=5][color=#6cb8ff][b]Quick, with a big list too[/b][/color][/size][/center]
+
 [center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-numbers.png[/img][/center]
 
 With 1,329 mods on, the game's program started after 1.5 to 1.6 seconds in Stroma and 3.8 to 4.0 in Mod Organizer 2. From closed: 2.3 to 2.4 and 6.4 to 6.7.
@@ -65,9 +69,14 @@ With 1,329 mods on, the game's program started after 1.5 to 1.6 seconds in Strom
 [line]
 
 [center][size=5][color=#6cb8ff][b]How do you mod now?[/b][/color][/size][/center]
-[center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-switch.png[/img][/center]
 
-Both are good at what they do. Vortex supports more than 250 games. Mod Organizer 2 has years of large lists behind it, and many plugins. Stroma is new, and you can keep your old setup while you look around.
+[center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-hand.png[/img]
+
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-vortex.png[/img]
+
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-mo2.png[/img][/center]
+
+Vortex supports more than 250 games. Mod Organizer 2 has years of large lists behind it, and many plugins. Stroma is new and goes deep into a few games. You can keep your old setup while you look around.
 
 [size=4][b]What comes along, and how to go back[/b][/size]
 [spoiler]
@@ -82,8 +91,9 @@ Both are good at what they do. Vortex supports more than 250 games. Mod Organize
 
 [line]
 
-[center][size=5][color=#6cb8ff][b]The small things[/b][/color][/size][/center]
-[center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-tiles.png[/img][/center]
+[center][size=5][color=#6cb8ff][b]It looks out for you[/b][/color][/size][/center]
+
+[center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/page-care.png[/img][/center]
 
 
 [size=4][b]The mod list[/b][/size]
@@ -113,7 +123,7 @@ Both are good at what they do. Vortex supports more than 250 games. Mod Organize
 [img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/downloads.png[/img]
 [list]
 [*][b]Mod Manager Download[/b] on Nexus Mods goes straight into Stroma. Downloads go on where they stopped.
-[*]Before an update replaces files you changed, Stroma asks. [b]Keep My Changes[/b] makes them again in the new version.
+[*]Before an update replaces files you changed, Stroma asks. [b]Keep My Changes[/b] makes them again in the new version. [b]Install Another Version...[/b] goes back to an older one.
 [*]Collections install with their author's order and choices.
 [*]With a free account you press the download button on each file's page. With Premium, Stroma does it for you.
 [/list]
