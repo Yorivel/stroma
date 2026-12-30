@@ -29,16 +29,21 @@ const plan: ImportPlan = {
   already: 0,
   free: 1000,
   dir: 'D:\\StromaLibrary\\Alba',
+  onlyCopy: 'Vortex shares them',
+  moveBytes: 0,
+  moveLargest: null,
+  isMoving: false,
 };
 
 function welcome(of: Partial<WelcomeHost> = {}) {
-  const host = {
+  const host: WelcomeHost = {
     setups: vi.fn(async () => [setup(1), setup(null), setup(2, 0)]),
     candidates: async () => [candidate(1), candidate(2, { managed: true }), candidate(3, { supported: false })],
     known: async () => ['Alba'],
     add: vi.fn(async () => game as Game | null),
     plan: vi.fn(async () => ({ game, plan }) as { game: Game; plan: ImportPlan } | null),
     bring: vi.fn(async () => ({ stopped: false }) as Imported | null),
+    moveInstead: vi.fn(),
     cancel: vi.fn(),
     ...of,
   };
@@ -92,6 +97,17 @@ describe('The first start (#125)', () => {
     await card.copy();
     expect([card.full, card.step]).toEqual([true, 'bring']);
     expect(host.bring).not.toHaveBeenCalled();
+  });
+
+  it('offers to move them where there is only room for that', async () => {
+    const small = { ...plan, free: 50, onlyCopy: null, moveBytes: 20 };
+    const { card, host } = await opened({ plan: async () => ({ game, plan: small }) });
+    await card.show(card.setups![0]);
+    expect(card.movesInstead).toBe(true);
+    const picked = card.setups![0];
+    card.move();
+    expect(card.shown).toBe(false);
+    expect(host.moveInstead).toHaveBeenCalledWith(picked);
   });
 
   it('checks again after room was made, with the same profiles ticked', async () => {

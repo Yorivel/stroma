@@ -5,12 +5,12 @@
    * says what it does with them. Long lists scroll inside. Only its buttons and Escape close it.
    * Keys: Up / Down, Home / End, PageUp / PageDown go through the rows, letters to the next name that starts so, Space
    * ticks, Ctrl+A ticks all, Shift+click all between; Enter is the button. A choice of one: the arrows choose, a double
-   * click is the button too.
+   * click is the button too. Above the list there may be ways to do it (`ways`), radio buttons with a Tab stop of their own.
    */
   import { untrack } from 'svelte';
   import { hover } from '#lib/hover.ts';
-  import { rove } from '#lib/keys.ts';
-  import { picks, tickedAfter, type News, type PickRequest, type PickRow } from '#lib/picks.svelte.ts';
+  import { choiceKeys, rove } from '#lib/keys.ts';
+  import { picks, tickedAfter, type News, type PickRequest, type PickRow, type PickWay } from '#lib/picks.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { seekAttention } from '#lib/tauri.ts';
   import { TypeAhead } from '#lib/tree.ts';
@@ -28,8 +28,15 @@
       return new Set(one ? [picked[0] ?? ids[0]] : picked);
     }),
   );
+  let way = $state(untrack(() => request.way ?? request.ways?.find((w) => !w.disabled)?.id));
   const everyone = $derived(ticked.size === ids.length ? 'true' : ticked.size ? 'mixed' : 'false');
-  const accept = $derived(typeof request.accept === 'string' ? request.accept : request.accept(ticked.size));
+  const accept = $derived(typeof request.accept === 'string' ? request.accept : request.accept(ticked.size, way));
+
+  function choose({ id, disabled }: PickWay) {
+    if (disabled) return;
+    way = id;
+    request.onway?.(id);
+  }
 
   /** What Tab reaches of the list. */
   let active = $state(untrack(() => (one ? [...ticked][0] : ids.length > 1 ? 'all' : ids[0])));
@@ -106,6 +113,29 @@
 >
   {#if request.detail}<div class="dialog-message-detail">{request.detail}</div>{/if}
   {#snippet body()}
+    {#if request.ways}
+      <!-- svelte-ignore a11y_interactive_supports_focus (its buttons have the focus) -->
+      <div class="ways" role="radiogroup" aria-label="How" onkeydown={(e) => choiceKeys(e, e.currentTarget, true)}>
+        {#each request.ways as w (w.id)}
+          <button
+            class="pick"
+            role="radio"
+            data-way={w.id}
+            aria-checked={way === w.id}
+            aria-disabled={w.disabled}
+            tabindex={way === w.id ? 0 : -1}
+            onclick={() => choose(w)}
+          >
+            <span class={['monaco-checkbox radio', { checked: way === w.id, locked: w.disabled }]} aria-hidden="true"
+            ></span>
+            <span class="text">
+              <span class="name">{w.label}</span>
+              <span class="more">{w.description}</span>
+            </span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions (its rows have the focus) -->
     <div
       class="picks"
@@ -218,6 +248,25 @@
     overflow: hidden auto;
     contain: inline-size; /* (a long name is cut, it doesn't widen the card) */
     user-select: none;
+  }
+  .ways {
+    padding: 12px calc(var(--side) - 8px) 0;
+    contain: inline-size;
+    user-select: none;
+  }
+  .ways .pick {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .ways .pick[aria-disabled='true'] {
+    cursor: default;
+    background: none;
+  }
+  .ways .pick[aria-disabled='true'] .name {
+    color: var(--fg-description);
+  }
+  .ways .more {
+    white-space: normal;
   }
   .row {
     display: flex;

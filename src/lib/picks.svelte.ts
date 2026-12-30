@@ -33,14 +33,28 @@ export interface News {
   lines: string[];
 }
 
+/** A way to do what is asked (Copy, Move). */
+export interface PickWay {
+  id: string;
+  label: string;
+  /** What it means; for one that isn't possible, why. */
+  description: string;
+  disabled?: boolean;
+}
+
 export interface PickRequest {
   title: string;
   detail?: string;
   rows: PickRow[];
   /** One of them, not any number. */
   one?: boolean;
-  /** Its button, by how many are ticked ("Delete 3 Mods"). */
-  accept: string | ((count: number) => string);
+  /** Its button, by how many are ticked ("Delete 3 Mods"), and the way chosen. */
+  accept: string | ((count: number, way?: string) => string);
+  /** How it is to be done, above the list: one of these. */
+  ways?: PickWay[];
+  /** The one it starts with, and what is told of the choice. */
+  way?: string;
+  onway?: (id: string) => void;
   /** None ticked is an answer too. */
   none?: boolean;
   /** It may come while the user types elsewhere (a link from the browser): the keyboard stays there. */

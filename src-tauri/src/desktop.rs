@@ -823,6 +823,58 @@ pub fn drive_label(path: &Path) -> Option<String> {
     }
 }
 
+/// Keeps the PC from going to sleep by itself while it is there; for the thread it is made on.
+#[derive(Debug)]
+pub struct Awake(());
+
+impl Awake {
+    /// From now on.
+    pub fn now() -> Self {
+        Self::ask(true);
+        Self(())
+    }
+
+    fn ask(on: bool) {
+        #[cfg(windows)]
+        {
+            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            // SAFETY: the call takes flags only, and counts for this thread until it is made again.
+            unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+        }
+        #[cfg(not(windows))]
+        let _ = on;
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        Self::ask(false);
+    }
+}
+
+/// Whether a file on the drive of `path` can have several names (NTFS and `ReFS`; not exFAT or FAT32).
+pub fn has_hard_links(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
+        /// `FILE_SUPPORTS_HARD_LINKS`.
+        const HARD_LINKS: u32 = 0x0040_0000;
+        let root = volume_of(path).map_or_else(|| crate::user_data::placement::drive_of(path), |(volume, _)| volume);
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        let mut flags = 0;
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `flags` is only written.
+        let read =
+            unsafe { GetVolumeInformationW(PCWSTR(wide.as_ptr()), None, None, None, Some(&raw mut flags), None) };
+        read.is_ok() && flags & HARD_LINKS != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// The PC's local hard drives (`D:\\`...), in letter order: no network, removable or optical drives.
 pub fn fixed_drives() -> Vec<String> {
     #[cfg(windows)]

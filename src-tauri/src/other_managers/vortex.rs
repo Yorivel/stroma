@@ -190,6 +190,7 @@ fn setup(state: &Value, base: &Path, game: &str, listed: &Map<String, Value>) ->
             name,
             lines,
             gone,
+            plugins: None,
             plugin_list,
             dir: None,
             own_settings: false,

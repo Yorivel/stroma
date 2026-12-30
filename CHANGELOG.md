@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- **Move your mods over from Mod Organizer 2 instead of copying them** (#132): the import now asks **Copy** or **Move**. Moving needs no second set of your mods: no room at all on the same drive, else as much as the largest mod meanwhile. Each original is deleted only once its mod is in Stroma. You can pause it, it goes on after a restart or a power cut, and **Move Back...** in the import report takes the mods back to Mod Organizer 2, to their old places in its lists. Copy stays the default
 - **Take Vortex's Mods Out** (#149): after bringing your mods over from Vortex, Stroma can take them out of the game's folder itself, so the game doesn't get them twice. It's in the import report and in **Check Game Files**. It removes only what Vortex still has a copy of and brings the game's own files back. Anything else goes to **Found Files**. Before, you had to go back into Vortex and press **Purge Mods**. A mod whose files Vortex moved there instead of copying them is named in the report, and comes in with **Import Again...** after that. Before, it came in without its files
 
 ### Changed

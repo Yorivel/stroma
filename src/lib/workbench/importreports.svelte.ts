@@ -3,7 +3,7 @@
  * (components/ImportReport.svelte, importreport.ts). The core keeps it, so it can be read again later.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { Imported } from '#lib/importreport.ts';
+import type { Imported, MovedSetup } from '#lib/importreport.ts';
 import { load, READING, there, type Loaded } from '#lib/loaded.ts';
 import type { Tab } from '#lib/types.ts';
 
@@ -14,6 +14,8 @@ export class ImportReports {
   tabs = $state<Record<string, string>>({});
   /** The reports, by game; null: it has none. */
   reports = $state.raw<Record<string, Loaded<Imported | null>>>({});
+  /** The setups whose mods were moved into a game and can go back, read with its report. */
+  canGoBack = $state.raw<Record<string, MovedSetup[]>>({});
 
   tab(game: { id: string; name: string }): Tab {
     const id = tabId(game.id);
@@ -30,6 +32,17 @@ export class ImportReports {
   /** An import into `game` is done. */
   done(game: string, report: Imported) {
     this.reports = { ...this.reports, [game]: there(report) };
+    void this.#readMoved(game);
+  }
+
+  async #readMoved(game: string) {
+    try {
+      const moved = await invoke<MovedSetup[]>('moved_setups', { game });
+      this.canGoBack = { ...this.canGoBack, [game]: moved };
+    } catch (e) {
+      // (the report is there without the way back, which says itself why when it is asked for)
+      console.warn(`what was moved into ${game} couldn't be read: ${String(e)}`);
+    }
   }
 
   /** The report of `game` may be another now: read again, where it was read. */
@@ -45,6 +58,7 @@ export class ImportReports {
     const now = this.reports[game];
     if (now?.state === 'there') return now;
     this.reports = { ...this.reports, [game]: READING };
+    void this.#readMoved(game);
     const read = await load(
       'the import report',
       () => invoke<Imported | null>('import_report', { game }),

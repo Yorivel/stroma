@@ -285,7 +285,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether `path` is `base` or inside it; Windows paths compare without regard to case.
-fn is_within(path: &Path, base: &Path) -> bool {
+pub fn is_within(path: &Path, base: &Path) -> bool {
     let mut path = path.components();
     base.components().all(|b| path.next().is_some_and(|p| same_name(&part(p), &part(b))))
 }

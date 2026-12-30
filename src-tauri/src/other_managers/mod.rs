@@ -9,6 +9,7 @@
 //!   manager's list, rules make the same mods win ([`order`]).
 
 pub mod mo2;
+pub mod moving;
 mod order;
 mod programs;
 pub mod vortex;
@@ -94,6 +95,8 @@ pub struct OtherProfile {
     pub lines: Vec<Line>,
     /// The mods in its list whose folders aren't there.
     pub gone: Vec<String>,
+    /// That order itself, when it isn't as in the file.
+    pub plugins: Option<Vec<u8>>,
     /// Where the manager keeps its order of the game's plugin files ([`stroma_game_api::PluginFiles`]); it may not be there.
     pub plugin_list: Option<PathBuf>,
     /// The profile's own folder, where it keeps its own copy of the game's list of mods.
@@ -152,6 +155,19 @@ pub fn read(at: &SetupRef) -> Result<Setup> {
     }
 }
 
+/// How an import's mods came.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Came {
+    /// The other manager has them too.
+    #[default]
+    Copied,
+    /// It doesn't have them any more.
+    Moved,
+    /// They were moved, and moved back since.
+    MovedBack,
+}
+
 /// What an import did: told at its end, and kept until the next one ([`Imported::at`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -188,6 +204,12 @@ pub struct Imported {
     pub unsorted: Vec<String>,
     /// The mods that were on there, but off in the game's own list: off in a profile made.
     pub off: Vec<String>,
+    /// Whether the other manager has the mods still.
+    pub came: Came,
+    /// Those of them whose originals aren't gone, or not all of them, and why.
+    pub stay: Vec<(String, String)>,
+    /// Why a move was stopped, when it wasn't the user.
+    pub because: Option<String>,
     /// The programs that are among the game's tools now.
     pub tools: Vec<String>,
     /// Those that aren't: they name a folder of the other manager's.
@@ -214,6 +236,8 @@ Safe to delete (the report is gone then; the mods and profiles stay).";
         ("gone", "Mods in the other manager's lists whose folders weren't there."),
         ("unsorted", "Profiles whose order of plugins wasn't found."),
         ("off", "Mods that are off because the game's own list had them off."),
+        ("came", "\"copied\"; \"moved\": the other manager doesn't have the mods any more; \"moved-back\": it has them again."),
+        ("stay", "Those of them whose originals are still there, and why."),
         ("tools-left", "Programs that didn't become tools."),
     ];
 }
@@ -260,6 +284,8 @@ pub struct Target<'a> {
     pub stop: &'a AtomicBool,
     /// Takes the game's turn, held while its mods or profiles change.
     pub turn: &'a dyn Fn() -> MutexGuard<'static, ()>,
+    /// The mods are moved, not copied.
+    pub moving: Option<&'a moving::Moved>,
 }
 
 /// Refuses `setup` when the drive of `game` has no room for its `total` bytes.
@@ -280,41 +306,38 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     let game = into.game;
     let was_empty = game.mod_names()?.is_empty();
     let Compared { copy, there: mut names } = compare(setup, game)?;
-    let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name));
+    let made = into.moving.map_or(&[][..], |moving| &moving.note.made);
+    let is_made = |name: &String| made.iter().any(|(there, _)| there == name);
+    let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name) && !is_made(&p.name));
     let saves: u64 = wanted().filter_map(|p| saves_of(p, into)).map(|(dir, _)| files::size_of(&dir)).sum();
     let total = copy.iter().map(|(_, size)| size).sum::<u64>() + saves;
-    has_room(setup, game, total)?;
+    if into.moving.is_none() {
+        has_room(setup, game, total)?;
+        // (they are copies now: a list of an earlier move doesn't speak of them any more)
+        for moved in moving::Moved::all(game) {
+            copy.iter().try_for_each(|(m, _)| moved.forget(&m.dir))?;
+        }
+    }
     let (manager, name) = (setup.at.manager.name().to_owned(), setup.name.clone());
     let mut done = Imported { manager, setup: name, already: names.len(), ..Imported::default() };
     done.gone = wanted().flat_map(|p| p.gone.iter().cloned()).collect();
     done.gone.sort();
     done.gone.dedup();
-    let mut before = 0;
-    for (m, size) in copy {
-        let mut so_far = before;
-        let copied = copy_mod(m, setup.at.manager, into, &mut |bytes| {
-            so_far += bytes;
-            told(so_far.min(total), total);
-        });
-        match copied {
-            Ok((name, fix)) => {
-                if fix {
-                    done.to_fix.push(name.to_string());
-                }
-                done.mods.push(name.to_string());
-                names.insert(m.id.as_str(), name);
-            }
-            Err(Error::Stopped) => {
-                done.stopped = true;
-                return Ok(done);
-            }
-            Err(e) => {
-                log::warn!("import: {}: {e}", m.name);
-                done.failed.push((m.name.clone(), e.to_string()));
-            }
+    // (made before it was cut short: they came with this import all the same)
+    let there_still = game.profile_names()?;
+    for (there, here) in made.iter().filter(|(_, here)| there_still.iter().any(|name| **name == **here)) {
+        done.profiles.push(here.clone());
+        if setup.main.as_ref() == Some(there) {
+            done.main = Some(here.clone());
         }
-        before += size;
-        told(before.min(total), total);
+    }
+    if let Some(moving) = into.moving {
+        done.came = Came::Moved;
+        done.stay = settled(moving, setup, game, &names)?;
+    }
+    let mut before: u64 = copy.iter().map(|(_, size)| size).sum();
+    if !bring_mods(&copy, setup.at.manager, into, &mut names, &mut done, &mut |bytes| told(bytes.min(total), total)) {
+        return Ok(done);
     }
     // (all of them before a profile is made: a cancelled import makes none, so the next one makes none twice)
     let mut copied = Vec::new();
@@ -331,7 +354,7 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
     }
     for (profile, saves) in copied {
         let mut order = order_of(profile, &names);
-        match plugins_of(setup, profile, into) {
+        match plugins_of(setup, profile, into, &names) {
             Some(plugins) => order.plugins = plugins,
             None => done.unsorted.push(profile.name.clone()),
         }
@@ -359,6 +382,9 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
                 log::warn!("import: {made}: {e}");
                 done.failed.push((made.clone(), format!("its order or settings didn't come along: {e}")));
             }
+        }
+        if let Some(moving) = into.moving {
+            moving.made(&profile.name, &made)?;
         }
         done.profiles.push(made);
     }
@@ -461,6 +487,99 @@ fn copy_saves(profile: &OtherProfile, into: &Target, copied: &mut dyn FnMut(u64)
     Ok(Some(saves))
 }
 
+/// Brings the mods of `copy` in, one after the other, and adds them to `names` and to what is `done`. False: it was stopped.
+fn bring_mods<'a>(
+    copy: &[(&'a OtherMod, u64)],
+    from: Manager,
+    into: &Target,
+    names: &mut HashMap<&'a str, FolderName>,
+    done: &mut Imported,
+    told: &mut dyn FnMut(u64),
+) -> bool {
+    let mut before = 0;
+    for &(m, size) in copy {
+        if let Some(why) = into.moving.and_then(|_| moving::busy()) {
+            (done.stopped, done.because) = (true, Some(why.to_owned()));
+            return false;
+        }
+        if into.stop.load(std::sync::atomic::Ordering::Relaxed) {
+            done.stopped = true;
+            return false;
+        }
+        let mut so_far = before;
+        let copied = bring_mod(m, from, into, &mut |bytes| {
+            so_far += bytes;
+            told(so_far);
+        });
+        match copied {
+            Ok((name, fix, stays)) => {
+                done.stay.extend(stays.map(|why| (name.to_string(), why)));
+                if fix {
+                    done.to_fix.push(name.to_string());
+                }
+                done.mods.push(name.to_string());
+                names.insert(m.id.as_str(), name);
+            }
+            Err(Error::Stopped) => {
+                done.stopped = true;
+                return false;
+            }
+            Err(e) if into.moving.is_some() && !m.dir.parent().is_some_and(Path::is_dir) => {
+                log::warn!("import: {}: {e}", m.name);
+                let folder = m.dir.parent().unwrap_or(&m.dir).display();
+                (done.stopped, done.because) =
+                    (true, Some(format!("{folder} isn't there any more: is its drive connected?")));
+                return false;
+            }
+            Err(e) => {
+                log::warn!("import: {}: {e}", m.name);
+                done.failed.push((m.name.clone(), e.to_string()));
+            }
+        }
+        before += size;
+        told(before);
+    }
+    true
+}
+
+/// Finishes the moves that were cut short, of the mods that are here (`names`): those whose originals stay, and why.
+fn settled(
+    moving: &moving::Moved,
+    setup: &Setup,
+    game: &GameSetup,
+    names: &HashMap<&str, FolderName>,
+) -> Result<Vec<(String, String)>> {
+    let mut stay = moving.settle(game)?;
+    let is_there = |id: &str| setup.mods.iter().any(|m| m.id == id && m.dir.exists() && !mo2::is_overwrite(m));
+    let copies = names.iter().filter(|(id, name)| is_there(id) && !stay.iter().any(|(told, _)| told == name.as_str()));
+    let copies: Vec<_> = copies.map(|(_, name)| (name.to_string(), "it was copied in earlier".to_owned())).collect();
+    stay.extend(copies);
+    stay.sort();
+    Ok(stay)
+}
+
+/// Copies or moves one mod in ([`copy_mod`]), and why its original stays, for one that was meant to be moved.
+fn bring_mod(
+    m: &OtherMod,
+    from: Manager,
+    into: &Target,
+    copied: &mut dyn FnMut(u64),
+) -> Result<(FolderName, bool, Option<String>)> {
+    let Some(moving) = into.moving else { return copy_mod(m, from, into, copied).map(|(name, fix)| (name, fix, None)) };
+    let is_overwrite = mo2::is_overwrite(m);
+    let why = if is_overwrite {
+        None
+    } else {
+        match moving.bring(m, into, copied)? {
+            moving::Brought::In(name, fix, stays) => return Ok((name, fix, stays)),
+            moving::Brought::OnlyCopied(why) => Some(why),
+        }
+    };
+    moving.forget(&m.dir)?;
+    crate::mover::has_room(&into.game.dir, files::size_of(&m.dir))?;
+    copy_mod(m, from, into, copied).map(|(name, fix)| (name, fix, why))
+}
+
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.
 fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
     if from == Manager::Vortex && vortex_out::has_moved(&m.dir)? {
@@ -483,20 +602,31 @@ fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u
 /// The profile's order of the game's plugin files, by the first list that names one its mods bring; None: no list does.
 /// Vortex keeps that of the profile in use in the game's own list, and in the profile's only what it was when another one
 /// was last switched to; its Purge Mods may empty the former.
-fn plugins_of(setup: &Setup, profile: &OtherProfile, into: &Target) -> Option<Vec<PluginEntry>> {
+fn plugins_of(
+    setup: &Setup,
+    profile: &OtherProfile,
+    into: &Target,
+    names: &HashMap<&str, FolderName>,
+) -> Option<Vec<PluginEntry>> {
     let Some(files) = into.judge.plugin.and_then(|p| p.plugin_files()) else { return Some(Vec::new()) };
     let on = |m: &&OtherMod| profile.lines.iter().any(|l| matches!(l, Line::Mod(id, true) if *id == m.id));
+    // (a mod that was moved is only here)
+    let dir_of = |m: &OtherMod| match names.get(m.id.as_str()).filter(|_| !m.dir.exists()) {
+        Some(name) => into.game.mods_dir().join(name),
+        None => m.dir.clone(),
+    };
     let brought: HashSet<String> = setup
         .mods
         .iter()
         .filter(on)
-        .flat_map(|m| files::files_in(&m.dir).unwrap_or_default())
+        .flat_map(|m| files::files_in(&dir_of(m)).unwrap_or_default())
         .filter_map(|(file, _)| file.file_name().map(|name| name_key(&name.to_string_lossy())))
         .filter(|name| files.endings.iter().any(|ending| name.ends_with(&name_key(ending))))
         .collect();
     if brought.is_empty() {
         return Some(Vec::new());
     }
+    let kept = profile.plugins.as_deref().map(crate::plugin_files::order_in);
     let is_in_use = setup.at.manager == Manager::Vortex && setup.main.as_ref() == Some(&profile.name);
     let lists = into.plugin_list.iter().filter(|_| is_in_use).chain(&profile.plugin_list);
     let read = |list: &PathBuf| match files::missing_ok(std::fs::read(list)) {
@@ -506,7 +636,9 @@ fn plugins_of(setup: &Setup, profile: &OtherProfile, into: &Target) -> Option<Ve
             None
         }
     };
-    lists.filter_map(read).find(|order| order.iter().any(|p| brought.contains(&name_key(&p.name))))
+    kept.into_iter()
+        .chain(lists.filter_map(read))
+        .find(|order| order.iter().any(|p| brought.contains(&name_key(&p.name))))
 }
 
 /// The profile's order with the names the mods have in Stroma; a mod that isn't there is left out.
@@ -562,7 +694,8 @@ mod tests {
     fn import(setup: &Setup, game: &GameSetup, profiles: &[&str], stop: &AtomicBool) -> Imported {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let judge = Judge { plugin: crate::games::plugin_for(1_091_500), game: None };
-        let target = Target { game, judge, plugin_list: Vec::new(), stop, turn: &|| TURN.lock().unwrap() };
+        let target =
+            Target { game, judge, plugin_list: Vec::new(), stop, turn: &|| TURN.lock().unwrap(), moving: None };
         let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_owned()).collect();
         bring_in(setup, &target, &profiles, &mut |done, total| assert!(done <= total)).unwrap()
     }
@@ -668,8 +801,14 @@ mod tests {
         let turn = std::sync::Mutex::new(());
         let turn: &'static std::sync::Mutex<()> = Box::leak(Box::new(turn));
         let stop = AtomicBool::new(false);
-        let target =
-            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| turn.lock().unwrap() };
+        let target = Target {
+            game: &game,
+            judge,
+            plugin_list: Vec::new(),
+            stop: &stop,
+            turn: &|| turn.lock().unwrap(),
+            moving: None,
+        };
         let done = bring_in(&setup, &target, &["Main".to_owned()], &mut |_, _| ()).unwrap();
         assert_eq!((done.failed, done.to_fix), (vec![], vec![]));
         assert_eq!(order(&game, "Main"), ["+One", "+Two", "+Three", "+Alone"], "the list as it was");
@@ -751,7 +890,7 @@ mod tests {
         static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let judge = Judge { plugin: crate::games::plugin_for(489_830), game: None };
         let (stop, plugin_list) = (AtomicBool::new(false), vec![list.to_owned()]);
-        let target = Target { game, judge, plugin_list, stop: &stop, turn: &|| TURN.lock().unwrap() };
+        let target = Target { game, judge, plugin_list, stop: &stop, turn: &|| TURN.lock().unwrap(), moving: None };
         let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_owned()).collect();
         bring_in(setup, &target, &profiles, &mut |_, _| {}).unwrap()
     }
@@ -782,7 +921,7 @@ mod tests {
         let judge = Judge { plugin: crate::games::plugin_for(292_030), game: Some(&folder) };
         let stop = AtomicBool::new(false);
         let turn = &|| TURN.lock().unwrap();
-        let target = Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn };
+        let target = Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn, moving: None };
         let done = bring_in(&setup, &target, &["Main".to_owned()], &mut |_, _| {}).unwrap();
         assert_eq!((done.off, done.failed), (vec!["One".to_owned()], Vec::new()));
         assert_eq!(order(&game, &done.profiles[0]), ["-One", "+Both", "+Fine"], "one of Both's two was on");
@@ -890,6 +1029,7 @@ mod tests {
             name: "Main".into(),
             lines: Vec::new(),
             gone: Vec::new(),
+            plugins: None,
             plugin_list: None,
             dir: Some(dir),
             own_settings: false,
@@ -976,8 +1116,14 @@ mod tests {
         let profile = with_own_saves(dir);
         let judge = Judge { plugin: crate::games::plugin_for(489_830), game: None };
         let stop = AtomicBool::new(true);
-        let target =
-            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| TURN.lock().unwrap() };
+        let target = Target {
+            game: &game,
+            judge,
+            plugin_list: Vec::new(),
+            stop: &stop,
+            turn: &|| TURN.lock().unwrap(),
+            moving: None,
+        };
         assert!(matches!(copy_saves(&profile, &target, &mut |_| {}), Err(Error::Stopped)));
         let left = std::fs::read_dir(game.staging_place().parent().unwrap()).map_or(0, Iterator::count);
         assert_eq!(left, 0);
@@ -1081,6 +1227,7 @@ mod tests {
             name: id.into(),
             lines: vec![Line::Mod("A".into(), true), Line::Mod("B".into(), true)],
             gone: Vec::new(),
+            plugins: None,
             plugin_list: Some(base.join("skyrimse/profiles").join(id).join("plugins.txt")),
             dir: None,
             own_settings: false,
@@ -1142,8 +1289,14 @@ mod tests {
         let setup = mo2::read(Path::new(&var("STROMA_MO2"))).unwrap();
         let turn: &'static std::sync::Mutex<()> = Box::leak(Box::default());
         let stop = AtomicBool::new(false);
-        let target =
-            Target { game: &game, judge, plugin_list: Vec::new(), stop: &stop, turn: &|| turn.lock().unwrap() };
+        let target = Target {
+            game: &game,
+            judge,
+            plugin_list: Vec::new(),
+            stop: &stop,
+            turn: &|| turn.lock().unwrap(),
+            moving: None,
+        };
         let main = setup.main.clone().unwrap();
         let start = std::time::Instant::now();
         let done = bring_in(&setup, &target, &[main], &mut |_, _| ()).unwrap();

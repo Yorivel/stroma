@@ -3034,6 +3034,7 @@
       }
     });
     void untrack(() => downloads.showLeft(games));
+    void untrack(() => otherManagers.showLeft());
   });
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
@@ -3688,6 +3689,7 @@
       if (!report.stopped && !explained.includes(CAME_OVER)) cameOver = { game: game.id, from: report.manager };
     },
     showReport: (game) => void showImportReport(game),
+    reportChanged: (game) => importReports.changed(game),
     compareArchives: (game) => archiveChecks.compare(game),
   });
   const archiveChecks: ArchiveChecks = new ArchiveChecks({
@@ -3749,7 +3751,10 @@
     else if (to.to === 'again') void otherManagers.start(game);
     else if (to.to === 'compare') void archiveChecks.compare(game);
     else if (to.to === 'vortex') void takeOutVortex(game);
-    else if (to.to === 'keep') void archiveChecks.keep(game.id, to.names).then(refresh);
+    else if (to.to === 'back') {
+      const moved = importReports.canGoBack[game.id]?.find((m) => m.at.dir === to.dir);
+      if (moved) void otherManagers.moveBack(game, moved);
+    } else if (to.to === 'keep') void archiveChecks.keep(game.id, to.names).then(refresh);
     else if (to.to === 'options') {
       if (isRunning) return notify('info', `${game.name} is running. The options can be changed once it is closed.`);
       const mod = modOf(to.name);
@@ -4589,6 +4594,7 @@
       if (done && !done.stopped && done.main) openProfile(game.id, done.main);
       return done;
     },
+    moveInstead: (setup) => void otherManagers.into(setup),
     cancel: (id) => operations.cancel(id),
   });
   /** On the first start: the libraries already on this PC's drives (a reinstall, or brought from another PC) come in, and
@@ -7348,6 +7354,7 @@
               report={value}
               check={archiveChecks.of[game.id] ?? null}
               comparing={archiveChecks.runs(game.id)}
+              moved={importReports.canGoBack[game.id] ?? []}
               game={game.name}
               has={(name) => current?.game.id === game.id && !!modOf(name)}
               hasProfile={(name) => current?.game.id === game.id && current.profiles.some((p) => p.name === name)}

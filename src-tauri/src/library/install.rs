@@ -905,8 +905,21 @@ impl GameSetup {
         stop: &AtomicBool,
         copied: &mut dyn FnMut(u64),
     ) -> Result<Staged> {
+        self.stage_with(dir, known, all_in, judge, stop, &mut |to| files::copy_dir_with(dir, to, stop, copied))
+    }
+
+    /// [`Self::stage_folder`] with the files brought by `bring`, into the folder it is told; false from it: `stop` was set.
+    pub fn stage_with(
+        &self,
+        dir: &Path,
+        known: ModInfo,
+        all_in: Option<&str>,
+        judge: Judge,
+        stop: &AtomicBool,
+        bring: &mut dyn FnMut(&Path) -> Result<bool>,
+    ) -> Result<Staged> {
         let staged = self.staging_for(dir, known)?;
-        if !files::copy_dir_with(dir, &staged.all(), stop, copied)? {
+        if !bring(&staged.all())? {
             return Err(Error::Stopped);
         }
         Self::sorted_as_is(staged, all_in, judge, Unpacker { stop: Some(stop), ..Unpacker::default() })

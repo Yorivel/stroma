@@ -4,7 +4,7 @@ description: Bring your mods, profiles and order along
 
 # Coming from MO2 or Vortex
 
-Stroma can copy your setup from Mod Organizer 2 or Vortex. The other manager's own files stay as they are, so you can go back to it.
+Stroma can copy your setup from Mod Organizer 2 or Vortex. The other manager's own files stay as they are, so you can go back to it. Not enough room for a second set of mods? A setup of Mod Organizer 2 can be [moved instead](#copy-or-move).
 
 ## Bring Your Setup In
 
@@ -12,7 +12,7 @@ The first time you start Stroma, press **Bring My Mods Over** beside your setup,
 
 1. Choose **Import from Another Mod Manager...** in the File menu
 2. Pick the setup. Is it not in the list? Use **Choose Folder...** and show Stroma where Mod Organizer 2 or its instance is
-3. Tick the profiles you want and confirm
+3. Choose **Copy** or **Move**, tick the profiles you want and confirm
 4. Press **Show Report** in the message at the end. It names what needs a look, what didn't come along and why. **Show Import Report** in the File menu opens it again later
 
 When you add a game that one of them has mods for, its empty mod list offers this too.
@@ -26,9 +26,20 @@ When you add a game that one of them has mods for, its empty mod list offers thi
 | Mod Organizer 2's executables, as tools                             |                                   |
 | Settings and saves that a profile of Mod Organizer 2 has of its own |                                   |
 
-{% hint style="info" %}
-**The mods are copied**, so you need room for a second set. Stroma says how much before it starts, and stops you if it won't fit. Did you cancel halfway? Import again: only what is missing gets copied.
-{% endhint %}
+## Copy or Move
+
+|                     | Copy                                  | Move                                                                                                                       |
+| ------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| The other manager   | Stays as it is                        | Can't use the mods any more. Its profiles, lists and downloads stay                                                        |
+| Room it needs       | As much as all the mods               | None, when Mod Organizer 2 and the game's Stroma library are on the same drive. Else as much as the largest mod, meanwhile |
+| For                 | Mod Organizer 2 and Vortex            | Mod Organizer 2                                                                                                            |
+| You stop it halfway | Import again: only the rest is copied | **Resume** goes on, also after a restart. **Cancel** leaves what was moved in Stroma                                       |
+
+**Move** takes one mod after the other, and deletes the original only once all of the mod is in Stroma. On another drive every copied file is compared with its original first. So a power cut loses nothing: each mod is whole in one of the two places, and Stroma offers to go on at its next start.
+
+Close Mod Organizer 2 while the mods move. If the drive with its mods is gone all at once, the move stops, and goes on when the drive is back. A mod that Stroma has to unpack first is copied, and its original stays: the import report names it.
+
+**Going back:** press **Move Back...** in the import report. The mods return to Mod Organizer 2 with what you changed in them, to their old places in its lists. What you changed in those lists meanwhile stays. If Stroma can't tell where a file you added belongs, that mod stays in Stroma and is named. This needs the folder `Moved Here` in the game's library folder, so delete that only when you are sure that you stay.
 
 {% hint style="warning" %}
 **Still using Vortex for this game?** Vortex puts its mods into the game's folder. Before you play with Stroma, press **Take Vortex's Mods Out** in the import report, or **Purge Mods** in Vortex. Otherwise the game gets them twice. Vortex keeps its own copies either way.
@@ -72,7 +83,7 @@ A mod can only be compared while its archive is still on your PC.
 | What you see                                | What to do                                                                                                                                                         |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A mod is marked after the import            | Choose **Filter Mods** in the Edit menu, then **Needs Fixing**. It shows the mods whose files Stroma couldn't place: see [Fix a Mod's Files](../mods/fix-files.md) |
-| There isn't enough room                     | Move the game to a library on another drive first: see [Libraries & Storage](../setup/storage.md)                                                                  |
+| There isn't enough room                     | Choose [Move](#copy-or-move), or move the game to a library on another drive first: see [Libraries & Storage](../setup/storage.md)                                 |
 | The setup is for a game Stroma doesn't find | Stroma works with games installed through Steam                                                                                                                    |
 
 </details>

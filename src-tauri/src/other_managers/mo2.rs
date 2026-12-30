@@ -14,6 +14,7 @@
 //!   that what one of them writes goes into, by its name as in an address (`Script%20Merger`).
 //! - `overwrite\`: what tools and the game wrote. It wins over every mod, so it comes along as a mod at the end.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::{Line, Manager, OtherMod, OtherProfile, OtherProgram, OtherPrograms, Setup, SetupRef};
@@ -55,29 +56,69 @@ pub fn instances() -> Vec<PathBuf> {
 
 /// The instance in `dir`.
 pub fn read(dir: &Path) -> Result<Setup> {
-    let file = dir.join(FILE);
-    let text = std::fs::read(&file).map_err(crate::error::io("read", &file))?;
-    let ini = Ini::parse(&String::from_utf8_lossy(&text));
-    let game = ini.get("General", "gameName").ok_or_else(|| Error::not_found("Game", file.display().to_string()))?;
-    let base = ini.get("Settings", "base_directory").map_or_else(|| dir.to_owned(), PathBuf::from);
-    let folder = |key: &str, usual: &str| match ini.get("Settings", key) {
-        Some(path) => PathBuf::from(path.replace("%BASE_DIR%", &base.display().to_string()).replace('/', "\\")),
-        None => base.join(usual),
-    };
-    let (mods_dir, profiles_dir) = (folder("mod_directory", "mods"), folder("profiles_directory", "profiles"));
-    let (overwrite, downloads) =
-        (folder("overwrite_directory", "overwrite"), folder("download_directory", "downloads"));
-    let folders = files::subfolders(&mods_dir)?;
+    read_with(dir, &HashMap::new(), &[])
+}
+
+/// The folder with the mods of the instance in `dir`.
+pub fn mods_dir(dir: &Path) -> Result<PathBuf> {
+    Ok(Folders::of(dir)?.mods)
+}
+
+/// The profiles of the instance in `dir`, by name, and their folders.
+pub fn profiles(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let top = Folders::of(dir)?.profiles;
+    Ok(files::subfolders(&top)?.into_iter().map(|name| (name.clone(), top.join(name))).collect())
+}
+
+/// Where an instance has its things, and its settings.
+struct Folders {
+    ini: Ini,
+    mods: PathBuf,
+    profiles: PathBuf,
+    overwrite: PathBuf,
+    downloads: PathBuf,
+}
+
+impl Folders {
+    fn of(dir: &Path) -> Result<Self> {
+        let file = dir.join(FILE);
+        let text = std::fs::read(&file).map_err(crate::error::io("read", &file))?;
+        let ini = Ini::parse(&String::from_utf8_lossy(&text));
+        let base = ini.get("Settings", "base_directory").map_or_else(|| dir.to_owned(), PathBuf::from);
+        let folder = |key: &str, usual: &str| match ini.get("Settings", key) {
+            Some(path) => PathBuf::from(path.replace("%BASE_DIR%", &base.display().to_string()).replace('/', "\\")),
+            None => base.join(usual),
+        };
+        let (mods, profiles) = (folder("mod_directory", "mods"), folder("profiles_directory", "profiles"));
+        let (overwrite, downloads) =
+            (folder("overwrite_directory", "overwrite"), folder("download_directory", "downloads"));
+        Ok(Self { ini, mods, profiles, overwrite, downloads })
+    }
+}
+
+/// Whether `m` is what tools and the game wrote.
+pub fn is_overwrite(m: &OtherMod) -> bool {
+    m.id == OVERWRITE
+}
+
+/// The instance in `dir`, with the mods `gone` as if their folders were there still (they were moved away). `lists`: what
+/// counts instead of the instance's own lists, by their files.
+pub fn read_with(dir: &Path, lists: &HashMap<PathBuf, Vec<u8>>, gone: &[String]) -> Result<Setup> {
+    let Folders { ini, mods: mods_dir, profiles: profiles_dir, overwrite, downloads } = Folders::of(dir)?;
+    let game = ini.get("General", "gameName");
+    let game = game.ok_or_else(|| Error::not_found("Game", dir.join(FILE).display().to_string()))?;
+    let mut folders = files::subfolders(&mods_dir)?;
+    folders.extend(gone.iter().filter(|name| !mods_dir.join(name).exists()).cloned());
     let own_dirs = vec![overwrite.clone(), profiles_dir.clone()];
     let main = ini.get("General", "selected_profile");
     let mut outputs = Vec::new();
     let mut mods: Vec<OtherMod> = Vec::new();
     let mut profiles = Vec::new();
     for name in files::subfolders(&profiles_dir)? {
-        let list = profiles_dir.join(&name).join("modlist.txt");
-        let Some(text) = files::missing_ok(std::fs::read(&list)).map_err(crate::error::io("read", &list))? else {
-            continue;
-        };
+        let (list, plugins) =
+            (profiles_dir.join(&name).join("modlist.txt"), profiles_dir.join(&name).join("plugins.txt"));
+        let own = || files::missing_ok(std::fs::read(&list)).map_err(crate::error::io("read", &list));
+        let Some(text) = lists.get(&list).cloned().map_or_else(own, |text| Ok(Some(text)))? else { continue };
         let (mut lines, mut gone) = (Vec::new(), Vec::new());
         for (on, listed) in lines_of(&String::from_utf8_lossy(&text)) {
             if let Some(label) = listed.strip_suffix(SEPARATOR) {
@@ -103,8 +144,17 @@ pub fn read(dir: &Path) -> Result<Setup> {
         }
         let has_own = |key: &str| own.get("General", key).is_some_and(|on| on.eq_ignore_ascii_case("true"));
         let (own_settings, own_saves) = (has_own("LocalSettings"), has_own("LocalSaves"));
-        let plugin_list = Some(dir.join("plugins.txt"));
-        profiles.push(OtherProfile { name, lines, gone, plugin_list, dir: Some(dir), own_settings, own_saves });
+        let (plugins, plugin_list) = (lists.get(&plugins).cloned(), Some(plugins));
+        profiles.push(OtherProfile {
+            name,
+            lines,
+            gone,
+            plugins,
+            plugin_list,
+            dir: Some(dir),
+            own_settings,
+            own_saves,
+        });
     }
     if files::files_in(&overwrite).is_ok_and(|files| !files.is_empty()) {
         let name = "Overwrite (Mod Organizer 2)".to_owned();

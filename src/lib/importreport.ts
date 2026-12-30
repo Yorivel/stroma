@@ -31,6 +31,29 @@ export interface Imported {
   off: string[];
   tools: string[];
   'tools-left': string[];
+  /** How the mods came: moved, the other manager doesn't have them any more. */
+  came: 'copied' | 'moved' | 'moved-back';
+  /** Those of them that are still where they were, and why. */
+  stay: [string, string][];
+  /** Why a move was stopped, when it wasn't the user. */
+  because: string | null;
+}
+
+/** Which setup it is; the core's own, passed back as it came. */
+export type SetupRef = { manager: 'mo2' | 'vortex'; dir: string; game: string };
+
+/** A setup whose mods were moved into a game, or are being moved (core: commands::MovedSetup). */
+export interface MovedSetup {
+  game: string;
+  gameName: string;
+  at: SetupRef;
+  manager: string;
+  name: string;
+  profiles: string[];
+  /** How many of its mods are in the game, and of how many. */
+  over: number;
+  mods: number;
+  state: 'moving' | 'done' | 'back';
 }
 
 /** The game's imported mods against the archives they came from (core: commands::ArchiveCheck). */
@@ -54,6 +77,7 @@ export type ReportLink =
   | { to: 'mod' | 'profile' | 'options'; name: string }
   | { to: 'mods'; which: 'to-fix' | 'off' }
   | { to: 'keep'; names: string[] }
+  | { to: 'back'; dir: string }
   | { to: 'tools' | 'again' | 'guide' | 'compare' | 'vortex' };
 
 /** The report's links as addresses (`onpage`), and back. */
@@ -61,7 +85,12 @@ const address = (link: ReportLink) => JSON.stringify(link);
 export const linkOf = (href: string) => JSON.parse(href) as ReportLink;
 
 /** How many things need a look, and how many didn't come along. */
-export const lookAt = (r: Imported) => Number(r.deployed) + r['to-fix'].length + r.unsorted.length + r.off.length;
+export const lookAt = (r: Imported) =>
+  Number(r.deployed) +
+  (r.came === 'moved-back' ? 0 : r.stay.length) +
+  r['to-fix'].length +
+  r.unsorted.length +
+  r.off.length;
 export const leftOut = (r: Imported) => r.failed.length + r.gone.length + r['tools-left'].length;
 
 /** The profiles made, the one that was in use there first. */
@@ -190,7 +219,7 @@ function archiveBlocks(check: ArchiveCheck, running: boolean, has: (mod: string)
 }
 
 /** The page for `r`; `has`: whether the game still has the mod, `hasProfile`: whether it still has the profile. `check`: its
- *  mods against their archives, once known, and whether that runs now. */
+ *  mods against their archives, once known, and whether that runs now. `moved`: the setups that can have their mods back. */
 export function reportBlocks(
   r: Imported,
   game: string,
@@ -198,6 +227,7 @@ export function reportBlocks(
   hasProfile: (profile: string) => boolean,
   check: ArchiveCheck | null = null,
   comparing = false,
+  moved: MovedSetup[] = [],
 ): Block[] {
   const mod = (name: string): Inline[] => [has(name) ? link(name, { to: 'mod', name }) : text(name)];
   const one = (names: unknown[], alone: string, many: string) => (names.length === 1 ? alone : many);
@@ -236,6 +266,17 @@ export function reportBlocks(
         ...(r.off.some(has) ? [link('Show in Mod List', { to: 'mods', which: 'off' })] : []),
       ),
       ...listed(r.off.map(mod), 'mod'),
+    );
+
+  if (r.stay.length && r.came !== 'moved-back')
+    look.push(
+      says(
+        `${plural(r.stay.length, 'mod')} came in, but ${one(r.stay, 'is', 'are')} still in ${r.manager} too, and ${one(r.stay, 'takes', 'take')} room there.`,
+      ),
+      ...listed(
+        r.stay.map(([name, why]) => [...mod(name), text(`: ${why.replace(/\.?$/, '.')}`)]),
+        'mod',
+      ),
     );
 
   const missing: Block[] = [];
@@ -304,10 +345,32 @@ export function reportBlocks(
       ),
     );
 
-  const intro = `Into ${game}, ${new Date(r.when * 1000).toLocaleString()}. ${r.manager}'s own files are as they were.`;
+  const files =
+    r.came === 'moved-back'
+      ? `The mods were moved back to ${r.manager} since.`
+      : r.came === 'moved'
+        ? `The mods were moved, so ${r.manager} can't use them any more.`
+        : `${r.manager}'s own files are as they were.`;
+  const intro = `Into ${game}, ${new Date(r.when * 1000).toLocaleString()}. ${files}`;
   const under = (label: string, blocks: Block[]) => (blocks.length ? [heading(label), ...blocks] : []);
   return [
     says(`${intro} This is how it was then. `, link("What comes along, and what doesn't", { to: 'guide' })),
+    ...moved
+      .filter((m) => m.over || m.state === 'back')
+      .map((m) => {
+        const whose = m.name === m.manager ? m.manager : `${m.manager} · ${m.name}`;
+        const to = { to: 'back', dir: m.at.dir } as const;
+        // (also with all mods back: the end of it is still missing)
+        if (m.state === 'back')
+          return says(
+            `Moving the mods back to ${whose} isn't finished${m.over ? `: ${plural(m.over, 'mod')} ${m.over === 1 ? 'is' : 'are'} still in Stroma` : ''}. `,
+            link('Finish Moving Back...', to),
+          );
+        return says(
+          `${plural(m.over, 'mod')} of ${whose} ${m.over === 1 ? 'was' : 'were'} moved into Stroma. Do you want to go back to it? `,
+          link('Move Back...', to),
+        );
+      }),
     ...(r.stopped
       ? [says('You stopped it before it was done. ', link('Import Again...', { to: 'again' }), ' goes on from there.')]
       : []),

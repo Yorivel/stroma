@@ -328,6 +328,33 @@ impl GameSetup {
         deleted.and(self.forget_in(orders, &mods))
     }
 
+    /// Takes the mod `name` out of the game and of every profile, without the Recycle Bin: its files are elsewhere now.
+    /// Out of the mods it goes in one step, to `held` on the same drive; `is_whole`, asked of its folder then, whether it is as it
+    /// was there. False: it isn't, and the mod is back in its place.
+    ///
+    /// # Errors
+    ///
+    /// Something can't be moved or written. The mod may be at `held` then, whole: nothing clears that.
+    pub fn take_away(&self, name: &FolderName, held: &Path, is_whole: &dyn Fn(&Path) -> Result<bool>) -> Result<bool> {
+        let orders = self.saved_load_orders()?;
+        let (at, away) = (self.mods_dir().join(name), self.staging_place());
+        files::create_dirs(held.parent().into_iter().chain(away.parent()))?;
+        files::rename(&at, held).map_err(io("move", &at))?;
+        crate::mover::cut();
+        let whole = is_whole(held);
+        if !matches!(whole, Ok(true)) {
+            files::rename(held, &at).map_err(io("move", held))?;
+            return whole;
+        }
+        files::rename(held, &away).map_err(io("move", held))?;
+        crate::mover::cut();
+        // (what stays of it is cleared at the next start)
+        if let Err(e) = crate::mover::remove_all(&away) {
+            log::warn!("what is left of {name} is cleared later: {e}");
+        }
+        self.forget_in(orders, std::slice::from_ref(name)).map(|()| true)
+    }
+
     /// Takes the entries of `mods`, which are gone, out of every profile.
     fn forget_mods(&self, mods: &[FolderName]) -> Result<()> {
         self.forget_in(self.saved_load_orders()?, mods)

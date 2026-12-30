@@ -82,6 +82,8 @@ export interface OperationOptions {
   cancel?: () => void;
   /** Stops it and keeps what is there. */
   pause?: () => void;
+  /** What is said of one that is paused, under its name. */
+  kept?: string;
   /** It has a question of its own first (a file picker): shown from its first word on. */
   asksFirst?: boolean;
   /** The install `id` goes on with it, after a question: the same row among several, not another. */
@@ -110,6 +112,13 @@ export function bytesTold(tell: Tell): Channel<[number, number]> {
 export function filesTold(tell: Tell): Channel<[number, number]> {
   const channel = new Channel<[number, number]>();
   channel.onmessage = ([done, total]) => tell(`${done} of ${total} files`, total ? done / total : null);
+  return channel;
+}
+
+/** A `progress` channel of mods done and in all, told as words. */
+export function modsTold(tell: Tell): Channel<[number, number]> {
+  const channel = new Channel<[number, number]>();
+  channel.onmessage = ([done, total]) => tell(`${done} of ${total} mods`, total ? done / total : null);
   return channel;
 }
 
@@ -307,10 +316,10 @@ export class Operations {
       id: noticeOf(o.id),
       severity: 'info',
       message: `Paused: ${o.title}${detail ? ` (${detail})` : ''}`,
-      suggestion: '',
+      suggestion: o.kept ?? '',
       actions: [
         { label: 'Resume', run: () => this.resume(o.id) },
-        { label: 'Cancel', run: () => this.#letGo(o.id) },
+        ...(o.cancel ? [{ label: 'Cancel', run: () => this.#letGo(o.id) }] : []),
       ],
     });
   }

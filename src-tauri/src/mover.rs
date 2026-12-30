@@ -78,16 +78,22 @@ pub enum Stands {
     Over(Option<PathBuf>),
 }
 
-/// A file that was copied and checked.
+/// A file that was copied and checked, or given a second name (its `sum` is empty then: it is the same file).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Checked {
-    size: u64,
-    time: i128,
-    sum: String,
+pub(crate) struct Checked {
+    pub size: u64,
+    pub time: i128,
+    pub sum: String,
+}
+
+impl Checked {
+    pub const fn is_linked(&self) -> bool {
+        self.sum.is_empty()
+    }
 }
 
 /// A file as it was found: its size and when it was written, by which a change is noticed.
-type Stamp = (u64, i128);
+pub(crate) type Stamp = (u64, i128);
 
 /// The moves written down in the folder `notes`; one that can't be read is only logged, and stays.
 fn written(notes: &Path) -> Vec<(PathBuf, Note)> {
@@ -258,7 +264,7 @@ impl Move {
             }
             has_room(&partial, to_copy.iter().map(|(_, (size, _))| size).sum())?;
             files::create_dirs(std::iter::once(String::new()).chain(dirs).map(|dir| literal(&partial.join(dir))))?;
-            if !self.copy(&to_copy, &mut listed, stop, progress)? {
+            if !copy_checked(from, &partial, &to_copy, &mut listed, stop, progress)? {
                 return Ok(false);
             }
         }
@@ -269,67 +275,6 @@ impl Move {
         cut();
         self.arrive()?;
         Ok(true)
-    }
-
-    /// Copies and checks `files`, small ones several at a time; what is right goes into `listed`.
-    fn copy(
-        &self,
-        files: &[(String, Stamp)],
-        listed: &mut BTreeMap<String, Checked>,
-        stop: &AtomicBool,
-        progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<bool> {
-        const SMALL: u64 = 8 << 20;
-        const TOGETHER: usize = 64;
-        let total = files.iter().map(|(_, (size, _))| size * 2).sum();
-        let mut done = 0;
-        let (small, large): (Vec<_>, Vec<_>) = files.iter().partition(|(_, (size, _))| *size < SMALL);
-        for some in small.chunks(TOGETHER) {
-            cut();
-            for ((path, (size, _)), copied) in
-                some.iter().zip(files::at_once(some, |file| self.copy_one(file, stop, &mut |_| {})))
-            {
-                let Some(checked) = copied? else { return Ok(false) };
-                listed.insert(path.clone(), checked);
-                done += size * 2;
-            }
-            progress(done, total);
-        }
-        for file in large {
-            cut();
-            let copied = self.copy_one(file, stop, &mut |bytes| {
-                done += bytes;
-                progress(done.min(total), total);
-            })?;
-            let Some(checked) = copied else { return Ok(false) };
-            listed.insert(file.0.clone(), checked);
-        }
-        Ok(true)
-    }
-
-    /// Copies a file and checks the copy; none: `stop` was set. One that is written to meanwhile passes with the stamp it had
-    /// before, by which the next round finds it changed.
-    fn copy_one(
-        &self,
-        (path, (size, time)): &(String, Stamp),
-        stop: &AtomicBool,
-        told: &mut dyn FnMut(u64),
-    ) -> Result<Option<Checked>> {
-        let (from, to) = (self.note.from.join(path), self.partial().join(path));
-        remove(&to)?;
-        if !crate::desktop::copy_file(&from, &to, stop, told)? {
-            return Ok(None);
-        }
-        write_out(&to).map_err(io("write", &to))?;
-        let Some(copy) = sum_of(&to, true, stop, told)? else { return Ok(None) };
-        let Some(original) = sum_of(&from, false, stop, &mut |_| {})? else { return Ok(None) };
-        let now = stamp(&fs::metadata(literal(&from)).map_err(io("read", &from))?);
-        if copy != original && now == (*size, *time) {
-            let why = "the copy isn't the same as the original, though Windows reported no error: the drive or its cable may \
-                       be faulty. Nothing was moved";
-            return Err(Error::refused("File", from.display().to_string(), why));
-        }
-        Ok(Some(Checked { size: *size, time: *time, sum: original }))
     }
 
     /// The copy, checked and listed, gets its place.
@@ -433,41 +378,8 @@ impl Move {
     /// One of the drives went away, or a folder can't be read: the rest is for the next start, by the note.
     pub fn free(&self, again: bool, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<(String, String)>> {
         let Note { from, to, .. } = &self.note;
-        let list = self.read_list()?;
-        let (mut stays, total) = (Vec::new(), list.len() as u64);
-        let mut is_own = own_folders(from, to)?;
-        for (done, (path, checked)) in (0..).zip(&list) {
-            cut();
-            progress(done, total);
-            let gone = if is_own(path) {
-                old_goes(&from.join(path), &to.join(path), checked, again)
-            } else {
-                Err("its folder is a link to another place now".to_owned())
-            };
-            if let Err(why) = gone {
-                stays.push((path.clone(), why));
-            }
-        }
-        // (a drive that went away has no files either: that isn't the same as deleted)
-        for library in [from.parent(), to.parent()].into_iter().flatten() {
-            fs::read_dir(library).map_err(io("read", library))?;
-        }
-        let (dirs, rest) = left_in(from)?;
-        for dir in dirs.iter().rev().map(String::as_str).chain([""]) {
-            let dir = from.join(dir);
-            // (one that has something left stays, which is told by that; of one that can't go, those it is in aren't told)
-            if let Err(e) = remove_dir(&dir) {
-                let is_told = stays.iter().any(|(told, _): &(String, String)| Path::new(told).starts_with(&dir));
-                if e.kind() != std::io::ErrorKind::DirectoryNotEmpty && !is_told {
-                    stays.push((dir.display().to_string(), e.to_string()));
-                }
-            }
-        }
-        let listed: BTreeSet<&String> = list.iter().map(|(path, _)| path).collect();
-        let new = rest.into_iter().filter(|path| !listed.contains(path));
-        stays.extend(new.map(|path| (path, "it wasn't there when the rest was copied".to_owned())));
-        progress(total, total);
-        Ok(stays)
+        let list: Vec<_> = self.read_list()?.into_iter().map(|(path, checked)| (path.clone(), path, checked)).collect();
+        delete_moved(from, to, &list, again, progress)
     }
 
     /// The move is over: its note goes.
@@ -505,15 +417,166 @@ impl Move {
     }
 }
 
-/// Deletes the file `old`, copied to `copy`, unless it was changed since. `again`: only while the copy is still the same.
+/// Copies `files` of the folder `from` into `to` (its folders are there) and compares each copy, read from the drive, with its
+/// original; small ones several at a time. What is right goes into `listed`. False: `stop` was set. The caller has the drive
+/// empty its cache ([`flush`]) before it counts on them. `progress`: the bytes copied and checked, and of how many.
+pub(crate) fn copy_checked(
+    from: &Path,
+    to: &Path,
+    files: &[(String, Stamp)],
+    listed: &mut BTreeMap<String, Checked>,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<bool> {
+    const SMALL: u64 = 8 << 20;
+    const TOGETHER: usize = 64;
+    let copy = |(path, found): &(String, Stamp), told: &mut dyn FnMut(u64)| {
+        copy_file_to(&from.join(path), &to.join(path), *found, stop, told)
+    };
+    let total = files.iter().map(|(_, (size, _))| size * 2).sum();
+    let mut done = 0;
+    let (small, large): (Vec<_>, Vec<_>) = files.iter().partition(|(_, (size, _))| *size < SMALL);
+    for some in small.chunks(TOGETHER) {
+        cut();
+        for ((path, (size, _)), copied) in some.iter().zip(files::at_once(some, |file| copy(file, &mut |_| {}))) {
+            let Some(checked) = copied? else { return Ok(false) };
+            listed.insert(path.clone(), checked);
+            done += size * 2;
+        }
+        progress(done, total);
+    }
+    for file in large {
+        cut();
+        let copied = copy(file, &mut |bytes| {
+            done += bytes;
+            progress(done.min(total), total);
+        })?;
+        let Some(checked) = copied else { return Ok(false) };
+        listed.insert(file.0.clone(), checked);
+    }
+    Ok(true)
+}
+
+/// Copies the file `from` to `to`, checked; what is cut short lies beside it and is replaced the next time.
+///
+/// # Errors
+///
+/// [`Error::Stopped`] when `stop` was set.
+pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()> {
+    let partial = partial(to);
+    let found = stamp(&fs::metadata(literal(from)).map_err(io("read", from))?);
+    let copied = copy_file_to(from, &partial, found, stop, &mut |_| {});
+    if !matches!(copied, Ok(Some(_))) {
+        remove(&partial)?;
+        return copied.and(Err(Error::Stopped));
+    }
+    files::rename(&literal(&partial), &literal(to)).map_err(|e| {
+        // (the file there is in use, say: no second one of its size stays beside it)
+        let _ = remove(&partial);
+        io("replace", to)(e)
+    })
+}
+
+/// What the file `to` is called until it is whole.
+pub(crate) fn partial(to: &Path) -> PathBuf {
+    let mut partial = to.as_os_str().to_owned();
+    partial.push(PARTIAL);
+    partial.into()
+}
+
+/// Copies a file and checks the copy; none: `stop` was set. One that is written to meanwhile passes with the stamp it had
+/// before, by which it is found changed later.
+fn copy_file_to(
+    from: &Path,
+    to: &Path,
+    (size, time): Stamp,
+    stop: &AtomicBool,
+    told: &mut dyn FnMut(u64),
+) -> Result<Option<Checked>> {
+    remove(to)?;
+    if !crate::desktop::copy_file(from, to, stop, told)? {
+        return Ok(None);
+    }
+    write_out(to).map_err(io("write", to))?;
+    let Some(copy) = sum_of(to, true, stop, told)? else { return Ok(None) };
+    let Some(original) = sum_of(from, false, stop, &mut |_| {})? else { return Ok(None) };
+    let now = stamp(&fs::metadata(literal(from)).map_err(io("read", from))?);
+    if copy != original && now == (size, time) {
+        let why =
+            "the copy isn't the same as the original, though Windows reported no error: the drive or its cable may \
+                   be faulty. Nothing was moved";
+        return Err(Error::refused("File", from.display().to_string(), why));
+    }
+    Ok(Some(Checked { size, time, sum: original }))
+}
+
+/// Deletes the folder `from`, as far as its files are in `list` (their paths there, and in `to`) and haven't changed since.
+/// `again`: after an interruption ([`Move::free`]). What stays, and why.
+///
+/// # Errors
+///
+/// One of the drives went away, or a folder can't be read.
+pub(crate) fn delete_moved(
+    from: &Path,
+    to: &Path,
+    list: &[(String, String, Checked)],
+    again: bool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<(String, String)>> {
+    let (mut stays, total) = (Vec::new(), list.len() as u64);
+    let mut is_own = own_folders(from, to)?;
+    for (done, (path, new, checked)) in (0..).zip(list) {
+        cut();
+        progress(done, total);
+        let gone = if is_own(path) {
+            old_goes(&from.join(path), &to.join(new), checked, again)
+        } else {
+            Err("its folder is a link to another place now".to_owned())
+        };
+        if let Err(why) = gone {
+            stays.push((path.clone(), why));
+        }
+    }
+    // (a drive that went away has no files either: that isn't the same as deleted)
+    for library in [from.parent(), to.parent()].into_iter().flatten() {
+        fs::read_dir(library).map_err(io("read", library))?;
+    }
+    let (dirs, rest) = left_in(from)?;
+    for dir in dirs.iter().rev().map(String::as_str).chain([""]) {
+        let dir = from.join(dir);
+        // (one that has something left stays, which is told by that; of one that can't go, those it is in aren't told)
+        if let Err(e) = remove_dir(&dir) {
+            let is_told = stays.iter().any(|(told, _): &(String, String)| Path::new(told).starts_with(&dir));
+            if e.kind() != std::io::ErrorKind::DirectoryNotEmpty && !is_told {
+                stays.push((dir.display().to_string(), e.to_string()));
+            }
+        }
+    }
+    let listed: BTreeSet<&String> = list.iter().map(|(path, ..)| path).collect();
+    let new = rest.into_iter().filter(|path| !listed.contains(path));
+    stays.extend(new.map(|path| (path, "it wasn't there when the rest was copied".to_owned())));
+    progress(total, total);
+    Ok(stays)
+}
+
+/// Deletes the file `old`, copied to `copy`, unless it was changed since. One that was given a second name instead of being
+/// copied ([`Checked::linked`]) goes while that one is the same file. `again`: only while the copy is still the same.
 /// Otherwise why not.
 fn old_goes(old: &Path, copy: &Path, checked: &Checked, again: bool) -> std::result::Result<(), String> {
     let said = |e: Error| e.to_string();
     let Some(meta) = missing_ok(fs::symlink_metadata(literal(old))).map_err(io("read", old)).map_err(said)? else {
         return Ok(());
     };
-    // (whatever the paths say: never the file itself)
     let id = crate::desktop::file_id(&literal(old));
+    if checked.is_linked() {
+        let is_same = !meta.is_symlink() && id.is_some() && id == crate::desktop::file_id(&literal(copy));
+        return if is_same {
+            remove(old).map_err(said)
+        } else {
+            Err("the one in the new place was changed since".to_owned())
+        };
+    }
+    // (whatever the paths say: never the file itself)
     if !meta.is_symlink() && id.is_some() && id == crate::desktop::file_id(&literal(copy)) {
         return Err("it is the same file as the one in the new place".to_owned());
     }
@@ -556,19 +619,20 @@ fn own_folders(from: &Path, to: &Path) -> Result<impl FnMut(&str) -> bool> {
 }
 
 /// The path without any links on the way; as it is, on a drive that can't say (some that are only made up by a program).
-fn real(path: &Path) -> Result<PathBuf> {
+pub(crate) fn real(path: &Path) -> Result<PathBuf> {
     let real = fs::canonicalize(literal(path));
     real.or_else(|e| if literal(path).exists() { Ok(literal(path)) } else { Err(e) }).map_err(io("read", path))
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+/// Whether the two paths are written alike, whatever the case and the `\\` at their ends.
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     // (part by part: one may end with a `\\`)
     let plain = |path: &Path| path.components().collect::<PathBuf>().display().to_string();
     files::same_name(&plain(a), &plain(b))
 }
 
 /// The folders (each after the one it is in) and what else is in `top`, by their paths in it. Links are named, not followed.
-fn left_in(top: &Path) -> Result<(BTreeSet<String>, Vec<String>)> {
+pub(crate) fn left_in(top: &Path) -> Result<(BTreeSet<String>, Vec<String>)> {
     let (mut dirs, mut rest, mut stack) = (BTreeSet::new(), Vec::new(), vec![String::new()]);
     while let Some(dir) = stack.pop() {
         let at = top.join(&dir);
@@ -590,7 +654,7 @@ fn left_in(top: &Path) -> Result<(BTreeSet<String>, Vec<String>)> {
 }
 
 /// Deletes the folder `top` and all in it, read-only files too. (Windows' own way takes those only on NTFS.)
-fn remove_all(top: &Path) -> Result<()> {
+pub(crate) fn remove_all(top: &Path) -> Result<()> {
     let (dirs, files) = left_in(top)?;
     for path in files {
         let path = top.join(path);
@@ -609,7 +673,7 @@ fn remove_all(top: &Path) -> Result<()> {
 /// # Errors
 ///
 /// Something can't be read, a folder is a link (what it leads to belongs elsewhere), or a name can't be written down.
-fn walk(top: &Path) -> Result<(BTreeSet<String>, BTreeMap<String, Stamp>)> {
+pub(crate) fn walk(top: &Path) -> Result<(BTreeSet<String>, BTreeMap<String, Stamp>)> {
     let (mut dirs, mut found, mut stack) = (BTreeSet::new(), BTreeMap::new(), vec![String::new()]);
     while let Some(dir) = stack.pop() {
         let at = top.join(&dir);
@@ -640,7 +704,7 @@ fn walk(top: &Path) -> Result<(BTreeSet<String>, BTreeMap<String, Stamp>)> {
     Ok((dirs, found))
 }
 
-fn stamp(meta: &fs::Metadata) -> Stamp {
+pub(crate) fn stamp(meta: &fs::Metadata) -> Stamp {
     use std::time::UNIX_EPOCH;
     let nanos = |time: std::time::Duration| i128::try_from(time.as_nanos()).unwrap_or(i128::MAX);
     let time = meta.modified().map_or(0, |time| match time.duration_since(UNIX_EPOCH) {
@@ -650,7 +714,8 @@ fn stamp(meta: &fs::Metadata) -> Stamp {
     (meta.len(), time)
 }
 
-fn has_room(at: &Path, needs: u64) -> Result<()> {
+/// Refuses when the drive of `at` has no room for `needs` bytes.
+pub(crate) fn has_room(at: &Path, needs: u64) -> Result<()> {
     match crate::desktop::disk_space(at) {
         Some(space) if space.free < needs => {
             let (needs, free) = (needs.div_ceil(1 << 20), space.free >> 20);
@@ -662,7 +727,7 @@ fn has_room(at: &Path, needs: u64) -> Result<()> {
 }
 
 /// Deletes the file at `path`, a read-only one too; one that isn't there is fine.
-fn remove(path: &Path) -> Result<()> {
+pub(crate) fn remove(path: &Path) -> Result<()> {
     let at = literal(path);
     let removed = fs::remove_file(&at).or_else(|e| {
         let can_be_written = fs::symlink_metadata(&at).is_ok_and(|meta| !meta.permissions().readonly());
@@ -676,7 +741,7 @@ fn remove(path: &Path) -> Result<()> {
 }
 
 /// Deletes the empty folder at `path`, a read-only one too; one that isn't there is fine.
-fn remove_dir(path: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_dir(path: &Path) -> std::io::Result<()> {
     let at = literal(path);
     if fs::symlink_metadata(&at).is_ok_and(|meta| meta.permissions().readonly()) {
         set_read_only(&at, false)?;
@@ -692,8 +757,13 @@ fn set_read_only(path: &Path, on: bool) -> std::io::Result<()> {
 
 /// Has the drive itself take what Windows still holds of the file, and empty its own cache, with what other files have in
 /// there: after a power cut they would have the right size, and zeros.
-fn flush(path: &Path) -> std::io::Result<()> {
+pub(crate) fn flush(path: &Path) -> std::io::Result<()> {
     with_file(path, fs::File::sync_all)
+}
+
+/// Writes the file at `path`, out to the drive: it is safe there after the next [`flush`].
+pub(crate) fn write_new(path: &Path, content: &[u8]) -> Result<()> {
+    fs::write(literal(path), content).and_then(|()| write_out(path)).map_err(io("write", path))
 }
 
 /// Writes out to the drive what Windows still holds of the file. The drive may keep it in its own cache, until [`flush`] of
@@ -719,7 +789,12 @@ fn with_file(path: &Path, what: impl Fn(&fs::File) -> std::io::Result<()>) -> st
 
 /// The checksum of the file at `path`; none: `stop` was set. `from_drive`: read from the drive, not from what Windows
 /// remembers of it.
-fn sum_of(path: &Path, from_drive: bool, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<Option<String>> {
+pub(crate) fn sum_of(
+    path: &Path,
+    from_drive: bool,
+    stop: &AtomicBool,
+    told: &mut dyn FnMut(u64),
+) -> Result<Option<String>> {
     /// What a drive reads at once at most, which such a read has to be a multiple of, in memory too.
     const SECTOR: usize = 4096;
     const CHUNK: usize = 256 * SECTOR;
@@ -752,12 +827,18 @@ fn sum_of(path: &Path, from_drive: bool, stop: &AtomicBool, told: &mut dyn FnMut
 }
 
 /// Where the tests cut a move off, as a power cut would: nothing after it runs.
-fn cut() {
+pub(crate) fn cut() {
     #[cfg(test)]
     tests::CUT.with(|left| match left.get() {
         Some(0) => std::panic::panic_any("cut off"),
         more => left.set(more.map(|n| n - 1)),
     });
+}
+
+/// Cuts the next move off after `left` more steps ([`cut`]), or no more.
+#[cfg(all(test, windows))]
+pub(crate) fn cut_after(left: Option<usize>) {
+    tests::CUT.with(|cut| cut.set(left));
 }
 
 #[cfg(all(test, windows))]

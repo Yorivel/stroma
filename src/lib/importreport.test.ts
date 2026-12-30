@@ -6,6 +6,7 @@ import {
   reportBlocks,
   type ArchiveCheck,
   type Imported,
+  type MovedSetup,
   type ReportLink,
 } from './importreport';
 import type { Block, Inline } from './markdown';
@@ -29,6 +30,9 @@ const nothing: Imported = {
   off: [],
   tools: [],
   'tools-left': [],
+  came: 'copied',
+  stay: [],
+  because: null,
 };
 
 const links: ReportLink[] = [];
@@ -47,10 +51,10 @@ const lines = (blocks: Block[]): string[] =>
     if (b.kind === 'fold') return [`> ${words(b.summary)}`, ...lines(b.blocks)];
     return [];
   });
-const page = (more: Partial<Imported>, gone: string[] = []) => {
+const page = (more: Partial<Imported>, gone: string[] = [], moved: MovedSetup[] = []) => {
   links.length = 0;
   const has = (name: string) => !gone.includes(name);
-  return lines(reportBlocks({ ...nothing, ...more }, 'Skyrim', has, has)).slice(1);
+  return lines(reportBlocks({ ...nothing, ...more }, 'Skyrim', has, has, null, false, moved)).slice(1);
 };
 
 it('names what needs a look first, then what is missing, then what came', () => {
@@ -165,4 +169,31 @@ it("offers to take Vortex's mods out while they are in the game's folder", () =>
   expect(page({ deployed: true }).join()).toContain("Take Vortex's Mods Out");
   expect(links).toContainEqual({ to: 'vortex' });
   expect(page({}).join()).not.toContain('Vortex');
+});
+
+it('says that the mods were moved, names those that stay there too, and offers the way back while there is one', () => {
+  const moved: Partial<Imported> = { came: 'moved', mods: ['A', 'B'], stay: [['A', 'it was copied in earlier']] };
+  const setup = (name: string, over: number): MovedSetup => ({
+    ...{ game: 'g', gameName: 'Skyrim', at: { manager: 'mo2', dir: `C:\\${name}`, game: 'g' } },
+    ...{ manager: 'Mod Organizer 2', name, profiles: [], over, mods: 2, state: 'done' },
+  });
+  const said = page(moved, [], [setup('Main', 2)]);
+  expect(said.slice(0, 4)).toEqual([
+    '2 mods of Mod Organizer 2 · Main were moved into Stroma. Do you want to go back to it? Move Back...',
+    '# Needs a Look',
+    '1 mod came in, but is still in Mod Organizer 2 too, and takes room there.',
+    '- A: it was copied in earlier.',
+  ]);
+  expect(links).toContainEqual({ to: 'back', dir: 'C:\\Main' });
+  // (also after another import, which was a copy)
+  page({}, [], [setup('Main', 2), setup('Other', 1), setup('Empty', 0)]);
+  expect(links.filter((l) => l.to === 'back').map((l) => l.dir)).toEqual(['C:\\Main', 'C:\\Other']);
+  // (a way back that isn't over is finished from here, also when only its end is missing)
+  const said2 = page({}, [], [{ ...setup('Main', 0), state: 'back' }])[0];
+  expect(said2).toBe("Moving the mods back to Mod Organizer 2 · Main isn't finished. Finish Moving Back...");
+  expect(links).toContainEqual({ to: 'back', dir: 'C:\\Main' });
+  expect(inShort({ ...nothing, ...moved })).toBe('1 thing needs a look.');
+  page({ ...moved, came: 'moved-back' });
+  expect(links.some((l) => l.to === 'back')).toBe(false);
+  expect(inShort({ ...nothing, ...moved, came: 'moved-back' })).toBe('');
 });

@@ -18,6 +18,18 @@ impl Cancellable {
         Self(id, flag)
     }
 
+    /// [`Self::start`], unless `id` or one of `others` runs.
+    pub(super) fn alone(id: String, others: &[String]) -> Option<Self> {
+        let mut all = lock(&CANCELS);
+        if all.iter().any(|(running, _)| *running == id || others.contains(running)) {
+            return None;
+        }
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        all.push((id.clone(), flag.clone()));
+        drop(all);
+        Some(Self(id, flag))
+    }
+
     /// Whether it was told to stop.
     pub(super) fn stopped(&self) -> bool {
         self.1.load(std::sync::atomic::Ordering::Relaxed)

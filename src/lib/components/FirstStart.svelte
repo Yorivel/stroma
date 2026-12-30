@@ -198,7 +198,7 @@
           {#if welcome.full}
             {@render fact(
               'error',
-              `They take ${bytes(plan.bytes)}, and there are only ${bytes(plan.free!)} free there. Free some room, then check again.`,
+              `They take ${bytes(plan.bytes)}, and there are only ${bytes(plan.free!)} free there. Free some room, then check again${welcome.movesInstead ? ', or move them here instead of copying' : ''}.`,
               true,
             )}
           {:else if plan.mods}
@@ -243,6 +243,7 @@
       {const { plan, picked } = $derived(bringing)}
       {@render button('Back', () => welcome.back())}
       {#if welcome.full}
+        {#if welcome.movesInstead}{@render button('Move Instead...', () => welcome.move())}{/if}
         {@render button('Check Again', () => void welcome.show(bringing.setup), true)}
       {:else}
         {@render button(

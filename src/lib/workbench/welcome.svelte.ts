@@ -5,7 +5,7 @@
  */
 import type { Candidate, Game } from '#lib/types.ts';
 import type { Imported } from '#lib/importreport.ts';
-import { importTask, type ImportPlan, type OtherSetup } from './othermanagers';
+import { canMove, importTask, type ImportPlan, type OtherSetup } from './othermanagers';
 
 export interface WelcomeHost {
   /** Null: it couldn't be read, and why was told. */
@@ -19,6 +19,8 @@ export interface WelcomeHost {
   plan(setup: OtherSetup): Promise<{ game: Game; plan: ImportPlan } | null>;
   /** Copies them; null: it failed, and why was told. */
   bring(setup: OtherSetup, game: Game, profiles: string[]): Promise<Imported | null>;
+  /** Asks whether to move them instead, in a card of its own. */
+  moveInstead(setup: OtherSetup): void;
   /** Stops the running work with this id. */
   cancel(id: string): void;
 }
@@ -110,6 +112,19 @@ export class Welcome {
   get full(): boolean {
     const plan = this.bringing?.plan;
     return !!plan && plan.free !== null && plan.bytes > plan.free;
+  }
+
+  /** Not enough room to copy them, but enough to move them. */
+  get movesInstead(): boolean {
+    const plan = this.bringing?.plan;
+    return this.full && !!plan && canMove(plan);
+  }
+
+  /** Closes the card, and asks there whether to move them. */
+  move() {
+    const setup = this.bringing?.setup;
+    this.close();
+    if (setup) this.#host.moveInstead(setup);
   }
 
   back() {

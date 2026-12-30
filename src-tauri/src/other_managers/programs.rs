@@ -146,7 +146,8 @@ pub fn bring(
     let mut list = tools::tools(into.game)?;
     for program in &programs.list {
         // (gone there too, or a leftover of its first start)
-        if !program.exe.is_file() || is_no_tool(plugin, &program.exe, folder) {
+        let is_there = program.exe.is_file() || moved.program(&program.exe).is_some();
+        if !is_there || is_no_tool(plugin, &program.exe, folder) {
             continue;
         }
         let in_mods = below(&program.exe, &programs.mods_dir).is_some();
@@ -154,7 +155,8 @@ pub fn bring(
         let arguments = moved.arguments(&program.arguments);
         let mentioned = |dir: &&PathBuf| with_path(&arguments, &dir.to_string_lossy(), "") != arguments;
         // (a folder that is gone counts for nothing there either)
-        let start_in = program.start_in.as_ref().filter(|dir| dir.is_dir());
+        let has_come = |dir: &Path| moved.start_in(dir, &theirs).is_some_and(|dir| dir.is_dir());
+        let start_in = program.start_in.as_ref().filter(|dir| dir.is_dir() || has_come(dir));
         let start_in = start_in.map(|dir| moved.start_in(dir, &theirs));
         let is_theirs = |exe: &PathBuf| theirs.iter().any(|dir| is_in(exe, dir));
         let stays = theirs.iter().any(mentioned) || start_in == Some(None);

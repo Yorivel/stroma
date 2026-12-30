@@ -1,7 +1,8 @@
 //! Bringing in a setup of Mod Organizer 2's or Vortex's (`crate::other_managers`).
 
 use super::*;
-use crate::other_managers::{self as others, Imported, Setup, SetupRef, Target};
+use crate::other_managers::moving::{self, Moved, State as MoveState};
+use crate::other_managers::{self as others, Imported, Manager, Setup, SetupRef, Target};
 
 /// A setup found, as the interface lists it.
 #[derive(Debug, Serialize)]
@@ -34,6 +35,47 @@ pub struct ImportPlan {
     free: Option<u64>,
     /// The game's folder in its library.
     dir: String,
+    /// Why the mods can only be copied; none: they can be moved too.
+    only_copy: Option<String>,
+    /// What moving them needs meanwhile, and the mod it is for (between two drives).
+    move_bytes: u64,
+    move_largest: Option<String>,
+    /// A move of it isn't over yet.
+    is_moving: bool,
+}
+
+/// A setup whose mods were moved into a game, or are being moved.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedSetup {
+    game: String,
+    game_name: String,
+    at: SetupRef,
+    manager: &'static str,
+    name: String,
+    profiles: Vec<String>,
+    /// How many of its mods are over, and of how many.
+    over: usize,
+    mods: usize,
+    state: MoveState,
+}
+
+/// The setup `at` as an import into `game` finds it: with what was moved out of it already.
+fn setup_for(game: &ManagedGame, at: &SetupRef) -> Result<Setup> {
+    Moved::of(&game.setup, at).map_or_else(|| others::read(at), |moved| moved.setup(&game.setup))
+}
+
+fn moved_of(game: &ManagedGame, at: &SetupRef) -> Result<Moved> {
+    Moved::of(&game.setup, at).ok_or_else(|| Error::not_found("move from", at.manager.name()))
+}
+
+/// The task `kind` on the setups of `game`; refused while another one works on them: they would take each other's files and lists
+/// away.
+fn only_one(kind: &str, game: &ManagedGame) -> Result<Cancellable> {
+    let others = ["import-setup", "move-back", "stop-move"].map(|other| format!("{other}:{}", game.id));
+    let why = "mods are being brought in from another mod manager, or moved back: let that finish first";
+    Cancellable::alone(format!("{kind}:{}", game.id), &others)
+        .ok_or_else(|| Error::refused("Game", game.name.as_str(), why))
 }
 
 #[derive(Debug, Serialize)]
@@ -68,10 +110,25 @@ fn shown(setup: Setup, apps: &[SteamApp]) -> OtherSetup {
 /// The setups of other mod managers on this PC.
 #[tauri::command]
 pub async fn other_setups(state: State<'_>) -> Answer<Vec<OtherSetup>> {
+    let data = answer(state.user_data())?.clone();
     let apps = state.steam_apps(false);
-    tauri::async_runtime::spawn_blocking(move || others::find().into_iter().map(|s| shown(s, &apps)).collect())
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut found = others::find();
+        // (one whose mods were moved has none any more, but its profiles)
+        for game in crate::games::managed(&data, &apps).unwrap_or_default() {
+            let Ok(game) = ManagedGame::open(&data, &game.id) else { continue };
+            for moved in Moved::all(&game.setup) {
+                let Ok(setup) = moved.setup(&game.setup) else { continue };
+                match found.iter_mut().find(|it| it.at == setup.at) {
+                    Some(it) => *it = setup,
+                    None => found.push(setup),
+                }
+            }
+        }
+        found.into_iter().map(|setup| shown(setup, &apps)).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// "Choose Folder...": the Mod Organizer 2 instance in a folder the user picks (or in its profile's or mods' folder);
@@ -100,8 +157,9 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
     let data = answer(state.user_data())?.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<ImportPlan> {
         let managed = ManagedGame::open(&data, &game)?;
-        let setup = others::read(&at)?;
+        let setup = setup_for(&managed, &at)?;
         let others::Compared { copy, there } = others::compare(&setup, &managed.setup)?;
+        let (move_bytes, move_largest) = moving::needs(&setup, &managed.setup, &copy);
         let enabled =
             |p: &others::OtherProfile| p.lines.iter().filter(|l| matches!(l, others::Line::Mod(_, true))).count();
         Ok(ImportPlan {
@@ -110,6 +168,10 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
             already: there.len(),
             free: crate::desktop::disk_space(&managed.setup.dir).map(|s| s.free),
             dir: managed.setup.dir.display().to_string(),
+            only_copy: moving::refused(&setup, &managed.setup),
+            move_bytes,
+            move_largest,
+            is_moving: Moved::of(&managed.setup, &at).is_some_and(|moved| moved.note.state == MoveState::Moving),
             profiles: setup
                 .profiles
                 .iter()
@@ -127,7 +189,7 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
 }
 
 /// Brings the setup `at` into `game` with the profiles named (task id `import-setup:<game>`, its progress on
-/// `progress`). The other manager's files stay as they are.
+/// `progress`). The other manager's files stay as they are, unless its mods are moved (`moves`); one that was cut short goes on.
 #[tauri::command]
 pub async fn import_setup(
     app: tauri::AppHandle,
@@ -135,31 +197,60 @@ pub async fn import_setup(
     game: String,
     at: SetupRef,
     profiles: Vec<String>,
+    moves: bool,
     progress: tauri::ipc::Channel<(u64, u64)>,
 ) -> Answer<Imported> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
-    let task = Cancellable::start(format!("import-setup:{game}"));
+    let task = answer(only_one("import-setup", &managed))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Imported> {
         let state: State = tauri::Manager::state(&app);
         let _at_work = state.work_on(&managed)?;
         let apps = state.steam_apps(false);
         let judge = super::mod_list::judge(&apps, &managed);
-        let setup = others::read(&at)?;
-        log::info!("import: {} mods of {} ({})", setup.mods.len(), setup.at.manager.name(), setup.at.dir.display());
+        let setup = setup_for(&managed, &at)?;
+        let (count, from, dir) = (setup.mods.len(), setup.at.manager.name(), setup.at.dir.display());
+        log::info!("import: {count} mods of {from} ({dir}){}", if moves { ", moved" } else { "" });
+        let _awake = crate::desktop::Awake::now();
+        let mut moving = None;
+        if moves {
+            if let Some(why) = moving::refused(&setup, &managed.setup).or_else(|| moving::busy().map(str::to_owned)) {
+                return Err(Error::refused("Setup", setup.name, why));
+            }
+            moving = Some(Moved::begin(&managed.setup, &setup, &profiles)?);
+        }
         let id = managed.id.to_string();
         let own = judge.plugin.and_then(|p| p.plugin_files());
         let plugin_list = own.map_or_default(|files| crate::profile_folders::real(files.list));
-        let target = Target { game: &managed.setup, judge, plugin_list, stop: &task.1, turn: &|| alone(&id) };
+        let target = Target {
+            game: &managed.setup,
+            judge,
+            plugin_list,
+            stop: &task.1,
+            turn: &|| alone(&id),
+            moving: moving.as_ref(),
+        };
         let mut done = others::bring_in(&setup, &target, &profiles, &mut progress_to(progress))?;
         log::info!(
-            "import: {} mods copied, {} there already, {} failed, {} profiles",
+            "import: {} mods came in, {} there already, {} failed, {} profiles",
             done.mods.len(),
             done.already,
             done.failed.len(),
             done.profiles.len()
         );
+        // (one that was cut short is over too when the rest was copied)
+        let open = || Moved::of(&managed.setup, &at).filter(|it| it.note.state == MoveState::Moving);
+        if done.stopped {
+        } else if let Some(mut moving) = moving {
+            moving.close(&managed.setup)?;
+        } else if let Some(mut moving) = open().filter(|_| moving::busy().is_none()) {
+            // (with the other manager open, what is left to finish waits)
+            done.stay.extend(moving.stop(&managed.setup)?);
+        }
+        if Moved::of(&managed.setup, &at).is_some_and(|moved| moved.over(&managed.setup) > 0) {
+            done.came = others::Came::Moved;
+        }
         managed.keep_index_current(); // (the default profile's may be one of them)
         done.deployed = judge.game.is_some_and(others::vortex::is_deployed);
         done.when = crate::clock::now();
@@ -179,6 +270,128 @@ pub async fn import_report(state: State<'_>, game: String) -> Answer<Option<Impo
     let data = answer(state.user_data())?;
     let managed = answer(ManagedGame::open(data, &game))?;
     answer(Imported::read(&Imported::at(&managed.setup)))
+}
+
+fn moved_setup(game: &ManagedGame, moved: &Moved) -> MovedSetup {
+    let note = &moved.note;
+    MovedSetup {
+        game: game.id.to_string(),
+        game_name: game.name.to_string(),
+        manager: note.at.manager.name(),
+        at: note.at.clone(),
+        name: note.setup.clone(),
+        profiles: note.profiles.clone(),
+        over: moved.over(&game.setup),
+        mods: note.mods,
+        state: note.state,
+    }
+}
+
+/// The setups whose mods were moved into `game`; none given: those of all games whose move isn't over, or whose way back isn't.
+#[tauri::command]
+pub async fn moved_setups(state: State<'_>, game: Option<String>) -> Answer<Vec<MovedSetup>> {
+    let data = answer(state.user_data())?.clone();
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<MovedSetup>> {
+        if let Some(game) = game {
+            let game = ManagedGame::open(&data, &game)?;
+            return Ok(Moved::all(&game.setup).iter().map(|moved| moved_setup(&game, moved)).collect());
+        }
+        let mut all = Vec::new();
+        for game in crate::games::managed(&data, &apps)? {
+            let Ok(game) = ManagedGame::open(&data, &game.id) else { continue };
+            let open = Moved::all(&game.setup).into_iter().filter(|moved| moved.note.state != MoveState::Done);
+            all.extend(open.map(|moved| moved_setup(&game, &moved)));
+        }
+        Ok(all)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Ends a move that was cut short: the mod that was in work is finished, and what is over stays in Stroma. What isn't gone
+/// from where it was, and why.
+#[tauri::command]
+pub async fn stop_move(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    at: SetupRef,
+) -> Answer<Vec<(String, String)>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let task = answer(only_one("stop-move", &managed))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<(String, String)>> {
+        let state: State = tauri::Manager::state(&app);
+        let (_at_work, _task) = (state.work_on(&managed)?, task);
+        let id = managed.id.to_string();
+        let _turn = alone(&id);
+        let mut moved = moved_of(&managed, &at)?;
+        let stays = moved.stop(&managed.setup)?;
+        log::info!(
+            "import: the move from {} ended with {} of {} mods",
+            moved.note.setup,
+            moved.over(&managed.setup),
+            moved.note.mods
+        );
+        for (name, why) in &stays {
+            log::warn!("import: {name}: {why}");
+        }
+        Ok(stays)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Puts the mods of the setup `at` back to where they were (task id `move-back:<game>`; `progress`: mods done and in all).
+#[tauri::command]
+pub async fn move_back(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    at: SetupRef,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<moving::Back> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let task = answer(only_one("move-back", &managed))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<moving::Back> {
+        let state: State = tauri::Manager::state(&app);
+        let _at_work = state.work_on(&managed)?;
+        let (id, name) = (managed.id.to_string(), managed.name.as_str());
+        let _turn = alone(&id);
+        let busy = crate::running::busy(&id, name).or_else(|| moving::busy().map(str::to_owned));
+        if let Some(busy) = busy {
+            return Err(Error::refused("Game", name, busy));
+        }
+        crate::games::index_is_current();
+        let mut moved = moved_of(&managed, &at)?;
+        let name = moved.note.setup.clone();
+        let _awake = crate::desktop::Awake::now();
+        let done = moved.back(&managed.setup, &task.1, &mut progress_to(progress))?;
+        log::info!("import: {} mods are back in {}, {} aren't", done.mods.len(), Manager::Mo2.name(), done.left.len());
+        for (name, why) in &done.left {
+            log::warn!("import: {name} isn't moved back: {why}");
+        }
+        let at = Imported::at(&managed.setup);
+        // (the report may be that of another setup, brought in since)
+        let report = Imported::read(&at).ok().flatten().filter(|r| r.setup == name && r.manager == Manager::Mo2.name());
+        if let (Some(mut report), true, false) = (report, done.left.is_empty(), done.stopped) {
+            report.came = others::Came::MovedBack;
+            if let Err(e) = report.write(&at) {
+                log::warn!("the import's report doesn't say that its mods are back: {e}");
+            }
+        }
+        managed.keep_index_current();
+        Ok(done)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
 }
 
 /// Takes Vortex's mods out of the game's folder (`other_managers/vortex_out.rs`), so that the game doesn't get them twice. The
