@@ -17,7 +17,7 @@
 //! FOMOD installer (`fomod.rs`) is laid out by its answers instead: the earlier version's, when they still fit, or the
 //! user's in the install dialog.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -847,17 +847,50 @@ impl GameSetup {
         self.mods_dir().join(name).is_dir()
     }
 
-    /// The installed mod that came from `staged`'s archive, or from another version of the same file of its Nexus page
-    /// (whatever it is called by now).
+    /// The installed mod that came from `staged`'s archive or its file on Nexus Mods, or from another version of the same
+    /// file of its page (whatever it is called by now).
     pub fn same_download(&self, staged: &Staged) -> Result<Option<FolderName>> {
         let own = |archive: &Path| mod_name(archive, None).ok().map(|n| files::name_key(&n));
         let name = own(&staged.archive);
         Ok(self.mod_names()?.into_iter().find(|installed| {
             let info = self.mod_info(installed);
+            if info.nexus_id == staged.info.nexus_id && staged.same_as(&info) {
+                return true; // (its archive may be gone)
+            }
             let Some(source) = info.source.as_deref().map(Path::new) else { return false };
             source.as_os_str().eq_ignore_ascii_case(&staged.archive)
                 || info.nexus_id.is_some() && info.nexus_id == staged.info.nexus_id && own(source) == name
         }))
+    }
+
+    /// The installed mod of `staged`'s Nexus page that `staged` looks like another version of, though its file is called
+    /// something else (#159): at least half of the files of either are in both, by their paths. The one with the most. A
+    /// variant looks the same, so the user is asked; a patch has only a few of the mod's files. Mods with parts, and what
+    /// the interface has just put in (`besides`), aren't compared.
+    ///
+    /// # Errors
+    ///
+    /// When the mods or `staged`'s files can't be listed.
+    pub fn looks_like(&self, staged: &Staged, besides: &[&str]) -> Result<Option<FolderName>> {
+        if staged.info.nexus_id.is_none() || staged.info.parts().is_some() {
+            return Ok(None);
+        }
+        let paths = |files: Vec<FileView>| -> HashSet<String> {
+            files.into_iter().filter(|f| !f.dir).map(|f| files::name_key(&mod_files::shown_path(&f.path))).collect()
+        };
+        let skip = [Some(mod_info::FILE.to_owned()), staged.info.picture.clone()];
+        let new = paths(mod_files::list(&staged.root(), &skip.into_iter().flatten().collect::<Vec<_>>())?);
+        let shared = |name: &FolderName| {
+            let info = self.mod_info(name);
+            if info.nexus_id != staged.info.nexus_id || info.parts().is_some() || besides.contains(&name.as_str()) {
+                return None;
+            }
+            let old = paths(self.mod_files(name).ok()?);
+            let both = new.intersection(&old).count();
+            (both > 0 && both * 2 >= new.len().max(old.len())).then_some(both)
+        };
+        let names = self.mod_names()?.into_iter().filter_map(|name| Some((shared(&name)?, name)));
+        Ok(names.max_by_key(|(both, _)| *both).map(|(_, name)| name))
     }
 
     /// The name `staged` gives the installed mod `name` it replaces, when it differs (#88: its file was renamed
@@ -1546,6 +1579,50 @@ mod tests {
         assert_eq!(found(&new).as_deref(), Some("My Way"));
         let other = archive("Way Extras 3931 1.1 2026-11-14T14-11Z dJyGDfUf5.zip");
         assert_eq!(found(&other), None, "another file of the page");
+    }
+
+    #[test]
+    fn knows_a_mod_whose_file_is_the_same_on_its_page() {
+        let (dir, lib) = library();
+        let staged = |file: &str, id: u64| {
+            let path = dir.path().join(file);
+            zip_with(&path, &[("a.txt", "a")]);
+            let mut staged = lib.stage(&path, Judge::default(), Unpacker::default(), None).unwrap();
+            (staged.info.nexus_id, staged.info.nexus_file_id) = (Some(39), Some(id));
+            staged
+        };
+        let old = FolderName::new("My Way").unwrap();
+        lib.finish(staged("Way.zip", 7), &old, true).unwrap();
+        // (downloaded again under another name, or its archive isn't known any more)
+        assert_eq!(lib.same_download(&staged("Way Again.zip", 7)).unwrap().as_ref(), Some(&old));
+        assert_eq!(lib.same_download(&staged("Other.zip", 8)).unwrap(), None);
+    }
+
+    #[test]
+    fn knows_a_new_version_under_another_name_by_its_files() {
+        let (dir, lib) = library();
+        let staged = |file: &str, page: Option<u64>, files: &[&str]| {
+            let path = dir.path().join(file);
+            zip_with(&path, &files.iter().map(|f| (*f, "x")).collect::<Vec<_>>());
+            let mut staged = lib.stage(&path, Judge::default(), Unpacker::default(), None).unwrap();
+            staged.info.nexus_id = page;
+            staged
+        };
+        let old = FolderName::new("Fur 7").unwrap();
+        lib.finish(
+            staged("Fur 7.zip", Some(39), &["modFur/a.ws", "modFur/b.ws", "modFur/c.ws", "bin/x.txt"]),
+            &old,
+            true,
+        )
+        .unwrap();
+        let next = staged("Better Fur 8.zip", Some(39), &["modfur/A.ws", "modFur/b.ws", "modFur/d.ws", "bin/x.txt"]);
+        assert_eq!(lib.looks_like(&next, &[]).unwrap().as_ref(), Some(&old));
+        assert_eq!(lib.looks_like(&next, &["Fur 7"]).unwrap(), None, "just put in beside it");
+        let looks = |page, files: &[&str]| lib.looks_like(&staged("Other.zip", page, files), &[]).unwrap();
+        assert_eq!(looks(Some(40), &["modFur/a.ws", "modFur/b.ws", "modFur/c.ws", "bin/x.txt"]), None, "another page");
+        assert_eq!(looks(None, &["modFur/a.ws", "modFur/b.ws", "modFur/c.ws", "bin/x.txt"]), None, "no page");
+        assert_eq!(looks(Some(39), &["modFur/a.ws", "bin/y.txt"]), None, "a patch for it");
+        assert_eq!(looks(Some(39), &["modFurShort/a.ws", "bin/z.txt"]), None, "files of its own");
     }
 
     #[test]

@@ -365,8 +365,8 @@ pub struct DownloadUpdate {
     /// The installed mod it was checked for, and what it does with its updates.
     pub mod_name: String,
     pub updates: Option<crate::library::mod_info::Updates>,
-    /// The installed file it was checked for.
-    pub installed_file: u64,
+    /// The installed file it was checked for (none: it isn't known which one of the page it is).
+    pub installed_file: Option<u64>,
     pub update: crate::nexus::files::Update,
     /// The update's file, or the one that could be it, when there is one.
     pub file: Option<crate::nexus::files::ModFile>,
@@ -376,7 +376,8 @@ pub struct DownloadUpdate {
     pub answered: bool,
 }
 
-/// The updates of the installed downloads whose Nexus file is known (all asked of Nexus again when `fresh`).
+/// The updates of the installed mods with a Nexus Mods page (all asked of Nexus again when `fresh`). One whose file isn't
+/// known is looked at by its version; `Unknown`: it can't be checked.
 #[tauri::command]
 pub async fn download_updates(
     state: State<'_>,
@@ -384,7 +385,7 @@ pub async fn download_updates(
     game: String,
     fresh: bool,
 ) -> Answer<Vec<DownloadUpdate>> {
-    use crate::nexus::files::{update_of_merged, Update};
+    use crate::nexus::files::{file_of_version, update_by_version, update_of_merged, Update};
     if let Err(e) = identify_files(&state, &nexus, &game).await {
         log::warn!("{game}: mods' Nexus files not looked up: {e}");
     }
@@ -410,11 +411,11 @@ pub async fn download_updates(
     .await
     .map_err(|e| e.to_string())??;
     let Some(game_id) = game_id else { return Ok(Vec::new()) };
-    // (the installed downloads with a page, and their mods with a known file)
+    // (the installed downloads with a page, and their mods)
     let checked: Vec<_> = list
         .into_iter()
         .filter_map(|d| {
-            let mods: Vec<_> = d.installed.into_iter().filter_map(|m| Some((m.file_id?, m.name))).collect();
+            let mods: Vec<_> = d.installed.into_iter().map(|m| (m.file_id, m.name, m.version)).collect();
             Some((d.key, d.mod_id?, mods)).filter(|(_, _, mods)| !mods.is_empty())
         })
         .collect();
@@ -424,13 +425,23 @@ pub async fn download_updates(
     for (key, mod_id, mods) in checked {
         let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
         let by_id = |id: u64| page.iter().find(|f| f.file_id == id).cloned();
-        let installed: Vec<u64> = mods.iter().map(|m| m.0).collect();
-        for (installed_file, mod_name) in mods {
+        let installed: Vec<u64> = mods.iter().filter_map(|m| m.0).collect();
+        for (known, mod_name, version) in mods {
             let (choice, said, merged) = choices.get(&mod_name).cloned().unwrap_or_default();
             let merged: Vec<u64> = merged.iter().filter(|f| f.nexus_id == mod_id).map(|f| f.nexus_file_id).collect();
-            let update = match by_version.as_ref().filter(|by| by.covers(mod_id)) {
-                Some(by_version) => by_version.update(mod_id, page, installed_file),
-                None => update_of_merged(page, installed_file, &merged, &installed, &said),
+            let version = version.unwrap_or_default();
+            let installed_file = known.or_else(|| file_of_version(page, &version, &installed));
+            let update = match (installed_file, by_version.as_ref().filter(|by| by.covers(mod_id))) {
+                (Some(file), Some(by_version)) => by_version.update(mod_id, page, file),
+                (Some(file), None) => match update_of_merged(page, file, &merged, &installed, &said) {
+                    // (its version says which file it is, nobody else: not for Auto Update)
+                    Update::Available { file_id, .. } if known.is_none() => {
+                        Update::Available { file_id, by_hand: true }
+                    }
+                    update => update,
+                },
+                (None, Some(_)) => Update::Unknown,
+                (None, None) => update_by_version(page, &version, &installed, &said),
             };
             updates.push(DownloadUpdate {
                 key: key.clone(),
@@ -439,7 +450,7 @@ pub async fn download_updates(
                     Update::Available { file_id, .. } | Update::Possible { file_id } => by_id(file_id),
                     _ => None,
                 },
-                mine: by_id(installed_file),
+                mine: installed_file.and_then(by_id),
                 answered: !said.is_empty(),
                 mod_name,
                 installed_file,
@@ -1209,8 +1220,9 @@ fn gives_up_merged(user: &Asker, game: &ManagedGame, staged: &Staged, name: &Fol
         DialogKind::Warning,
         &format!("'{name}' was merged from {} files. Do you want to replace it with '{file}' alone?", others + 1),
         &format!(
-            "What came from {them} isn't in it. The mod's files go to the Recycle Bin. To have {them} again, install \
-             {} afterwards as {mods} of {} own.",
+            "What came from {them} isn't in it. The mod's files go to the Recycle Bin.{} To have {them} again, \
+             install {} afterwards as {mods} of {} own.",
+            user.past_bin(),
             if others == 1 { "it" } else { "them" },
             if others == 1 { "its" } else { "their" },
         ),
@@ -1256,7 +1268,8 @@ fn keeps_changes(user: &Asker, game: &ManagedGame, staged: &Staged, name: &Folde
     };
     let detail = format!(
         "{made} Without them the mod is as its author made it; the files it has \
-         now go to the Recycle Bin.{doubt}{lost}"
+         now go to the Recycle Bin.{}{doubt}{lost}",
+        user.past_bin()
     );
     let chosen = user.ask(
         DialogKind::Warning,
@@ -1268,8 +1281,9 @@ fn keeps_changes(user: &Asker, game: &ManagedGame, staged: &Staged, name: &Folde
     Some(chosen == 0)
 }
 
-/// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed mod came from the same download
-/// under another name (as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with.
+/// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed
+/// mod came from the same download under another name or looks like another version of it (as VS Code's explorer asks
+/// before replacing a file); `choice`: the parts every profile starts with.
 fn put_new(
     user: &Asker,
     game: &ManagedGame,
@@ -1280,14 +1294,30 @@ fn put_new(
     let named = game.setup.name_for(&staged, None)?;
     let mut name = named.name;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
-    if let Some(old) = taken {
+    let just_in: Vec<&str> = changes.installed.iter().map(|m| &*m.name).collect();
+    let alike = if taken.is_none() { game.setup.looks_like(&staged, &just_in)? } else { None };
+    let is_alike = alike.is_some();
+    if let Some(old) = taken.or(alike) {
         let other = game.setup.free_mod_name(&name)?;
+        let (message, why) = if is_alike {
+            let version = |of: Option<&str>| of.map_or_else(String::new, |v| format!(" ({v})"));
+            let had = version(game.setup.mod_info(&old).version.as_deref());
+            let new = version(staged.info.version.as_deref());
+            (
+                format!("Do you want to replace '{old}'{had} with '{name}'{new}?"),
+                "Both are from the same Nexus Mods page and have mostly the same files, so this looks like another \
+                 version of it.\n\n",
+            )
+        } else {
+            (format!("The mod '{old}' is already installed. Do you want to replace it?"), "")
+        };
         let chosen = user.ask(
             DialogKind::Warning,
-            &format!("The mod '{old}' is already installed. Do you want to replace it?"),
+            &message,
             &format!(
-                "Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin. \
-                 Keep Both installs this one as '{other}'."
+                "{why}Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin.{} \
+                 Keep Both installs this one as '{other}'.",
+                user.past_bin()
             ),
             &["&Replace", "&Keep Both"],
             Some(0),

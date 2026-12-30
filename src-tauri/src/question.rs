@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{Emitter, Manager, WebviewWindow};
 
+use crate::commands::AppState;
 use crate::desktop::{self, DialogKind};
 
 /// How long the window has to fetch a question before Windows' dialog asks it: longer than a busy page takes.
@@ -76,6 +77,17 @@ impl Asker {
         default: Option<usize>,
     ) -> Option<usize> {
         self.show(&Question { kind, message, detail, buttons, default, cancel: true, checkbox: None }).0
+    }
+
+    /// The sentence after "goes to the Recycle Bin": what happens to what the bin doesn't take, when the user chose not to
+    /// be asked about that again (`confirm-permanent-delete`; the interface's `pastBin`).
+    pub fn past_bin(&self) -> &'static str {
+        let asks = |w: &WebviewWindow| w.state::<AppState>().settings().confirm_permanent_delete;
+        if self.0.as_ref().is_none_or(asks) {
+            ""
+        } else {
+            " What it doesn't take (it is turned off, or too small) is deleted for good."
+        }
     }
 
     /// VS Code's question when the Recycle Bin refuses something, with the error (fileActions.ts): whether to delete it

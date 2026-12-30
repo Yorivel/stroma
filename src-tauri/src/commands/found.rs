@@ -109,7 +109,8 @@ fn may_replace(user: &Asker, name: &str, asked: &[String], own: usize) -> Option
     } else {
         ""
     };
-    let detail = format!("{}{old}\n\nWhat is there now goes to the Recycle Bin.", launch::first_named(asked));
+    let detail =
+        format!("{}{old}\n\nWhat is there now goes to the Recycle Bin.{}", launch::first_named(asked), user.past_bin());
     let buttons = ["&Replace", "&Skip These Files"];
     user.ask(DialogKind::Warning, &message, &detail, &buttons, Some(1)).map(|b| b == 0)
 }

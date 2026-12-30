@@ -24,6 +24,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- **Check for Mod Updates no longer calls mods up to date that it couldn't check** (#159). Stroma left out mods whose file on Nexus Mods it doesn't know, as many are that came from another mod manager. Now it goes by their version, and names those it still can't check
+- **A new version that its author gave another name no longer ends up as a second mod beside the old one** (#159). When it comes from the same page and has mostly the same files, Stroma asks whether to replace the old version. The same file downloaded a second time asks too, and its button says **Reinstall**
+- With the question about deleting for good turned off, the questions before a mod is replaced now say too that what the Recycle Bin doesn't take is deleted for good (#159)
 - **Stroma no longer offers the wrong file as an update** (#145). Where Nexus Mods doesn't link two files, Stroma went by their names, so "Splash Screen 05" could be replaced by "Splash Screen 12", and an optional file by the main one. Now such a mod gets a **?** in the list: a click shows both files, and you say whether the newer one is an update. **Auto Update** and **Update All Mods...** leave it alone until then. Files that differ only by a number are taken for variants when there are three or more
 - With several files of one page installed, each now gets its own update (#145); before, only one of them did. The button shows the date where the new file has the same version number, and a sign in the list says when a mod's page no longer offers its file
 - **An update no longer replaces a mod that was merged in Mod Organizer 2 without asking** (#146). **Merge** there puts several files into one mod, and Stroma knew only the last one, so an optional file could take the whole mod's place. Now Stroma asks before anything replaces such a mod, and **Auto Update** leaves it alone. This goes for mods you import from now on

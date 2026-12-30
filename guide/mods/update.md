@@ -17,6 +17,8 @@ With Premium, **Update All Mods...** in the Mods menu does them together. Untick
 
 The new version takes the old one's place in your list, in every profile.
 
+If you install a new version from the mod's page yourself and its author gave it another name, Stroma compares the files. When most of them are the same, it asks whether to replace the old version or keep both.
+
 ## When Stroma Can't Tell
 
 Some authors upload a new version as a separate file, so Nexus Mods doesn't know that the two belong together. The newer file could also be something else, like another color. The mod then gets a **?** in the list. Click it to compare both files:
@@ -27,6 +29,8 @@ Some authors upload a new version as a separate file, so Nexus Mods doesn't know
 | **It's a Different File** | The **?** goes, and comes back only if there's something new to ask about |
 
 Changed your mind? Right-click the mod, then **Nexus Mods** and **Ask Again**.
+
+If a mod came from another mod manager, Stroma may not know which file of the page you have. It then goes by the mod's version. When that isn't enough either, **Check for Mod Updates** names the mod as one that can't be checked. Install the file you want from its page once, and Stroma knows from then on.
 
 A clock sign means that the mod's page no longer offers your file and doesn't say what replaced it. The mod keeps working as it is.
 

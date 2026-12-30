@@ -230,7 +230,7 @@ impl AppState {
         ManagedGame::open(self.user_data()?, id)
     }
 
-    fn settings(&self) -> MutexGuard<'_, Settings> {
+    pub(crate) fn settings(&self) -> MutexGuard<'_, Settings> {
         lock(&self.settings)
     }
 

@@ -879,7 +879,7 @@ export class Downloads {
         };
       })
       .sort((a, b) => byName(a.label, b.label));
-    if (!items.length) return this.#host.notify('info', 'Every mod is up to date.');
+    if (!items.length) return this.#noUpdates();
     const offered = this.updatable;
     const game = current?.game.id;
     const picked = await picks.many({
@@ -893,11 +893,30 @@ export class Downloads {
   }
 
   /** What is new on a page since the file that is `installed`. */
-  async #newIn(id: number, installed: number): Promise<News[]> {
+  async #newIn(id: number, installed: number | null): Promise<News[]> {
     await this.readFiles(id);
     const read = this.filesOf(id);
     if (read.state === 'failed') throw read.why;
     return newerThan(valueOf(read) ?? [], installed).map((f) => ({ version: f.version ?? f.name, lines: linesOf(f) }));
+  }
+
+  /** The mods with a page that can't be checked: which of its files is installed isn't known, nor told by the version. */
+  get #unchecked(): string {
+    const names = this.updates
+      .filter((u) => u.update.kind === 'unknown' && u.updates !== 'ignore')
+      .map((u) => u.modName);
+    if (!names.length) return '';
+    const [many, more] = [names.length > 1, names.length - 5];
+    // (a notification keeps no lines)
+    const named = `'${names.slice(0, 5).join("', '")}'${more > 0 ? ` and ${more} more` : ''}`;
+    return `${plural(names.length, 'mod')} can't be checked, as Stroma doesn't know which file of ${many ? 'their pages' : 'its page'} is installed: ${named}. Install the file you want from ${many ? 'each page' : 'the page'} once.`;
+  }
+  /** What a look for updates that found none says. */
+  #noUpdates() {
+    const { current, notify } = this.#host;
+    const unchecked = this.#unchecked;
+    if (unchecked) notify('info', `No updates found for ${current?.game.name}.`, unchecked);
+    else notify('info', `Every mod of ${current?.game.name} is up to date.`);
   }
 
   /** Check for Mod Updates: the installed mods' files are asked of Nexus Mods again, and what came of it is said. */
@@ -917,13 +936,13 @@ export class Downloads {
     const [count, maybe] = [this.updatable.length, possible.length];
     const has = (n: number, what: string) =>
       `${plural(n, 'mod')} of ${current.game.name} ${n === 1 ? 'has' : 'have'} ${what}`;
-    if (!count && !maybe) return host.notify('info', `Every mod of ${current.game.name} is up to date.`);
+    if (!count && !maybe) return this.#noUpdates();
     host.notify(
       'info',
       count
         ? `${has(count, 'an update')}${maybe ? `, ${maybe} more possibly` : ''}.`
         : `${has(maybe, 'a possible update')}.`,
-      '',
+      this.#unchecked,
       [
         ...(count && host.premium ? [{ label: 'Update All...', run: () => this.offerUpdates() }] : []),
         ...(count ? [{ label: 'Show Updates', run: () => host.showUpdates() }] : []),

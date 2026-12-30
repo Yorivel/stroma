@@ -1624,9 +1624,10 @@ export interface DownloadUpdate {
   /** The installed mod it was checked for, and what it does with its updates (null: shows them). */
   modName: string;
   updates: ModUpdates | null;
-  installedFile: number;
-  /** `byHand`: Auto Update leaves it, as the user said earlier that it is a different file, or the mod was merged from
-   *  several files. `possible`: only they can tell. */
+  /** Null: which file of the page it is isn't known. */
+  installedFile: number | null;
+  /** `unknown`: it can't be checked. `byHand`: Auto Update leaves it, as the user said earlier that it is a different file,
+   *  the mod was merged from several files, or only its version says which file it is. `possible`: only they can tell. */
   update:
     | { kind: 'available'; fileId: number; byHand: boolean }
     | { kind: 'possible'; fileId: number }

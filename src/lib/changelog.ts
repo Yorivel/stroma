@@ -11,7 +11,7 @@ export function withChangelog(files: ModFile[]): ModFile[] {
 }
 
 /** Those of them that are newer than the installed file (null: it isn't known). */
-export function newerThan(files: ModFile[], installed: number | undefined): ModFile[] {
+export function newerThan(files: ModFile[], installed: number | null | undefined): ModFile[] {
   const since = files.find((f) => f.fileId === installed)?.date;
   return since === undefined ? [] : withChangelog(files).filter((f) => f.date > since);
 }

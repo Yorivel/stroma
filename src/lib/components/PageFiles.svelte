@@ -118,7 +118,7 @@
     if (newer) return [updateLabel(newer.version), () => onupdate(newer)];
     if (possible) return [POSSIBLE, () => onpossible(possible)];
     if (archive) return [state === 'installed' ? 'Reinstall' : 'Install', () => oninstall(archive)];
-    if (file && currentFiles([file]).length) return [getLabel, () => onget(file)];
+    if (file && currentFiles([file]).length) return [state === 'installed' ? 'Reinstall' : getLabel, () => onget(file)];
     return null;
   };
 </script>

@@ -544,6 +544,40 @@ describe('Downloads', () => {
     expect(await d.whichFile('Mod', files)).toBeNull();
   });
 
+  it("names the mods it can't check, and calls the rest up to date only without any", async () => {
+    const told: string[] = [];
+    const h = host();
+    h.notify = (_severity, message, detail) => void told.push(`${message} ${detail ?? ''}`.trim());
+    const d = new Downloads(h);
+    const mod = (modName: string, kind: string, updates: 'ignore' | null = null) => ({
+      key: modName,
+      modName,
+      updates,
+      installedFile: null,
+      update: { kind, fileId: 9 },
+      file: { fileId: 9 },
+    });
+    const check = async (...updates: object[]) => {
+      core.answers = {
+        downloads: { folder: '', chosen: false, downloads: [download('a', 1)] },
+        nexus_pages: [],
+        download_updates: updates,
+      };
+      await d.checkForUpdates();
+      return told.splice(0).join('|');
+    };
+    h.current!.game.name = 'Alba';
+    expect(await check(mod('Alpha', 'current'), mod('Beta', 'unknown', 'ignore'))).toBe(
+      'Every mod of Alba is up to date.',
+    );
+    expect(await check(mod('Alpha', 'current'), mod('Beta', 'unknown'))).toMatch(
+      /^No updates found for Alba\. 1 mod can't be checked.* its page is installed: 'Beta'\./,
+    );
+    expect(await check(mod('Alpha', 'available'), mod('Beta', 'unknown'), mod('Gamma', 'unknown'))).toMatch(
+      /^1 mod of Alba has an update\. 2 mods can't be checked.*: 'Beta', 'Gamma'\./,
+    );
+  });
+
   it('asks about each possible update until one is closed, and the core keeps the answers', async () => {
     const log: string[] = [];
     const d = new Downloads(host([], log));

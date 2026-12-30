@@ -10,6 +10,9 @@
 //!    name but for its version, or, when the page no longer offers the installed file, the page's only current main file.
 //!    Three or more offered files whose names differ only by a number are variants ("Splash Screen 05"): none is offered.
 //! 3. Else, when the installed file isn't current any more, it was retired: no guess at a successor.
+//!
+//! Only for a mod whose file isn't known (from another mod manager, its archive gone) its version is all there is: it names
+//! the page's file that has it, or shows that the page's only main file is newer ([`file_of_version`], [`update_by_version`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -152,6 +155,51 @@ pub fn update_of_merged(
     }
 }
 
+/// A version's numbers, without a "v" before it and zeros at its end; none for one that isn't only numbers.
+fn numbers(version: &str) -> Option<Vec<u64>> {
+    let parts = version.trim().trim_start_matches(['v', 'V']).split('.').map(str::parse);
+    let mut numbers: Vec<u64> = parts.collect::<std::result::Result<_, _>>().ok()?;
+    while numbers.last() == Some(&0) {
+        numbers.pop();
+    }
+    Some(numbers)
+}
+
+/// Whether two versions are the same, however they are written.
+fn same_version(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim()) || numbers(a).is_some_and(|a| numbers(b).is_some_and(|b| a == b))
+}
+
+/// The page's file that an installed mod of the version `installed` came from, when only one can be it: the only one of that
+/// version, or the only main file among them. `others`: the files other mods came from.
+pub fn file_of_version(files: &[ModFile], installed: &str, others: &[u64]) -> Option<u64> {
+    let fits =
+        |f: &&ModFile| f.version.as_deref().is_some_and(|v| same_version(v, installed)) && !others.contains(&f.file_id);
+    let only = |of: Vec<&ModFile>| if let [one] = of[..] { Some(one.file_id) } else { None };
+    only(files.iter().filter(fits).collect())
+        .or_else(|| only(files.iter().filter(fits).filter(|f| f.category == "MAIN").collect()))
+}
+
+/// Whether a mod of the version `installed`, whose file isn't known, has an update: the page's only current main file with a
+/// higher version could be it. What can't be told is `Unknown`.
+pub fn update_by_version(files: &[ModFile], installed: &str, others: &[u64], said: &UpdateAnswers) -> Update {
+    let mut mains = files.iter().filter(|f| f.current() && f.category == "MAIN");
+    let (Some(main), None) = (mains.next(), mains.next()) else { return Update::Unknown };
+    let newer = numbers(installed).zip(main.version.as_deref().and_then(numbers)).is_some_and(|(old, new)| new > old);
+    let refused = said.different.iter().any(|other| is_different(main, other) || main.date <= other.date);
+    if !newer || others.contains(&main.file_id) {
+        return Update::Unknown;
+    }
+    let chosen = said.update.and_then(|id| files.iter().find(|f| f.file_id == id));
+    if chosen.is_some_and(|f| f.file_id == main.file_id || main.grouped_with(f.group_id)) {
+        return Update::Available { file_id: main.file_id, by_hand: true };
+    }
+    if refused {
+        return Update::Unknown;
+    }
+    Update::Possible { file_id: main.file_id }
+}
+
 /// Whether `file` is the one the user said is different, or another version of it.
 fn is_different(file: &ModFile, other: &DifferentFile) -> bool {
     file.file_id == other.file || file.grouped_with(other.group)
@@ -220,6 +268,34 @@ mod tests {
 
     fn possible(file_id: u64) -> Update {
         Update::Possible { file_id }
+    }
+
+    #[test]
+    fn a_version_names_the_file_of_a_mod_whose_file_is_not_known() {
+        let of = |id, category: &str, version: &str| ModFile {
+            version: Some(version.into()),
+            ..file(id, "Fur", category, id, id)
+        };
+        let files =
+            [of(1, "OLD_VERSION", "7.0"), of(2, "OPTIONAL", "8"), of(3, "MAIN", "8.0"), of(4, "OLD_VERSION", "6b")];
+        assert_eq!(file_of_version(&files, "v7", &[]), Some(1));
+        assert_eq!(file_of_version(&files, "8", &[]), Some(3), "the main one of two");
+        assert_eq!(file_of_version(&files, "8", &[3]), Some(2), "the main one is another mod's");
+        assert_eq!(file_of_version(&files, "6B", &[]), Some(4));
+        assert_eq!(file_of_version(&files, "5", &[]), None);
+
+        let mut said = UpdateAnswers::default();
+        let look = |installed: &str, said: &UpdateAnswers| update_by_version(&files, installed, &[], said);
+        assert_eq!(look("5.2", &said), possible(3));
+        assert_eq!(look("9", &said), Update::Unknown, "newer than the page");
+        assert_eq!(look("final", &said), Update::Unknown);
+        assert_eq!(update_by_version(&files, "5", &[3], &said), Update::Unknown, "another mod's");
+        said.update = Some(3);
+        assert_eq!(look("5.2", &said), Update::Available { file_id: 3, by_hand: true });
+        let other = DifferentFile { file: 3, group: Some(3), date: 3, installed_offered: false };
+        assert_eq!(look("5.2", &UpdateAnswers { update: None, different: vec![other] }), Update::Unknown);
+        let two = [of(3, "MAIN", "8"), of(5, "MAIN", "9")];
+        assert_eq!(update_by_version(&two, "5", &[], &UpdateAnswers::default()), Update::Unknown, "which main file?");
     }
 
     /// With nothing else installed and nothing answered.
