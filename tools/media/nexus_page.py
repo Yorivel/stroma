@@ -128,7 +128,7 @@ def artwork(names: list[str]) -> None:
                 for name, (height, shots) in jobs.items()}
         empty = [name for name, images in done.items() if any(image.getextrema()[3][1] == 0 for image in images)]
         if empty:
-            raise SystemExit(f"{', '.join(empty)} came out empty: something is missing, or the text needs more than its data-height")
+            raise SystemExit(f"{', '.join(empty)} came out empty: something is missing, or the text needs more room than the picture has")
         for name, images in done.items():
             more = {}
             if len(images) > 1:  # (an animated PNG: soft edges on any ground, where a GIF has hard ones)
@@ -171,7 +171,7 @@ def main() -> None:
     (OUT / "description.bbcode").write_text(text, encoding="utf-8")
     shutil.copyfile(SOURCE / "summary.txt", OUT / "summary.txt")
     (OUT / "preview.html").write_text("""<!doctype html><meta charset="utf-8"><title>Stroma on Nexus Mods (preview)</title><style>
-body{background:#29292e;color:#d4d4d8;font:16px/1.55 Inter,"Segoe UI",sans-serif;margin:0}main{max-width:900px;margin:0 auto;padding:32px 24px}
+body{background:#29292e;color:#d4d4d8;font:16px/1.55 Inter,"Segoe UI",sans-serif;margin:0}main{max-width:1020px;margin:0 auto;padding:32px 24px}
 img{max-width:100%;vertical-align:middle}.center{text-align:center}a{color:#3794ff}hr{border:0;border-top:1px solid #3f3f46;margin:26px 0}
 .s1{font-size:12px}.s2{font-size:14px}.s3{font-size:16px}.s4{font-size:19px}.s5{font-size:25px}.s6{font-size:32px}ul,ol{margin:8px 0;padding-left:26px}
 details{margin:6px 0 16px;border:1px solid #3f3f46;border-radius:6px}summary{cursor:pointer;padding:7px 14px;color:#a1a1aa}details>div{padding:4px 16px 14px}

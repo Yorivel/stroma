@@ -531,50 +531,64 @@
     font-weight: 400;
     color: #d0d0d0;
   }
-  /* games: one picture each, which leads to its pages of the guide */
+  /* games: what Stroma does for each, and beside it a button to its pages of the guide. Two pictures in one line are shown at their own size,
+     so these two are drawn as large as the others end up on the page (1020 wide), and a little narrower together. */
+  .known {
+    border-radius: 8px;
+  }
   .known img {
     position: absolute;
-    left: 24px;
-    top: 15px;
-    width: 98px;
-    height: 146px;
+    left: 18px;
+    top: 12px;
+    width: 83px;
+    height: 124px;
     object-fit: cover;
     border-radius: 4px;
   }
   .known h3 {
-    font-size: 30px;
+    font-size: 25px;
     font-weight: 600;
     line-height: 1.2;
-    margin: 20px 0 10px 150px;
-  }
-  .known .lead {
-    position: absolute;
-    right: 24px;
-    top: 20px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 24px;
-    color: #4daafc;
+    margin: 17px 0 9px 119px;
   }
   .known ul {
-    margin-left: 150px;
+    margin-left: 119px;
     display: grid;
-    grid-template-columns: 490px 490px;
-    gap: 6px 16px;
+    grid-template-columns: 372px 372px;
+    gap: 5px 8px;
     list-style: none;
     color: #ccc;
   }
   .known li {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     align-items: center;
-    font-size: 25px;
+    font-size: 20px;
     white-space: nowrap;
   }
   .known li .codicon {
     color: #73c991;
-    font-size: 24px !important;
+    font-size: 20px !important;
+  }
+  #open_guide div {
+    position: absolute;
+    left: 8px;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 10px;
+    border: 2px solid #4a4a4a;
+    border-radius: 8px;
+    background: #313131;
+    font-size: 21px;
+    font-weight: 600;
+  }
+  #open_guide .codicon {
+    font-size: 34px !important;
+    color: #4daafc;
   }
   /* hand, vortex, mo2: the same task now and in Stroma, as in the compare editor */
   .compare > div {
@@ -674,13 +688,16 @@
 <section id="part_start" data-height="170" class="part"></section>
 <section id="part_help" data-height="170" class="part"></section>
 
-<section id="game_skyrim" data-height="180" class="card known"></section>
-<section id="game_cyberpunk" data-height="180" class="card known"></section>
-<section id="game_witcher3" data-height="180" class="card known"></section>
-<section id="game_crimson" data-height="180" class="card known"></section>
-<section id="game_hogwarts" data-height="180" class="card known"></section>
-<section id="game_witcher" data-height="180" class="card known"></section>
+<section id="game_skyrim" data-height="152" data-width="908" class="card known"></section>
+<section id="game_cyberpunk" data-height="152" data-width="908" class="card known"></section>
+<section id="game_witcher3" data-height="152" data-width="908" class="card known"></section>
+<section id="game_crimson" data-height="152" data-width="908" class="card known"></section>
+<section id="game_hogwarts" data-height="152" data-width="908" class="card known"></section>
+<section id="game_witcher" data-height="152" data-width="908" class="card known"></section>
 
+<section id="open_guide" data-height="152" data-width="108">
+  <div><i class="codicon codicon-book"></i>Guide</div>
+</section>
 <section id="get" data-height="68" data-width="280" class="button first">
   <i class="codicon codicon-desktop-download"></i>Download
 </section>
@@ -829,7 +846,7 @@
   ];
   all('.known').forEach((e, i) => {
     const [cover, name, ...facts] = games[i];
-    e.innerHTML = `<img src="${cover}"><h3>${name}</h3><span class="lead">Guide${icon('chevron-right')}</span><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul>`;
+    e.innerHTML = `<img src="${cover}"><h3>${name}</h3><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul>`;
   });
   const PARTS = [
     ['game', 'Your game', 'Built for each game, not one size for all'],
@@ -991,6 +1008,9 @@
     all('section.on').forEach((e, i) => draw(e, from + i, +piece.dataset.film));
   }
   // (what doesn't fit isn't cut off quietly: the picture stays empty, and the script stops there)
-  if (!('bleeds' in piece.dataset) && piece.scrollHeight > piece.clientHeight)
+  if (
+    !('bleeds' in piece.dataset) &&
+    (piece.scrollHeight > piece.clientHeight || piece.scrollWidth > piece.clientWidth)
+  )
     all('section.on').forEach((e) => e.classList.remove('on'));
 </script>
