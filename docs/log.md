@@ -45,7 +45,7 @@ or mod lists, private paths or unreleased matters of others in it.
 
 - **CODE-INSPECTED** (Mod Organizer 2's `installationmanager.cpp`): **Merge** adds an entry to `[installedFiles]` in `meta.ini`, every other way of installing starts the list anew. **OBSERVED:** of about 1,600 mods in the setups here none has a second entry, so it is rare, and Replace leaves none behind.
 - **FIXED:** Stroma took the newest entry for the whole mod, so an optional file's update could replace all of it. The others are kept now (`[[merged]]` in `Mod.toml`), the update goes by the first merged file that has one, Auto Update leaves it to the user, and `put` asks before anything replaces such a mod (update, Reinstall, sorting its files).
-- **TESTED** in the core only (reading, the choice of the update, `Mod.toml`). NOT tried: the question in the window, a mod really merged in Mod Organizer 2. Mods imported before this aren't marked.
+- **TESTED** in the core (reading, the choice of the update, `Mod.toml`), and hidden in the real program with a made-up mod folder and its `meta.ini`: it is marked when it comes in; Escape leaves every file as it was; Replace puts the one file in its place and takes the mark away. NOT tried: a mod really merged in Mod Organizer 2, the import window with one, a real update of one. Mods imported before this aren't marked.
 
 ## 2026-12-30, archives with odd names or endings (#155)
 
