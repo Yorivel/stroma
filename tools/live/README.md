@@ -26,6 +26,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `savelab_read.py`   | Compares what the steps of `savelab.py` saved                                                                                      |
 | `dmm.py`            | What Definitive Mod Manager makes of lists of mods, on a copy of the game, to compare Stroma with                                  |
 | `cards.py`          | Lists on cards (clean up, update, a link that arrives), New Mod and a rename typed in place; also with 300 mods                    |
+| `merges.py`         | Script merges of The Witcher 3 compared with those of KDiff3, which Script Merger uses, for each pair of a folder of mods          |
 | `menus.py`          | A mod's menu and its submenus by mouse and keyboard, the same ones elsewhere, old names in the palette                             |
 | `gestures.py`       | A click, double click, Enter, right click and more on each kind of row; writes a table of what each does                           |
 | `looks.py`          | Pictures of the same scenes at three widths, for before and after                                                                  |
