@@ -51,6 +51,15 @@ Read from the game itself: a helper says how many of the item the player has and
 | ------------------------------------------------------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- | ---- |
 | An item (TweakXL) and a script that remembers a number (redscript), made up for this, three in the inventory | both stay from save to save | **the items are gone**, and all the script had in the save | **no items, and the script starts anew**: only an older save has them | 1    |
 
+**An update of that mod** (two later versions of it, made up too; each step from the save with three of the item and a remembered number):
+
+| What the update does                         | On the save from before                            | The old version again, on a save made with the new one | Runs |
+| -------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------ | ---- |
+| nothing (the same version, to compare)       | the items are there, the number goes on            |                                                        | 1    |
+| adds an item and a number, leaves the others | the items are there, the number goes on            | not run                                                | 1    |
+| gives the item and the number another name   | **the items are gone, and the script starts anew** | **still gone**: only an older save has them            | 1    |
+
+- So an update is harmless or like taking the mod out, by what its author did inside. Nothing outside tells which, so copying the saves before the first start with another version, as Stroma does, is right.
 - The save always loaded, and the game said nothing. The frameworks (Cyber Engine Tweaks, RED4ext, redscript, TweakXL) were on in every step.
 - One mention of the item's number stays in the save. It does nothing.
 - The save Stroma had copied before the start without the mod, put back, is byte for byte the one with the items, with all files of its folder.
