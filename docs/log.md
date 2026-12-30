@@ -4,10 +4,10 @@ Where the work is, so that it can be picked up without looking back. Newest firs
 What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user are the GitHub issues. Everybody can read this file: nothing about anybody's own PC
 or mod lists, private paths or unreleased matters of others in it.
 
-## Where things stand (2026-12-31, 00:20)
+## Where things stand (2026-12-31)
 
 - **0.66.0 is released** (tag v0.66.0, f7af3f8d), the first one GitHub built. TESTED with the release's own files, hidden: the update from 0.65.0 with nothing lost, The Witcher 3 with 19 mods, Skyrim with 1,055 plugins, Pandora, BodySlide, TexGen and DynDOLOD with their marks and running them again. The published setup is the file GitHub attested. NOT tried: running that `StromaSetup.exe` (its script is 0.65.0's), Cyberpunk 2077 and Crimson Desert with the release's own file (both ran the same day with the same VFS in another build). **#149 is built** and tried with a real Vortex (its mods out of the game's folder, below). **In hand in the app's session:** #132: Move to Library... and the import's Move with Move Back are on `main` (below; three reviews' 43 points fixed). Try Out with shared files (step 5) is on `main` too, its two reviews' points fixed. **Step 6:** 120,000 small files and one mod of 12 GB are done (below). **The review of all of #132 is done** (12-30, 11 points, all fixed; below). The drives that get full or are pulled out are tested too, on a virtual one (12-30, below): #132 is done but for what that part names as not tried. **#141 (themes of one's own):** built, tried in the real program and on `main` (below). **#145 (the wrong file offered as an update)** is built and tried (below); #146, grouping the files of a page, can build on it: its part about merged mods is fixed (below), the plan for the rest has the user's OK, as step 2 of the mod list's new look (#157), whose step 1 is built (below).
-- **App's session, now:** #159 (faults in updates and installs) is built, below. Next: step 2 of #157, a page's files as a group in the mod list (#146's plan), then List with Icons, then Grid.
+- **App's session, now:** step 2 of #157, a page's files as a group in the mod list (#146), is built and on `main` (below). Next: step 3, List with Icons, then step 4, Grid. After those: #161, what Clean Up says and asks (the user, 12-31).
 - **The Witcher 3's script merges** (unreleased, below) are done, on `main` and tried in the game. Nothing of it is left open; the games session has the plugin from here.
 - **Games and tests (#135):** released with 0.66.0: the outdated sign, Skyrim 1.5.97 and the search for the faulty mod (#116), better merges and messages for The Witcher 3 (#123), its loose settings and menus (#124), the folder DLL of another Stroma, saves that remember their mods, and copies of them before a start with other mods (#128). The rehearsal of a Crimson Desert update is done (#110). Marks for mods whose packed files an update changed (#139, done), faster folder listings (#137) and one copy for all who write a file (#136) are on `main` too. An hour with Skyrim and 30 starts without Stroma's window (#126) went well; Cyberpunk 2077's saves are read too (#128). The Witcher 3's saves in the view are tried, and Skyrim's start is timed (#137, done). **#116's run after a change is done** (all four tools, below). **The tour through Skyrim** runs in Stroma and in Mod Organizer 2 (below); its speeds aren't settled, that needs an idle PC. **A small Wabbajack list is imported whole and played** (#63, below). **A large one too:** Nordic Souls, 1,359 mods, is imported and plays through Stroma as in its own Mod Organizer 2 (below). **The tour through The Witcher 3** runs (`tools/live/tour_witcher.py`, below). **In hand:** #150, what takes the time before a large list's game starts: first each step's time in the log. **Then, in this order:** the rest of #126 (Play in Steam itself, sleep, a full drive for real) and of #128 (Hogwarts Legacy's and Crimson Desert's saves; worn or stored items, a quest, another version, another order); then 0.66.0's own files with Skyrim, one of its tools and The Witcher 3, once they are there.
 - **Crimson Desert** (#126, unreleased, below): the tour runs whole without mods, with a real list and with 28 mods, and for an hour with those. It led to a better merge of XML lists. Found besides: #152.
@@ -25,6 +25,19 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2026-12-31, a page's files as a group in the mod list (#146, step 2 of #157)
+
+- **Done:** files of one Nexus Mods page that lie next to each other show as a group: it folds, has a checkbox for all, and is moved, dragged, updated and deleted as one. Only sorted
+  by Priority. A drag says whether it joins, leaves or splits a group. A page's further file lands right below its last one. **Bring Page's Files Together** gathers files that lie
+  apart, and asks first when that changes which mods win. The groups are only a view: the saved list is as before.
+- **TESTED** in the real program, hidden, on test data: mouse and keyboard, dragging, undo, find, sorting, the delete question, placing a further file, bringing together with its
+  question; 1,301 mods (6 to 7 ms a frame, a group unfolds in 18 ms); four themes and a narrow window. `modlist_bg` and `drag_bg` ran. Unit tests for the grouping and the moves.
+- **Found by trying:** the question about winners was skipped while the conflicts were still being read. It waits for them now, with progress in the status bar, and says so if they
+  can't be read.
+- **NOT tried:** a screen reader, a group's update button with a real download, a mod with parts inside a group, groups in a list without separators, dropping at the end of a folded
+  group.
+- **Known:** which files of a group were on, when all are turned off, is remembered only until Stroma closes.
 
 ## 2026-12-31, the Nexus Mods page written anew, and the docs pass
 
