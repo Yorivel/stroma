@@ -498,7 +498,7 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
     const host = this.#host;
     const about = this.#movingBack(game, moved);
     const done = await host.operations.run(about, async (tell: Tell) => {
-      const done = await invoke<MovedBack>('move_back', { game: game.id, at: moved.at, progress: modsTold(tell) });
+      const done = await invoke<MovedBack>('move_back', { game: game.id, at: moved.at, progress: bytesTold(tell) });
       if (done.because) throw done.because;
       return done.stopped && host.operations.find(about.id)?.paused ? null : done;
     });

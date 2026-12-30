@@ -32,7 +32,7 @@ or mod lists, private paths or unreleased matters of others in it.
   - one mod of 12 GB between two drives: Move 412 s, stopped within 0.3 s and gone on with; the way back killed in the middle and gone on with, 444 s, every block right.
   - the page never stood still for longer than 32 ms, at most 102 MB of memory.
 - **FIXED after reading the trial's code again:** a power cut in Keep in Both left a half copied file in a mod, and Stop Trying then kept the mod as if the user had added it.
-- **Known:** Move Back counts mods, not bytes: with one very large mod its bar stands still for minutes.
+- **Move Back's bar counts bytes** (12-30), so it moves during one very large mod too. TESTED in the core only (40 MB, copied); not seen in the window.
 
 ## 2026-12-30, the Theme Designer (#141)
 

@@ -743,7 +743,7 @@ impl Moved {
     }
 
     /// Puts every mod back to where it was, as it is now, and into the lists of the profiles there. One that can't be given
-    /// back whole stays here.
+    /// back whole stays here. `told`: the bytes that are back, and of how many.
     ///
     /// # Errors
     ///
@@ -771,9 +771,16 @@ impl Moved {
         mover::cut();
         self.write_lists(&ready, &half)?;
         let mut done = Back { left: lists.broken, ..Back::default() };
-        let total = lists.mods.len() as u64;
-        for (n, (from, dir)) in (0..).zip(&lists.mods) {
-            told(n, total);
+        let size = |dir: &PathBuf| {
+            let list = FileList::read(&dir.join(LIST));
+            list.map_or(0, |list| list.files.iter().map(|(.., was)| was.size).sum::<u64>())
+        };
+        let sizes: Vec<u64> = lists.mods.values().map(size).collect();
+        let (mut before, total) = (0, sizes.iter().sum());
+        for ((from, dir), size) in lists.mods.iter().zip(sizes) {
+            let first = before;
+            before += size;
+            told(first, total);
             done.because = busy().map(str::to_owned);
             if done.because.is_some() || stop.load(Ordering::Relaxed) {
                 done.stopped = true;
@@ -791,7 +798,13 @@ impl Moved {
                 done.left.push((name.to_string(), why));
                 continue;
             }
-            let why = match give_away(game, name, dir, stop) {
+            // (what changed meanwhile is copied again, from its start: the bar stays where it is)
+            let mut most = 0;
+            let mut copied = |bytes: u64| {
+                most = bytes.min(size).max(most);
+                told(first + most, total);
+            };
+            let why = match give_away(game, name, dir, stop, &mut copied) {
                 Ok(None) => {
                     done.mods.push(name.to_string());
                     continue;
@@ -855,16 +868,23 @@ fn is_same_folder(a: &Path, b: &Path) -> bool {
     mover::same_path(a, b) || is_one() == Some(true)
 }
 
-/// Gives the mod `name`, whose list is in `dir`, back and takes it out of the game. Why it stays, if it does.
+/// Gives the mod `name`, whose list is in `dir`, back and takes it out of the game. Why it stays, if it does. `told`: how much
+/// of it was copied, in bytes.
 ///
 /// # Errors
 ///
 /// [`Error::Stopped`]: `stop` was set, or the other manager was opened. With any other the mod may be in [`HELD`], whole.
-fn give_away(game: &GameSetup, name: &FolderName, dir: &Path, stop: &AtomicBool) -> Result<Option<String>> {
+fn give_away(
+    game: &GameSetup,
+    name: &FolderName,
+    dir: &Path,
+    stop: &AtomicBool,
+    told: &mut dyn FnMut(u64),
+) -> Result<Option<String>> {
     let (list, at) = (FileList::read(&dir.join(LIST))?, game.mods_dir().join(name));
     let held = dir.join(HELD).join(name);
     for _ in 0..3 {
-        let seen = match give_back(&list, dir, &at, stop)? {
+        let seen = match give_back(&list, dir, &at, stop, told)? {
             Given::All(seen) => seen,
             Given::Refused(why) => return Ok(Some(why)),
         };
@@ -1066,7 +1086,7 @@ fn link_all(from: &Path, to: &Path, found: &BTreeMap<String, mover::Stamp>) -> b
 
 /// Brings the mod at `at` back to where the files on `list` were, with what was changed, added, hidden or removed in it since;
 /// `kept`: where those are that were taken out. What it puts there is written down first ([`COMING`]), for [`undo`].
-fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool) -> Result<Given> {
+fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<Given> {
     let (_, here) = mover::walk(at)?;
     let is_own = list.is_own(at);
     let marker = kept.join(COMING);
@@ -1142,23 +1162,47 @@ fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool) -> Resu
         let (there, here) = (list.from.join(old), at.join(new));
         mover::remove(&there)?;
         if !can_link || !link(&literal(&here), &literal(&there)) {
-            if *size < 8 << 20 { &mut small } else { &mut large }.push((there, here));
+            if *size < 8 << 20 { &mut small } else { &mut large }.push((there, here, *size));
         }
     }
-    for some in small.chunks(64).chain(large.chunks(1)) {
-        mover::cut();
-        files::at_once(some, |(there, here)| mover::copy_whole(here, there, stop))
-            .into_iter()
-            .collect::<Result<()>>()?;
-    }
+    copy_back(&small, &large, stop, told)?;
     for file in &taken {
-        mover::copy_whole(&kept.join(file), &list.from.join(file), stop)?;
+        mover::copy_whole(&kept.join(file), &list.from.join(file), stop, &mut |_| {})?;
     }
     if let Some((last, ..)) = wanted.last() {
         let written = list.from.join(last);
         mover::flush(&written).map_err(io("write", &written))?;
     }
     Ok(Given::All(here))
+}
+
+/// Copies files (where to, from where, how large): the small ones several at once, each large one alone. `told`: the bytes done.
+fn copy_back(
+    small: &[(PathBuf, PathBuf, u64)],
+    large: &[(PathBuf, PathBuf, u64)],
+    stop: &AtomicBool,
+    told: &mut dyn FnMut(u64),
+) -> Result<()> {
+    let mut copied = 0;
+    for some in small.chunks(64) {
+        mover::cut();
+        files::at_once(some, |(there, here, _)| mover::copy_whole(here, there, stop, &mut |_| {}))
+            .into_iter()
+            .collect::<Result<()>>()?;
+        copied += some.iter().map(|(.., size)| size).sum::<u64>();
+        told(copied);
+    }
+    for (there, here, size) in large {
+        mover::cut();
+        // (each byte is told twice: copied, then checked)
+        let mut twice = 0;
+        mover::copy_whole(here, there, stop, &mut |bytes| {
+            twice += bytes;
+            told(copied + twice / 2);
+        })?;
+        copied += *size;
+    }
+    Ok(())
 }
 
 /// Takes out of `from` again what an earlier try brought there and what isn't among `all` any more: gone in Stroma since, or
@@ -1250,7 +1294,7 @@ impl FileList {
             if id(&there).is_none() || id(&there) != id(&here) {
                 continue;
             }
-            if let Err(e) = mover::copy_whole(&here, &there, &AtomicBool::new(false)) {
+            if let Err(e) = mover::copy_whole(&here, &there, &AtomicBool::new(false), &mut |_| {}) {
                 log::warn!("{} is the same file as {} for now: {e}", there.display(), here.display());
                 shared = Some(old.clone());
             }
@@ -1647,6 +1691,22 @@ mod tests {
     }
 
     #[test]
+    fn one_large_mod_moves_the_bar_on_the_way_back() {
+        let made = Made::new();
+        fs::write(made.mo2().join("mods\\Roads\\large.archive"), vec![7; 40 << 20]).unwrap();
+        NO_LINKS.set(true);
+        made.import();
+        let (mut moved, mut seen) = (Moved::of(&made.game, &made.at).unwrap(), Vec::new());
+        let done = moved.back(&made.game, &AtomicBool::new(false), &mut |n, total| seen.push((n, total)));
+        NO_LINKS.set(false);
+        assert_eq!(done.unwrap().left, []);
+        let total = seen[0].1;
+        assert!(total > 40 << 20 && seen.iter().all(|(n, all)| n <= all && *all == total));
+        assert!(seen.is_sorted());
+        assert!(seen.iter().any(|(n, _)| (10 << 20..30 << 20).contains(n)), "{seen:?}");
+    }
+
+    #[test]
     fn a_way_back_that_is_ended_halfway_leaves_the_lists_right() {
         let made = Made::new();
         made.import();
@@ -1699,13 +1759,13 @@ mod tests {
             let list = FileList::read(&dir.join(LIST)).unwrap();
             let stop = AtomicBool::new(false);
             // (cut off after the copy, then an editor saves by replacing, one file goes and one is new)
-            assert!(matches!(give_back(&list, &dir, &at, &stop).unwrap(), Given::All(_)));
+            assert!(matches!(give_back(&list, &dir, &at, &stop, &mut |_| {}).unwrap(), Given::All(_)));
             let file = at.join("archive\\pc\\mod\\roads.archive");
             fs::write(at.join("new"), "changed since").unwrap();
             fs::rename(at.join("new"), &file).unwrap();
             fs::remove_file(at.join("archive\\pc\\mod\\same.archive")).unwrap();
             fs::write(at.join("more.txt"), "more").unwrap();
-            assert_eq!(give_away(&made.game, &name, &dir, &stop).unwrap(), None);
+            assert_eq!(give_away(&made.game, &name, &dir, &stop, &mut |_| {}).unwrap(), None);
             let roads = tree(&made.mo2().join("mods\\Roads"));
             assert_eq!(roads["archive\\pc\\mod\\roads.archive"], b"changed since");
             assert_eq!(roads["more.txt"], b"more");
@@ -1723,7 +1783,7 @@ mod tests {
             let dir = Moved::of(&made.game, &made.at).unwrap().dir.join("Mods\\Rain");
             let (list, at) = (FileList::read(&dir.join(LIST)).unwrap(), made.game.mods_dir().join("Rain"));
             let before = tree(&at);
-            give_back(&list, &dir, &at, &AtomicBool::new(false)).unwrap();
+            give_back(&list, &dir, &at, &AtomicBool::new(false), &mut |_| {}).unwrap();
             assert!(made.mo2().join("mods\\Rain\\loose.archive").is_file());
             assert_eq!(undo(&dir, &at).unwrap(), None);
             assert!(!made.mo2().join("mods\\Rain").exists() && !dir.join(COMING).exists());

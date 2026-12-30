@@ -405,7 +405,7 @@ pub async fn stop_move(
     .and_then(answer)
 }
 
-/// Puts the mods of the setup `at` back to where they were (task id `move-back:<game>`; `progress`: mods done and in all).
+/// Puts the mods of the setup `at` back to where they were (task id `move-back:<game>`; `progress`: bytes done and in all).
 #[tauri::command]
 pub async fn move_back(
     app: tauri::AppHandle,

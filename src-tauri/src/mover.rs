@@ -457,15 +457,16 @@ pub(crate) fn copy_checked(
     Ok(true)
 }
 
-/// Copies the file `from` to `to`, checked; what is cut short lies beside it and is replaced the next time.
+/// Copies the file `from` to `to`, checked; what is cut short lies beside it and is replaced the next time. `told`: the bytes
+/// copied, and again as they are checked.
 ///
 /// # Errors
 ///
 /// [`Error::Stopped`] when `stop` was set.
-pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()> {
+pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<()> {
     let partial = partial(to);
     let found = stamp(&fs::metadata(literal(from)).map_err(io("read", from))?);
-    let copied = copy_file_to(from, &partial, found, stop, &mut |_| {});
+    let copied = copy_file_to(from, &partial, found, stop, told);
     if !matches!(copied, Ok(Some(_))) {
         remove(&partial)?;
         return copied.and(Err(Error::Stopped));
