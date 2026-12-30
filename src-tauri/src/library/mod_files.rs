@@ -209,8 +209,17 @@ impl GameSetup {
         let info = mod_info::ModInfo { installed: Some(super::install::now()), ..mod_info::ModInfo::default() };
         let dir = self.mods_dir().join(&name);
         std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
-        info.write(&dir.join(mod_info::FILE))?;
+        info.write(&dir.join(mod_info::FILE)).inspect_err(|_| self.take_back_new(&name))?;
         Ok(name)
+    }
+
+    /// Takes the mod away that [`new_mod`](Self::new_mod) just made, as what follows it failed.
+    pub fn take_back_new(&self, name: &FolderName) {
+        let dir = self.mods_dir().join(name);
+        let _ = std::fs::remove_file(dir.join(mod_info::FILE)); // (it may not have come that far)
+        if let Err(e) = std::fs::remove_dir(&dir) {
+            log::warn!("{name}: the new mod's folder stays: {e}");
+        }
     }
 
     /// Makes a new mod of files of `Game Output` (none: everything). Answers with its name.
@@ -350,6 +359,8 @@ mod tests {
         let empty = setup.new_mod(" Tool Output ").unwrap();
         assert_eq!((empty.as_str(), setup.mod_files("Tool Output").unwrap()), ("Tool Output", vec![]));
         assert!(setup.new_mod("tool output").is_err() && setup.new_mod("a:b").is_err());
+        setup.take_back_new(&empty);
+        assert!(!setup.has_mod(&empty));
 
         crate::testing::touch(&setup.output_dir(), &["d\\e.txt", "f.txt"]);
         setup.delete_output(&["d\\e.txt".into()]).unwrap();

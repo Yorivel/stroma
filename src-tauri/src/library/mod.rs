@@ -294,22 +294,30 @@ impl GameSetup {
     }
 
     /// Deletes mods: their folders go to the Recycle Bin, whole (as a profile does), and their entries leave every
-    /// profile. Those gone already are left out (asked again after the bin refused one), unless all are. Every profile
-    /// is read first: with one that can't be, nothing is deleted.
+    /// profile. Of those whose folder is gone already only the entries go; those nobody knows are left out (asked again after
+    /// the bin refused one), unless all are. Every profile is read first: with one that can't be, nothing is deleted.
     pub fn delete_mods(&self, names: &[String]) -> Result<()> {
+        let orders = self.saved_load_orders()?;
+        let listed = |name: &str| {
+            let mut entries =
+                orders.iter().flat_map(|(_, order)| &order.entries).filter_map(load_order::Entry::mod_name);
+            entries.find(|listed| same_name(listed, name)).cloned()
+        };
         let mut mods = Vec::new();
         let mut missing = None;
         for name in names {
             match self.existing_mod(name) {
                 Ok(name) => mods.push(name),
-                Err(e @ Error::NotFound { .. }) => missing = Some(e),
+                Err(e @ Error::NotFound { .. }) => match listed(name) {
+                    Some(name) => mods.push(name),
+                    None => missing = Some(e),
+                },
                 Err(e) => return Err(e),
             }
         }
         if let Some(e) = missing.filter(|_| mods.is_empty()) {
             return Err(e);
         }
-        let orders = self.saved_load_orders()?;
         let folders: Vec<PathBuf> = mods.iter().map(|name| self.mods_dir().join(name)).collect();
         let deleted = files::recycle_all(&folders);
         // (the entries of those that went, also when another couldn't)
@@ -456,7 +464,7 @@ impl GameSetup {
     }
 
     /// A profile's load order, brought in step with the mod folders (see [`LoadOrder::sync`]); saved when that
-    /// changed it.
+    /// changed it. Where it can't be saved (a full drive), it is still the list: the next look comes to the same.
     pub fn load_order(&self, profile: &FolderName) -> Result<(LoadOrder, SyncReport)> {
         let dir = self.existing_dir(profile)?;
         let mut order = LoadOrder::load(&dir)?;
@@ -472,7 +480,9 @@ impl GameSetup {
             log::warn!("profile {profile}: mod folder(s) missing: {}", report.missing.join(", "));
         }
         if report.changed() {
-            order.save(&dir)?;
+            if let Err(e) = order.save(&dir) {
+                log::warn!("profile {profile}: in step with the mod folders, but not saved: {e}");
+            }
         }
         Ok((order, report))
     }
@@ -593,6 +603,28 @@ mod tests {
     }
 
     #[test]
+    fn a_list_that_cannot_be_saved_is_shown_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_tmp, game) = setup();
+        game.new_mod("One").unwrap();
+        let default = profile("Default");
+        game.load_order(&default).unwrap();
+        game.new_mod("Two").unwrap();
+        // (a full drive refuses the new file; here nobody may replace the one that is there)
+        let file = game.profile_dir(&default).join(load_order::FILE);
+        let held = std::fs::File::options().read(true).share_mode(1).open(&file).unwrap();
+        assert!(game.save_load_order(&default, &LoadOrder::default()).is_err());
+        let names = |order: &LoadOrder| order.entries.iter().map(|e| e.name().to_owned()).collect::<Vec<_>>();
+        for _ in 0..2 {
+            let (order, report) = game.load_order(&default).unwrap();
+            assert_eq!((names(&order), report.added.len()), (vec!["One".to_owned(), "Two".to_owned()], 1));
+        }
+        drop(held);
+        game.load_order(&default).unwrap();
+        assert_eq!(names(&game.saved_load_order(&default).unwrap()), ["One", "Two"]);
+    }
+
+    #[test]
     fn a_new_setup_has_its_folders_and_a_default_profile() {
         let (_tmp, game) = setup();
         for sub in ["Mods", "Profiles", "Downloads", "Game Output", "Generated"] {
@@ -703,6 +735,11 @@ mod tests {
             assert_eq!(names, ["Outfits"]);
         }
         assert!(matches!(game.delete_mods(&["Nope".into()]), Err(Error::NotFound { .. })));
+
+        fs::remove_dir_all(game.mods_dir().join("Outfits")).unwrap();
+        assert_eq!(game.load_order(&first).unwrap().1.missing, ["Outfits"], "deleted in Windows: it keeps its place");
+        game.delete_mods(&["outfits".into()]).unwrap();
+        assert!([&first, &testing].iter().all(|p| game.saved_load_order(p).unwrap().entries.is_empty()));
     }
 
     #[test]

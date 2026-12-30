@@ -941,12 +941,15 @@ pub fn new_mod(
 ) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| {
         let made = g.setup.new_mod(&name)?;
-        let (mut order, _) = g.load_order()?;
-        order.set_enabled(made.as_str(), true)?;
-        if above.is_some() {
-            order.move_entries(&[EntryRef { name: made.to_string(), separator: false }], above.as_ref())?;
-        }
-        g.save_load_order(&order)
+        let listed = || {
+            let (mut order, _) = g.load_order()?;
+            order.set_enabled(made.as_str(), true)?;
+            if above.is_some() {
+                order.move_entries(&[EntryRef { name: made.to_string(), separator: false }], above.as_ref())?;
+            }
+            g.save_load_order(&order)
+        };
+        listed().inspect_err(|_| g.setup.take_back_new(&made))
     })
 }
 

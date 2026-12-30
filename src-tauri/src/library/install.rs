@@ -1099,13 +1099,25 @@ pub(super) fn unpack_as(archive: &Path, named: &Path, into: &Path, unpacker: Unp
         let seven_zip = unpacker.seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
         return crate::tools::extract(seven_zip, archive, into, unpacker.stop);
     }
+    // (what Windows refuses, as on a full drive, says nothing against the archive)
+    let refused = |e: &std::io::Error| {
+        let source = std::io::Error::from_raw_os_error(e.raw_os_error()?);
+        Some(Error::Io { action: "unpack", path: archive.to_owned(), source })
+    };
     let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
     let size = file.metadata().map_or(0, |m| m.len());
     let file = Watched { file, size, read: 0, unpacker };
     match extension(named).as_deref() {
-        Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| bad(e.to_string())),
-        _ => zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(|e| bad(e.to_string())),
+        Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| {
+            use sevenz_rust2::Error::{FileOpen, Io};
+            let known = if let Io(source, _) | FileOpen(source, _) = &e { refused(source) } else { None };
+            known.unwrap_or_else(|| bad(e.to_string()))
+        }),
+        _ => zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(|e| {
+            let known = if let zip::result::ZipError::Io(source) = &e { refused(source) } else { None };
+            known.unwrap_or_else(|| bad(e.to_string()))
+        }),
     }
 }
 

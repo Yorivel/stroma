@@ -5,7 +5,7 @@
 //! So the operation is stopped before it deletes such an item, as VS Code's is (Electron's `MoveItemToTrash`,
 //! `platform_util_win.cc`: `PreDeleteItem` without `TSF_DELETE_RECYCLE_IF_POSSIBLE` aborts), and the user is asked.
 //! What is larger than the bin isn't given to Windows at all: it asks with a window of its own then (yes or no, the item
-//! stays), and Stroma's question would be a second one.
+//! stays), and Stroma's question would be a second one. The same goes for a full drive.
 #![allow(unsafe_code)] // (COM)
 #![allow(non_snake_case, clippy::ref_as_ptr, clippy::inline_always)] // (COM's names, and what `implement` writes)
 
@@ -25,8 +25,15 @@ use windows::Win32::UI::Shell::{
     TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 
+/// With less than this left on a drive its bin may have no room for its own note of what goes in: Windows then asks with a
+/// window whether to delete for good.
+const FULL: u64 = 64 << 10;
+
 /// Moves a file or folder to the Recycle Bin, whole. An error says why it didn't go in.
 pub fn put(path: &Path) -> std::result::Result<(), String> {
+    if crate::desktop::disk_space(path).is_some_and(|space| space.free < FULL) {
+        return Err("the drive is full, and its bin needs some room too".to_owned());
+    }
     if too_large(path) {
         return Err("it is larger than the bin of this drive".to_owned());
     }

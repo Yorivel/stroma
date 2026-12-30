@@ -411,9 +411,18 @@ export class ModListActions {
   async delete(list: Entry[]) {
     const target = targetOf(this.#host.current);
     if (!target) return;
-    const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
+    const entries = list.filter((e) => !e.isSeparator);
+    const mods = entries.map((e) => e.name);
     if (mods.length && this.#waitsForGame(target)) return;
-    if (mods.length && !(await this.#sureToDelete(mods))) return;
+    if (
+      mods.length &&
+      !(await this.#sureToDelete(
+        mods,
+        '',
+        entries.every((e) => e.missing),
+      ))
+    )
+      return;
     const labels = list.filter((e) => e.isSeparator).map((e) => e.name);
     if (labels.length) await this.#host.edit('remove_separators', { labels }, target);
     if (mods.length) await this.#host.edit('delete_mods', { names: mods }, target);
@@ -726,7 +735,7 @@ export class ModListActions {
   }
 
   /** The question before mods go to the Recycle Bin (`why`: a line on why these, first). */
-  #sureToDelete(mods: string[], why = '') {
+  #sureToDelete(mods: string[], why = '', areGone = false) {
     const unsaved = this.#host.unsavedIn(mods);
     return confirm(
       mods.length === 1
@@ -734,10 +743,10 @@ export class ModListActions {
         : `Are you sure you want to delete the following ${mods.length} mods?`,
       `${why ? why + '\n\n' : ''}${mods.length > 1 ? nameLines(mods, 'mod') + '\n\n' : ''}${
         mods.length === 1 ? 'It leaves' : 'They leave'
-      } every profile. ${fromBin(mods.length)}${
+      } every profile. ${areGone ? 'Nothing goes to the Recycle Bin, as no files are left.' : fromBin(mods.length)}${
         unsaved.length ? `\n\nYour changes to ${unsaved.join(', ')} aren't saved and will be lost.` : ''
       }`,
-      TO_BIN,
+      areGone ? '&Delete' : TO_BIN,
     );
   }
 }

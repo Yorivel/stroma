@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const sure = vi.hoisted(() => ({ answer: true, asked: [] as string[] }));
+const sure = vi.hoisted(() => ({ answer: true, asked: [] as string[], said: [] as string[] }));
 vi.mock('#lib/tauri.ts', () => ({
-  confirm: async (message: string) => (sure.asked.push(message), sure.answer),
+  confirm: async (message: string, detail: string, button: string) => (
+    sure.asked.push(message),
+    sure.said.push(`${button}: ${detail}`),
+    sure.answer
+  ),
 }));
 
 import { grouped } from '#lib/commands.ts';
@@ -288,6 +292,18 @@ describe('ModListActions', () => {
     sure.answer = true;
     await actions.delete([mod('Alpha')]);
     expect(log).toEqual(['remove_separators {"labels":["Group"]}', 'delete_mods {"names":["Alpha"]}']);
+  });
+
+  it('says that no files go where the folder is gone already', async () => {
+    sure.answer = true;
+    sure.said = [];
+    const actions = new ModListActions(host().h);
+    await actions.delete([mod('Alpha', { missing: true })]);
+    await actions.delete([mod('Alpha', { missing: true }), mod('Beta')]);
+    expect(sure.said[0]).toBe(
+      '&Delete: It leaves every profile. Nothing goes to the Recycle Bin, as no files are left.',
+    );
+    expect(sure.said[1]).toMatch(/^&Move to Recycle Bin: /);
   });
 
   it('goes on deleting in the profile it was asked in, whatever is opened meanwhile', async () => {
