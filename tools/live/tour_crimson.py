@@ -55,7 +55,13 @@ class Tour:
         if not self.process.is_running():
             raise Ended('the game ended by itself')
         self.most = max(self.most, self.process.memory_info().private >> 20)
-        picture(self.window, TO / f'{name}.png')
+        until = time.time() + 60
+        while (came := picture(self.window, TO / f'{name}.png')).startswith('none'):  # (busy at its start; an older picture would be a lie)
+            if not self.process.is_running():
+                raise Ended('the game ended by itself')
+            if time.time() > until:
+                raise Ended(f'no picture for a minute: {came}')
+            time.sleep(1)
         seen = Image.open(TO / f'{name}.png').convert('RGB')
         if seen.size not in SIZES:
             raise Ended(f'the window is {seen.size}, which nobody has looked at yet')
