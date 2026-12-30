@@ -328,6 +328,11 @@ fn has_room(setup: &Setup, game: &GameSetup, total: u64) -> Result<()> {
 /// they are. A mod that can't be copied is named, and the others go on; `told`: the bytes copied and to copy.
 pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dyn FnMut(u64, u64)) -> Result<Imported> {
     let game = into.game;
+    // (one that a cut left on its way out is here all the same: it would come twice, or be lost with its list)
+    for moved in moving::Moved::all(game) {
+        let _turn = (into.turn)();
+        moved.recover(game)?;
+    }
     let was_empty = game.mod_names()?.is_empty();
     let Compared { copy, there: mut names } = compare(setup, game)?;
     let made = into.moving.map_or(&[][..], |moving| &moving.note.made);
@@ -539,13 +544,17 @@ fn bring_mods<'a>(
             told(so_far);
         });
         match copied {
-            Ok((name, fix, stays)) => {
+            Ok(CameIn { name, fix, stays, waits }) => {
                 done.stay.extend(stays.map(|why| (name.to_string(), why)));
                 if fix {
                     done.to_fix.push(name.to_string());
                 }
                 done.mods.push(name.to_string());
                 names.insert(m.id.as_str(), name);
+                if let Some(why) = waits {
+                    (done.stopped, done.because) = (true, Some(why.to_owned()));
+                    return false;
+                }
             }
             Err(Error::Stopped) => {
                 done.stopped = true;
@@ -585,36 +594,48 @@ fn settled(
     Ok(stay)
 }
 
-/// Copies or moves one mod in ([`copy_mod`]), and why its original stays, for one that was meant to be moved.
-fn bring_mod(
-    m: &OtherMod,
-    from: Manager,
-    into: &Target,
-    copied: &mut dyn FnMut(u64),
-) -> Result<(FolderName, bool, Option<String>)> {
-    let Some(moving) = into.moving else { return copy_mod(m, from, into, copied).map(|(name, fix)| (name, fix, None)) };
+/// A mod that is in.
+pub struct CameIn {
+    /// What it is called here.
+    pub name: FolderName,
+    /// The game gets nothing from it as it is.
+    pub fix: bool,
+    /// Why its original isn't gone, or not all of it, for one that was meant to be moved.
+    pub stays: Option<String>,
+    /// Why nothing of its original could be deleted yet: the move stops here, and goes on with that.
+    pub waits: Option<&'static str>,
+}
+
+/// Copies or moves one mod in ([`copy_mod`]).
+fn bring_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<CameIn> {
+    let Some(moving) = into.moving else { return copy_mod(m, from, into, copied, &|_| Ok(())) };
     let is_overwrite = mo2::is_overwrite(m);
     let why = if is_overwrite {
         None
     } else {
         match moving.bring(m, into, copied)? {
-            moving::Brought::In(name, fix, stays) => return Ok((name, fix, stays)),
+            moving::Brought::In(came) => return Ok(came),
             moving::Brought::OnlyCopied(why) => Some(why),
         }
     };
     moving.forget(&m.dir)?;
     crate::mover::has_room(&into.game.dir, files::size_of(&m.dir))?;
     let originals = moving.is_trial().then(|| moving::Moved::originals(&m.dir));
-    let (name, fix) = copy_mod(m, from, into, copied)?;
-    if let Some(originals) = originals {
-        moving.copied(&m.dir, originals, &into.game.mods_dir().join(&name))?;
-        return Ok((name, fix, None));
-    }
-    Ok((name, fix, why))
+    // (its lists before the mod: cut short in between, the trial's end wouldn't know of it)
+    let list =
+        |at: &Path| originals.as_ref().map_or(Ok(()), |originals| moving.copied(&m.dir, originals.as_deref(), at));
+    let came = copy_mod(m, from, into, copied, &list)?;
+    Ok(CameIn { stays: why.filter(|_| !moving.is_trial()), ..came })
 }
 
-/// Copies one mod in: its name in the game, and whether the game gets nothing from it.
-fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u64)) -> Result<(FolderName, bool)> {
+/// Copies one mod in. `list`: called with the folder it is ready in, before it gets its place.
+fn copy_mod(
+    m: &OtherMod,
+    from: Manager,
+    into: &Target,
+    copied: &mut dyn FnMut(u64),
+    list: &dyn Fn(&Path) -> Result<()>,
+) -> Result<CameIn> {
     if from == Manager::Vortex && vortex_out::has_moved(&m.dir)? {
         let why = "its files are in the game's folder, where Vortex moved them: take Vortex's mods out of there, then \
                    import again";
@@ -626,10 +647,16 @@ fn copy_mod(m: &OtherMod, from: Manager, into: &Target, copied: &mut dyn FnMut(u
     let staged = into.game.stage_folder(&m.dir, known, all_in, into.judge, into.stop, copied)?;
     // (an empty one is there for a tool to write into)
     let fix = staged.look().trouble.as_ref().is_some_and(|t| t.kind != TroubleKind::Empty);
-    let _turn = (into.turn)();
-    let name = into.game.free_mod_name(&files::to_folder_name(&m.name, "Mod"))?;
-    into.game.finish(staged, &name, false)?;
-    Ok((name, fix))
+    list(&staged.root())?;
+    crate::mover::cut();
+    let name = {
+        let _turn = (into.turn)();
+        let name = into.game.free_mod_name(&files::to_folder_name(&m.name, "Mod"))?;
+        into.game.finish(staged, &name, false)?;
+        name
+    };
+    crate::mover::cut();
+    Ok(CameIn { name, fix, stays: None, waits: None })
 }
 
 /// The profile's order of the game's plugin files, by the first list that names one its mods bring; None: no list does.

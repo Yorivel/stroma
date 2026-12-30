@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use super::{mo2, Manager, OtherMod, Setup, SetupRef, Target};
+use super::{mo2, CameIn, Manager, OtherMod, Setup, SetupRef, Target};
 use crate::error::{io, Error, Result};
 use crate::files::{self, literal, missing_ok, name_key, same_name, Document, FolderName};
 use crate::library::check::Kind as TroubleKind;
@@ -154,8 +154,8 @@ struct MergedList {
 
 /// How a mod came in.
 pub enum Brought {
-    /// Its name, whether the game gets nothing from it, and why its original isn't gone, or not all of it.
-    In(FolderName, bool, Option<String>),
+    /// It is here.
+    In(CameIn),
     /// Not at all: it can only be copied, and why.
     OnlyCopied(String),
 }
@@ -468,7 +468,7 @@ impl Moved {
     }
 
     /// Puts the mods in their places again that were on their way when a way back was cut short.
-    fn recover(&self, game: &GameSetup) -> Result<()> {
+    pub fn recover(&self, game: &GameSetup) -> Result<()> {
         for dir in self.mod_dirs()? {
             for name in files::subfolders(&dir.join(HELD))? {
                 let held = dir.join(HELD).join(&name);
@@ -580,14 +580,22 @@ impl Moved {
         };
         mover::cut();
         if self.is_trial() {
-            return Ok(Brought::In(name, fix, None));
+            return Ok(Brought::In(CameIn { name, fix, stays: None, waits: None }));
+        }
+        // (copying takes minutes, in which it may have been opened: the original goes when the move goes on)
+        if let Some(why) = busy() {
+            return Ok(Brought::In(CameIn { name, fix, stays: None, waits: Some(why) }));
         }
         let to = into.game.mods_dir().join(&name);
         let stays = self.free(&list, &to, false).unwrap_or_else(|e| Some(e.to_string()));
-        Ok(Brought::In(name, fix, stays))
+        Ok(Brought::In(CameIn { name, fix, stays, waits: None }))
     }
 
     /// Finishes the mods that are in, but whose originals aren't gone yet: what stays of them, and why.
+    ///
+    /// # Errors
+    ///
+    /// The other manager was opened, or a drive is away: the rest is for the next time.
     pub fn settle(&self, game: &GameSetup) -> Result<Vec<(String, String)>> {
         self.reachable()?;
         let (here, mut stays) = (by_origin(game)?, Vec::new());
@@ -596,6 +604,9 @@ impl Moved {
             if !from.exists() {
                 is_over(&dir)?;
                 continue;
+            }
+            if let Some(why) = busy() {
+                return Err(Error::refused("Setup", self.note.setup.clone(), why));
             }
             let freed =
                 FileList::read(&dir.join(LIST)).and_then(|list| self.free(&list, &game.mods_dir().join(name), true));
@@ -1094,7 +1105,8 @@ fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool, told: &
     let mut brought: HashMap<String, (String, String, Checked)> =
         earlier.files.into_iter().map(|file| (name_key(&file.0), file)).collect();
     let olds: HashMap<String, &String> = list.files.iter().map(|(old, new, _)| (name_key(&shown(new)), old)).collect();
-    let (start, mut wanted, mut all) = (list.start(), Vec::new(), BTreeSet::new());
+    let (start, mut wanted, mut all, mut any) =
+        (list.start(), Vec::new(), BTreeSet::new(), list.taken.first().cloned());
     for (new, stamp) in here.iter().filter(|(path, _)| !is_own(path)) {
         let bare = shown(new);
         let old = match (olds.get(&name_key(&bare)), &start) {
@@ -1114,20 +1126,22 @@ fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool, told: &
             )));
         }
         let there = list.from.join(&old);
+        any = Some(old.clone());
         let Some(found) = stamp_of(&there)? else {
             wanted.push((old, new, *stamp));
             continue;
         };
         let was = brought.get(&name_key(&old)).map(|(.., was)| was);
         let is_ours = was.is_some_and(|was| is_as(found, was));
-        if is_ours && found == *stamp || is_same(&there, &at.join(new), stop)? {
+        // (its size and date alone say nothing after a power cut: there may be zeros in it)
+        if is_same(&there, &at.join(new), stop)? {
             continue;
         }
         if !is_ours {
             let folder = list.from.display();
             return Ok(Given::Refused(format!("it stays in Stroma: another {old} is in {folder} already")));
         }
-        // (brought before, and changed here since)
+        // (brought before, and changed here since, or not whole there)
         wanted.push((old, new, *stamp));
     }
     take_back(&list.from, &mut brought, &all)?;
@@ -1154,6 +1168,8 @@ fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool, told: &
     }
     coming.files = brought.into_values().collect();
     coming.write(&marker)?;
+    // (what is there from here on is only known as Stroma's by it)
+    mover::flush(&marker).map_err(io("write", &marker))?;
     mover::cut();
     files::create_dirs(folders.iter().map(|dir| literal(&folder(dir))))?;
     let (mut small, mut large) = (Vec::new(), Vec::new());
@@ -1169,8 +1185,8 @@ fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool, told: &
     for file in &taken {
         mover::copy_whole(&kept.join(file), &list.from.join(file), stop, &mut |_| {})?;
     }
-    if let Some((last, ..)) = wanted.last() {
-        let written = list.from.join(last);
+    // (also when an earlier try brought all of it: the one here is deleted next)
+    if let Some(written) = any.map(|any| list.from.join(any)).filter(|written| written.exists()) {
         mover::flush(&written).map_err(io("write", &written))?;
     }
     Ok(Given::All(here))
@@ -1294,7 +1310,7 @@ impl FileList {
             if id(&there).is_none() || id(&there) != id(&here) {
                 continue;
             }
-            if let Err(e) = mover::copy_whole(&here, &there, &AtomicBool::new(false), &mut |_| {}) {
+            if let Err(e) = mover::split(&[&there], &AtomicBool::new(false)) {
                 log::warn!("{} is the same file as {} for now: {e}", there.display(), here.display());
                 shared = Some(old.clone());
             }
@@ -1772,6 +1788,79 @@ mod tests {
             assert!(!roads.contains_key("archive\\pc\\mod\\same.archive") && !at.exists());
         }
         NO_LINKS.with(|no| no.set(false));
+    }
+
+    #[test]
+    fn a_copy_there_that_a_power_cut_emptied_is_brought_again() {
+        NO_LINKS.set(true);
+        let made = Made::new();
+        let before = tree(&made.mo2().join("mods"));
+        made.import();
+        let moved = Moved::of(&made.game, &made.at).unwrap();
+        let (dir, at) = (moved.dir.join("Mods\\Roads"), made.game.mods_dir().join("Roads"));
+        let list = FileList::read(&dir.join(LIST)).unwrap();
+        give_back(&list, &dir, &at, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        // (its size and date are right, and there are zeros in it)
+        let there = made.mo2().join("mods\\Roads\\archive\\pc\\mod\\roads.archive");
+        let when = fs::metadata(&there).unwrap().modified().unwrap();
+        fs::write(&there, [0; 5]).unwrap();
+        fs::File::options().write(true).open(&there).unwrap().set_modified(when).unwrap();
+        assert_eq!(made.back().left, []);
+        NO_LINKS.set(false);
+        assert_eq!(tree(&made.mo2().join("mods")), before);
+    }
+
+    #[test]
+    fn nothing_there_is_deleted_once_the_other_manager_is_open() {
+        for no_links in [false, true] {
+            NO_LINKS.set(no_links);
+            let made = Made::new();
+            let before = tree(&made.mo2().join("mods"));
+            let setup = mo2::read(&made.at.dir).unwrap();
+            let moving = Moved::begin(&made.game, &setup, &[], false).unwrap();
+            let stop = AtomicBool::new(false);
+            // (opened while the first is copied)
+            let open = &mut |_, _| BUSY.set(Some("it is open"));
+            let done = bring_in(&setup, &made.target(&stop, Some(&moving)), &[], open).unwrap();
+            assert_eq!((done.stopped, done.because.as_deref(), done.mods.len()), (true, Some("it is open"), 1));
+            assert_eq!(tree(&made.mo2().join("mods")), before);
+            assert!(moving.settle(&made.game).is_err());
+            assert_eq!(tree(&made.mo2().join("mods")), before);
+            BUSY.set(None);
+            let done = made.import();
+            assert_eq!((done.stopped, &done.stay[..]), (false, &[][..]));
+            assert_eq!(files::subfolders(&made.mo2().join("mods")).unwrap(), ["Looks_separator"]);
+            made.back();
+            assert_eq!(tree(&made.mo2().join("mods")), before);
+        }
+        NO_LINKS.set(false);
+    }
+
+    #[test]
+    fn a_mod_that_was_on_its_way_is_there_for_the_next_import() {
+        for tries in [false, true] {
+            let made = Made::new();
+            made.bring(tries);
+            let mut moved = Moved::of(&made.game, &made.at).unwrap();
+            let here = made.game.mods_dir().join("Rain");
+            fs::write(here.join("mine.txt"), "added here").unwrap();
+            let held = moved.dir.join("Mods\\Rain").join(HELD).join("Rain");
+            fs::create_dir_all(held.parent().unwrap()).unwrap();
+            fs::rename(&here, &held).unwrap();
+            if !tries {
+                // (on the way back already, and there again: then only copying is offered)
+                moved.note.state = State::Back;
+                moved.save().unwrap();
+                make(&made.mo2(), &[("mods/Rain/loose.archive", "rain")]);
+            }
+            let setup = mo2::read(&made.at.dir).unwrap();
+            let stop = AtomicBool::new(false);
+            let target = made.target(&stop, tries.then_some(&moved));
+            let done = bring_in(&setup, &target, &[], &mut |_, _| {}).unwrap();
+            assert_eq!(done.mods.len(), 0, "{:?}", done.mods);
+            assert_eq!(fs::read(here.join("mine.txt")).unwrap(), b"added here");
+            assert!(!held.exists());
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use super::{
     busy, by_origin, is_as, is_over, is_same, linked, mod_from, refused_in, stamp_of, title, FileList, Moved, State,
-    DIR, HELD, LIST, OVER,
+    DIR, HELD, LIST, NOTE, OVER,
 };
 use crate::error::{io, Error, Result};
 use crate::files::{self, literal, missing_ok, name_key, same_name, FolderName};
@@ -130,6 +130,32 @@ struct Theirs {
     ids: OnceCell<HashSet<(u32, u64)>>,
 }
 
+/// All files in `top`, also those in folders that links in it lead to: only what they are is asked, and nothing done to them.
+fn files_below(top: &Path) -> Result<Vec<PathBuf>> {
+    let (mut all, mut followed, mut stack) = (Vec::new(), BTreeSet::new(), vec![top.to_owned()]);
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(literal(&dir)).map_err(io("read", &dir))? {
+            let entry = entry.map_err(io("read", &dir))?;
+            let at = dir.join(entry.file_name());
+            let kind = entry.file_type().map_err(io("read", &at))?;
+            // (a link to nowhere has no files)
+            if kind.is_dir() {
+                stack.push(at);
+            } else if !kind.is_symlink() {
+                all.push(at);
+            } else if let Some(meta) = missing_ok(fs::metadata(literal(&at))).map_err(io("read", &at))? {
+                if !meta.is_dir() {
+                    all.push(at);
+                } else if followed.insert(mover::real(&at)?) {
+                    // (each only once: one may lead to a folder that it is in)
+                    stack.push(at);
+                }
+            }
+        }
+    }
+    Ok(all)
+}
+
 impl Theirs {
     fn ids(&self) -> Result<&HashSet<(u32, u64)>> {
         if let Some(ids) = self.ids.get() {
@@ -137,7 +163,7 @@ impl Theirs {
         }
         let mut all = HashSet::new();
         for place in self.places.iter().filter(|place| place.is_dir()) {
-            let found: Vec<_> = mover::walk(place)?.1.into_keys().map(|path| place.join(path)).collect();
+            let found = files_below(place)?;
             let ids = files::at_once(&found, |path| crate::desktop::file_id(&literal(path)));
             for (path, id) in found.iter().zip(ids) {
                 all.insert(id.ok_or_else(|| unseen(path))?);
@@ -206,6 +232,32 @@ impl FileList {
         Ok(None)
     }
 
+    /// Keeps the other manager's own files of the mod in `dir`, where this list is, as they are now: it writes into them whenever
+    /// it looks for updates, also into those that weren't there at first.
+    fn take_newest(&mut self, dir: &Path) -> Result<()> {
+        let mut has_more = false;
+        for own in OF_MANAGERS {
+            let (there, kept) = (self.from.join(own), dir.join(own));
+            if !literal(&there).is_file() {
+                continue;
+            }
+            let now = fs::read(literal(&there)).map_err(io("read", &there))?;
+            if !fs::read(literal(&kept)).is_ok_and(|kept| kept == now) {
+                let partial = mover::partial(&kept);
+                mover::write_new(&partial, &now)?;
+                files::rename(&literal(&partial), &literal(&kept)).map_err(io("replace", &kept))?;
+            }
+            if !self.taken.iter().any(|taken| same_name(taken, own)) {
+                self.taken.push((*own).to_owned());
+                has_more = true;
+            }
+        }
+        if has_more {
+            self.write(&dir.join(LIST))?;
+        }
+        Ok(())
+    }
+
     /// The list by which the originals of the mod at `at` may be deleted: all that is there is the same as here. None: it isn't,
     /// so the mod was changed in one of the two. `has_begun`: some are deleted already.
     fn to_delete(&self, at: &Path, has_begun: bool) -> Result<Option<Self>> {
@@ -263,22 +315,22 @@ impl Moved {
         Some(found.into_iter().filter(|(path, _)| !is_managers(path)).collect())
     }
 
-    /// The mod that was at `from`, with the files `originals`, is copied to `at`: how both are now, to know later whether
-    /// anything was changed.
-    pub fn copied(&self, from: &Path, originals: Option<Vec<(String, mover::Stamp)>>, at: &Path) -> Result<()> {
-        let listed = |files: Vec<(String, mover::Stamp)>| {
-            let files = files.into_iter().map(|(path, stamp)| (path.clone(), path, linked(stamp))).collect();
+    /// The mod that was at `from`, with the files `originals`, is copied to `at`, and gets its place here next: how both are now,
+    /// to know later whether anything was changed.
+    pub fn copied(&self, from: &Path, originals: Option<&[(String, mover::Stamp)]>, at: &Path) -> Result<()> {
+        let listed = |files: &[(String, mover::Stamp)]| {
+            let files = files.iter().map(|(path, stamp)| (path.clone(), path.clone(), linked(*stamp))).collect();
             FileList { from: from.to_owned(), files, ..FileList::default() }
         };
         let nothing = FileList::default();
         let is_own = nothing.is_own(at);
-        let here = mover::walk(at)?.1.into_iter().filter(|(path, _)| !is_own(path)).collect();
+        let here: Vec<_> = mover::walk(at)?.1.into_iter().filter(|(path, _)| !is_own(path)).collect();
         let dir = self.place(from);
         files::create_dirs([literal(&dir)])?;
         if let Some(originals) = originals {
             listed(originals).write(&dir.join(ORIGINALS))?;
         }
-        listed(here).write(&dir.join(COPIED))
+        listed(&here).write(&dir.join(COPIED))
     }
 
     /// The trial's import is whole: importing again makes its profiles anew.
@@ -451,9 +503,9 @@ impl Moved {
         let no_stop = AtomicBool::new(false);
         let mut why = None;
         if !dir.join(OVER).exists() {
-            let (list, has_begun) = (FileList::read(&dir.join(LIST))?, dir.join(GOING).exists());
+            let (mut list, has_begun) = (FileList::read(&dir.join(LIST))?, dir.join(GOING).exists());
             if list.from.exists() {
-                let Some(list) = list.to_delete(at, has_begun)? else {
+                let Some(going) = list.to_delete(at, has_begun)? else {
                     part_mod(at, &no_stop, &mut |_| {})?;
                     if has_begun {
                         is_over(dir)?;
@@ -467,7 +519,9 @@ impl Moved {
                     mover::write_new(&dir.join(GOING), b"This mod's original is being deleted.\r\n")?;
                 }
                 mover::cut();
-                why = self.free(&list, at, true)?;
+                list.take_newest(dir)?;
+                mover::cut();
+                why = self.free(&FileList { taken: list.taken, ..going }, at, true)?;
             } else if !has_begun {
                 let shared = theirs.shared_in(at)?;
                 if !shared.is_empty() {
@@ -565,6 +619,9 @@ impl Moved {
         if done.open {
             return Ok(done);
         }
+        // (the files' new places before what says that they were shared)
+        let note = self.dir.join(NOTE);
+        mover::flush(&note).map_err(io("write", &note))?;
         let (here, mut is_moved) = (by_origin(game)?, false);
         let lists = self.lists()?.mods;
         for dir in self.mod_dirs()? {
@@ -769,6 +826,40 @@ mod tests {
         assert_eq!((ended.left.len(), ended.open), (2, false), "{:?}", ended.left);
         assert!(!mods(&made).iter().any(|name| is_shared(&made, name)));
         assert!(there.join("Rain 2\\loose.archive").is_file());
+    }
+
+    #[test]
+    fn what_the_other_manager_noted_meanwhile_goes_along() {
+        let made = Made::new();
+        made.bring(true);
+        let there = made.mo2().join("mods");
+        crate::testing::files(&there, &[("Roads/meta.ini", "[General]\nmodid=107\nlastNexusQuery=today\n")]);
+        crate::testing::files(&there, &[("Rain/meta.ini", "[General]\nmodid=5\n")]);
+        let now = tree(&there);
+        let ended = end(&made, How::Only);
+        assert_eq!((&ended.left[..], ended.open), (&[][..], false));
+        assert_eq!(files::subfolders(&there).expect("made"), ["Looks_separator"]);
+        assert_eq!(made.back().left, []);
+        assert_eq!(tree(&there), now);
+    }
+
+    #[test]
+    fn a_link_to_another_folder_among_the_mods_there_is_in_nobodys_way() {
+        let made = Made::new();
+        made.bring(true);
+        let there = made.mo2().join("mods");
+        let (elsewhere, bin) = (made.mo2().join("elsewhere"), made.mo2().join("bin"));
+        fs::rename(there.join("Roads"), &bin).expect("made");
+        // (one that is still used there, behind a link, and one that leads to a folder it is in)
+        fs::rename(there.join("Rain"), &elsewhere).expect("made");
+        for (link, to) in [(there.join("Linked"), &elsewhere), (elsewhere.join("Round"), &elsewhere)] {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to).output();
+            assert!(made.expect("made").status.success());
+        }
+        let ended = end(&made, How::Only);
+        assert_eq!((ended.left.len(), ended.open), (1, false), "{:?}", ended.left);
+        assert!(!is_shared(&made, "Rain") && is_shared(&made, "Roads"));
+        assert!(elsewhere.join("loose.archive").is_file());
     }
 
     #[test]

@@ -475,7 +475,7 @@ pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool, told: &mut d
 }
 
 /// Makes the files at `paths`, which have other names elsewhere, files of their own. Not read again as in [`copy_whole`]:
-/// nothing is deleted, the other ones stay. Step by step for all of them: a hard disk reads and writes many small files in the
+/// nothing is deleted, the other ones stay. But the drive has them for good before the first gets its place. Step by step for all of them: a hard disk reads and writes many small files in the
 /// order they lie in then, instead of going back and forth for each. What is cut short lies beside its file and is replaced the
 /// next time.
 ///
@@ -500,7 +500,14 @@ pub(crate) fn split(paths: &[&Path], stop: &AtomicBool) -> Result<()> {
     let replace = |path: &&Path| replace_with(&partial(path), path);
     let all =
         |step: &(dyn Fn(&&Path) -> Result<()> + Sync)| files::at_once(paths, step).into_iter().collect::<Result<()>>();
-    let done: Result<()> = all(&copy).and_then(|()| all(&write)).and_then(|()| all(&replace));
+    // (else a power cut could leave the new names, with zeros behind them)
+    let keep = || {
+        paths.first().map_or(Ok(()), |path| {
+            let partial = partial(path);
+            flush(&partial).map_err(io("write", &partial))
+        })
+    };
+    let done: Result<()> = all(&copy).and_then(|()| all(&write)).and_then(|()| keep()).and_then(|()| all(&replace));
     if done.is_err() {
         for path in paths {
             remove(&partial(path))?;

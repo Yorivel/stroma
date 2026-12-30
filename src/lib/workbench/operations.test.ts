@@ -143,6 +143,19 @@ describe('Operations (progressService.ts)', () => {
     expect([cancel.mock.calls.length, operations.all]).toEqual([1, []]);
   });
 
+  it('goes on with paused downloads only, when all of them are resumed', async () => {
+    const { notifications, operations } = made();
+    const [download, move, cancel] = [vi.fn(), vi.fn(), vi.fn()];
+    operations.left(options({ id: 'move', about: undefined, again: move, cancel }), '', null);
+    expect(operations.anyPaused).toBe(false);
+    operations.left(options({ again: download }), '', null);
+    expect(operations.anyPaused).toBe(true);
+    operations.resumeAll();
+    expect([download.mock.calls.length, move.mock.calls.length]).toEqual([1, 0]);
+    operations.replaced('move');
+    expect([operations.find('move'), cancel.mock.calls.length, notifications.all.length]).toEqual([undefined, 0, 1]);
+  });
+
   it('tells a step of other work there, and leaves its failure to it', async () => {
     const { notifications, operations, said } = made();
     const w = work();

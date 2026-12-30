@@ -72,6 +72,7 @@ function start(games: Game[], answers: Record<string, unknown>) {
   const mains: string[] = [];
   const compared: string[] = [];
   const left: [OperationOptions, string][] = [];
+  const [replaced, reread]: [string[], string[]] = [[], []];
   const host = {
     call: async (command: string) => answers[command] ?? null,
     notify: (severity: string, message: string, more = '', action: NoticeAction | NoticeAction[] = []) =>
@@ -80,21 +81,22 @@ function start(games: Game[], answers: Record<string, unknown>) {
     ask: (request: QuickRequest) => void quick.push(request),
     games,
     operations: {
-      run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
+      run: async (_o: unknown, work: (tell: () => void) => Promise<unknown>) => work(() => {}).catch(() => null),
       find: () => undefined,
       runs: () => false,
       left: (o: OperationOptions, detail: string) => void left.push([o, detail]),
+      replaced: (id: string) => void replaced.push(id),
     },
     imported: (_game: Game, report: Imported) => void reports.push(report),
     showReport: () => {},
-    reportChanged: async () => {},
+    reportChanged: async (of: string) => void reread.push(of),
     compareArchives: async (of: Game) => void compared.push(of.name),
     addGame: async (appId: number) => (added.push(appId), game),
     refresh: async () => {},
     openProfile: () => {},
     setMainProfile: async (_game: string, profile: string) => void mains.push(profile),
   } as unknown as OtherManagersHost;
-  return { others: new OtherManagers(host), quick, told, added, reports, mains, compared, left };
+  return { others: new OtherManagers(host), quick, told, added, reports, mains, compared, left, replaced, reread };
 }
 const takeAll = () =>
   void picks.answer(
@@ -214,6 +216,25 @@ describe('Import from Another Mod Manager', () => {
     await others.moveBack(game, { ...moved, profiles: ['Default'] });
     expect(told[0].slice(0, 2)).toEqual(['warning', '1 mod is back in Mod Organizer 2.']);
     expect(told[0][2]).toContain('the order is kept in C:\\Lists\\Old');
+  });
+
+  it('takes a paused move away once its mods go back, and shows it again when that did not begin', async () => {
+    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 1, mods: 3, state: 'moving' as const }; // prettier-ignore
+    const back = { mods: ['A'], left: [], gone: [], stopped: false, because: null, lists: [] };
+    const { others, left, replaced } = start([game], { moved_setups: [moved] });
+    core.done = back;
+    await others.moveBack(game, moved);
+    expect([replaced.length, left.length]).toEqual([1, 0]);
+    core.done = { ...back, because: 'Mod Organizer 2 is open' };
+    await others.moveBack(game, moved);
+    expect([replaced.length, left.length]).toEqual([2, 1]);
+  });
+
+  it('looks at what came in also when the import failed', async () => {
+    const { others, reread, told } = start([game], {});
+    core.done = { ...done, because: 'the folder is gone' };
+    expect(await others.bring(setup(7), game, ['Default'], undefined, 'try')).toBeNull();
+    expect([reread, told]).toEqual([[game.id], []]);
   });
 
   describe('trying out', () => {

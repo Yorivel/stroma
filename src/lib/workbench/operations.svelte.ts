@@ -324,12 +324,18 @@ export class Operations {
     });
   }
 
-  /** Whether any is paused. */
+  /** Whether a download is paused. */
   get anyPaused(): boolean {
-    return this.all.some((o) => o.paused && this.#kept.has(o.id));
+    return this.all.some((o) => o.paused && isLoad(o) && this.#kept.has(o.id));
   }
-  /** Resumes all that are paused (one whose notification was cleared has no other way back). */
-  resumeAll = () => this.all.filter((o) => o.paused).forEach((o) => this.resume(o.id));
+  /** Resumes all downloads that are paused (one whose notification was cleared has no other way back). Not a paused move:
+   *  that deletes files elsewhere, and is only gone on with by name. */
+  resumeAll = () => this.all.filter((o) => o.paused && isLoad(o)).forEach((o) => this.resume(o.id));
+
+  /** Takes the paused `id` away without its Cancel: something else has taken its place. */
+  replaced(id: string) {
+    if (this.#kept.has(id)) this.#drop(id);
+  }
 
   /** Resumes the paused `id`. */
   resume(id: string) {

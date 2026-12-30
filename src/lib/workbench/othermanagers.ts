@@ -497,6 +497,8 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
   async #back(game: Game, moved: MovedSetup) {
     const host = this.#host;
     const about = this.#movingBack(game, moved);
+    // (its Resume would take the mods out of there again)
+    if (moved.state === 'moving') host.operations.replaced(importTask(game));
     const done = await host.operations.run(about, async (tell: Tell) => {
       const done = await invoke<MovedBack>('move_back', { game: game.id, at: moved.at, progress: bytesTold(tell) });
       if (done.because) throw done.because;
@@ -505,7 +507,12 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
     await host.refresh();
     if (done?.stopped) return this.#stopBack(game, moved);
     await host.reportChanged(game.id);
-    if (!done) return;
+    if (!done) {
+      // (it didn't even begin: the move is still the one to go on with)
+      const all = moved.state === 'moving' ? await host.call<MovedSetup[]>('moved_setups', { game: game.id }) : null;
+      if (all?.some((m) => m.at.dir === moved.at.dir && m.state === 'moving')) await this.showLeft();
+      return;
+    }
     const { mods, left, gone, lists } = done;
     const deleted = gone.length
       ? `${plural(gone.length, 'mod')} you deleted in Stroma ${gone.length === 1 ? "isn't" : "aren't"} there: ${gone.slice(0, 3).join(', ')}${gone.length > 3 ? '...' : ''}.`
@@ -552,6 +559,8 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
     if (done && !done.stopped) await this.#play(game, done);
     if (done?.stopped && moves) await this.#stopMoving(setup, game);
     else if (done && !(done.stopped && quiet())) this.#tell(setup, game, done, again);
+    // (what came in is there all the same: a trial that has begun shows in the status bar)
+    if (!done) await host.reportChanged(game.id);
     if (done && !done.stopped) void host.compareArchives(game);
     return done ?? null;
   }
