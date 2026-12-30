@@ -16,6 +16,7 @@
 //! fetched when Stroma finds their game (asked first, as VS Code offers an extension); until that exists, the app links
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
+mod at_once;
 pub mod described;
 pub mod order;
 pub mod packed;
@@ -26,6 +27,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+pub use at_once::at_once;
 
 /// The facts about a game that Stroma needs to find and name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
