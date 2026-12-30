@@ -173,19 +173,23 @@ impl ThisPc {
         Ok(())
     }
 
-    /// Where `game` is installed: the record, while its folder is there, else what the store says (then recorded).
+    /// Where `game` is installed: where the store has it (then recorded), as a launch goes there too, and an old folder often stays
+    /// behind with some files when a game moves. The record is for a store that can't be read now.
     fn locate(&mut self, game: &str, from_store: Option<&SteamApp>) -> Option<PathBuf> {
-        let recorded = self.games.get(game).map(|r| &r.install).filter(|p| p.is_dir());
-        if let Some(path) = recorded {
-            return Some(path.clone());
+        let recorded = self.games.get(game).map(|r| r.install.clone());
+        if let Some(app) = from_store.filter(|app| app.folder.is_dir()) {
+            if recorded.as_ref() != Some(&app.folder) {
+                let how = if recorded.is_some() { "is in another folder now, says" } else { "found through" };
+                log::info!("games: {game} {how} Steam");
+                self.record(game, app.folder.clone());
+            }
+            return Some(app.folder.clone());
         }
-        let Some(app) = from_store else {
+        let there = recorded.filter(|folder| folder.is_dir());
+        if there.is_none() {
             log::warn!("games: {game} isn't installed on this PC");
-            return None;
-        };
-        self.record(game, app.folder.clone());
-        log::info!("games: {game} found through Steam");
-        Some(app.folder.clone())
+        }
+        there
     }
 
     fn record(&mut self, game: &str, install: PathBuf) {
@@ -1515,5 +1519,19 @@ pub(crate) mod tests {
         let this_pc = ThisPc::load(&data);
         assert_eq!(this_pc.games[&id(&library, "Test Game")].install, apps[0].folder);
         assert!(managed(&data, &[]).unwrap()[0].install.is_some(), "the record is used while its folder is there");
+    }
+
+    #[test]
+    fn a_moved_game_counts_where_the_store_has_it_although_its_old_folder_stayed() {
+        let (tmp, data, library) = setup();
+        let mut apps = [steam_app(&tmp, 1, "Test Game")];
+        add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        let old = std::mem::replace(&mut apps[0], steam_app(&tmp, 1, "Moved Here")).folder;
+        std::fs::write(old.join("left.ini"), "by a mod").unwrap();
+        let install = |apps: &[SteamApp]| managed(&data, apps).unwrap()[0].install.clone();
+        assert_eq!(install(&apps).as_ref(), Some(&apps[0].folder));
+        assert_eq!(install(&[]).as_ref(), Some(&apps[0].folder), "the record followed");
+        std::fs::remove_dir_all(&apps[0].folder).unwrap();
+        assert_eq!(install(&apps), None, "neither is there, and the old one is no game any more");
     }
 }

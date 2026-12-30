@@ -24,6 +24,7 @@ use stroma_vfs::made;
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document};
+use crate::libraries::same_dir;
 use crate::library::GameSetup;
 use crate::user_data::UserData;
 
@@ -148,6 +149,14 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     }
     if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
         remove(setup)?; // (an earlier version's, under another name)
+    }
+    if let Some(old) = record.as_ref().filter(|r| !same_dir(&r.game, folder)) {
+        // (the game moved, and Steam leaves what isn't the game's in the old folder; a note of another Stroma's stays with it)
+        let note = old.game.join(&old.dll).parent().and_then(Note::read);
+        let out = if note.as_ref().is_some_and(kept_by_another) { Ok(()) } else { take_out(setup) };
+        if let Err(e) = out {
+            log::warn!("folder DLL: it stays in the game's old folder: {e}");
+        }
     }
     let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(bytes) };
     if record.as_ref() != Some(&new) {
@@ -470,12 +479,14 @@ pub fn is_set_up(setup: &GameSetup) -> bool {
 
 /// Puts the folder DLL in or takes it out as the player wants it (#75, `ManagedGame::outside`): on, it goes in for a
 /// start outside Stroma to play the default profile (into `folder`, the game's, when it isn't set up yet); off, it
-/// comes out. After a run (a launch, Play Vanilla) and when the player switches it.
+/// comes out. After a run (a launch, Play Vanilla) and when the player switches it. A game that moved has it in `folder` then.
 pub fn follow(data: &UserData, game: &crate::games::ManagedGame, folder: Option<&Path>) -> Result<()> {
     use crate::games::Outside;
     let Some(dll) = game.plugin().and_then(GamePlugin::folder_dll) else { return Ok(()) };
     match (game.outside(), Record::read(&game.setup.generated_dir().join(RECORD))?) {
-        (Outside::On, Some(record)) => install(data, &game.setup, &record.game, dll, Plays::Default).map(drop),
+        (Outside::On, Some(record)) => {
+            install(data, &game.setup, folder.unwrap_or(&record.game), dll, Plays::Default).map(drop)
+        }
         (Outside::On, None) => match folder {
             Some(folder) => install(data, &game.setup, folder, dll, Plays::Default).map(drop),
             None => Ok(()),
@@ -852,6 +863,33 @@ mod tests {
         assert!(game.join(DLL_AT.path).is_file());
         assert_eq!(game_paths(&game, DLL_AT).len(), 2, "with its note");
         assert!(remove(&setup).expect("removes"));
+    }
+
+    #[test]
+    fn it_moves_along_with_the_game() {
+        let (dir, data, setup, old) = setup();
+        let new = dir.path().join("moved");
+        std::fs::create_dir_all(new.join("bin64")).expect("(made)");
+        install(&data, &setup, &old, DLL_AT, Plays::Default).expect("installs");
+        install(&data, &setup, &new, DLL_AT, Plays::Default).expect("installs");
+        assert!(game_paths(&old, DLL_AT).is_empty(), "nothing of Stroma's stays in the old folder");
+        let shouted = PathBuf::from(new.to_string_lossy().to_uppercase());
+        install(&data, &setup, &shouted, DLL_AT, Plays::Default).expect("installs");
+        assert_eq!(
+            game_paths(&new, DLL_AT).len(),
+            2,
+            "with its note, also when Steam writes the same folder in another way"
+        );
+        assert!(remove(&setup).expect("removes") && game_paths(&new, DLL_AT).is_empty());
+        // (the old folder's is another Stroma's by now)
+        install(&data, &setup, &old, DLL_AT, Plays::Default).expect("installs");
+        let at = old.join("bin64").join(NOTE);
+        let mut note = Note::read(at.parent().expect("(in a folder)")).expect("(there)");
+        note.notice = Some(dir.path().join("Stroma.exe"));
+        std::fs::write(dir.path().join("Stroma.exe"), "").expect("(written)");
+        note.write(&at).expect("(written)");
+        install(&data, &setup, &new, DLL_AT, Plays::Default).expect("installs");
+        assert_eq!((game_paths(&old, DLL_AT).len(), game_paths(&new, DLL_AT).len()), (2, 2));
     }
 
     #[test]
