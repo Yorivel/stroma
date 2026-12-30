@@ -606,10 +606,13 @@ pub fn names_of_file(path: &Path) -> Option<u32> {
 fn file_facts(path: &Path) -> Option<((u32, u64), u32)> {
     #[cfg(windows)]
     {
+        use std::os::windows::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
-        let file = std::fs::File::open(path).ok()?;
+        // (its content isn't asked for: a virus scanner would read each file first, and one that a program holds open couldn't be
+        // looked at)
+        let file = std::fs::OpenOptions::new().access_mode(0).open(path).ok()?;
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: the handle is the open file's, alive for the call; `info` outlives it and is only written.
         unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut info) }.ok()?;

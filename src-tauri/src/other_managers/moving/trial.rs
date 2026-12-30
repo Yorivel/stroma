@@ -96,13 +96,17 @@ fn part_mod(at: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<b
 /// Gives the mod at `at` files of its own for `shared`; false: `stop` was set.
 fn part_files(at: &Path, shared: Vec<(PathBuf, u64)>, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     mover::has_room(at, shared.iter().map(|(_, size)| size).sum())?;
-    for (path, size) in shared {
+    let split = |(path, size): &(PathBuf, u64)| mover::split(path, stop).map(|()| *size);
+    // (small ones together: a hard disk writes them in the order they lie in then)
+    let (small, large): (Vec<_>, Vec<_>) = shared.into_iter().partition(|(_, size)| *size < 8 << 20);
+    for some in small.chunks(64).chain(large.chunks(1)) {
         mover::cut();
-        match mover::copy_whole(&path, &path, stop) {
-            Err(Error::Stopped) => return Ok(false),
-            done => done?,
+        for size in files::at_once(some, split) {
+            match size {
+                Err(Error::Stopped) => return Ok(false),
+                size => told(size?),
+            }
         }
-        told(size);
     }
     Ok(true)
 }
@@ -880,7 +884,8 @@ mod tests {
         let file = made.game.mods_dir().join("Roads\\archive\\pc\\mod\\roads.archive");
         let held = fs::OpenOptions::new().read(true).share_mode(0).open(file).expect("made");
         let (stop, told) = (AtomicBool::new(false), &mut |_, _| {});
-        assert!(trial(&made).part(&made.game, &stop, told).is_err());
+        let ended = trial(&made).part(&made.game, &stop, told).expect("made");
+        assert_eq!((ended.left.len(), ended.open), (1, true), "{:?}", ended.left);
         assert!(trial(&made).is_trial());
         drop(held);
         assert!(!end(&made, How::Both).open);

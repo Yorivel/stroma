@@ -470,7 +470,30 @@ pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()
         remove(&partial)?;
         return copied.and(Err(Error::Stopped));
     }
-    let (whole, place) = (literal(&partial), literal(to));
+    replace_with(&partial, to)
+}
+
+/// Makes the file at `path`, which has another name elsewhere, one of its own. Not read again as in [`copy_whole`]: nothing is
+/// deleted, the other one stays. What is cut short lies beside it and is replaced the next time.
+///
+/// # Errors
+///
+/// [`Error::Stopped`] when `stop` was set.
+pub(crate) fn split(path: &Path, stop: &AtomicBool) -> Result<()> {
+    let partial = partial(path);
+    remove(&partial)?;
+    let copied = crate::desktop::copy_file(path, &partial, stop, &mut |_| {});
+    if !matches!(copied, Ok(true)) {
+        remove(&partial)?;
+        return copied.and(Err(Error::Stopped));
+    }
+    write_out(&partial).map_err(io("write", &partial))?;
+    replace_with(&partial, path)
+}
+
+/// Gives the whole file `partial` its place `to`, also instead of a read-only one.
+fn replace_with(partial: &Path, to: &Path) -> Result<()> {
+    let (whole, place) = (literal(partial), literal(to));
     let is_read_only = fs::symlink_metadata(&place).is_ok_and(|meta| meta.permissions().readonly());
     #[cfg(windows)]
     let replace = if is_read_only { crate::desktop::replace_read_only } else { files::rename };
@@ -478,7 +501,7 @@ pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()
     let replace = files::rename;
     replace(&whole, &place).map_err(|e| {
         // (the file there is in use, say: no second one of its size stays beside it)
-        let _ = remove(&partial);
+        let _ = remove(partial);
         io("replace", to)(e)
     })
 }

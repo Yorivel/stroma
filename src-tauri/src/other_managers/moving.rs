@@ -527,8 +527,9 @@ impl Moved {
                 }
             }
             // (laid out they are the same files under other names: that is how each is found again)
-            for path in found.keys() {
-                let id = crate::desktop::file_id(&literal(&all.join(path)));
+            let paths: Vec<_> = found.keys().collect();
+            let ids = files::at_once(&paths, |path| crate::desktop::file_id(&literal(&all.join(path))));
+            for (path, id) in paths.into_iter().zip(ids) {
                 origins.entry(id.unwrap_or_default()).or_default().push(path.clone());
             }
             Ok(true)
@@ -539,9 +540,11 @@ impl Moved {
         let staged = staged?;
         let mut list = FileList { from: m.dir.clone(), folders, ..FileList::default() };
         let root = staged.root();
-        for (file, _) in files::files_in(&root)? {
-            let new = file.strip_prefix(&root).unwrap_or(&file).display().to_string();
-            let origin = crate::desktop::file_id(&literal(&file)).and_then(|id| origins.get_mut(&id)?.pop());
+        let laid_out = files::files_in(&root)?;
+        let ids = files::at_once(&laid_out, |(file, _)| crate::desktop::file_id(&literal(file)));
+        for ((file, _), id) in laid_out.iter().zip(ids) {
+            let new = file.strip_prefix(&root).unwrap_or(file).display().to_string();
+            let origin = id.and_then(|id| origins.get_mut(&id)?.pop());
             match origin.and_then(|old| checked.remove_entry(&old)) {
                 Some((old, checked)) => list.files.push((old, new, checked)),
                 None => list.made.push(new),

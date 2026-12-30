@@ -43,7 +43,7 @@ Close Mod Organizer 2 while the mods move. If the drive with its mods is gone al
 
 ## Try Out
 
-Do you only want to see your mods in Stroma first? **Try Out** takes almost no room and nearly no time: Stroma and Mod Organizer 2 share the mods' files. It works where the mods of Mod Organizer 2 and the game's Stroma library are on the same drive.
+Do you only want to see your mods in Stroma first? **Try Out** takes almost no room and copies nothing: Stroma and Mod Organizer 2 share the mods' files. It works where the mods of Mod Organizer 2 and the game's Stroma library are on the same drive.
 
 What the game and its tools write while you play through Stroma doesn't touch the shared files, and neither does Stroma. But a program that you open a mod's file with, or a tool you start from Mod Organizer 2, may change a file in both. So use it for a while only. **Try Out** in the status bar stays there until you choose:
 
