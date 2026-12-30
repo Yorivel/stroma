@@ -15,16 +15,19 @@
 //! `Stroma.exe --game-updated <pid>`, whose exit code says how the game goes on. It stays open with its buttons
 //! spelt out, and shows a progress bar while the mods are made ready for the new version.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use stroma_game_api::{GamePlugin, Progress};
 use stroma_vfs::access::Mounting;
 use stroma_vfs::folder::{Answer, Note};
 
+use crate::files::Document;
 use crate::games::steam::SteamApp;
 use crate::games::{version, ManagedGame};
 use crate::library::load_order::LoadOrder;
 use crate::user_data::settings::{ColorTheme, Settings};
+use crate::user_data::ui_state::UiState;
 use crate::user_data::UserData;
 
 /// The argument that starts it, the game's process id after it.
@@ -56,7 +59,7 @@ pub fn ask(args: &[String]) -> Answer {
             work: Box::new(move |progress| make_ready(&game, &app, plugin, &order, progress)),
         })
     };
-    let colors = Colors::of(Settings::load(&data.settings_file()).0.color_theme);
+    let colors = Colors::shown(&data, &Settings::load(&data.settings_file()).0);
     #[cfg(windows)]
     return win32::ask(pid, colors, about);
     #[cfg(not(windows))]
@@ -100,12 +103,13 @@ struct Question {
 /// the setting is off or the process isn't a game with Stroma's note.
 pub fn run(args: &[String]) {
     let Some(pid) = args.iter().skip_while(|a| *a != ARG).nth(1).and_then(|pid| pid.parse().ok()) else { return };
-    let settings = UserData::locate().map_or_default(|data| Settings::load(&data.settings_file()).0);
+    let data = UserData::locate().ok();
+    let settings = data.as_ref().map_or_default(|data| Settings::load(&data.settings_file()).0);
     if !settings.game_notice {
         return;
     }
     #[cfg(windows)]
-    win32::show(pid, Colors::of(settings.color_theme));
+    win32::show(pid, data.map_or(Colors::of(settings.color_theme), |data| Colors::shown(&data, &settings)));
 }
 
 /// What the pill says.
@@ -204,6 +208,42 @@ struct Fill {
 }
 
 impl Colors {
+    /// The theme's that shows, the user's own one included.
+    fn shown(data: &UserData, settings: &Settings) -> Self {
+        let colors = Self::of(settings.color_theme);
+        if settings.own_theme.is_empty() {
+            return colors;
+        }
+        colors.with(&UiState::read_or_default(&data.state_file()).notice_colors)
+    }
+
+    /// These, with the ones the interface worked out of the user's own theme (`themes.ts` noticeColors) over them.
+    fn with(mut self, own: &BTreeMap<String, String>) -> Self {
+        for (name, color) in own {
+            let Some(color) = color.strip_prefix('#').filter(|hex| hex.len() == 6) else { continue };
+            let Ok(color) = u32::from_str_radix(color, 16) else { continue };
+            *match name.as_str() {
+                "background" => &mut self.background,
+                "border" => &mut self.border,
+                "text" => &mut self.text,
+                "description" => &mut self.description,
+                "icon" => &mut self.icon,
+                "hover" => &mut self.hover,
+                "progress" => &mut self.progress,
+                "main" => &mut self.main.rest,
+                "main-hover" => &mut self.main.hover,
+                "main-border" => &mut self.main.border,
+                "main-text" => &mut self.main.text,
+                "other" => &mut self.other.rest,
+                "other-hover" => &mut self.other.hover,
+                "other-border" => &mut self.other.border,
+                "other-text" => &mut self.other.text,
+                _ => continue,
+            } = color;
+        }
+        self
+    }
+
     fn of(theme: ColorTheme) -> Self {
         let [background, border, text, description, icon, hover, progress] = match theme {
             ColorTheme::DarkPlus => {
@@ -1210,6 +1250,16 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_own_themes_colors_lie_over_the_built_in_ones() {
+        let own = [("text", "#123456"), ("main-hover", "#abcdef"), ("icon", "red"), ("glow", "#ffffff")];
+        let own = own.map(|(name, color)| (name.to_owned(), color.to_owned())).into();
+        let base = Colors::of(ColorTheme::LightPlus);
+        let colors = base.with(&own);
+        assert_eq!((colors.text, colors.main.hover), (0x12_34_56, 0xAB_CD_EF));
+        assert_eq!((colors.icon, colors.background), (base.icon, base.background));
+    }
 
     #[test]
     fn it_says_how_far_the_mods_are_then_what_is_in() {

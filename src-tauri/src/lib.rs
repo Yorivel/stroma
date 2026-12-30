@@ -381,6 +381,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::save_ui_state,
         commands::settings,
         commands::set_setting,
+        commands::own_themes,
+        commands::open_themes_folder,
+        commands::make_theme,
+        commands::change_theme,
+        commands::delete_theme,
         commands::keybindings,
         commands::edit_keybindings,
         commands::log_lines,
@@ -453,6 +458,7 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         }
         Err(e) => log::error!("no user data: {e}"),
     }
+    let themes = user_data.as_ref().ok().map(user_data::UserData::themes);
     let files = user_data.as_ref().ok().map(|data| {
         [
             (data.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
@@ -484,6 +490,14 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         match user_data::settings::watch(&path, move || changed(&handle)) {
             Ok(watch) => watches.push(watch),
             Err(e) => log::warn!("{} edited outside Stroma won't be noticed: {e}", error::shown(&path)),
+        }
+    }
+    if let Some(themes) = themes {
+        use tauri::Emitter;
+        let handle = app.handle().clone();
+        match user_data::settings::watch_in(&themes, |_| true, move || drop(handle.emit("themes-changed", ()))) {
+            Ok(watch) => watches.push(watch),
+            Err(e) => log::warn!("changes in {} won't be noticed: {e}", error::shown(&themes)),
         }
     }
     app.manage(std::sync::Mutex::new(watches));

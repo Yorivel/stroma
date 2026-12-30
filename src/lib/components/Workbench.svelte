@@ -130,6 +130,9 @@
   import { Restores, tabId as restoreTabId } from '#lib/workbench/restores.svelte.ts';
   import type { RestoreCheck, RestoreLink } from '#lib/restore.ts';
   import { importTask, OtherManagers, type OtherSetup } from '#lib/workbench/othermanagers.ts';
+  import { noticeColors } from '#lib/themes.ts';
+  import { ThemeDesigner } from '#lib/workbench/designer.svelte.ts';
+  import { OwnThemes, showTheme, valuesOfBuiltIn, type ThemeFile } from '#lib/workbench/ownthemes.svelte.ts';
   import { Places } from '#lib/workbench/places.svelte.ts';
   import { Found } from '#lib/workbench/found.svelte.ts';
   import { GameMods } from '#lib/workbench/gamemods.ts';
@@ -170,6 +173,7 @@
   import TitleBar from '#lib/components/TitleBar.svelte';
   import EmptyList from '#lib/components/EmptyList.svelte';
   import GuidePage from '#lib/components/GuidePage.svelte';
+  import ThemeDesignerPage from '#lib/components/ThemeDesigner.svelte';
   import ImportReport from '#lib/components/ImportReport.svelte';
   import RestoreCard from '#lib/components/RestoreCard.svelte';
   import RestorePage from '#lib/components/RestorePage.svelte';
@@ -465,6 +469,7 @@
   /** Until the core answers: the defaults (as the core's own). */
   const SETTINGS_BEFORE_READ: SettingValues = {
     'color-theme': 'dark-plus',
+    'own-theme': '',
     'startup-editor': 'home',
     'home-view': 'banners',
     'home-order': 'recent',
@@ -2835,31 +2840,87 @@
   $effect(() => unlisten(listen<boolean>('nexus-refused', (e) => nexus.refused(e.payload))));
   $effect(() => unlisten(listen<NexusLimits>('nexus-limits', (e) => (nexus.limits = e.payload))));
 
-  // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
-  const colorTheme = $derived(settings['color-theme']);
-  function showTheme(theme: ColorTheme) {
-    if (theme === 'dark-plus') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
+  // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>; the user's
+  // own ones lie over the one they are based on (ownthemes.svelte.ts)
+  const ownThemes = new OwnThemes({ read: () => call<ThemeFile[]>('own_themes'), notify });
+  $effect(() => void untrack(() => ownThemes.load()));
+  $effect(() => unlisten(listen('themes-changed', () => void ownThemes.load())));
+  const designer = new ThemeDesigner({
+    shown: () => ownThemes.of(settings),
+    builtIn: (): ColorTheme => colorTheme,
+    known: () => ownThemes.known,
+    reload: () => ownThemes.load(),
+    pick: changeTheme,
+    make: (name, basedOn, from) => call<string>('make_theme', { name, basedOn, from }),
+    write: (id, lines) => themeFile('change_theme', { id, lines }),
+    remove: async ({ id, theme }) =>
+      (await confirm(
+        `Delete the theme “${theme.name}”?`,
+        'Its file goes to the Recycle Bin. You can bring it back from there.',
+        '&Move to Recycle Bin',
+      )) && themeFile('delete_theme', { id }),
+  });
+  /** Changes a theme's file; whether it worked: what doesn't is said. */
+  const themeFile = (command: string, args: Record<string, unknown>) =>
+    core(command, args).then(
+      () => true,
+      (e) => {
+        if (!(e instanceof Declined)) notify('error', String(e));
+        return false;
+      },
+    );
+  const ownTheme = $derived(designer.current?.theme);
+  const colorTheme = $derived(ownTheme?.basedOn ?? settings['color-theme']);
+  $effect(() => showTheme(colorTheme, ownTheme));
+
+  async function changeTheme(row: string) {
+    const to = ownThemes.settingsFor(row);
+    if (!to) return;
+    await changeSetting('color-theme', to['color-theme']);
+    await changeSetting('own-theme', to['own-theme']);
   }
-  $effect(() => showTheme(colorTheme));
 
   /** VS Code's "Preferences: Color Theme" (themes.ts SelectColorThemeAction): its groups, the current theme active,
    *  each theme previewed as it becomes active, the old one back on Escape; a pick is remembered. */
   function pickColorTheme() {
-    const was = colorTheme;
+    const NEW = 'create';
+    const preview = (row: string) => {
+      const to = row === NEW ? null : ownThemes.settingsFor(row);
+      if (to) showTheme(to['color-theme'], ownThemes.of(to)?.theme);
+      else showTheme(colorTheme, ownTheme);
+    };
+    const edit = { icon: 'edit', tooltip: 'Edit in Theme Designer' };
     quick = {
       placeholder: 'Select Color Theme',
-      active: was,
+      active: ownThemes.picked(settings),
       items: [
         { id: 'light-plus', label: 'Light+', separator: 'light themes' },
         { id: 'dark-plus', label: 'Dark+', separator: 'dark themes' },
         { id: 'dark-hc', label: 'Dark High Contrast', separator: 'high contrast themes' },
         { id: 'light-hc', label: 'Light High Contrast' },
+        ...ownThemes.rows().map((row) => ({ ...row, button: edit })),
+        { id: NEW, label: 'Create Theme...', icon: 'add', separator: '' },
       ],
-      onactive: (item) => showTheme(item.id as ColorTheme),
-      onpick: (item) => changeSetting('color-theme', item.id as ColorTheme),
-      oncancel: () => showTheme(was),
+      onactive: (item) => preview(item.id),
+      onpick: (item) => (item.id === NEW ? createTheme() : changeTheme(item.id)),
+      onbutton: async (item) => {
+        quick = null;
+        await changeTheme(item.id);
+        openTab(DESIGNER_TAB);
+      },
+      oncancel: () => showTheme(colorTheme, ownTheme),
     };
+  }
+
+  /** The Theme Designer (ThemeDesigner.svelte): one tab, for the user's own theme that shows. */
+  const DESIGNER_TAB: Tab = { id: 'theme-designer', label: 'Theme Designer', icon: 'symbol-color' };
+  let designerPage = $state<ThemeDesignerPage>();
+  /** A new theme over the built-in one that shows, in the designer, its name ready to be typed. */
+  async function createTheme() {
+    if (!(await designer.create())) return;
+    openTab(DESIGNER_TAB);
+    await tick();
+    void designerPage?.focusName();
   }
 
   // --- Libraries (#36): where the games' mods live. Opening a library's marker in Explorer adds it too (the core's
@@ -4732,6 +4793,7 @@
       'mod-updates': modUpdates.checked,
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(appUpdate.reminderShown !== undefined ? { 'outdated-build-reminder-shown': appUpdate.reminderShown } : {}),
+      ...(ownTheme ? { 'notice-colors': noticeColors(ownTheme, valuesOfBuiltIn(colorTheme)) } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
     };
     if (!restored || loading) return;
@@ -4860,6 +4922,7 @@
         if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
         if (id === GUIDE_TAB.id) return GUIDE_TAB;
+        if (id === DESIGNER_TAB.id) return DESIGNER_TAB;
         return (
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
@@ -6271,6 +6334,22 @@
       run: pickColorTheme,
     },
     {
+      id: 'theme-designer',
+      label: 'Preferences: Open Theme Designer',
+      menuLabel: 'Theme Designer',
+      run: () => openTab(DESIGNER_TAB),
+    },
+    {
+      id: 'create-theme',
+      label: 'Preferences: Create Theme',
+      run: () => void createTheme(),
+    },
+    {
+      id: 'open-themes-folder',
+      label: 'Preferences: Open Themes Folder',
+      run: () => void call('open_themes_folder'),
+    },
+    {
       id: 'release-notes',
       label: 'Help: Show Release Notes', // (update.showCurrentReleaseNotes)
       menuLabel: 'Show Release Notes',
@@ -6421,6 +6500,7 @@
     menuEntry(command('settings'), bindings, 'Settings'),
     menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
     menuEntry(command('color-theme'), bindings, 'Color Theme'),
+    menuEntry(command('theme-designer'), bindings),
   ]);
   const menus = $derived([
     menu('File', [
@@ -6822,11 +6902,12 @@
     onclose={() => (modal = null)}
   >
     <SettingsEditor
-      list={settingList}
-      values={settings}
+      list={ownThemes.listed(settingList)}
+      values={{ ...settings, 'color-theme': ownThemes.picked(settings) as ColorTheme }}
       set={settingsSet}
       defaults={settingDefaults}
-      onchange={(key, value) => changeSetting(key, value as never)}
+      onchange={(key, value) =>
+        key === 'color-theme' ? changeTheme(String(value)) : changeSetting(key, value as never)}
       game={openGameSettings}
       elsewhere={settingsElsewhere}
       at={settingsAt}
@@ -7426,6 +7507,15 @@
           <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
         {:else if !loading && activeTab === GUIDE_TAB.id}
           <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
+        {:else if !loading && activeTab === DESIGNER_TAB.id}
+          <ThemeDesignerPage
+            bind:this={designerPage}
+            {designer}
+            known={ownThemes.known}
+            builtIn={colorTheme}
+            onpick={(row) => void changeTheme(row)}
+            onfolder={() => void call('open_themes_folder')}
+          />
         {/if}
       </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->

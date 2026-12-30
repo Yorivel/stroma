@@ -193,6 +193,43 @@ pub fn settings(state: State) -> SettingsView {
     SettingsView::of(&state.settings())
 }
 
+/// The user's own themes; `themes-changed` says when there are others.
+#[tauri::command]
+pub fn own_themes(state: State) -> Answer<Vec<crate::user_data::themes::ThemeFile>> {
+    answer(state.user_data().and_then(|data| crate::user_data::themes::all(&data.themes())))
+}
+
+/// Makes a theme: a copy of the one `from`, or an empty one. Its id.
+#[tauri::command]
+pub fn make_theme(state: State, name: String, based_on: String, from: Option<String>) -> Answer<String> {
+    let dir = answer(state.user_data())?.themes();
+    let id = answer(crate::user_data::themes::make(&dir, &name, &based_on, from.as_deref()))?;
+    log::info!("theme made: {id}");
+    Ok(id)
+}
+
+/// Changes single lines of a theme's file.
+#[tauri::command]
+pub fn change_theme(state: State, id: String, lines: Vec<crate::user_data::themes::Line>) -> Answer<()> {
+    answer(state.user_data().and_then(|data| crate::user_data::themes::change(&data.themes(), &id, &lines)))
+}
+
+/// Moves a theme to the Recycle Bin.
+#[tauri::command]
+pub async fn delete_theme(state: State<'_>, id: String) -> Answer<()> {
+    let dir = answer(state.user_data())?.themes();
+    let delete = move || crate::user_data::themes::delete(&dir, &id).map(|()| log::info!("theme deleted: {id}"));
+    tauri::async_runtime::spawn_blocking(delete).await.map_err(|e| e.to_string()).and_then(answer)
+}
+
+/// Opens the folder of the user's own themes in Explorer.
+#[tauri::command]
+pub async fn open_themes_folder(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    let folder = answer(state.user_data())?.themes();
+    answer(crate::files::create_dirs([&folder]))?;
+    super::open_in_windows(window, folder).await
+}
+
 /// What [`settings`] and [`set_setting`] answer, and `settings-changed` carries.
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsView {

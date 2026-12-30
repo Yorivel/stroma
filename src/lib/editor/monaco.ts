@@ -38,6 +38,7 @@ import 'monaco-editor/languages/definitions/yaml/register.js';
 import { jsonDefaults } from 'monaco-editor/languages/features/json/register.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
+import { colorFrom, hexOf } from '#lib/colors.ts';
 import { matcher, type Matcher } from '#lib/find.ts';
 import type { MenuEntry } from '#lib/types.ts';
 import { EDITOR_THEMES } from './themes.generated';
@@ -55,10 +56,29 @@ jsonDefaults.setDiagnosticsOptions({ validate: true, comments: 'ignore', trailin
 
 /** Shows the editor in the theme of the page, also when that changes. Returns what stops it. */
 function followTheme(): () => void {
-  const show = () => monaco.editor.setTheme(document.documentElement.dataset.theme ?? 'dark-plus');
+  const show = () => {
+    const { theme = 'dark-plus', ownTheme } = document.documentElement.dataset;
+    if (!ownTheme) return monaco.editor.setTheme(theme);
+    // (the user's own theme: the built-in one's letters on the pages' background)
+    const page = document.querySelector('.editor');
+    const style = page && getComputedStyle(page);
+    const said = (value: string) => colorFrom(style?.getPropertyValue(`--${value}`) ?? '');
+    const [background, text, selection] = [said('editor-bg'), said('editor-fg'), said('editor-selection')];
+    const built = EDITOR_THEMES[theme];
+    monaco.editor.defineTheme('own', {
+      ...built,
+      colors: {
+        ...built.colors,
+        ...(background && { 'editor.background': hexOf(background) }),
+        ...(text && { 'editor.foreground': hexOf(text) }),
+        ...(selection && { 'editor.selectionBackground': hexOf(selection) }),
+      },
+    });
+    monaco.editor.setTheme('own');
+  };
   show();
   const changes = new MutationObserver(show);
-  changes.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  changes.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-own-theme'] });
   return () => changes.disconnect();
 }
 

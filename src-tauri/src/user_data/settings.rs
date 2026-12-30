@@ -30,6 +30,9 @@ pub struct Settings {
     pub home_order: HomeOrder,
     /// The colour theme (VS Code's `workbench.colorTheme`).
     pub color_theme: ColorTheme,
+    /// The user's own theme that shows, by its file ([`crate::user_data::themes`]); empty: `color_theme` alone. That one is
+    /// what it is based on, and shows when the file is gone.
+    pub own_theme: String,
     /// How Stroma looks for updates (VS Code's `update.mode`).
     pub update_mode: UpdateMode,
     /// The release notes open after an update to a new major or minor version (VS Code's `update.showReleaseNotes`).
@@ -70,6 +73,7 @@ impl Default for Settings {
             home_view: HomeView::default(),
             home_order: HomeOrder::default(),
             color_theme: ColorTheme::default(),
+            own_theme: String::new(),
             update_mode: UpdateMode::default(),
             update_show_release_notes: true,
             update_show_outdated_build_reminder: true,
@@ -248,6 +252,8 @@ pub enum Kind {
     },
     /// On or off: a checkbox before the description (VS Code's boolean settings).
     Bool,
+    /// One of the user's own themes. No row of its own: they are in the Color Theme's list.
+    OwnTheme,
     /// The ids of notices the user chose not to see again: a list of their titles, each with "Show Again".
     Notices {
         /// Every notice, for the titles.
@@ -285,6 +291,15 @@ pub const LIST: &[SettingInfo] = &[
         description: "The colors of Stroma.",
         words: "dark mode light mode night appearance skin",
         kind: Kind::Choice { choices: &[Choice { value: "dark-plus", label: "Dark+", description: "" }, Choice { value: "light-plus", label: "Light+", description: "" }, Choice { value: "dark-hc", label: "Dark High Contrast", description: "" }, Choice { value: "light-hc", label: "Light High Contrast", description: "" }] },
+        set_by: "The command palette's \"Preferences: Color Theme\" sets it.",
+    },
+    SettingInfo {
+        key: "own-theme",
+        category: "Look",
+        title: "Own Theme",
+        description: "The theme of your own that shows, over the one color-theme names.",
+        words: "",
+        kind: Kind::OwnTheme,
         set_by: "The command palette's \"Preferences: Color Theme\" sets it.",
     },
     SettingInfo {
@@ -465,6 +480,9 @@ impl SettingInfo {
                     "\n  true or false (the default)"
                 });
             }
+            Kind::OwnTheme => {
+                note.push_str("\nThe name of its file in the folder Themes beside this file, without .toml. Empty (the default): none.");
+            }
             Kind::Notices { notices } => {
                 note.push_str("\nBy id; delete an id to see its notice again. Ids: ");
                 note.push_str(&notices.iter().map(|n| n.id).collect::<Vec<_>>().join(", "));
@@ -644,23 +662,30 @@ pub type Watch = notify_debouncer_mini::Debouncer<notify_debouncer_mini::notify:
 /// Stroma's own saves replace the file) and calls `changed` after each change, Stroma's own included (reading it
 /// again then finds nothing new).
 pub fn watch(path: &Path, changed: impl Fn() + Send + 'static) -> notify_debouncer_mini::notify::Result<Watch> {
-    use notify_debouncer_mini::notify::RecursiveMode;
     let name = path.file_name().map(std::ffi::OsStr::to_owned);
-    let shown = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    watch_in(path.parent().unwrap_or(path), move |file| file.file_name() == name.as_deref(), changed)
+}
+
+/// Watches the files in `folder` that `is_one` of those that count.
+pub fn watch_in(
+    folder: &Path,
+    is_one: impl Fn(&Path) -> bool + Send + 'static,
+    changed: impl Fn() + Send + 'static,
+) -> notify_debouncer_mini::notify::Result<Watch> {
+    use notify_debouncer_mini::notify::RecursiveMode;
+    let shown = folder.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     let mut debouncer =
         notify_debouncer_mini::new_debouncer(GATHER, move |events: notify_debouncer_mini::DebounceEventResult| {
             use notify_debouncer_mini::DebouncedEventBatch::{Events, Rescan};
             match events {
-                Ok(Events(events)) if events.iter().any(|e| e.path.file_name() == name.as_deref()) => changed(),
+                Ok(Events(events)) if events.iter().any(|e| is_one(&e.path)) => changed(),
                 // (the watcher missed events: read it again in case)
                 Ok(Rescan) => changed(),
                 Ok(_) => {}
                 Err(e) => log::warn!("watching {shown}: {e}"),
             }
         })?;
-    if let Some(folder) = path.parent() {
-        debouncer.watcher().watch(folder, RecursiveMode::NonRecursive)?;
-    }
+    debouncer.watcher().watch(folder, RecursiveMode::NonRecursive)?;
     Ok(debouncer)
 }
 

@@ -13,7 +13,7 @@ Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset S
 
 | Setting                                | What it does                                                                                 |
 | -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Color Theme**                        | Dark+, Light+, and a high contrast version of each                                           |
+| **Color Theme**                        | Dark+, Light+, a high contrast version of each, and [your own themes](themes.md)             |
 | **Games on Home**                      | Banners, covers or a list                                                                    |
 | **Order on Home**                      | Last played first, by name, or as you dragged them                                           |
 | **The Game's Color in the Status Bar** | The bar at the bottom takes the color of the open game's artwork, or the one you gave a game |

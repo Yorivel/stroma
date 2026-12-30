@@ -21,6 +21,7 @@ pub mod backups;
 pub mod keybindings;
 pub mod placement;
 pub mod settings;
+pub mod themes;
 pub mod ui_state;
 
 use std::path::PathBuf;
@@ -93,6 +94,11 @@ impl UserData {
         self.user().join("Keybindings.toml")
     }
 
+    /// `User\Themes\`: the user's own themes ([`themes`]).
+    pub fn themes(&self) -> PathBuf {
+        self.user().join("Themes")
+    }
+
     /// `User\State.toml`: how the app was left (`ui_state::UiState`).
     pub fn state_file(&self) -> PathBuf {
         self.user().join("State.toml")
@@ -136,7 +142,7 @@ impl UserData {
 
     /// Creates the folders that are missing.
     pub fn create_folders(&self) -> Result<()> {
-        files::create_dirs([self.user(), self.logs(), self.plugins()])
+        files::create_dirs([self.user(), self.themes(), self.logs(), self.plugins()])
     }
 }
 
@@ -149,7 +155,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = UserData { dir: dir.path().to_owned() };
         data.create_folders().unwrap();
-        for sub in ["User", "Logs", "Plugins"] {
+        for sub in ["User", "User/Themes", "Logs", "Plugins"] {
             assert!(dir.path().join(sub).is_dir(), "{sub}");
         }
         assert!(data.settings_file().starts_with(data.user()));

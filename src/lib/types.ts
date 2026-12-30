@@ -1135,6 +1135,8 @@ export interface UiState {
   'last-version'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */
   'outdated-build-reminder-shown'?: number;
+  /** What the user's own theme gives the notice beside a game (themes.ts noticeColors). */
+  'notice-colors'?: Record<string, string>;
   /** The notifications: Do Not Disturb (only errors show as toasts). */
   notifications: { 'do-not-disturb': boolean };
 }
@@ -1401,6 +1403,8 @@ export type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
 /** Stroma's settings, keyed as in Settings.toml (the core's `Settings`). */
 export interface SettingValues {
   'color-theme': ColorTheme;
+  /** The user's own theme over it, by its file; '': none. */
+  'own-theme': string;
   'startup-editor': 'home' | 'none';
   'home-view': 'banners' | 'covers' | 'list';
   'home-order': 'recent' | 'alphabetical' | 'custom';
@@ -1452,6 +1456,7 @@ export interface SettingInfo {
   kind:
     | { type: 'choice'; choices: SettingChoice[] }
     | { type: 'bool' }
+    | { type: 'own-theme' }
     | { type: 'notices'; notices: { id: string; title: string }[] };
 }
 

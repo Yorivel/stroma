@@ -113,6 +113,9 @@ pub struct UiState {
     /// `update/outdatedBuildReminderLastShown`): it shows at most once in 30 days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outdated_build_reminder_shown: Option<i64>,
+    /// The colours the user's own theme gives the notice beside a game (`notice.rs`), by their names there: `#rrggbb`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub notice_colors: BTreeMap<String, String>,
     /// The notifications: Do Not Disturb.
     pub notifications: NotificationsState,
 }
@@ -157,6 +160,7 @@ impl Default for UiState {
             home_order: Vec::new(),
             last_version: None,
             outdated_build_reminder_shown: None,
+            notice_colors: BTreeMap::new(),
             notifications: NotificationsState::default(),
         }
     }
@@ -564,6 +568,10 @@ to the notification centre (the bell).",
             "outdated-build-reminder-shown",
             "When the reminder to update an outdated Stroma last showed (milliseconds since 1970): once a month at most.",
         ),
+        (
+            "notice-colors",
+            "The colors your own theme gives the notice that shows beside a game (Stroma works them out of the theme).",
+        ),
         ("zoom-level", "How far the window is zoomed: each level a fifth larger, 0 as it is (-8 to 8)."),
         ("recent-commands", "The commands run from the command palette, the last one first: they show on top there."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
@@ -764,6 +772,7 @@ mod tests {
             home_order: vec!["dev/Game".into()],
             last_version: Some("0.1.0".into()),
             outdated_build_reminder_shown: Some(1_765_000_000_000),
+            notice_colors: BTreeMap::from([("text".to_owned(), "#ffffff".to_owned())]),
             notifications: NotificationsState { do_not_disturb: true },
         };
         state.write(&path).unwrap();

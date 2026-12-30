@@ -27,6 +27,7 @@
   - [Libraries & Storage](setup/storage.md)
   - [The Window](setup/window.md)
   - [Settings](setup/settings.md)
+  - [Your Own Theme](setup/themes.md)
   - [Update & Uninstall Stroma](setup/update-uninstall.md)
 - [When It's Wrong](help/README.md)
   - [Problems & Answers](help/problems.md)
