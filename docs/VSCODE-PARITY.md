@@ -439,6 +439,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   rows (the user's word; the Keyboard Shortcuts editor has them).
 - **With icons (#157):** a mod's picture, 32 x 22 px, stands before its name in rows of 30 px (VS Code's rows have a 16 px file icon and keep 22 px,
   too small to know a picture by). Separators, a mod's parts and the files of a page's group stay at 24 px without one.
+- **Grid (#157, Stroma's own; VS Code has no such list):** a row's cells laid out as a tile of at least 156px: the 16:9 picture, the name,
+  then version, flags and priority. Windows Explorer's large icons are the model for the keys: all four arrows go to the neighbour, Up and Down
+  keep their place across lines, Shift extends the range. Left and Right fold a separator first. Dragging draws its line between two tiles, at the
+  one under the pointer where a line of tiles ends. Tracked and Endorsed don't show, there is no room for all six flags. No column headers.
 - **On cards (#157, the user's choice of 2026-12-30, the default):** a separator and its mods stand on a card, 4% of the
   text's color over the editor's background, 8px corners, 4px around the rows and 8px to the next; in High Contrast it has
   the contrast border. The rows stand 14px in (6px in a list under 500px) with a tree's 4px corners, and the column lines

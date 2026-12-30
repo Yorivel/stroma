@@ -1049,7 +1049,7 @@ export interface TitleBarShown {
   'hidden-layout-controls': string[];
 }
 
-export type ModListView = 'list' | 'icons';
+export type ModListView = 'list' | 'icons' | 'grid';
 
 /** The mod list as the user set it up (lib/modcolumns.ts). */
 export interface ModListState {
@@ -1061,7 +1061,7 @@ export interface ModListState {
   folded: Record<string, string[]>;
   /** Whether ignored conflicts show too (#84). */
   'show-ignored-conflicts': boolean;
-  /** How its mods show: rows, or rows with the mods' pictures. */
+  /** How its mods show: rows, rows with the mods' pictures, or tiles. */
   view: ModListView;
   /** Each separator with its mods on a card. */
   'groups-on-cards': boolean;

@@ -48,6 +48,7 @@ export const DEFAULT_COLUMNS: Pick<ModListState, 'columns' | 'widths'> = {
 export const LIST_VIEWS = [
   ['list', 'List'],
   ['icons', 'List with Icons'],
+  ['grid', 'Grid'],
 ] as const satisfies [ModListView, string][];
 
 /** How the list looks as it starts, and as Reset View puts it: `groups-on-cards`, each separator with its mods on a card;
@@ -60,6 +61,10 @@ export const DEFAULT_LOOK: Pick<ModListState, 'view' | 'groups-on-cards' | 'colu
 
 /** The columns that show, in order (a name State.toml has that isn't one, or twice, is left out). */
 export const shownColumns = (saved: string[]): ColumnId[] => [...new Set(saved)].filter(isColumn);
+
+/** What of them a tile of the grid shows under its name, in its order. */
+export const TILE_COLUMNS: ColumnId[] = ['version', 'flags', 'priority'];
+export const tileColumns = (chosen: ColumnId[]): ColumnId[] => TILE_COLUMNS.filter((id) => chosen.includes(id));
 
 /** A column's width as a share of the list's (they always fill it). */
 const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): number =>

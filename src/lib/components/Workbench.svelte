@@ -202,6 +202,7 @@
     DEFAULT_COLUMNS,
     DEFAULT_LOOK,
     LIST_VIEWS,
+    TILE_COLUMNS,
     shownColumns,
     toggleColumn,
     type Flags,
@@ -751,7 +752,7 @@
   ];
   /** The columns to tick: the header's right-click menu and View > Mod List Columns. */
   const columnsMenu = (): MenuEntry[] => [
-    ...COLUMN_IDS.map((id) => ({
+    ...(listView === 'grid' ? TILE_COLUMNS : COLUMN_IDS).map((id) => ({
       label: COLUMNS[id].label,
       checked: listColumns.includes(id),
       run: () => (listState.columns = toggleColumn(listColumns, id)),
@@ -759,6 +760,7 @@
     'separator',
     { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
   ];
+  const listView = $derived(LIST_VIEWS.some(([id]) => id === listState.view) ? listState.view : 'list');
   /** An installed mod's picture; an adult page's only as the account shows them. */
   function pictureOf(game: string, { name, picture, nexusId, installed = null }: Entry): ModPictureOf | null {
     if (!picture || (nexusId && downloads.pages[nexusId]?.adult && !adultPictures(nexus.adult))) return null;
@@ -774,7 +776,7 @@
   const lookEntries = (): MenuEntry[] => [
     ...LIST_VIEWS.map(([id, label]) => ({
       label: `View as ${label}`,
-      checked: listState.view === id,
+      checked: listView === id,
       run: () => void (listState.view = id),
     })),
     'separator',
@@ -783,7 +785,12 @@
       checked: listState['groups-on-cards'],
       run: () => toggleLook('groups-on-cards'),
     },
-    { label: 'Column Headers', checked: listState['column-headers'], run: () => toggleLook('column-headers') },
+    {
+      label: 'Column Headers',
+      checked: listState['column-headers'] && listView !== 'grid',
+      disabled: listView === 'grid', // (tiles have no columns to be over)
+      run: () => toggleLook('column-headers'),
+    },
   ];
   const listViewMenu = (): MenuEntry[] => [
     ...lookEntries(),
@@ -7340,7 +7347,7 @@
                   contextMenu.toggle('list-view', button, keyboard, listViewMenu),
                 )}
               >
-                <span class="codicon codicon-list-flat"></span>
+                <span class="codicon codicon-{listView === 'grid' ? 'layout' : 'list-flat'}"></span>
               </button>
             {/snippet}
           </Breadcrumbs>
@@ -7401,10 +7408,10 @@
               'separator',
               ...lookEntries(),
             ]}
-            pictures={listState.view === 'icons'}
+            view={listView}
             pictureOf={(mod) => pictureOf(current!.game.id, mod)}
             cards={listState['groups-on-cards']}
-            headers={listState['column-headers']}
+            headers={listState['column-headers'] && listView !== 'grid'}
             sort={listSort}
             onsort={(sort) => (sorts[profileTab] = sort)}
             collapsed={listFolded}

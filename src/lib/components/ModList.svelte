@@ -98,6 +98,7 @@
     type Sort,
     type Standing,
     fittingColumns,
+    tileColumns,
     reorderColumns,
   } from '#lib/modcolumns.ts';
   import { pressOf } from '#lib/keybindings.ts';
@@ -135,7 +136,12 @@
     revealIn,
     rowAt as rowAtY,
     shownIn,
+    layOutTiles,
+    lineStep,
+    pageStep,
     PICTURE_ROW_HEIGHT,
+    tileAt,
+    type TileLayout,
     TABLE_ROW_HEIGHT as ROW_HEIGHT,
     type Landing,
     type Row,
@@ -148,6 +154,7 @@
     ListPlace,
     MenuEntry,
     ModConflicts,
+    ModListView,
     ModWindowTab,
     Part,
     UpdateNote,
@@ -208,7 +215,7 @@
     oncolumns,
     onwidths,
     columnsMenu,
-    pictures,
+    view,
     pictureOf,
     cards,
     headers,
@@ -304,8 +311,8 @@
     onwidths: (widths: Record<string, number>) => void;
     /** The header's right-click menu: which columns show. */
     columnsMenu: () => MenuEntry[];
-    /** Rows with the mods' pictures in front of their names. */
-    pictures: boolean;
+    /** Rows, rows with the mods' pictures in front of their names, or tiles. */
+    view: ModListView;
     /** A mod's picture (null: it has none, or none that may show). */
     pictureOf: (mod: Entry) => ModPictureOf | null;
     /** Each separator with its mods on a card. */
@@ -352,12 +359,14 @@
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
+  const grid = $derived(view === 'grid');
+  const pictures = $derived(view !== 'list');
   const fitting = $derived(fittingColumns(chosen, areaWidth));
   /** Without titles the version stands behind the name, not in a column. */
-  const columns = $derived(headers ? fitting : fitting.filter((id) => id !== 'version'));
+  const columns = $derived(grid ? tileColumns(chosen) : headers ? fitting : fitting.filter((id) => id !== 'version'));
   /** How far the rows stand in from the list's edges: less in a narrow one. */
   const inset = $derived(cards ? (areaWidth > 0 && areaWidth < 500 ? 6 : 14) : headers ? 0 : 8);
-  const versionBehind = $derived(!headers && fitting.includes('version'));
+  const versionBehind = $derived(!grid && !headers && fitting.includes('version'));
   let viewHeight = $state(0);
   let scrollTop = $state(0);
 
@@ -586,7 +595,7 @@
       return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
     }
     const built = withPages(
-      buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare),
+      buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, grid ? {} : openParts, compare),
       pages,
       isPageFolded,
     );
@@ -617,6 +626,7 @@
       return pages.find((g) => isPageFolded(g.id) && g.files.some((e) => e.name === name))?.key ?? null;
     },
     multiple: () => true,
+    step: tileKey,
     page: () => Math.max(1, Math.floor(viewHeight / (pictures ? PICTURE_ROW_HEIGHT : ROW_HEIGHT)) - 1),
     reveal: revealRow,
     onopen: (key) => open(rowOf(key)!),
@@ -628,16 +638,43 @@
     },
     place: () => place,
   });
+  /** The height in the window's width that Up and Down keep to, also over a separator or a short line. */
+  let kept: { key: string; x: number } | null = null;
+  /** The arrow keys, Page Up and Page Down among tiles. */
+  function tileKey(key: string, at: number): number | null {
+    if (!tiles) return null;
+    if (key === 'ArrowLeft') return Math.max(0, at - 1);
+    if (key === 'ArrowRight') return Math.min(rows.length - 1, at + 1);
+    const by = key === 'ArrowUp' || key === 'PageUp' ? -1 : key === 'ArrowDown' || key === 'PageDown' ? 1 : 0;
+    if (!by) return null;
+    const x = kept?.key === rows[at].key ? kept.x : tiles.lefts[at] + (rows[at].entry.isSeparator ? 0 : 1);
+    const to = key.startsWith('Page')
+      ? pageStep(tiles, at, by, x, viewHeight - stickyHeight)
+      : lineStep(tiles, at, by, x);
+    kept = { key: rows[to].key, x };
+    return to;
+  }
   const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
 
-  /** A row has a picture, or the sign in its place: not a separator, nor what stands under a mod or a page's name. */
-  const hasPicture = (row: Row) => pictures && !row.entry.isSeparator && !row.part && row.label === undefined;
+  /** A row has a picture, or the sign in its place: not a separator, nor (but as a tile) what stands under a mod or a
+   *  page's name. */
+  const hasPicture = (row: Row) => pictures && !row.entry.isSeparator && !row.part && (grid || row.label === undefined);
   const heightOf = (row: Row) => (hasPicture(row) ? PICTURE_ROW_HEIGHT : ROW_HEIGHT);
   /** Where the rows stand: a separator with its mods is a block. */
-  const layout = $derived(layOut(blockStarts(rows, OUTPUT_KEY), rows.map(heightOf), cards ? ON_CARDS : PLAIN));
+  const starts = $derived(blockStarts(rows, OUTPUT_KEY));
+  const tiles = $derived.by((): TileLayout | null => {
+    if (!grid || !areaWidth) return null;
+    const at = { left: inset, width: areaWidth - 2 * inset, ...(cards ? ON_CARDS : PLAIN) };
+    return layOutTiles(
+      starts,
+      rows.map((r) => !r.entry.isSeparator),
+      at,
+    );
+  });
+  const layout = $derived(tiles ?? layOut(starts, rows.map(heightOf), cards ? ON_CARDS : PLAIN));
   /** The rows in the page (virtual: tree.ts shownIn). */
   const room = $derived(findOpen ? FIND_ROOM : 0);
-  const shownRange = $derived(shownIn(layout, scrollTop - room, viewHeight));
+  const shownRange = $derived(shownIn(layout, scrollTop - room, viewHeight, tiles ? 2 * tiles.columns : undefined));
   const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
   /** The cards in the page. */
   const shownBlocks = $derived(
@@ -777,7 +814,15 @@
     }
     list.aim(own.key);
     if (own.entry.there) return thereMenu(selectedThere(), false);
-    if (own.page) return list.selection.size > 1 ? menu(own.page.files[0], selectedEntries()) : filesMenu(own.page);
+    if (own.page) {
+      if (list.selection.size > 1) return menu(own.page.files[0], selectedEntries());
+      const shows = {
+        label: folded(own) ? 'Show Its Files' : 'Hide Its Files',
+        disabled: filtering,
+        run: () => fold(own),
+      };
+      return [shows, 'separator', ...filesMenu(own.page)];
+    }
     return menu(own.entry, selectedEntries());
   }
 
@@ -880,7 +925,7 @@
   const isListed = (row: Row) =>
     !row.page && row.entry !== OUTPUT && row.entry !== IN_GAME && !row.entry.there && !row.arriving && !showsAvailable;
   /** Whether a row can fold (a separator, a mod with parts) and is folded. */
-  const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.page || !!row.entry.parts);
+  const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.page || (!!row.entry.parts && !grid));
   const folded = (row: Row) =>
     row.page
       ? row.page.folded
@@ -1149,6 +1194,12 @@
       return true;
     }
     if (!row || (press !== 'left' && press !== 'right')) return false;
+    // (among tiles they go to the next one; a separator still folds, before they go on)
+    if (grid) {
+      const folds = row.entry.isSeparator && !filtering && folded(row) === (press === 'right');
+      if (folds) fold(row, press === 'right');
+      return folds;
+    }
     if (press === 'left') {
       if (foldable(row) && !folded(row)) fold(row, false);
       else {
@@ -1194,26 +1245,37 @@
     });
   }
 
-  /** The row the pointer is over, and how far down in it. */
-  function overRow(element: HTMLElement, y: number): { i: number; fraction: number } {
+  /** The row the pointer is over, and how far down in it (across, in a tile). */
+  function overRow(element: HTMLElement, x: number, y: number): { i: number; fraction: number } {
     const box = element.getBoundingClientRect();
-    return { i: rows.findIndex((r) => r.key === element.dataset.key), fraction: (y - box.top) / box.height };
+    const i = rows.findIndex((r) => r.key === element.dataset.key);
+    const across = grid && !rows[i]?.entry.isSeparator;
+    return { i, fraction: across ? (x - box.left) / box.width : (y - box.top) / box.height };
   }
   /** The same between two groups or beside the rows: the row at that height, or the end of the one above; below all of
    *  them none (-1), which is the list's end. */
-  function besideRows(y: number): { i: number; fraction: number } {
-    const at = y - (tree?.getBoundingClientRect().top ?? 0) - room;
+  function besideRows(x: number, y: number): { i: number; fraction: number } {
+    const box = tree?.getBoundingClientRect();
+    const at = y - (box?.top ?? 0) - room;
     if (at >= layout.height) return { i: -1, fraction: 1 };
+    if (tiles) {
+      const across = x - (box?.left ?? 0);
+      const i = Math.max(0, tileAt(tiles, across, at));
+      if (!rows[i].entry.isSeparator)
+        return { i, fraction: Math.min(1, Math.max(0, (across - tiles.lefts[i]) / tiles.widths[i])) };
+    }
     const i = Math.max(0, rowAtY(layout, at));
     return { i, fraction: Math.min(1, Math.max(0, (at - layout.tops[i]) / layout.heights[i])) };
   }
 
   /** Where the drag over the list would land. */
   let landing = $state<Landing | null>(null);
+  /** The row it is over. */
+  let landingOver = $state(-1);
   const drops: DropPlace = {
     scrolls: 'y',
     leave: () => (landing = null),
-    over(dragged, { y, element }) {
+    over(dragged, { x, y, element }) {
       landing = null;
       if ((dragged.kind !== 'entries' && dragged.kind !== 'mods') || showsAvailable || adding) return null;
       // (files are installed while the game runs too, at the end)
@@ -1222,7 +1284,8 @@
       if (dragged.kind === 'mods' && dragged.game !== game)
         return dragged.files ? null : { accept: false, says: 'From another game' };
       const over = element.closest<HTMLElement>('[data-key]');
-      const { i, fraction } = over ? overRow(over, y) : besideRows(y);
+      const { i, fraction } = over ? overRow(over, x, y) : besideRows(x, y);
+      landingOver = i;
       const row = rows[i];
       const moving = dragged.kind === 'entries' ? dragged.entries : [];
       const groups = moving.some((e) => e.isSeparator);
@@ -1285,7 +1348,17 @@
   $effect(() => () => drag.dragged?.kind === 'entries' && drag.end(false));
 
   /** The landing line at row `i` ({@link landingEdge}); none while the drag goes into a group. */
-  const dropEdge = (i: number) => (landing && !landing.into ? landingEdge(rows, i, landing.to) : null);
+  function dropEdge(i: number): 'before' | 'after' | null {
+    if (!landing || landing.into) return null;
+    const edge = landingEdge(rows, i, landing.to);
+    if (!tiles) return edge;
+    // (between the last tile of a line and the first of the next: at the one the pointer is over)
+    const turns = (at: number) =>
+      at >= 0 && at + 1 < rows.length && tiles.tops[at] !== tiles.tops[at + 1] && !rows[at].entry.isSeparator;
+    if (edge === 'before' && landingOver === i - 1 && turns(i - 1)) return null;
+    if (landingOver === i && turns(i) && landingEdge(rows, i + 1, landing.to) === 'before') return 'after';
+    return edge;
+  }
 </script>
 
 <!-- `short`: what a page's file is called under its group; a match in what that leaves out shows the whole name. -->
@@ -1532,7 +1605,7 @@
     {:else if id === 'notes'}
       <div class="cell text notes" {@attach hover({ text: entry.notes ?? '' })}>{cellText(entry, id)}</div>
     {:else}
-      <div class="cell text">{cellText(entry, id)}</div>
+      <div class={['cell text', id]}>{cellText(entry, id)}</div>
     {/if}
   {/each}
 {/snippet}
@@ -1561,8 +1634,9 @@
   <div class="cell">
     {#if pictures}<ModPicture of={files.map(pictureOf).find((p) => p) ?? null} />{/if}
     {@render label(row.entry, undefined)}
-    <span class="label-description">{filesCount(files)}</span>
+    {#if !grid}<span class="label-description">{filesCount(files)}</span>{/if}
   </div>
+  {#if grid}<div class="cell text version">{filesCount(files)}</div>{/if}
   {#each columns as id (id)}
     {#if id === 'flags'}
       <div class="cell flags">
@@ -1595,7 +1669,7 @@
         {/if}
       </div>
     {:else}
-      <div class="cell text">{filesText(files, id)}</div>
+      {#if !grid || id !== 'version'}<div class={['cell text', id]}>{filesText(files, id)}</div>{/if}
     {/if}
   {/each}
 {/snippet}
@@ -1609,8 +1683,9 @@
   <div class="cell">
     {#if pictures}<ModPicture icon="output" />{/if}
     {@render label(OUTPUT, undefined)}
-    <span class="label-description">{output} {output === 1 ? 'file' : 'files'}</span>
+    {#if !grid}<span class="label-description">{plural(output, 'file')}</span>{/if}
   </div>
+  {#if grid}<div class="cell text version">{plural(output, 'file')}</div>{/if}
   {#each columns as id (id)}
     <div class={['cell', { flags: id === 'flags' }]}>
       {#if id === 'flags' && conflicts}{@render conflictsFlag(OUTPUT, conflicts)}{/if}
@@ -1665,6 +1740,7 @@
 <!-- `pinned`: the sticky separator (its own row may be in the page too). -->
 {#snippet rowAt(row: Row, i: number, pinned: boolean, above = 0)}
   {const entry = $derived(row.entry)}
+  {const placed = $derived(pinned ? null : tiles)}
   {const edge = $derived(pinned ? null : dropEdge(i))}
   {const part = $derived(row.part)}
   {const mark = $derived(part || entry.isSeparator ? undefined : markOf(row))}
@@ -1676,11 +1752,13 @@
       'monaco-list-row',
       {
         separator: entry.isSeparator,
+        tile: grid && !entry.isSeparator,
         output: entry === OUTPUT,
         selected: list.selection.has(row.key),
         focused: list.focused === row.key,
         arriving: row.arriving,
         'of-page': row.label !== undefined,
+        unfolded: row.page && !row.page.folded,
         'of-mod': part,
         'wins-over': mark === 'wins',
         'loses-to': mark === 'loses',
@@ -1698,7 +1776,11 @@
       },
     ]}
     style:margin-top={above ? `${above}px` : undefined}
-    style:--row-height="{heightOf(row)}px"
+    style:--row-height="{tiles ? ROW_HEIGHT : heightOf(row)}px"
+    style:top={placed ? `${room + placed.tops[i]}px` : undefined}
+    style:left={placed ? `${placed.lefts[i]}px` : undefined}
+    style:width={placed ? `${placed.widths[i]}px` : undefined}
+    style:height={placed ? `${placed.heights[i]}px` : undefined}
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
@@ -1739,7 +1821,10 @@
 {/snippet}
 
 <div
-  class={['mod-table', { cards, pictures, narrow: areaWidth > 0 && areaWidth < 500, inset: inset > 0 }]}
+  class={[
+    'mod-table',
+    { cards, grid, pictures: pictures && !grid, narrow: !grid && areaWidth > 0 && areaWidth < 500, inset: inset > 0 },
+  ]}
   style:--columns={gridOf(columns, widths, 2 * inset)}
   style:--row-inset="{inset}px"
   bind:clientWidth={areaWidth}
@@ -1817,11 +1902,11 @@
           {#each shownBlocks as { first, top, bottom } (rows[first].key)}
             <div class="card" aria-hidden="true" style:top="{room + top}px" style:height="{bottom - top}px"></div>
           {/each}
-          <div class="spacer-rows" style:height="{spaceAbove}px"></div>
+          <div class="spacer-rows" style:height="{tiles ? room + layout.height : spaceAbove}px"></div>
           {#each shownRows as row, n (row.key)}
-            {@render rowAt(row, shownRange.first + n, false, n ? roomAbove(shownRange.first + n) : 0)}
+            {@render rowAt(row, shownRange.first + n, false, n && !tiles ? roomAbove(shownRange.first + n) : 0)}
           {/each}
-          <div class="spacer-rows" style:height="{spaceBelow}px"></div>
+          {#if !tiles}<div class="spacer-rows" style:height="{spaceBelow}px"></div>{/if}
           {#if !rows.length}
             <p class="none">{noneText}</p>
           {/if}
@@ -1904,6 +1989,122 @@
     border-radius: 0;
     display: grid;
     grid-template-columns: var(--columns);
+  }
+  /* Tiles (#157): the cells of a row, the picture over the name and a line of the rest. */
+  .mod-table.grid.inset .monaco-list-row {
+    position: absolute;
+    margin: 0;
+  }
+  .mod-table.grid.inset .pinned .monaco-list-row {
+    position: relative;
+    margin: 0 var(--row-inset);
+  }
+  .mod-table.grid .tile {
+    grid-template: 1fr 20px / auto 1fr auto;
+    padding-bottom: 6px;
+    border-radius: 6px;
+    outline-offset: 0 !important; /* (around the picture too, which would lie over it) */
+  }
+  .mod-table.grid .tile:not(.selected, :hover) {
+    background: color-mix(in srgb, var(--editor-fg) 5%, transparent);
+  }
+  .grid .tile > .cell {
+    height: auto;
+    padding: 0 8px;
+  }
+  .grid .tile > .cell.on {
+    display: contents;
+  }
+  .grid .cell.on .checkbox {
+    position: absolute;
+    z-index: 1;
+    top: 6px;
+    left: 6px;
+    margin: 0;
+  }
+  .grid .tile .cell.on .twistie {
+    left: auto;
+    z-index: 1;
+    top: 5px;
+    right: 6px;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    transform: none;
+    border-radius: var(--radius-s);
+    background: var(--checkbox-bg);
+    color: var(--checkbox-fg) !important; /* (on its own ground, also in a selected tile) */
+  }
+  .grid .tile .cell.on .twistie:not(.collapsible),
+  .grid .tile .indent {
+    display: none;
+  }
+  .grid .tile > .cell.on + .cell {
+    grid-area: 1 / 1 / 2 / -1;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    padding: 0;
+  }
+  .grid .tile :global(.mod-picture) {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    margin: 0;
+    border-radius: 6px 6px 0 0;
+    font-size: 28px;
+  }
+  .grid .tile .name {
+    flex: 1;
+    padding-left: 8px;
+    line-height: 26px;
+    white-space: nowrap;
+  }
+  .grid .tile .rename-place {
+    flex: 1;
+    height: 24px;
+    padding: 0 4px;
+  }
+  .grid .tile > .cell.text {
+    grid-row: 2;
+    line-height: 20px;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .grid .tile > .cell.version {
+    grid-column: 1;
+  }
+  .grid .tile > .cell.flags {
+    grid-area: 2 / 2;
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 0;
+  }
+  /* (no room for all six: these two say nothing of how the setup stands) */
+  .grid .tile .flags :is(.codicon-eye, .codicon-thumbsup) {
+    display: none;
+  }
+  .grid .tile > .cell.priority {
+    grid-column: 3;
+  }
+  /* (a page's files, beside the tile they fold out of) */
+  .grid .tile:is(.of-page, .unfolded) {
+    box-shadow: 0 0 0 1px var(--tree-indent-guide);
+  }
+  /* What is dragged lands between two tiles: a line in the room between them. */
+  .mod-table.grid .tile.drop-target-before::before,
+  .mod-table.grid .tile.drop-target-after::after {
+    top: 0;
+    bottom: 0;
+    left: -5px;
+    width: 2px;
+    height: auto;
+  }
+  .mod-table.grid .tile.drop-target-after::after {
+    left: auto;
+    right: -5px;
   }
   /* On cards, and without titles, the rows stand in from the edges with round corners, as a tree's. */
   .mod-table {
@@ -2109,6 +2310,10 @@
   }
   .codicon.update {
     color: var(--charts-blue);
+  }
+  /* (blue on the selection's blue can't be seen) */
+  .monaco-list:focus .selected .codicon.update {
+    color: inherit;
   }
   .codicon.check {
     color: var(--warning);

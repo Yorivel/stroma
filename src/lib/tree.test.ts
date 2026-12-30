@@ -1,41 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildRows,
-  changedBetween,
   anyIgnored,
+  blockAt,
+  blockStarts,
+  buildRows,
+  centredTop,
+  changedBetween,
   conflictRows,
-  landingAt,
-  landingEdge,
-  movedTogether,
   fileRows,
   groupEnd,
   groupOf,
   IN_GAME,
   IN_GAME_KEY,
   indexAt,
+  landingAt,
+  landingEdge,
+  layOut,
+  layOutTiles,
+  lineStep,
   locationRows,
+  losesByOrder,
   movedEnd,
+  movedTogether,
+  NO_ENTRY,
   nudgeTarget,
   ownConflictRows,
+  pageStep,
   placeAt,
-  centredTop,
-  revealTop,
-  shownRange,
-  shownIn,
-  NO_ENTRY,
   revealIn,
+  revealTop,
   rowAt,
-  layOut,
-  blockAt,
-  blockStarts,
+  shownIn,
+  shownRange,
   thereEntries,
   thereRows,
+  tileAt,
+  turnedBy,
+  type Row,
   TypeAhead,
   withArriving,
-  losesByOrder,
-  turnedBy,
   withoutIgnored,
-  type Row,
 } from './tree';
 import type { Entry, GameMod, LocatedFolder, ModConflicts, Place } from './types';
 
@@ -627,5 +631,45 @@ describe('turnedBy', () => {
     ]);
     expect(turnedBy([a, b, c], [b, a, c], conflicts)).toEqual([{ winner: 'A', loser: 'B', files: 1 }]);
     expect(turnedBy([a, b, c], [a, c, b], conflicts)).toEqual([]);
+  });
+});
+
+describe('tiles', () => {
+  // (a separator with 5 tiles, one folded, one with a tile; 3 side by side, 168 px wide and 95 + 48 tall)
+  const layout = layOutTiles([0, 6, 7], [false, true, true, true, true, true, false, false, true], {
+    left: 10,
+    width: 520,
+    pad: 4,
+    gap: 8,
+  });
+
+  it('fills lines under each separator', () => {
+    expect(layout.columns).toBe(3);
+    expect(layout.tops).toEqual([4, 32, 32, 32, 183, 183, 346, 386, 414]);
+    expect(layout.lefts).toEqual([10, 10, 186, 362, 10, 186, 10, 10, 10]);
+    expect([layout.widths[0], layout.widths[1], layout.heights[1]]).toEqual([520, 168, 143]);
+    expect(layout.blocks.map((b) => [b.top, b.bottom])).toEqual([
+      [0, 334],
+      [342, 374],
+      [382, 565],
+    ]);
+    expect(layOutTiles([0], [true], { left: 0, width: 90, pad: 0, gap: 0 }).widths).toEqual([90]);
+  });
+  it('goes up and down by lines, keeping its place in them', () => {
+    const down = (at: number, x: number) => lineStep(layout, at, 1, x);
+    expect([down(3, 370), down(5, 370), down(6, 370), down(7, 370), down(8, 370)]).toEqual([5, 6, 7, 8, 8]);
+    expect([lineStep(layout, 6, -1, 190), lineStep(layout, 5, -1, 190), lineStep(layout, 0, -1, 0)]).toEqual([5, 2, 0]);
+  });
+  it('goes a page on, at least one line', () => {
+    expect([
+      pageStep(layout, 1, 1, 10, 330),
+      pageStep(layout, 1, 1, 10, 50),
+      pageStep(layout, 8, -1, 10, 9999),
+    ]).toEqual([4, 4, 0]);
+  });
+  it('finds the tile at a place, also beside one', () => {
+    expect([tileAt(layout, 200, 50), tileAt(layout, 182, 50), tileAt(layout, 500, 200), tileAt(layout, 5, 10)]).toEqual(
+      [2, 1, 5, 0],
+    );
   });
 });

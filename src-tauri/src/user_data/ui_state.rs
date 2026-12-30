@@ -195,7 +195,7 @@ pub struct ModListState {
     pub folded: BTreeMap<String, Vec<String>>,
     /// Whether ignored conflicts show too, in the Conflicts view and the flags (#84).
     pub show_ignored_conflicts: bool,
-    /// How its mods show (#157): `list`, or `icons`, with their pictures. Anything else is taken as `list`.
+    /// How its mods show (#157): `list`, `icons`, with their pictures, or `grid`. Anything else is taken as `list`.
     pub view: String,
     /// Each separator with its mods on a card.
     pub groups_on_cards: bool,
@@ -537,7 +537,8 @@ hidden one by one (hidden-layout-controls), by label.",
             "The mod list: the columns after On and Name, in order (flags, notes, version, priority, nexus-id,
 author, installed, size); the widths they were given, as shares of the list's; each profile's
 folded separators; whether conflicts the user ignores show too (show-ignored-conflicts); and how it
-looks: rows, or rows with the mods' pictures (view: list, icons), each separator with its mods on a card (groups-on-cards), titles over the columns (column-headers).",
+looks: rows, rows with the mods' pictures or tiles (view: list, icons, grid), each separator with its
+mods on a card (groups-on-cards), titles over the columns (column-headers).",
         ),
         (
             "nexus-browse",

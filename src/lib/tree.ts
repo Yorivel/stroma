@@ -107,6 +107,78 @@ export function layOut(starts: number[], heights: number[], { pad, gap }: { pad:
   return { tops, heights, blocks, height, pad };
 }
 
+/** Where the tiles of a grid in blocks stand (the mod list's, #157): each row's place from the left as well. */
+export interface TileLayout extends Layout {
+  lefts: number[];
+  widths: number[];
+  /** How many tiles stand side by side. */
+  columns: number;
+}
+
+/** The room between two tiles, and between a separator and its tiles. */
+const TILE_GAP = 8;
+const TILE_PAD = 4;
+/** The least a tile is wide, and what stands under its 16:9 picture: the name, and a line of the rest. */
+const TILE_WIDTH = 156;
+export const TILE_CAPTION = 48;
+
+/**
+ * {@link layOut} for a grid `width` wide, which begins `left` from the edge: rows that are no tile (`isTile`: separators) go
+ * across it, the tiles after them fill lines from left to right.
+ */
+export function layOutTiles(
+  starts: number[],
+  isTile: boolean[],
+  { left, width, pad, gap }: { left: number; width: number; pad: number; gap: number },
+): TileLayout {
+  const columns = Math.max(1, Math.floor((width + TILE_GAP) / (TILE_WIDTH + TILE_GAP)));
+  const tile = Math.max(0, (width - (columns - 1) * TILE_GAP) / columns);
+  const tall = Math.round((tile * 9) / 16) + TILE_CAPTION;
+  const out: TileLayout = { tops: [], heights: [], lefts: [], widths: [], blocks: [], height: 0, pad, columns };
+  starts.forEach((first, n) => {
+    const last = starts[n + 1] ?? isTile.length;
+    const top = n ? out.height + gap : 0;
+    let y = top + pad;
+    let column = 0;
+    for (let i = first; i < last; i++) {
+      if (isTile[i] && column === columns) [y, column] = [y + tall + TILE_GAP, 0];
+      out.tops.push(y);
+      out.heights.push(isTile[i] ? tall : TABLE_ROW_HEIGHT);
+      out.lefts.push(isTile[i] ? left + column * (tile + TILE_GAP) : left);
+      out.widths.push(isTile[i] ? tile : width);
+      if (isTile[i]) column++;
+      else y += TABLE_ROW_HEIGHT + (isTile[i + 1] && i + 1 < last ? TILE_PAD : 0);
+    }
+    out.height = y + (column ? tall + TILE_PAD : 0) + pad;
+    out.blocks.push({ first, last, top, bottom: out.height });
+  });
+  return out;
+}
+
+/** The row of the line `by` lines from row `at`'s that is at `x`, or the last one of it; at the grid's edge `at` itself. */
+export function lineStep({ tops, lefts }: TileLayout, at: number, by: -1 | 1, x: number): number {
+  const line = by > 0 ? tops.findIndex((top) => top > tops[at]) : tops.findLastIndex((top) => top < tops[at]);
+  if (line < 0) return at;
+  let to = tops.indexOf(tops[line]);
+  while (tops[to + 1] === tops[to] && lefts[to + 1] <= x) to++;
+  return to;
+}
+/** The same, as many lines on as `height` shows (Page Up and Page Down). */
+export function pageStep(layout: TileLayout, at: number, by: -1 | 1, x: number, height: number): number {
+  let to = at;
+  for (let next; (next = lineStep(layout, to, by, x)) !== to; to = next) {
+    const far = Math.abs(layout.tops[next] - layout.tops[at]);
+    if (to !== at && far + layout.heights[next] > height) break;
+  }
+  return to;
+}
+/** The row at `x`, `y`, also in the room beside it (-1: `y` is above all). */
+export function tileAt(layout: TileLayout, x: number, y: number): number {
+  let i = rowAt(layout, y);
+  while (i > 0 && layout.tops[i - 1] === layout.tops[i] && layout.lefts[i] > x) i--;
+  return i;
+}
+
 /** The last of `count` whose `top` is at `y` or above it (-1: none). */
 function lastAt(count: number, y: number, top: (i: number) => number): number {
   let [low, high] = [0, count];
@@ -124,10 +196,15 @@ export const blockAt = ({ blocks }: Layout, y: number): Block | undefined =>
   blocks[lastAt(blocks.length, y, (i) => blocks[i].top)];
 
 /** {@link shownRange} for rows laid out in blocks. */
-export function shownIn(layout: Layout, scrollTop: number, viewHeight: number): { first: number; last: number } {
+export function shownIn(
+  layout: Layout,
+  scrollTop: number,
+  viewHeight: number,
+  overscan = OVERSCAN,
+): { first: number; last: number } {
   const count = layout.tops.length;
-  const first = Math.min(count, Math.max(0, rowAt(layout, scrollTop) - OVERSCAN));
-  const last = Math.min(count, rowAt(layout, scrollTop + viewHeight) + 1 + OVERSCAN);
+  const first = Math.min(count, Math.max(0, rowAt(layout, scrollTop) - overscan));
+  const last = Math.min(count, rowAt(layout, scrollTop + viewHeight) + 1 + overscan);
   return { first, last: Math.max(first, last) };
 }
 

@@ -64,15 +64,16 @@ Groups show while the list is sorted by **Priority**.
 
 The **View** button is at the right above the list.
 
-| Choose                      | To                                                                                           |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| **View as List**            | One mod per row                                                                              |
-| **View as List with Icons** | The same, with each mod's picture in front. A mod without one shows a small package          |
-| **Groups on Cards**         | Show each separator and its mods on a card, or as a plain table                              |
-| **Column Headers**          | Show or hide the titles over the columns. Without them, the version is behind the mod's name |
-| **Columns**                 | Pick what shows beside each mod: notes, author, size and more                                |
-| **Sort By**                 | Sort inside each separator. **Load Order** brings back the order the game uses               |
-| **Reset View**              | Go back to how it was at first                                                               |
+| Choose                      | To                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **View as List**            | One mod per row                                                                                                                           |
+| **View as List with Icons** | The same, with each mod's picture in front. A mod without one shows a small package                                                       |
+| **View as Grid**            | The pictures as tiles, in order from left to right. The number on a tile is its place, and the lower one still wins, so the higher number |
+| **Groups on Cards**         | Show each separator and its mods on a card, or as a plain table                                                                           |
+| **Column Headers**          | Show or hide the titles over the columns. Without them, the version is behind the mod's name                                              |
+| **Columns**                 | Pick what shows beside each mod: notes, author, size and more                                                                             |
+| **Sort By**                 | Sort inside each separator. **Load Order** brings back the order the game uses                                                            |
+| **Reset View**              | Go back to how it was at first                                                                                                            |
 
 It looks the same for all your games.
 

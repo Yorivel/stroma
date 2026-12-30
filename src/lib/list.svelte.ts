@@ -24,6 +24,9 @@ export interface ListOptions {
   selectsOnMove?: boolean;
   /** How many rows stand side by side (a grid); default 1. */
   columns?: () => number;
+  /** Where a key moves from row `at` in a grid whose lines aren't all as long (null: it isn't one of them); Shift extends the
+   *  selection then with all of them. */
+  step?: (key: string, at: number) => number | null;
   /** How many rows PageUp and PageDown move by. */
   page?: () => number;
   /** Scrolls row `index` into view. */
@@ -200,6 +203,12 @@ export class ListState {
     }
     if (!plain) return false;
 
+    const stepped = at < 0 ? null : (this.#options.step?.(e.key, at) ?? null);
+    if (stepped !== null) {
+      if (e.shiftKey && multiple) this.anchor ??= keys[at];
+      this.focus(keys[stepped], e.shiftKey && multiple ? 'extend' : undefined);
+      return true;
+    }
     const to = this.#target(e.key, at, keys.length, columns?.() ?? 1, page?.() ?? 10);
     if (to !== null) {
       if (e.shiftKey && multiple && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) this.#expand(keys, at, to);
