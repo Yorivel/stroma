@@ -12,6 +12,7 @@ times a minute: for faults that come once in many loads. With `stream` it only f
 every pause between two pictures counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to
 `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
+import ctypes
 import re
 import shutil
 import sys
@@ -33,17 +34,37 @@ PROFILE, HELPER, TO = 'Stroma Tour', 'Stroma Tour Helper', RUNS / 'tour-cyberpun
 MOD = Path('bin/x64/plugins/cyber_engine_tweaks/mods/stroma_tour')
 #: The start with many scripts takes long; then as long as nothing new is said the game is stuck.
 LONGEST, SILENT, STARTS = 600, 90, 300
+LEAST_LEFT = 12 * 1024  # MB
+
+
+class MemoryStatus(ctypes.Structure):
+    """What `GlobalMemoryStatusEx` fills in."""
+    _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [
+        (name, ctypes.c_uint64) for name in ('physical', 'physical_left', 'commit', 'commit_left', 'virtual', 'virtual_left', 'extended_left')
+    ]
+
+
+def left_to_give() -> int:
+    """How many MB Windows can still give to programs, its page file included."""
+    status = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise ctypes.WinError()
+    return status.commit_left >> 20
 
 
 def watch_memory(process, since: float) -> None:
     """Says when the game takes more than 2 GB within a second, and how much that became: one that ends by itself may have asked
-    for too much."""
+    for too much. Ends the game before the PC runs out of memory: other programs would go down with it."""
     last, top, began = deque(maxlen=20), 0, 0.0
     while True:
         try:
             now = process.memory_info().private >> 20
         except psutil.Error:
             now = 0
+        if now and (left := left_to_give()) < LEAST_LEFT:
+            print(f'{time.time() - since:6.1f} s  MEMORY: ended by the test, the game has {now} MB and Windows only {left} MB left', flush=True)
+            process.kill()
+            return
         if top:
             top = max(top, now)
             if now < last[0] + 1024 or time.time() - since > began + 10:
