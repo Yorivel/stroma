@@ -1,0 +1,17 @@
+# The measured numbers on the Nexus page, for the artwork and the text alike. Change them here only, then: python tools/media/nexus_page.py
+# Measured 2026-12-30. To be measured again with the released build before the page is public.
+
+list = "Nordic Souls"
+mods = "1,329"          # mods that are on
+plugins = "1,055"
+files = "196,594"
+rounds = "6"
+stroma = "0.66.0 plus unreleased changes"
+mo2 = "2.5.2"
+pc = "Core i9-14900K, 64 GB of memory, Windows 11"
+
+# Seconds until the game's own program runs: lowest and highest of all rounds.
+open_stroma = [1.5, 1.6]
+open_mo2 = [3.8, 4.0]
+closed_stroma = [2.3, 2.4]
+closed_mo2 = [6.4, 6.7]

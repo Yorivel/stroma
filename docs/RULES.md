@@ -166,6 +166,17 @@ acted on.
 - A feature and its page change in the same commit. Pictures: `docs/GUIDE-MEDIA.md`; GIFs stay small, as they are in the
   download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere.
 
+## The Nexus Mods page
+
+`docs/nexus/` is the page's only source: `page.bbcode` (text), `art.html` (artwork), `numbers.toml` (what was measured), `summary.txt`.
+`python tools/media/nexus_page.py` checks tags, guide links and length, then writes a preview and the finished text to
+`testing/nexus-page/`. The page loads its pictures from the `nexus` branch: put `media/` there first.
+
+- Short: what doesn't fit goes into a spoiler, which ends with its page of the guide. What a picture says is in the text too.
+- Other mod managers are treated with respect, and what is said about them comes from their own documentation.
+- A number names its list, PC, versions and runs, and what was the same. It is measured again before a release relies on it.
+- A feature the page names has to be in the release people download.
+
 ## Releasing
 
 1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,

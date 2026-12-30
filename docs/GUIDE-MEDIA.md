@@ -40,4 +40,5 @@ Rules for all of them:
 | `themes.gif`             | The four themes previewed one after the other in the theme list.                                                                            | Under 8 seconds.                                                                                       | Guide: The Window. Nexus                  | done     |
 | `supported-games.png`    | The covers of the games Stroma starts with mods: Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3, Skyrim Special Edition.        | 1600 x 650, made by `tools/media/supported_games.py`.                                                  | Guide: Choose Your Game. Nexus            | done     |
 
-`banner.png` stays as it is on the `nexus` branch.
+`banner.png` stays as it is on the `nexus` branch, for the README. The Nexus Mods page's own artwork is made from `docs/nexus/art.html`
+(`docs/RULES.md`, "The Nexus Mods page").

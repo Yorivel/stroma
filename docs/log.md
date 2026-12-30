@@ -25,6 +25,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, the Nexus Mods page written anew, and the docs pass
+
+- **The page** has one source now, `docs/nexus/` (before: a copy here and one on the `nexus` branch): about 400 words in sight, the rest in spoilers with links into the guide,
+  artwork made by `tools/media/nexus_page.py`. TESTED: the builder's own checks, and the preview looked at closed and with all spoilers open. NOT tried: how Nexus Mods itself
+  shows it (width, colors, animated PNGs, spoilers).
+- **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
+  new pictures of the mod list (#157).
+- **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.
+
 ## 2026-12-30, starts from outside, and a real list updated through the window (#126, #158, #159)
 
 - **TESTED** on the real screen with the released 0.66.0, one start each: The Witcher 3 from Steam (through its REDprelauncher), from its exe and from a shortcut. The mods were

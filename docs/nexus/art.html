@@ -1,0 +1,616 @@
+<!doctype html><meta charset="utf-8" />
+<!-- The artwork of the Nexus page. Each <section> is one picture, 1200 wide on a transparent ground; tools/media/nexus_page.py copies this
+     page to its work folder, with the covers and pictures it names, and takes them one by one (?piece=name&frame=n). Letters stay at 24 px or more: the page shows the pictures smaller. -->
+<link rel="stylesheet" href="codicon.css" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html,
+  body {
+    background: transparent;
+    overflow: hidden;
+  }
+  body {
+    font:
+      26px/1.4 'Segoe UI',
+      sans-serif;
+    color: #fff;
+    -webkit-font-smoothing: antialiased;
+  }
+  section {
+    display: none;
+    position: relative;
+    width: 1200px;
+    overflow: hidden;
+  }
+  section.on {
+    display: block;
+  }
+  .card {
+    background: linear-gradient(135deg, #232323, #1b1b1b);
+    border: 2px solid #3a3a3a;
+    border-radius: 22px;
+  }
+  h2 {
+    font-size: 52px;
+    line-height: 1.12;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+  }
+  .soft {
+    color: #c4c4c4;
+  }
+  .blue {
+    color: #6cb8ff;
+  }
+  .codicon {
+    font-size: inherit !important;
+    line-height: 1 !important;
+  }
+  .text {
+    position: absolute;
+    left: 52px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 440px;
+  }
+  .text p {
+    margin-top: 16px;
+    color: #c4c4c4;
+    font-size: 28px;
+    line-height: 1.35;
+  }
+  /* banner */
+  #banner .rays {
+    position: absolute;
+    right: -60px;
+    top: -150px;
+    width: 760px;
+    opacity: 0.13;
+  }
+  #banner .shot {
+    position: absolute;
+    left: 640px;
+    top: 62px;
+    width: 760px;
+    border-radius: 12px;
+    box-shadow:
+      0 24px 70px #000c,
+      0 0 0 2px #454545;
+  }
+  #banner .name {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 66px;
+    font-weight: 600;
+    position: absolute;
+    left: 52px;
+    top: 56px;
+  }
+  #banner .name img {
+    width: 84px;
+  }
+  #banner h1 {
+    position: absolute;
+    left: 52px;
+    top: 176px;
+    font-size: 58px;
+    line-height: 1.12;
+    font-weight: 600;
+    letter-spacing: -1px;
+  }
+  #banner p {
+    position: absolute;
+    left: 52px;
+    top: 334px;
+    width: 530px;
+    color: #c4c4c4;
+    font-size: 28px;
+  }
+  /* play */
+  .starts {
+    position: absolute;
+    left: 545px;
+    top: 62px;
+    width: 270px;
+  }
+  .starts div {
+    height: 78px;
+    margin-bottom: 21px;
+    border-radius: 12px;
+    background: #2a2a2a;
+    border: 2px solid #454545;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 22px;
+    color: #c4c4c4;
+  }
+  .starts div.hot {
+    background: #0067b8;
+    border-color: #1f9cf0;
+    color: #fff;
+  }
+  .starts .codicon {
+    font-size: 30px !important;
+  }
+  #play .wire {
+    position: absolute;
+    left: 815px;
+    top: 0;
+  }
+  #play .game {
+    position: absolute;
+    left: 895px;
+    top: 44px;
+    width: 260px;
+    height: 312px;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 0 0 3px #454545;
+  }
+  #play .game img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  #play .pill {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    background: #1f1f1fee;
+    border-radius: 10px;
+    font-size: 24px;
+    padding: 9px 12px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  #play .pill .codicon {
+    color: #73c991;
+  }
+  /* conflicts */
+  .list {
+    position: absolute;
+    left: 545px;
+    top: 46px;
+    width: 610px;
+  }
+  .list div {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+    font-size: 27px;
+    color: #d8d8d8;
+    border-radius: 8px;
+  }
+  .list .codicon-check {
+    color: #c4c4c4;
+    font-size: 24px !important;
+  }
+  .list b {
+    font-weight: 400;
+    margin-left: auto;
+    font-size: 24px;
+  }
+  .list .win {
+    background: #3a4a25;
+    color: #fff;
+  }
+  .list .lose {
+    background: #5a2424;
+    color: #fff;
+  }
+  .list .pick {
+    outline: 2px solid #1f9cf0;
+    outline-offset: -2px;
+    background: #04395e;
+    color: #fff;
+  }
+  /* bring */
+  .from {
+    position: absolute;
+    left: 545px;
+    top: 70px;
+    width: 230px;
+  }
+  .from div {
+    height: 112px;
+    margin-bottom: 34px;
+    border-radius: 14px;
+    background: #2a2a2a;
+    border: 2px solid #454545;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    font-size: 28px;
+    line-height: 1.2;
+  }
+  .ways {
+    position: absolute;
+    left: 830px;
+    top: 46px;
+    width: 325px;
+  }
+  .ways div {
+    height: 92px;
+    margin-bottom: 16px;
+    border-radius: 12px;
+    padding: 12px 20px;
+    background: #10314b;
+    border: 2px solid #1f6fae;
+    font-size: 28px;
+    line-height: 1.2;
+    font-weight: 600;
+  }
+  .ways small {
+    display: block;
+    font-size: 24px;
+    font-weight: 400;
+    color: #b9d8f0;
+  }
+  .arrow {
+    position: absolute;
+    left: 783px;
+    top: 176px;
+    font-size: 40px !important;
+    color: #6cb8ff;
+  }
+  /* profiles */
+  .sets {
+    position: absolute;
+    left: 545px;
+    top: 44px;
+    display: flex;
+    gap: 20px;
+  }
+  .sets > div {
+    width: 190px;
+    height: 312px;
+    border-radius: 14px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 0 0 2px #454545;
+  }
+  .sets > div.hot {
+    box-shadow: 0 0 0 4px #1f9cf0;
+  }
+  .sets img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .sets > div:not(.hot) img {
+    filter: saturate(0.35) brightness(0.55);
+  }
+  .sets span {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 44px 14px 12px;
+    background: linear-gradient(transparent, #000d 45%);
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .sets small {
+    display: block;
+    font-size: 24px;
+    font-weight: 400;
+    color: #d0d0d0;
+  }
+  /* games */
+  #games div {
+    position: absolute;
+    top: 6px;
+    width: 186px;
+    height: 278px;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 0 0 2px #454545;
+  }
+  #games img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* numbers */
+  #numbers {
+    padding: 44px 52px;
+  }
+  #numbers .sub {
+    font-size: 28px;
+    color: #c4c4c4;
+    margin: 10px 0 26px;
+  }
+  .bars {
+    margin-bottom: 26px;
+  }
+  .bars h3 {
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 52px;
+    margin-bottom: 8px;
+    font-size: 26px;
+  }
+  .bar span {
+    width: 240px;
+    color: #d8d8d8;
+  }
+  .bar i {
+    display: block;
+    height: 36px;
+    border-radius: 7px;
+    background: #5c5c5c;
+  }
+  .bar.us i {
+    background: #1f9cf0;
+  }
+  #numbers .foot {
+    font-size: 24px;
+    color: #a8a8a8;
+  }
+  /* switch */
+  #switch .col {
+    position: absolute;
+    top: 0;
+    width: 386px;
+    height: 440px;
+    padding: 30px 30px;
+    border-radius: 22px;
+    background: linear-gradient(160deg, #242424, #1b1b1b);
+    border: 2px solid #3a3a3a;
+  }
+  #switch h3 {
+    font-size: 32px;
+    font-weight: 600;
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 2px solid #3a3a3a;
+  }
+  #switch .q {
+    color: #b0b0b0;
+    font-size: 25px;
+    line-height: 1.25;
+  }
+  #switch .a {
+    font-size: 26px;
+    line-height: 1.25;
+    margin: 4px 0 20px;
+    display: flex;
+    gap: 10px;
+  }
+  #switch .a .codicon {
+    color: #6cb8ff;
+    margin-top: 5px;
+    font-size: 24px !important;
+  }
+  /* tiles */
+  #tiles div {
+    position: absolute;
+    width: 285px;
+    height: 200px;
+    border-radius: 18px;
+    background: linear-gradient(150deg, #262626, #1c1c1c);
+    border: 2px solid #3a3a3a;
+    padding: 22px 22px;
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 1.18;
+  }
+  #tiles .codicon {
+    display: block;
+    text-align: left;
+    font-size: 38px !important;
+    color: #1f9cf0;
+    margin-bottom: 14px;
+  }
+  #tiles small {
+    display: block;
+    font-size: 24px;
+    font-weight: 400;
+    color: #c4c4c4;
+    margin-top: 6px;
+    line-height: 1.2;
+  }
+</style>
+<script src="numbers.js"></script>
+
+<section id="banner" data-height="470" class="card">
+  <img class="rays" src="logo-small.svg" /><img class="shot" src="home.png" />
+  <div class="name"><img src="logo-small.svg" />Stroma</div>
+  <h1>All your mods.<br />None of the mess.</h1>
+  <p>A free mod manager that never replaces your game's own files.</p>
+</section>
+
+<section id="play" data-height="400" class="card" data-frames="3">
+  <div class="text">
+    <h2>Press Play.<br />Anywhere.</h2>
+    <p>From Stroma, Steam or a shortcut: your mods are there.</p>
+  </div>
+  <div class="starts">
+    <div><i class="codicon codicon-layers"></i>Stroma</div>
+    <div><i class="codicon codicon-play"></i>Steam</div>
+    <div><i class="codicon codicon-link-external"></i>Shortcut</div>
+  </div>
+  <svg class="wire" width="80" height="400" fill="none" stroke="#454545" stroke-width="4">
+    <path d="M0 101C50 101 30 200 80 200" />
+    <path d="M0 200H80" />
+    <path d="M0 299C50 299 30 200 80 200" />
+  </svg>
+  <div class="game">
+    <img src="292030.jpg" />
+    <div class="pill"><i class="codicon codicon-check"></i>Playing Main</div>
+  </div>
+</section>
+
+<section id="conflicts" data-height="400" class="card" data-frames="3">
+  <div class="text">
+    <h2>See who wins.</h2>
+    <p>Click a mod and the others light up. Change it with one button, undo it with Ctrl+Z.</p>
+  </div>
+  <div class="list"></div>
+</section>
+
+<section id="bring" data-height="400" class="card">
+  <div class="text">
+    <h2>Bring your setup.<br />Or just try.</h2>
+    <p>Mods, profiles and order come along. And you can go back.</p>
+  </div>
+  <div class="from">
+    <div>Mod<br />Organizer 2</div>
+    <div>Vortex</div>
+  </div>
+  <i class="codicon codicon-arrow-right arrow"></i>
+  <div class="ways">
+    <div>Copy<small>Your old setup stays</small></div>
+    <div>Move<small>From MO2, saves room</small></div>
+    <div>Try Out<small>From MO2, for a while</small></div>
+  </div>
+</section>
+
+<section id="profiles" data-height="400" class="card" data-frames="3">
+  <div class="text">
+    <h2>One game.<br />Every way you play it.</h2>
+    <p>Each profile has its own mods and order, and its own saves if you like.</p>
+  </div>
+  <div class="sets">
+    <div>
+      <img src="1091500.jpg" /><span>Main<small>Long run</small></span>
+    </div>
+    <div>
+      <img src="1091500.jpg" /><span>Collection<small>From Nexus</small></span>
+    </div>
+    <div>
+      <img src="1091500.jpg" /><span>Test<small>New mods</small></span>
+    </div>
+  </div>
+</section>
+
+<section id="games" data-height="300"></section>
+
+<section id="numbers" data-height="560" class="card">
+  <h2>From Play to the game's own start</h2>
+  <p class="sub" id="nsub"></p>
+  <div id="nbars"></div>
+  <p class="foot">Shorter is faster. The game's own loading comes after this and isn't Stroma's to speed up.</p>
+</section>
+
+<section id="switch" data-height="440"></section>
+<section id="tiles" data-height="640"></section>
+
+<script>
+  const q = new URLSearchParams(location.search),
+    frame = +(q.get('frame') || 0),
+    $ = (s, e = document) => e.querySelector(s),
+    all = (s, e = document) => [...e.querySelectorAll(s)];
+  $('#games').innerHTML = ['489830.jpg', '1091500.jpg', '292030.jpg', '3321460.jpg', '990080.jpg', '20900.jpg']
+    .map((n, i) => `<div style="left:${4 + i * 201}px"><img src="${n}"></div>`)
+    .join('');
+  // Clicked: each of three mods in turn. The lower one wins: "HD Roads" over "Better Rain" over "Wet Streets".
+  const order = ['Wet Streets', 'Better Rain', 'HD Roads'];
+  const at = [1, 2, 0][frame % 3];
+  $('.list').innerHTML = ['Better Minimap', ...order, 'Vehicle Combat']
+    .map((m) => {
+      const i = order.indexOf(m);
+      let c = '',
+        t = '';
+      if (i === at) ((c = 'pick'), (t = 'clicked'));
+      else if (i >= 0 && Math.abs(i - at) === 1) {
+        c = i > at ? 'win' : 'lose';
+        t = i > at ? 'wins' : 'loses';
+      }
+      return `<div class="${c}"><i class="codicon codicon-check"></i>${m}<b>${t}</b></div>`;
+    })
+    .join('');
+  all('.starts div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
+  all('#play path').forEach((p, i) => {
+    if (i === frame % 3) {
+      p.setAttribute('stroke', '#1f9cf0');
+      p.parentNode.append(p);
+    }
+  });
+  all('.sets>div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
+  const N = window.NUMBERS,
+    r = (a) => `${a[0].toFixed(1)} to ${a[1].toFixed(1)} s`,
+    w = (a) => (a[1] / N.closed_mo2[1]) * 600;
+  $('#nsub').textContent = `${N.list}, ${N.mods} mods switched on`;
+  $('#nbars').innerHTML = [
+    ['The mod manager is already open', 'open'],
+    ['The mod manager is closed', 'closed'],
+  ]
+    .map(
+      ([t, k]) => `<div class="bars"><h3>${t}</h3>
+ <div class="bar us"><span>Stroma</span><i style="width:${w(N[k + '_stroma'])}px"></i>${r(N[k + '_stroma'])}</div>
+ <div class="bar"><span>Mod Organizer 2</span><i style="width:${w(N[k + '_mo2'])}px"></i>${r(N[k + '_mo2'])}</div></div>`,
+    )
+    .join('');
+  $('#switch').innerHTML = [
+    [
+      'By hand',
+      [
+        ['Copying files in', 'They stay in Stroma'],
+        ['Finding out what to delete', 'Untick the mod'],
+        ['Trying another setup', 'Switch the profile'],
+      ],
+    ],
+    [
+      'Vortex',
+      [
+        ['Deploy and purge', 'Nothing to press'],
+        ['Rules between mods', 'The lower mod wins, rules if you want'],
+        ['Collections', 'Built in, too'],
+      ],
+    ],
+    [
+      'Mod Organizer 2',
+      [
+        ['The left pane', 'The same idea: the lower mod wins'],
+        ['Root files', 'Like any other mod'],
+        ['Overwrite', 'Game Output'],
+      ],
+    ],
+  ]
+    .map(
+      ([t, l], i) =>
+        `<div class="col" style="left:${i * 407}px"><h3>${t}</h3>${l.map(([a, b]) => `<div class="q">${a}</div><div class="a"><i class="codicon codicon-arrow-right"></i>${b}</div>`).join('')}</div>`,
+    )
+    .join('');
+  $('#tiles').innerHTML = [
+    ['discard', 'Undo', 'The last 50 changes'],
+    ['bug', 'Find the bad mod', 'In a few starts'],
+    ['history', 'Save copies', 'Before you play with other mods'],
+    ['shield', 'Update check', 'After a game patch'],
+    ['git-compare', 'Compare files', 'Two mods side by side'],
+    ['cloud-download', 'Pause and resume', 'Even after a crash'],
+    ['edit', 'Your edits stay', 'Updates ask first'],
+    ['tools', 'Your tools', 'They see your mods'],
+    ['archive', 'Lite backups', 'Small, the rest comes from Nexus'],
+    ['search', 'Jump anywhere', 'Ctrl+P finds any file'],
+    ['symbol-color', 'Your own theme', 'Every color'],
+    ['trash', 'Recycle Bin', 'Deleted mods go there'],
+  ]
+    .map(
+      ([i, t, s], n) =>
+        `<div style="left:${(n % 4) * 305}px;top:${((n / 4) | 0) * 220}px"><i class="codicon codicon-${i}"></i>${t}<small>${s}</small></div>`,
+    )
+    .join('');
+  const piece = document.getElementById(q.get('piece'));
+  piece.style.height = `${piece.dataset.height}px`;
+  piece.classList.add('on');
+</script>
