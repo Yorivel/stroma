@@ -1,12 +1,13 @@
 """Plays Cyberpunk 2077 by itself on a desktop nobody sees, with a list that `listimport.py` brought in (#126, #63).
 
-    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream] [minutes=<how long>]
+    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream]
+        [minutes=<how long>] [only=<mod>,<mod>]
 
 A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
 time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
 tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
 game's folder may not change. With `minutes=` it goes on for so long, loading its own save
-again each time. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
+again each time; `only=` leaves all other mods of the list off, to see whether a crash is theirs. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
 counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
 import re
@@ -33,6 +34,7 @@ def main() -> int:
     exe = next((Path(a).resolve() for a in sys.argv[4:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     streams = 'stream' in sys.argv[4:]
     minutes = next((float(a[8:]) for a in sys.argv[4:] if a.startswith('minutes=')), 0)
+    only = next((a[5:].split(',') for a in sys.argv[4:] if a.startswith('only=')), [])
     longest, rounds = LONGEST + minutes * 60, 0
     where = LISTS / given
     setup = where / 'lib' / cyberpunk.NAME
@@ -73,6 +75,8 @@ def main() -> int:
         for name, content in remembered.items():
             (saves / name).write_bytes(content)
         without_cloud(setup / 'Profiles' / PROFILE / 'Settings', cyberpunk.NAME)
+        if only:  # (the save is the list's: what it misses then is part of the comparison)
+            ask('set_mod_enabled', names=[mod.name for mod in (setup / 'Mods').iterdir() if mod.name not in only], enabled=False)
         ask('set_mod_enabled', names=[HELPER], enabled=True)
         old = {save.name for save in saves.iterdir()}
         since = last = time.time()
