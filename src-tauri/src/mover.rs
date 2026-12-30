@@ -473,22 +473,39 @@ pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()
     replace_with(&partial, to)
 }
 
-/// Makes the file at `path`, which has another name elsewhere, one of its own. Not read again as in [`copy_whole`]: nothing is
-/// deleted, the other one stays. What is cut short lies beside it and is replaced the next time.
+/// Makes the files at `paths`, which have other names elsewhere, files of their own. Not read again as in [`copy_whole`]:
+/// nothing is deleted, the other ones stay. Step by step for all of them: a hard disk reads and writes many small files in the
+/// order they lie in then, instead of going back and forth for each. What is cut short lies beside its file and is replaced the
+/// next time.
 ///
 /// # Errors
 ///
-/// [`Error::Stopped`] when `stop` was set.
-pub(crate) fn split(path: &Path, stop: &AtomicBool) -> Result<()> {
-    let partial = partial(path);
-    remove(&partial)?;
-    let copied = crate::desktop::copy_file(path, &partial, stop, &mut |_| {});
-    if !matches!(copied, Ok(true)) {
+/// [`Error::Stopped`] when `stop` was set. Those that have their places by then keep them.
+pub(crate) fn split(paths: &[&Path], stop: &AtomicBool) -> Result<()> {
+    let copy = |path: &&Path| {
+        let partial = partial(path);
         remove(&partial)?;
-        return copied.and(Err(Error::Stopped));
+        let is_whole = crate::desktop::copy_file(path, &partial, stop, &mut |_| {})?;
+        if is_whole {
+            Ok(())
+        } else {
+            Err(Error::Stopped)
+        }
+    };
+    let write = |path: &&Path| {
+        let partial = partial(path);
+        write_out(&partial).map_err(io("write", &partial))
+    };
+    let replace = |path: &&Path| replace_with(&partial(path), path);
+    let all =
+        |step: &(dyn Fn(&&Path) -> Result<()> + Sync)| files::at_once(paths, step).into_iter().collect::<Result<()>>();
+    let done: Result<()> = all(&copy).and_then(|()| all(&write)).and_then(|()| all(&replace));
+    if done.is_err() {
+        for path in paths {
+            remove(&partial(path))?;
+        }
     }
-    write_out(&partial).map_err(io("write", &partial))?;
-    replace_with(&partial, path)
+    done
 }
 
 /// Gives the whole file `partial` its place `to`, also instead of a read-only one.

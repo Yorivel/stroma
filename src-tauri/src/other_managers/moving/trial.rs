@@ -93,20 +93,32 @@ fn part_mod(at: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<b
     part_files(at, shared_in(at)?, stop, told)
 }
 
+/// Removes the unfinished copies that a cut left in the mod at `at` while it got files of its own: each lies beside its file,
+/// which is still shared. (So it can't be one of the mod's.)
+fn clear_unfinished(at: &Path) -> Result<()> {
+    let names = |path: &Path| crate::desktop::names_of_file(&literal(path));
+    for path in mover::walk(at)?.1.keys() {
+        let Some(whole) = path.strip_suffix(mover::PARTIAL) else { continue };
+        let half = at.join(path);
+        if names(&half) == Some(1) && names(&at.join(whole)).is_some_and(|names| names > 1) {
+            fs::remove_file(literal(&half)).map_err(io("delete", &half))?;
+        }
+    }
+    Ok(())
+}
+
 /// Gives the mod at `at` files of its own for `shared`; false: `stop` was set.
 fn part_files(at: &Path, shared: Vec<(PathBuf, u64)>, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     mover::has_room(at, shared.iter().map(|(_, size)| size).sum())?;
-    let split = |(path, size): &(PathBuf, u64)| mover::split(path, stop).map(|()| *size);
-    // (small ones together: a hard disk writes them in the order they lie in then)
-    let (small, large): (Vec<_>, Vec<_>) = shared.into_iter().partition(|(_, size)| *size < 8 << 20);
-    for some in small.chunks(64).chain(large.chunks(1)) {
+    let (small, large): (Vec<_>, Vec<_>) = shared.into_iter().partition(|(_, size)| *size < 1 << 20);
+    for some in small.chunks(512).chain(large.chunks(1)) {
         mover::cut();
-        for size in files::at_once(some, split) {
-            match size {
-                Err(Error::Stopped) => return Ok(false),
-                size => told(size?),
-            }
+        let paths: Vec<_> = some.iter().map(|(path, _)| path.as_path()).collect();
+        match mover::split(&paths, stop) {
+            Err(Error::Stopped) => return Ok(false),
+            split => split?,
         }
+        told(some.iter().map(|(_, size)| size).sum());
     }
     Ok(true)
 }
@@ -329,6 +341,15 @@ impl Moved {
         Ok(())
     }
 
+    /// [`clear_unfinished`] for all mods here. One that can't be looked at is named when its turn comes.
+    fn clear_all(&self, game: &GameSetup) -> Result<()> {
+        for name in self.mine(game)?.into_values() {
+            clear_unfinished(&game.mods_dir().join(&name))
+                .unwrap_or_else(|e| log::warn!("unfinished copies in {name}: {e}"));
+        }
+        Ok(())
+    }
+
     /// Deletes the rest of the originals that were being deleted when the trial's end was cut short.
     fn finish_begun(&self, game: &GameSetup) -> Result<()> {
         let here = by_origin(game)?;
@@ -363,6 +384,7 @@ impl Moved {
     pub fn keep_only(self, game: &GameSetup, stop: &AtomicBool, told: &mut dyn FnMut(u64, u64)) -> Result<Ended> {
         self.reachable()?;
         self.recover(game)?;
+        self.clear_all(game)?;
         let (here, lists) = (by_origin(game)?, self.lists()?);
         let theirs = self.theirs()?;
         // (what holds for a move holds here: another instance may use the same mods by now)
@@ -499,6 +521,7 @@ impl Moved {
         self.reachable()?;
         self.recover(game)?;
         self.finish_begun(game)?;
+        self.clear_all(game)?;
         let (here, dirs, mut done, mut failed) = (by_origin(game)?, self.mod_dirs()?, Ended::default(), HashSet::new());
         let total = dirs.len() as u64;
         for (n, dir) in (0..).zip(&dirs) {
@@ -760,6 +783,23 @@ mod tests {
         assert_eq!((ended.left.len(), ended.open), (1, false), "{:?}", ended.left);
         assert_eq!(tree(&roads), before);
         assert!(!is_shared(&made, "Roads"));
+    }
+
+    #[test]
+    fn what_a_cut_left_half_copied_is_not_the_users() {
+        for how in [How::Stop, How::Only, How::Both] {
+            let made = Made::new();
+            let before = tree(&made.mo2());
+            made.bring(true);
+            let half = mover::partial(&made.game.mods_dir().join("Roads\\archive\\pc\\mod\\roads.archive"));
+            fs::write(&half, "ro").expect("made");
+            let ended = end(&made, how);
+            assert_eq!((&ended.left[..], ended.open), (&[][..], false));
+            assert!(!half.exists());
+            if matches!(how, How::Stop) {
+                assert!(mods(&made).is_empty() && tree(&made.mo2()) == before);
+            }
+        }
     }
 
     #[test]
