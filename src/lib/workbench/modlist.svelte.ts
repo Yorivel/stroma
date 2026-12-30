@@ -27,6 +27,7 @@ import {
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
 import { rulesChanged } from '#lib/rules.ts';
+import type { PageGroup } from '#lib/pagegroups.ts';
 import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
@@ -216,6 +217,62 @@ export class ModListActions {
       ],
     );
   }
+
+  /** The menu of a page's files next to each other (#146): what is done with them together. */
+  filesMenu({ id, files }: PageGroup): MenuEntry[] {
+    const host = this.#host;
+    const { downloads } = host;
+    const [first] = files;
+    const updates = this.#updatesOf(files);
+    const allOn = files.every((e) => e.enabled);
+    const update = { label: `Update ${plural(updates.length, 'File')}`, run: () => this.updateFiles(files) };
+    return grouped(
+      [
+        { label: 'Open', keybinding: 'Enter', run: () => host.openMod(first) },
+        { label: 'Open Large', keybinding: 'Ctrl+Enter', run: () => host.openLarge(first) },
+      ],
+      [
+        ...(updates.length ? [update] : []),
+        { label: `Turn ${allOn ? 'Off' : 'On'} All`, run: () => this.setEnabled(files, !allOn) },
+        { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(files) },
+      ],
+      host.nexusDomain ? [downloads.nexusMenu(downloads.pageEntries(id, first.version))] : [],
+      [
+        { label: 'New Mod Above...', disabled: host.running, run: () => this.newMod(first) },
+        { label: 'New Separator Above...', run: () => this.#newSeparator(first) },
+      ],
+      [
+        {
+          label: 'Copy Names',
+          keybinding: 'Ctrl+C',
+          run: () => void copyText(files.map((e) => e.name).join('\r\n')),
+        },
+        entryOf(this.commands.delete, files, 'Del'),
+      ],
+    );
+  }
+
+  /** The files of a page that were on when all of them were turned off, by game, profile and page. */
+  #wereOn = new Map<string, string[]>();
+  /** The checkbox of a page's group: turns all its files off, and on again those that were on. */
+  toggleFiles = (files: Entry[]) => {
+    const target = targetOf(this.#host.current);
+    if (!target) return;
+    const key = JSON.stringify([target.game, target.profile, files[0].nexusId]);
+    const on = files.filter((e) => e.enabled);
+    if (on.length) {
+      const names = on.map((e) => e.name);
+      this.#wereOn.set(key, names);
+      return this.setEnabled(files, false);
+    }
+    const were = files.filter((e) => this.#wereOn.get(key)?.includes(e.name));
+    this.setEnabled(were.length ? were : files, true);
+  };
+
+  #updatesOf = (files: Entry[]) =>
+    this.#host.downloads.updatable.filter((u) => files.some((e) => e.name === u.modName));
+  /** Updates those of a page's files that have an update. */
+  updateFiles = (files: Entry[]) => void this.#host.downloads.updateAll(this.#updatesOf(files));
 
   /** The Files submenu: what is done with a mod's own files, wherever a mod has a menu. */
   filesEntry(mod: Entry): MenuEntry[] {

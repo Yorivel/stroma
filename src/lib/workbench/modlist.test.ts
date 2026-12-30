@@ -49,6 +49,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       load: async () => {},
       holding: () => undefined,
       updateOf: () => undefined,
+      updatable: [],
       pageEntries: () => [{ label: 'Open Its Page', run: () => {} }],
       nexusMenu: (...groups: MenuEntry[][]) => ({ label: 'Nexus Mods', run: () => {}, submenu: grouped(...groups) }),
     } as unknown as Downloads,
@@ -471,6 +472,29 @@ describe('ModListActions', () => {
     expect(log).toHaveLength(3);
     await actions.undo();
     expect(log.at(-1)).toBe('undo {"redo":false}');
+  });
+
+  it("turns a page's files off together, and on again only those that were on (#146)", () => {
+    const log: string[] = [];
+    const files = ['A', 'B', 'C'].map((name) => ({ ...mod(name), nexusId: 9, enabled: name !== 'B' }));
+    const actions = new ModListActions(host(log, undefined, files).h);
+    actions.toggleFiles(files);
+    const off = files.map((e) => ({ ...e, enabled: false }));
+    actions.toggleFiles(off);
+    new ModListActions(host(log, undefined, off).h).toggleFiles(off); // (nothing known of before: all)
+    expect(log).toEqual([
+      'set_mod_enabled {"names":["A","C"],"enabled":false}',
+      'set_mod_enabled {"names":["A","C"],"enabled":true}',
+      'set_mod_enabled {"names":["A","B","C"],"enabled":true}',
+    ]);
+  });
+
+  it("has a menu for a page's files together", () => {
+    const files = ['A', 'B'].map((name) => ({ ...mod(name), nexusId: 9 }));
+    const actions = new ModListActions(host([], undefined, files).h);
+    const menu = labels(actions.filesMenu({ id: 9, key: 'n:9', name: 'Page', first: 0, end: 2, files }));
+    expect(menu).toEqual(expect.arrayContaining(['Open', 'Turn Off All', 'Move To', 'Copy Names', 'Delete']));
+    expect(menu).not.toContain('Rename...');
   });
 
   it('moves a mod right below the one it loses to', async () => {

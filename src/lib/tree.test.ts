@@ -167,7 +167,7 @@ describe('dropping', () => {
 
   it("goes into a separator's group from its middle", () => {
     expect(land('Core', 0.1)).toEqual([1, null, 'below Loose']);
-    expect(land('Core', 0.4)).toEqual([2, 'Core', 'into Core']);
+    expect(land('Core', 0.4)).toEqual([2, 's:Core', 'into Core']);
     expect(land('Core', 0.9)).toEqual([2, null, 'below Core']);
   });
 

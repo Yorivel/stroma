@@ -54,6 +54,10 @@
    * through `onparts`; the row shows how many modules are on or which variant is used, and on hover a ⚙ that opens
    * the install dialog again (`onconfigure`). Part rows can't be dragged or selected.
    *
+   * The files of one Nexus Mods page that lie next to each other are a group (#146, lib/pagegroups.ts): a row with the page's
+   * name, open at first, that stands for all of them: selected, dragged, turned off, moved and deleted, it is they who are.
+   * Only in the load order, either way round; sorted by something else each file is a row of its own.
+   *
    * Right-click (or Shift+F10 / the Menu key) opens the row's menu, which `menu` makes (#42), as the Explorer's: a row
    * outside the selection becomes the selection first; one in it keeps the selection and takes the focus; the empty
    * area clears both. F2 renames in place (the Explorer's input box over the name, its validation message under it;
@@ -61,6 +65,7 @@
    * mod in File Explorer.
    */
   import { say } from '#lib/aria.ts';
+  import { copyText } from '#lib/dom.ts';
   import { finds } from '#lib/finds.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -96,6 +101,16 @@
   import { pressOf } from '#lib/keybindings.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import { findOf, keepFind, keepsScroll } from '#lib/place.ts';
+  import {
+    pageChange,
+    pageFold,
+    pageGroups,
+    priorities,
+    samePage,
+    withPages,
+    type PageGroup,
+    type PageNames,
+  } from '#lib/pagegroups.ts';
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import {
     buildRows,
@@ -152,6 +167,10 @@
     onmovein,
     thereMenu,
     ontoggle,
+    pageNames,
+    ontogglefiles,
+    filesMenu,
+    onupdatefiles,
     onmove,
     locked,
     onnudge,
@@ -212,6 +231,12 @@
     /** The right-click menu of those selected, or of their heading (`all`). */
     thereMenu: (mods: Entry[], all: boolean) => MenuEntry[];
     ontoggle: (name: string, enabled: boolean) => void;
+    /** What the Nexus Mods pages are called. */
+    pageNames: PageNames;
+    /** The checkbox of a page's group, its right-click menu, and a click on its update flag. */
+    ontogglefiles: (files: Entry[]) => void;
+    filesMenu: (group: PageGroup) => MenuEntry[];
+    onupdatefiles: (files: Entry[]) => void;
     /** Move entries one row up (-1) or down (1). */
     /** Ctrl+Z, or with `redo` Ctrl+Y. */
     onundo: (redo: boolean) => void;
@@ -413,7 +438,7 @@
   async function show(name: string, focus: boolean) {
     unfoldGroup(name);
     await tick();
-    const row = rows.find((r) => !r.part && !r.entry.isSeparator && r.entry.name === name);
+    const row = rowOf('m:' + name);
     if (row) list.focus(row.key, 'alone');
     if (focus) tree?.focus({ preventScroll: true });
   }
@@ -442,6 +467,7 @@
   /** The active row's mod. */
   export const activeMod = (): Entry | undefined => {
     const row = rowOf(list.focused);
+    if (row?.page) return row.page.files[0];
     return row && isListed(row) && !row.entry.isSeparator && row.entry !== OUTPUT ? row.entry : undefined;
   };
   /** Whether separator `name` is folded. */
@@ -451,18 +477,25 @@
   export async function showMoved(moved: Entry[], said = '') {
     await tick();
     const keys = moved.map(keyOf);
-    const first = keys.find((k) => rowOf(k));
+    // (a page's group moved whole, or folded: its row)
+    const group = pages.find(({ id, files }) => {
+      const its = files.filter((e) => keys.includes(keyOf(e))).length;
+      return its === files.length ? moved.length === its : its && isPageFolded(id);
+    });
+    const first = group?.key ?? keys.find((k) => rowOf(k));
     if (first) list.focus(first, 'alone');
-    list.select(keys);
+    list.select(group && moved.length === group.files.length ? [group.key] : keys);
     if (said) return say(`${said}: ${moved.length > 1 ? plural(moved.length, 'row') : moved[0].name}`);
-    const at = entries.filter((e) => !e.isSeparator).findIndex((e) => keyOf(e) === first) + 1;
+    const at = entries.filter((e) => !e.isSeparator).findIndex((e) => keyOf(e) === keys[0]) + 1;
     say(moved.length > 1 ? `${moved.length} moved` : at ? `${moved[0].name} moved to ${at}` : `${moved[0].name} moved`);
   }
   function unfoldGroup(name: string) {
     if (there.some((e) => e.name === name))
       return void (collapsed[IN_GAME_FOLD] && oncollapsed({ ...collapsed, [IN_GAME_FOLD]: false }));
     const group = groupOf(entries, name);
-    if (group && collapsed[group]) oncollapsed({ ...collapsed, [group]: false });
+    const page = pages.find((g) => g.files.some((e) => e.name === name));
+    const folds = [group, page && pageFold(page.id)].filter((one) => one && collapsed[one]);
+    if (folds.length) oncollapsed({ ...collapsed, ...Object.fromEntries(folds.map((one) => [one, false])) });
   }
 
   /** Opens the find box and puts the focus in it (Ctrl+F, Edit > Find). */
@@ -530,6 +563,9 @@
   /** Only some of the mods show: every group is open. */
   const filtering = $derived(filters.length > 0 || searching);
   const ordered = $derived(inLoadOrder(sort));
+  /** The files of one page next to each other, as a group. */
+  const pages = $derived(sort.by === 'priority' && !showsAvailable ? pageGroups(shownEntries, pageNames) : []);
+  const isPageFolded = (id: number) => !filtering && !!collapsed[pageFold(id)];
   const rows = $derived.by(() => {
     const matches = (e: Entry) => passing.has(e) && (!searching || hits.has(e.name));
     const compare = ordered ? null : compareMods(sort, flagsOf, sizes);
@@ -540,7 +576,11 @@
         .sort(compare ?? compareMods({ by: 'name', descending: false }, flagsOf, sizes));
       return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
     }
-    const built = buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+    const built = withPages(
+      buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare),
+      pages,
+      isPageFolded,
+    );
     const list = ordered && !filtering && !adding ? withArriving(built, entries, collapsed, arriving) : built;
     if (output && !filtering) list.push({ entry: OUTPUT, key: OUTPUT_KEY, index: -1, depth: 0, group: [] });
     const isFolded = !filtering && !!collapsed[IN_GAME_FOLD];
@@ -551,16 +591,21 @@
    *  (they show again with it, as in VS Code's trees); the active row must be one that shows. */
   const list = new ListState({
     keys: () => rows.map((r) => r.key),
-    labels: () => rows.map((r) => r.entry.name),
-    hidden: () => (showsAvailable ? [] : [...there.map(keyOf), ...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]),
-    // (a hidden part passes the focus to its mod, a hidden mod to its separator)
+    labels: () => rows.map((r) => r.label ?? r.entry.name),
+    hidden: () =>
+      showsAvailable
+        ? []
+        : [...there.map(keyOf), ...entries.map(keyOf), ...pages.map((g) => g.key), ...(output ? [OUTPUT_KEY] : [])],
+    // (a hidden part passes the focus to its mod, a hidden file to its page's group, a hidden mod to its separator)
     heir(gone) {
       const mod = gone.startsWith('p:') ? entries.find((e) => gone.startsWith(`p:${e.name}/`))?.name : undefined;
       if (mod !== undefined && rows.some((r) => r.key === `m:${mod}`)) return `m:${mod}`;
-      const name = mod ?? (gone.startsWith('m:') ? gone.slice(2) : undefined);
+      const ofPage = pages.find((g) => g.key === gone)?.files[0].name;
+      const name = mod ?? ofPage ?? (gone.startsWith('m:') ? gone.slice(2) : undefined);
       if (collapsed[IN_GAME_FOLD] && there.some((e) => e.name === name)) return IN_GAME_KEY;
       const group = name === undefined ? null : groupOf(entries, name);
-      return group && collapsed[group] ? `s:${group}` : null;
+      if (group && collapsed[group]) return `s:${group}`;
+      return pages.find((g) => isPageFolded(g.id) && g.files.some((e) => e.name === name))?.key ?? null;
     },
     multiple: () => true,
     page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
@@ -569,6 +614,7 @@
     onmoved(key) {
       const row = rowOf(key);
       if (row?.entry === OUTPUT) onactive(null);
+      else if (row?.page) onactive(row.page.files[0]);
       else if (row && isListed(row) && !row.entry.isSeparator) onactive(row.entry);
     },
     place: () => place,
@@ -613,21 +659,24 @@
    *  conflict that is looked at in another view (#130). */
   const marks = $derived.by((): Record<string, Standing> => {
     if (looked) return looked;
-    const names = [...there, ...entries]
-      .filter((e) => !e.isSeparator && list.selection.has(keyOf(e)))
-      .map((e) => e.name);
+    const names = [...selectedThere(), ...selectedEntries()].filter((e) => !e.isSeparator).map((e) => e.name);
     if (list.selection.has(OUTPUT_KEY)) names.push(OUTPUT.name);
     return standings(conflicts, new Set(names));
   });
   /** How many of a separator's mods stand so to the selected ones. */
   const markedIn = (group: Entry[], as: Standing) => group.filter((e) => marks[e.name] === as).length;
+  /** How a row stands to the selected ones: a folded one for the mods in it. */
+  function markOf(row: Row): Standing | undefined {
+    const inside = folded(row) ? (row.page?.files ?? row.group) : [];
+    const own = row.page || row.entry.isSeparator ? [] : [row.entry];
+    const all = new Set([...own, ...inside].flatMap((e) => marks[e.name] ?? []));
+    return all.size > 1 ? 'both' : [...all][0];
+  }
   /** The marks beside the scrollbar, by row (the editor's overview ruler); a folded separator stands for its mods. */
   const ruler = $derived(
     rows.flatMap((row, i) => {
-      const hidden = row.entry.isSeparator && folded(row) ? row.group : [];
-      const all = new Set([marks[row.entry.name], ...hidden.map((e) => marks[e.name])].filter(Boolean));
-      if (!all.size || row.part) return [];
-      return [{ i, as: all.size > 1 ? ('both' as const) : [...all][0] }];
+      const as = row.part ? undefined : markOf(row);
+      return as ? [{ i, as }] : [];
     }),
   );
 
@@ -636,10 +685,10 @@
     if (!scroller?.clientHeight) return;
     const at = names
       .map((name) =>
-        rows.findIndex(({ part, entry, group, ...row }) =>
-          entry.isSeparator
-            ? folded({ part, entry, group, ...row }) && group.some((e) => e.name === name)
-            : !part && entry.name === name,
+        rows.findIndex((row) =>
+          row.page || row.entry.isSeparator
+            ? folded(row) && (row.page?.files ?? row.group).some((e) => e.name === name)
+            : !row.part && row.entry.name === name,
         ),
       )
       .filter((i) => i >= 0);
@@ -665,7 +714,8 @@
     // (behind a page that has its place, the list has no height and can't scroll: as it shows again)
     if (!scroller.clientHeight) return void (revealLater = true);
     // (a mod isn't left under its separator's sticky row)
-    const covered = rows[index].depth > 0 ? stickyHeight : 0;
+    const block = blockAt(layout, layout.tops[index]);
+    const covered = block && index > block.first && rows[block.first].entry.isSeparator ? stickyHeight : 0;
     const to = revealIn(layout, index, scroller.scrollTop - room, scroller.clientHeight, covered) + room;
     if (to !== scroller.scrollTop) scroller.scrollTop = to;
     // (the window follows at once, so the row is in the page before the next tick)
@@ -677,11 +727,17 @@
   }
 
   /** The entries selected, in list order. */
-  const selectedEntries = () => entries.filter((e) => list.selection.has(keyOf(e)));
+  function selectedEntries(): Entry[] {
+    const ofPages = new Set(pages.flatMap((g) => (list.selection.has(g.key) ? g.files.map(keyOf) : [])));
+    return entries.filter((e) => list.selection.has(keyOf(e)) || ofPages.has(keyOf(e)));
+  }
   /** Those of the game's folder. */
   const selectedThere = () => there.filter((e) => list.selection.has(keyOf(e)));
   /** The row the focus is on, as an entry (a part: its mod). */
-  const focusedEntry = () => rowOf(list.focused)?.entry ?? null;
+  const focusedEntry = () => {
+    const row = rowOf(list.focused);
+    return row?.page?.files[0] ?? row?.entry ?? null;
+  };
 
   /** The right-click menu: the row under the pointer (or the focused one, from the keyboard) and the selection, as
    *  VS Code's Explorer makes them (explorerView.ts onContextMenu, checked live). */
@@ -713,6 +769,7 @@
     }
     list.aim(own.key);
     if (own.entry.there) return thereMenu(selectedThere(), false);
+    if (own.page) return list.selection.size > 1 ? menu(own.page.files[0], selectedEntries()) : filesMenu(own.page);
     return menu(own.entry, selectedEntries());
   }
 
@@ -803,19 +860,25 @@
 
   /** What a separator is called among the folded ones. */
   const foldName = (entry: Entry) => (entry === IN_GAME ? IN_GAME_FOLD : entry.name);
-  function fold(entry: Entry, open?: boolean) {
-    if (!entry.isSeparator) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
-    else if (!filtering)
-      oncollapsed({ ...collapsed, [foldName(entry)]: open === undefined ? !collapsed[foldName(entry)] : !open });
+  function fold({ entry, page }: Row, open?: boolean) {
+    if (!entry.isSeparator && !page) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
+    else if (!filtering) {
+      const name = page ? pageFold(page.id) : foldName(entry);
+      oncollapsed({ ...collapsed, [name]: open === undefined ? !collapsed[name] : !open });
+    }
   }
 
   /** The row stands for an entry of the load order. */
   const isListed = (row: Row) =>
-    row.entry !== OUTPUT && row.entry !== IN_GAME && !row.entry.there && !row.arriving && !showsAvailable;
+    !row.page && row.entry !== OUTPUT && row.entry !== IN_GAME && !row.entry.there && !row.arriving && !showsAvailable;
   /** Whether a row can fold (a separator, a mod with parts) and is folded. */
-  const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.entry.parts);
+  const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.page || !!row.entry.parts);
   const folded = (row: Row) =>
-    row.entry.isSeparator ? !filtering && !!collapsed[foldName(row.entry)] : !openParts[row.entry.name];
+    row.page
+      ? row.page.folded
+      : row.entry.isSeparator
+        ? !filtering && !!collapsed[foldName(row.entry)]
+        : !openParts[row.entry.name];
 
   /** Whether a part is used in this profile. */
   function isChosen(entry: Entry, part: Part): boolean {
@@ -851,7 +914,7 @@
   function rowClick(e: MouseEvent, row: Row) {
     if (foldable(row) && (e.target as Element).closest('.twistie')) {
       // (the chevron only folds, the selection stays: abstractTree.ts TreeNodeListMouseController.onViewPointer)
-      fold(row.entry);
+      fold(row);
       return;
     }
     const renames = !foldable(row) && isListed(row);
@@ -860,12 +923,13 @@
     if (row.part) list.focus(row.key);
     // (a separator or a mod with parts folds with a single click, as folders do with workbench.tree.expandMode
     // "singleClick")
-    else if (list.click(e, row.key) && foldable(row)) fold(row.entry);
+    else if (list.click(e, row.key) && foldable(row)) fold(row);
   }
 
   /** Opens a mod's page, or Game Output's window. */
   function open(row: Row, tab?: ModWindowTab) {
     if (row.entry === OUTPUT) onopen(null, tab);
+    else if (row.page) onopen(row.page.files[0], tab);
     else if (row.entry.there) onopenthere(row.entry);
     else if (!row.entry.isSeparator && !row.part && isListed(row)) onopen(row.entry, tab);
   }
@@ -918,6 +982,7 @@
     if (row.arriving) return `${entry.name}, ${row.arriving.detail}`;
     if (entry === OUTPUT) return entry.name;
     if (entry.isSeparator) return `${entry.name} ${groupCount(row.group)}`;
+    if (row.page) return `${row.page.name}, ${filesCount(row.page.files)}`;
     const f = flagsOf(entry);
     const says = [
       entry.there && signText(entry.there),
@@ -996,6 +1061,29 @@
     return on === group.length ? `${on}` : `${on} of ${group.length} on`;
   }
 
+  /** A page's group's: "3 files", "2 of 3 files on". */
+  function filesCount(files: Entry[]): string {
+    const on = files.filter((e) => e.enabled).length;
+    return on === files.length ? plural(on, 'file') : `${on} of ${plural(files.length, 'file')} on`;
+  }
+  /** What a group's cell says: what all its files have in common, their priorities, and their size together. */
+  function filesText(files: Entry[], id: ColumnId): string {
+    if (id === 'priority') return priorities(files);
+    if (id === 'size') return files.some((e) => sizes[e.name] === undefined) ? '' : bytes(sumOf(files));
+    const texts = new Set(files.map((e) => cellText(e, id)));
+    return texts.size === 1 ? [...texts][0] : '';
+  }
+  const sumOf = (files: Entry[]) => files.reduce((sum, e) => sum + sizes[e.name], 0);
+  /** A folded group's conflicts, as if it were one mod. */
+  const filesConflicts = (files: Entry[]) =>
+    files.reduce(
+      ({ wins, loses }, { name }) => ({
+        wins: wins + (flags[name]?.conflicts?.wins ?? 0),
+        loses: loses + (flags[name]?.conflicts?.loses ?? 0),
+      }),
+      { wins: 0, loses: 0 },
+    );
+
   /** Keys while the list has the focus: a mod's own, the tree's folding, then every list's (lib/list.svelte.ts). */
   function treeKeydown(e: KeyboardEvent) {
     if (e.target !== tree) return;
@@ -1014,14 +1102,20 @@
     const press = pressOf(e);
     const isOutput = row.entry === OUTPUT;
     const own = row.part || !isListed(row) ? null : row.entry;
+    const its = row.page?.files ?? (own && [own]);
     // (the selection when the row is in it, else the row alone: files.ts getContext. What is selected out of sight isn't
     // deleted by a key pressed on another row)
-    const picked = own && (list.selection.has(row.key) ? selectedEntries() : [own]);
+    const picked = its && (list.selection.has(row.key) ? selectedEntries() : its);
     if (press === 'f2' && own) void rename(own);
     else if (press === 'delete' && picked) ondelete(picked);
+    // (whole names, also of a page's files, and all of a group's)
+    else if (press === 'ctrl+c' && picked) void copyText(picked.map((e) => e.name).join('\r\n'));
     else if (press === 'delete' && isOutput) ondeleteoutput();
     else if (press === 'shift+alt+r' && row.entry.there) onrevealthere(row.entry);
-    else if (press === 'space' && row.entry === IN_GAME) fold(row.entry);
+    else if (press === 'space' && row.entry === IN_GAME) fold(row);
+    else if (press === 'space' && row.page) ontogglefiles(row.page.files);
+    else if (press === 'shift+alt+r' && row.page) onreveal(row.page.files[0]);
+    else if (press === 'ctrl+enter' && row.page) onlarge(row.page.files[0]);
     else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
     else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onlarge(own);
     else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
@@ -1029,7 +1123,7 @@
       if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);
     } else if (press === 'space' && isListed(row)) {
       if (row.part) choosePart(row.entry, row.part);
-      else if (row.entry.isSeparator) fold(row.entry);
+      else if (row.entry.isSeparator) fold(row);
       else toggleEntry(row.entry);
     } else return false;
     return true;
@@ -1039,21 +1133,22 @@
   function foldKey(e: KeyboardEvent, row: Row | undefined, at: number): boolean {
     const press = pressOf(e);
     if (press === 'ctrl+left') {
-      const all = entries.filter((s) => s.isSeparator).map((s) => s.name);
+      const all = [...entries.filter((s) => s.isSeparator).map((s) => s.name), ...pages.map((g) => pageFold(g.id))];
       if (!filtering)
         oncollapsed(Object.fromEntries([...(there.length ? [IN_GAME_FOLD] : []), ...all].map((name) => [name, true])));
-      if (row && row.depth > 0) list.focus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key);
+      const over = row && row.depth > 0 && rows.slice(0, at).findLast((r) => r.depth === 0);
+      if (over) list.focus(over.key);
       return true;
     }
     if (!row || (press !== 'left' && press !== 'right')) return false;
     if (press === 'left') {
-      if (foldable(row) && !folded(row)) fold(row.entry, false);
+      if (foldable(row) && !folded(row)) fold(row, false);
       else {
         const parent = rows.slice(0, at).findLast((r) => r.depth < row.depth);
         if (parent) list.focus(parent.key);
       }
     } else if (foldable(row)) {
-      if (folded(row)) fold(row.entry, true);
+      if (folded(row)) fold(row, true);
       else if (rows[at + 1]?.depth === row.depth + 1) list.focus(rows[at + 1].key);
     }
     return true;
@@ -1068,7 +1163,7 @@
       list.selection.has(row.key);
     if (
       adding ||
-      !(isListed(row) || row.entry.there) ||
+      !(isListed(row) || row.entry.there || row.page) ||
       row.part ||
       e.button !== 0 ||
       (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
@@ -1080,12 +1175,13 @@
         const label = mods.length === 1 ? row.entry.name : plural(mods.length, 'mod');
         return { dragged: { kind: 'mods', game, put: (at) => onmovein(mods, at) }, label };
       }
-      const dragged = list.selection.has(row.key) ? selectedEntries() : [row.entry];
+      const its = row.page?.files ?? [row.entry];
+      const dragged = list.selection.has(row.key) ? selectedEntries() : its;
       const mods = dragged.every((d) => !d.isSeparator);
       const count = mods ? plural(dragged.length, 'mod') : `${dragged.length} selected`;
       return {
         dragged: { kind: 'entries', entries: dragged },
-        label: dragged.length === 1 ? row.entry.name : count,
+        label: dragged.length === its.length ? row.entry.name : count,
       };
     });
   }
@@ -1123,15 +1219,18 @@
       const moving = dragged.kind === 'entries' ? dragged.entries : [];
       const groups = moving.some((e) => e.isSeparator);
       const open =
-        row?.entry.isSeparator && folded(row)
-          ? { key: row.key, run: () => folded(row) && fold(row.entry, true) }
+        row && (row.entry.isSeparator || row.page) && folded(row)
+          ? { key: row.key, run: () => folded(row) && fold(row, true) }
           : undefined;
       if (ordered) {
-        const lands = landingAt(entries, rows, i, fraction, { folded: filtering ? {} : collapsed, groups });
-        if (moving.length && !movedTogether(entries, moving, lands.to)) return { accept: false, open };
+        const joins = moving.length ? samePage(moving) : null;
+        const lands = landingAt(entries, rows, i, fraction, { folded: filtering ? {} : collapsed, groups, joins });
+        const moved = moving.length ? movedTogether(entries, moving, lands.to) : null;
+        if (moving.length && !moved) return { accept: false, open };
         landing = lands;
         // (what a filter hides isn't seen to be below the line; what is new has no place yet)
-        return { accept: true, open, says: filtering || !moving.length ? lands.says : undefined };
+        const change = moved && pageChange(entries, moved, moving, pageNames);
+        return { accept: true, open, says: change ?? (filtering || !moving.length ? lands.says : undefined) };
       }
       // (the rows aren't in the load order: between two of them means nothing, a separator means its group's end)
       const name = row?.entry.name;
@@ -1143,7 +1242,7 @@
         return { accept: false, open, says: 'Sort by Priority to put it in order' };
       const to = groupEnd(entries, name);
       if (moving.length && !movedTogether(entries, moving, to)) return { accept: false, open };
-      landing = { to, into: name, says: `into ${name}` };
+      landing = { to, into: row.key, says: `into ${name}` };
       return { accept: true, open, says: landing.says };
     },
     drop(dragged) {
@@ -1181,16 +1280,27 @@
   const dropEdge = (i: number) => (landing && !landing.into ? landingEdge(rows, i, landing.to) : null);
 </script>
 
-{#snippet label(entry: Entry, found: Match[] | undefined)}
+<!-- `short`: what a page's file is called under its group; a match in what that leaves out shows the whole name. -->
+{#snippet label(entry: Entry, found: Match[] | undefined, short = entry.name)}
   {const about = $derived(entry.there?.about)}
-  <span class="name" {@attach hover({ text: about ? `${entry.name}\n${about}` : entry.name, whenCut: !about })}>
-    {#if found}
+  {const cut = $derived(entry.name.length - short.length)}
+  {const whole = $derived(cut > 0 && !!found?.some((m) => m.start < cut))}
+  <span
+    class="name"
+    {@attach hover({ text: about ? `${entry.name}\n${about}` : entry.name, whenCut: !about && (!cut || whole) })}
+  >
+    {#if found && cut && !whole}
+      {const isCurrent = $derived(hitNames[current] === entry.name)}
+      {#each pieces( short, found.map(({ start, end }) => ({ start: start - cut, end: end - cut })) ) as piece}
+        {#if piece.match}<mark class={{ current: isCurrent }}>{piece.text}</mark>{:else}{piece.text}{/if}
+      {/each}
+    {:else if found}
       {const isCurrent = $derived(hitNames[current] === entry.name)}
       {#each pieces(entry.name, found) as piece}
         {#if piece.match}<mark class={{ current: isCurrent }}>{piece.text}</mark>{:else}{piece.text}{/if}
       {/each}
     {:else}
-      {entry.name}
+      {short}
     {/if}
   </span>
 {/snippet}
@@ -1297,6 +1407,7 @@
   <div class="cell on">
     {#if !showsAvailable}
       {#if row.depth > 0}<span class="indent guide"></span>{/if}
+      {#if row.label !== undefined && row.depth > 1}<span class="indent guide second"></span>{/if}
       {@render twistie(row)}
       <button
         class={['checkbox monaco-checkbox', { locked: entry.there }]}
@@ -1320,7 +1431,7 @@
     {#if renaming === row.key}
       {@render renameBox(entry)}
     {:else}
-      {@render label(entry, hits.get(entry.name))}
+      {@render label(entry, hits.get(entry.name), row.label)}
       {#if versionBehind && entry.version}<span class="label-description version">{entry.version}</span>{/if}
       {#if entry.there}
         {const text = $derived(signText(entry.there))}
@@ -1417,6 +1528,68 @@
   {/each}
 {/snippet}
 
+<!-- A page's files next to each other: folded, it says what their flags do. -->
+{#snippet pageRow(row: Row, { files, folded: closed }: PageGroup & { folded: boolean })}
+  {const on = $derived(files.filter((e) => e.enabled).length)}
+  <div class="cell on">
+    {#if row.depth > 0}<span class="indent guide"></span>{/if}
+    {@render twistie(row)}
+    <button
+      class="checkbox monaco-checkbox"
+      tabindex="-1"
+      role="checkbox"
+      aria-checked={on === files.length ? 'true' : on ? 'mixed' : 'false'}
+      aria-label={row.entry.name}
+      {@attach hover({ text: on ? 'Turn all its files off' : 'Turn its files on again' })}
+      onclick={(e) => {
+        e.stopPropagation();
+        ontogglefiles(files);
+      }}
+    >
+      {#if on}<span class="codicon codicon-{on === files.length ? 'check' : 'dash'}"></span>{/if}
+    </button>
+  </div>
+  <div class="cell">
+    {@render label(row.entry, undefined)}
+    <span class="label-description">{filesCount(files)}</span>
+  </div>
+  {#each columns as id (id)}
+    {#if id === 'flags'}
+      <div class="cell flags">
+        {#if closed}
+          {const updates = $derived(files.filter((e) => flagsOf(e).update !== undefined))}
+          {const asks = $derived(files.filter((e) => flagsOf(e).possible))}
+          {const checks = $derived(files.filter((e) => warns(flagsOf(e))))}
+          {const conflicts = $derived(filesConflicts(files))}
+          {const have = (list: Entry[], what: string) =>
+            `${what}:\n${nameLines(
+              list.map(({ name }) => name),
+              'file',
+            )}`}
+          {#if updates.length}
+            {@render flagButton('cloud-download', 'update', 'Update', have(updates, 'Updates available'), () =>
+              onupdatefiles(updates),
+            )}
+          {:else if asks.length}
+            {@render flag('question', '', have(asks, 'Possible updates'))}
+          {/if}
+          {#if checks.length}{@render flag('warning', 'check', have(checks, 'To check'))}{/if}
+          {#if conflicts.wins || conflicts.loses}
+            {const as = $derived(standing(conflicts))}
+            {@render flag(
+              STANDING_ICONS[as],
+              as,
+              `Its files win over other mods ${conflicts.wins} times and lose ${conflicts.loses} times`,
+            )}
+          {/if}
+        {/if}
+      </div>
+    {:else}
+      <div class="cell text">{filesText(files, id)}</div>
+    {/if}
+  {/each}
+{/snippet}
+
 <!-- Game Output: its own icon where a mod has its checkbox. -->
 {#snippet outputRow()}
   {const conflicts = $derived(flagsOf(OUTPUT).conflicts)}
@@ -1479,6 +1652,8 @@
   {const entry = $derived(row.entry)}
   {const edge = $derived(pinned ? null : dropEdge(i))}
   {const part = $derived(row.part)}
+  {const mark = $derived(part || entry.isSeparator ? undefined : markOf(row))}
+  {const files = $derived(row.page?.files)}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={pinned ? undefined : `row-${row.key}`}
@@ -1490,15 +1665,18 @@
         selected: list.selection.has(row.key),
         focused: list.focused === row.key,
         arriving: row.arriving,
-        'wins-over': !part && marks[entry.name] === 'wins',
-        'loses-to': !part && marks[entry.name] === 'loses',
-        'wins-and-loses': !part && marks[entry.name] === 'both',
+        'of-page': row.label !== undefined,
+        'wins-over': mark === 'wins',
+        'loses-to': mark === 'loses',
+        'wins-and-loses': mark === 'both',
         off: part
           ? !isChosen(entry, part)
-          : !entry.isSeparator &&
-            (isListed(row) || entry.there) &&
-            (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
-        'drop-target': landing?.into === entry.name && entry.isSeparator,
+          : files
+            ? !files.some((e) => e.enabled)
+            : !entry.isSeparator &&
+              (isListed(row) || entry.there) &&
+              (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
+        'drop-target': landing?.into === row.key,
         'drop-target-before': edge === 'before',
         'drop-target-after': edge === 'after',
       },
@@ -1508,15 +1686,20 @@
     tabindex="-1"
     aria-hidden={pinned || undefined}
     aria-label={spoken(row)}
-    aria-checked={part || entry.isSeparator || !(isListed(row) || entry.there) ? undefined : entry.enabled}
+    aria-checked={files
+      ? files.every((e) => e.enabled) || (files.some((e) => e.enabled) && 'mixed')
+      : part || entry.isSeparator || !(isListed(row) || entry.there)
+        ? undefined
+        : entry.enabled}
     aria-selected={part ? undefined : list.selection.has(row.key)}
     aria-expanded={foldable(row) ? !folded(row) : undefined}
     aria-level={row.depth + 1}
     aria-setsize={rows.length}
     aria-posinset={i + 1}
     data-key={row.key}
-    data-index={part || row.index < 0 ? undefined : row.index}
-    data-name={part ? undefined : entry.name}
+    data-index={part || files || row.index < 0 ? undefined : row.index}
+    data-name={part || files ? undefined : entry.name}
+    data-page={row.page?.id}
     data-separator={entry.isSeparator}
     onpointerdown={(e) => pointerDown(e, row)}
     onclick={(e) => rowClick(e, row)}
@@ -1526,6 +1709,8 @@
       {@render separatorRow(row, pinned)}
     {:else if part}
       {@render partRow(entry, part)}
+    {:else if row.page}
+      {@render pageRow(row, row.page)}
     {:else if entry === OUTPUT}
       {@render outputRow()}
     {:else if row.arriving}
@@ -1799,6 +1984,19 @@
   .cell.on .twistie {
     position: absolute;
     left: 10px;
+  }
+  /* (a page's file one level further in, its name with its checkbox) */
+  .of-page .cell.on {
+    padding-left: 40px;
+  }
+  .indent.second {
+    left: 26px;
+  }
+  .of-page .cell.on .twistie {
+    left: 20px;
+  }
+  .of-page .cell.on + .cell {
+    padding-left: 20px;
   }
   .flags {
     display: grid;

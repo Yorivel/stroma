@@ -4,6 +4,7 @@
  * (tree.test.ts).
  */
 import { bytes, nameLines, plural } from './format';
+import { pageRuns, type PageGroup } from './pagegroups';
 import { ruleInWords } from './rules';
 import type {
   Contest,
@@ -579,6 +580,10 @@ export interface Row {
   group: Entry[];
   /** For a mod's module or variant (a row under the mod; `entry` is the mod's): which part. */
   part?: Part;
+  /** For the row over a page's files next to each other (lib/pagegroups.ts): the group; `entry` has only its name. */
+  page?: PageGroup & { folded: boolean };
+  /** For one of those files, or a part of it: what it is called there. */
+  label?: string;
   /** For a mod on its way, which isn't in the load order yet (`entry` has its name only). */
   arriving?: Arriving;
 }
@@ -741,7 +746,8 @@ export function withArriving(
       entry: { ...NO_ENTRY, name: one.name },
       key: `a:${one.key}`,
       index: -1,
-      depth: group === null ? 0 : 1,
+      // (between two files of a group: one of its rows)
+      depth: out[next]?.label !== undefined ? out[next].depth : group === null ? 0 : 1,
       group: [],
       arriving: one,
     });
@@ -769,13 +775,14 @@ export const entryRef = (entry: Entry) => ({ name: entry.name, separator: entry.
  * before it. Game Output's row (`index` -1) is no place in the order: the list's end is above it.
  */
 export function landingEdge(
-  rows: { index: number; part?: unknown }[],
+  rows: { index: number; part?: unknown; page?: unknown }[],
   i: number,
   to: number,
 ): 'before' | 'after' | null {
   const row = rows[i];
   if (to < 0 || row.index < 0) return null;
-  if (to === row.index) return row.part ? null : 'before';
+  // (a page's group begins with its row, not with its first file)
+  if (to === row.index) return row.part || (rows[i - 1]?.page && rows[i - 1].index === to) ? null : 'before';
   let next = rows[i + 1];
   for (let n = i + 2; next && next.index < 0; n++) next = rows[n];
   return row.index < to && (!next || next.index > to) ? 'after' : null;
@@ -790,7 +797,7 @@ export interface TreeLanding {
 /** Where a drag would land: a position in the load order, in words too. */
 export interface Landing {
   to: number;
-  /** The separator it goes into (dropped on its middle), at the top of its group. */
+  /** The row it goes into (dropped on its middle): a separator, at the top of its group, or a page's group, at its end. */
   into: string | null;
   says: string;
 }
@@ -801,14 +808,15 @@ export interface Landing {
  * under that one. The middle half of a separator puts mods at the top of its group. Else it goes right below what is
  * above the line: what a filter or a folded group hides there comes after it, so that one line is one place. `groups`:
  * separators are among what is dragged. They take their mods along, so they land only at a group's edge
- * (load_order.rs move_entries), or they would take over the mods below them.
+ * (load_order.rs move_entries), or they would take over the mods below them. `joins`: the page all of it is from, whose
+ * group takes it in with its middle.
  */
 export function landingAt(
   entries: Entry[],
   rows: Row[],
   i: number,
   fraction: number,
-  { folded, groups }: { folded: Record<string, boolean>; groups: boolean },
+  { folded, groups, joins = null }: { folded: Record<string, boolean>; groups: boolean; joins?: number | null },
 ): Landing {
   const real = rows.filter((r) => r.index >= 0);
   if (!real.length) return { to: entries.length, into: null, says: 'at the end' };
@@ -817,10 +825,12 @@ export function landingAt(
   const near = row ?? rows.slice(0, i + 1).findLast((r) => r.index >= 0);
   if (i >= 0 && !near) return { to: real[0].index, into: null, says: `above ${real[0].entry.name}` };
   const at = near ? real.indexOf(near) : real.length - 1;
-  const { entry, index, part } = real[at];
+  const { entry, index, part, page } = real[at];
   const quarter = row ? Math.min(3, Math.max(0, Math.floor(fraction * 4))) : 3;
   if (row && entry.isSeparator && !groups && (quarter === 1 || quarter === 2))
-    return { to: index + 1, into: entry.name, says: `into ${entry.name}` };
+    return { to: index + 1, into: real[at].key, says: `into ${entry.name}` };
+  if (row && page && page.id === joins && (quarter === 1 || quarter === 2))
+    return { to: page.end, into: page.key, says: `into ${page.name}` };
   const above = quarter < 2 && !part && (!groups || entry.isSeparator);
   if (above && at === 0) return { to: index, into: null, says: `above ${entry.name}` };
   const upper = above ? real[at - 1] : real[at];
@@ -829,6 +839,9 @@ export function landingAt(
     return { to: groupEnd(entries, group), into: null, says: group ? `below ${group}` : 'above the first separator' };
   }
   const { name, isSeparator } = upper.entry;
+  // (right under an open group's row is where the group begins)
+  if (upper.page && !upper.page.folded) return { to: index, into: null, says: `above ${name}` };
+  if (upper.page) return { to: upper.page.end, into: null, says: `below ${name}` };
   const to = isSeparator && folded[name] ? groupEnd(entries, name) : upper.index + 1;
   return { to, into: null, says: `below ${name}` };
 }
@@ -840,13 +853,16 @@ export const movedEnd = (entries: Entry[], from: number): number =>
 /**
  * Where Alt+Up (`by` -1) and Alt+Down (1) put the entries at `at`: before which one, one row on as the list shows it;
  * null: they are at its end. A separator takes its mods along, so it steps over whole groups; to a mod a folded group is
- * one row (in it, the mod would be out of sight).
+ * one row (in it, the mod would be out of sight), and so is a page's group, which it would split.
  */
 export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: Set<string>): number | null {
   const [first, last] = [Math.min(...at), Math.max(...at)];
   const separatorAbove = (i: number) => entries.findLastIndex((e, n) => n < i && e.isSeparator);
   const separatorBelow = (i: number) => entries.findIndex((e, n) => n > i && e.isSeparator);
   const isFolded = (i: number) => i >= 0 && folded.has(entries[i].name);
+  /** The page's group at `i`, unless what moves is in it. */
+  const groupAt = (i: number) =>
+    pageRuns(entries).find((run) => run.first <= i && i < run.end && !at.some((n) => run.first <= n && n < run.end));
   if (at.some((i) => entries[i].isSeparator)) {
     const next = by < 0 ? separatorAbove(first) : separatorBelow(last);
     return next < 0 ? null : by < 0 ? next : movedEnd(entries, next);
@@ -855,11 +871,11 @@ export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: 
     if (first === 0) return null;
     let to = first - 1;
     if (entries[to].isSeparator) for (let group; isFolded((group = separatorAbove(to)));) to = group;
-    return to;
+    return groupAt(to)?.first ?? to;
   }
   let next = last + 1;
   while (entries[next]?.isSeparator && isFolded(next)) next = movedEnd(entries, next);
-  return next < entries.length ? next + 1 : null;
+  return next < entries.length ? (groupAt(next)?.end ?? next + 1) : null;
 }
 
 /** The list with `moving` together before what is at `to`, in the order they are in it, separators with their mods

@@ -72,6 +72,7 @@
     losesByOrder,
     type ConflictRow,
   } from '#lib/tree.ts';
+  import { pageFold, pageRuns } from '#lib/pagegroups.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
@@ -727,16 +728,20 @@
     const { [profileTab]: _, ...others } = listState.folded;
     listState.folded = names.length ? { ...others, [profileTab]: names } : others;
   }
-  /** The list's separators. Collapse All / Expand All fold or open them all: the tab's title actions, the menus. */
-  const listSeparators = $derived([
+  /** What a page on Nexus Mods is called, once it was read. */
+  const pageNames = (id: number) => downloads.pages[id]?.name;
+  /** What folds in the list: its separators, and the files of one page together. Collapse All / Expand All fold or open
+   *  them all: the tab's title actions, the menus. */
+  const listFolds = $derived([
+    ...pageRuns(current?.entries ?? []).map(({ id }) => pageFold(id)),
     ...(current?.there?.length ? [IN_GAME_FOLD] : []),
     ...(current?.entries.filter((e) => e.isSeparator).map((e) => e.name) ?? []),
   ]);
   /** The mods in the game's own folder, as the list has them. */
   const thereMods = $derived(thereEntries(current?.there));
-  const allFolded = $derived(listSeparators.every((name) => listFolded[name]));
-  const noneFolded = $derived(!listSeparators.some((name) => listFolded[name]));
-  const foldAll = (fold: boolean) => setFolded(fold ? Object.fromEntries(listSeparators.map((n) => [n, true])) : {});
+  const allFolded = $derived(listFolds.every((name) => listFolded[name]));
+  const noneFolded = $derived(!listFolds.some((name) => listFolded[name]));
+  const foldAll = (fold: boolean) => setFolded(fold ? Object.fromEntries(listFolds.map((n) => [n, true])) : {});
   const foldEntries = (): MenuEntry[] => [
     { label: 'Collapse All', keybinding: 'Ctrl+LeftArrow', disabled: allFolded, run: () => foldAll(true) },
     { label: 'Expand All', disabled: noneFolded, run: () => foldAll(false) },
@@ -7244,7 +7249,7 @@
                     <span class="codicon codicon-chevron-down"></span>
                   </button>
                 </div>
-                <FoldButton groups={!!listSeparators.length} folded={allFolded} onfold={foldAll} />
+                <FoldButton groups={!!listFolds.length} folded={allFolded} onfold={foldAll} />
               {/if}
             {/snippet}
           </EditorTabs>
@@ -7317,6 +7322,10 @@
               )}
             thereMenu={(mods, all) => gameMods.menu(mods, all)}
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
+            {pageNames}
+            ontogglefiles={modActions.toggleFiles}
+            filesMenu={(group) => modActions.filesMenu(group)}
+            onupdatefiles={modActions.updateFiles}
             place={`mods|${profileTab}`}
             onnudge={(entries, by) => void modActions.nudge(entries, by)}
             onmove={(entries, above) => void modActions.move(entries, above)}
