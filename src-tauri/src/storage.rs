@@ -157,7 +157,11 @@ pub fn sizes(data: &UserData, game: &ManagedGame) -> Sizes {
         downloads,
         profiles: files::size_of(&game.setup.profiles_dir()),
         total: here + if elsewhere { downloads } else { 0 },
-        shared: Moved::all(&game.setup).iter().filter(|it| it.is_trial()).map(|it| it.shared(&game.setup)).sum(),
+        shared: Moved::all(&game.setup)
+            .iter()
+            .filter(|it| it.is_trial())
+            .map(|it| it.shared(&game.setup).unwrap_or_default())
+            .sum(),
     }
 }
 

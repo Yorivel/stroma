@@ -47,11 +47,11 @@ Do you only want to see your mods in Stroma first? **Try Out** takes almost no r
 
 What the game and its tools write while you play through Stroma doesn't touch the shared files, and neither does Stroma. But a program that you open a mod's file with, or a tool you start from Mod Organizer 2, may change a file in both. So use it for a while only. **Try Out** in the status bar stays there until you choose:
 
-| Choose                     | What happens                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Keep Only in Stroma...** | The mods leave Mod Organizer 2, as with **Move**. Nothing is copied, and **Move Back...** still works afterwards                   |
-| **Keep in Both...**        | Stroma gets files of its own. Needs as much room as a copy                                                                         |
-| **Stop Trying...**         | The mods leave Stroma. Mod Organizer 2 has them as before. A mod whose files you changed in Stroma stays, and your profiles do too |
+| Choose                     | What happens                                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Keep Only in Stroma...** | The mods leave Mod Organizer 2, as with **Move**, and **Move Back...** still works afterwards. A mod that isn't the same in both by now stays there too                           |
+| **Keep in Both...**        | Stroma gets files of its own. Needs as much room as a copy                                                                                                                        |
+| **Stop Trying...**         | The mods leave Stroma. Mod Organizer 2 has them as before. A mod that you changed in Stroma stays, as does one that Mod Organizer 2 no longer has in full. Your profiles stay too |
 
 {% hint style="warning" %}
 **Still using Vortex for this game?** Vortex puts its mods into the game's folder. Before you play with Stroma, press **Take Vortex's Mods Out** in the import report, or **Purge Mods** in Vortex. Otherwise the game gets them twice. Vortex keeps its own copies either way.

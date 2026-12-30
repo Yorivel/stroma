@@ -329,11 +329,7 @@ fn has_room(setup: &Setup, game: &GameSetup, total: u64) -> Result<()> {
 pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dyn FnMut(u64, u64)) -> Result<Imported> {
     let game = into.game;
     let was_empty = game.mod_names()?.is_empty();
-    let Compared { mut copy, there: mut names } = compare(setup, game)?;
-    // (the end of a trial: what was deleted here meanwhile stays there)
-    if let Some(moving) = into.moving.filter(|moving| !moving.is_trial()) {
-        copy.retain(|(m, _)| !moving.was_deleted(&m.dir));
-    }
+    let Compared { copy, there: mut names } = compare(setup, game)?;
     let made = into.moving.map_or(&[][..], |moving| &moving.note.made);
     let is_made = |name: &String| made.iter().any(|(there, _)| there == name);
     let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name) && !is_made(&p.name));
@@ -608,9 +604,10 @@ fn bring_mod(
     };
     moving.forget(&m.dir)?;
     crate::mover::has_room(&into.game.dir, files::size_of(&m.dir))?;
+    let originals = moving.is_trial().then(|| moving::Moved::originals(&m.dir));
     let (name, fix) = copy_mod(m, from, into, copied)?;
-    if moving.is_trial() {
-        moving.copied(&m.dir, &into.game.mods_dir().join(&name))?;
+    if let Some(originals) = originals {
+        moving.copied(&m.dir, originals, &into.game.mods_dir().join(&name))?;
         return Ok((name, fix, None));
     }
     Ok((name, fix, why))

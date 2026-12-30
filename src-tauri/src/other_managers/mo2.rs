@@ -64,6 +64,11 @@ pub fn mods_dir(dir: &Path) -> Result<PathBuf> {
     Ok(Folders::of(dir)?.mods)
 }
 
+/// Where the instance in `dir` has what tools and the game wrote.
+pub fn overwrite_dir(dir: &Path) -> Result<PathBuf> {
+    Folders::of(dir).map(|folders| folders.overwrite)
+}
+
 /// The profiles of the instance in `dir`, by name, and their folders.
 pub fn profiles(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     let top = Folders::of(dir)?.profiles;

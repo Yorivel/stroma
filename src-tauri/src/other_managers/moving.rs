@@ -282,13 +282,17 @@ impl Moved {
     }
 
     /// Writes down that the mods of `setup` move into `game`, with `profiles`. One that was cut short goes on.
-    /// `tries`: the originals stay for now; moving them then is the end of the trial.
+    /// `tries`: the originals stay for now.
     pub fn begin(game: &GameSetup, setup: &Setup, profiles: &[String], tries: bool) -> Result<Self> {
         let known = Self::of(game, &setup.at);
         if let Some(known) = known.as_ref().filter(|known| known.note.state == State::Back) {
             let why =
                 "its mods are on their way back: finish that first (Finish Moving Back... in the import's report)";
             return Err(Error::refused("Setup", known.note.setup.clone(), why));
+        }
+        if !tries {
+            // (a trial ends in its own ways: some of its mods would come and go that nobody asked about)
+            known.as_ref().map_or(Ok(()), Self::is_no_trial)?;
         }
         let mods = setup.mods.iter().filter(|m| can_move(m)).count();
         let mut it = known.unwrap_or_else(|| {
@@ -431,7 +435,6 @@ impl Moved {
     pub fn close(&mut self, game: &GameSetup) -> Result<()> {
         self.reachable()?;
         let here = by_origin(game)?;
-        self.forget_trial(&here)?;
         for (from, dir) in self.lists()?.mods {
             if dir.join(OVER).exists() {
                 continue;
@@ -570,7 +573,6 @@ impl Moved {
         };
         mover::cut();
         if self.is_trial() {
-            self.tried(&m.dir)?;
             return Ok(Brought::In(name, fix, None));
         }
         let to = into.game.mods_dir().join(&name);
@@ -588,11 +590,8 @@ impl Moved {
                 is_over(&dir)?;
                 continue;
             }
-            let freed = FileList::read(&dir.join(LIST)).and_then(|list| {
-                let at = game.mods_dir().join(name);
-                trial::keeps_original(&list, &dir, &at)?
-                    .map_or_else(|| self.free(&list, &at, true), |why| Ok(Some(why)))
-            });
+            let freed =
+                FileList::read(&dir.join(LIST)).and_then(|list| self.free(&list, &game.mods_dir().join(name), true));
             if let Some(why) = freed.unwrap_or_else(|e| Some(e.to_string())) {
                 stays.push((name.to_string(), why));
             }
@@ -620,7 +619,7 @@ impl Moved {
     fn keep(&self, list: &FileList) -> Result<()> {
         let dir = self.place(&list.from);
         files::create_dirs([literal(&dir)])?;
-        for old in [OVER, COMING, trial::TRIED, trial::COPIED] {
+        for old in [OVER, COMING, trial::COPIED, trial::ORIGINALS] {
             mover::remove(&dir.join(old))?;
         }
         for file in &list.taken {
@@ -1383,7 +1382,7 @@ mod tests {
                 });
             let done = done.expect("made");
             if !done.stopped && tries {
-                moving.is_in(&self.game).expect("made");
+                moving.is_in().expect("made");
             } else if !done.stopped {
                 moving.close(&self.game).expect("made");
             }

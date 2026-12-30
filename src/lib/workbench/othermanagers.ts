@@ -66,6 +66,8 @@ export interface TrialEnded {
   left: [string, string][];
   /** It isn't over yet. */
   open: boolean;
+  /** Why it was stopped, when it wasn't the user. */
+  because: string | null;
 }
 
 /** What Move Back did (core: moving::Back). */
@@ -378,18 +380,23 @@ export class OtherManagers {
     const { manager } = moved;
     if (how === 'only') {
       const agreed = await confirm(
-        `Keep these mods only in Stroma?`,
-        `${manager}'s files of them are deleted, so it can't use them any more. Stroma's stay, and nothing has to be copied. Its profiles and lists stay, and you can move the mods back later.
+        'Keep these mods only in Stroma?',
+        `${manager}'s files of the mods you try out are deleted, so it can't use them any more. Stroma's stay, and nothing has to be copied. You can move the mods back later.
 
-A mod you changed in Stroma stays in ${manager} too, as it was. One you deleted in Stroma stays only there.`,
+What you don't have in Stroma stays in ${manager}, and so does a mod that isn't the same in both any more.`,
         'Keep Only in Stroma',
       );
-      if (agreed) await this.bring(this.#setupOf(game, moved), game, [], undefined, 'move');
+      if (agreed) await this.#end(game, moved, how);
       return;
     }
     if (how === 'both') {
-      const { shared, free } = moved;
-      if (shared !== null && free !== null && shared > free)
+      const needs = await host.call<{ shared: number; free: number | null }>('trial_needs', {
+        game: game.id,
+        at: moved.at,
+      });
+      if (!needs) return;
+      const { shared, free } = needs;
+      if (free !== null && shared > free)
         return host.notify(
           'error',
           `Files of its own would take ${bytes(shared)} for ${game.name}, and there are ${bytes(free)} free on that drive.`,
@@ -397,68 +404,64 @@ A mod you changed in Stroma stays in ${manager} too, as it was. One you deleted 
         );
       const agreed = await confirm(
         'Keep these mods in both?',
-        `Stroma gets files of its own, so what changes in one stays out of the other. Needs ${bytes(shared ?? 0)}. ${manager} stays as it is.`,
+        `Stroma gets files of its own, so what changes in one stays out of the other. Needs ${bytes(shared)}. ${manager} stays as it is.`,
         'Keep in Both',
       );
-      if (agreed) await this.#end(game, moved, true);
+      if (agreed) await this.#end(game, moved, how);
       return;
     }
     const agreed = await confirm(
       `Stop trying Stroma out with ${game.name}?`,
-      `The mods leave Stroma, with what you noted on them here. ${manager} has all of their files and keeps them.
+      `The mods leave Stroma, with what you noted on them here. ${manager} keeps its files.
 
-A mod whose files you changed in Stroma stays here, with files of its own, and you are told. Your profiles here stay, without the mods that left.`,
+A mod that ${manager} doesn't have in full any more, or that you changed in Stroma, stays here with files of its own, and you are told. Your profiles here stay, without the mods that left.`,
       'Stop Trying',
     );
-    if (agreed) await this.#end(game, moved, false);
+    if (agreed) await this.#end(game, moved, how);
   }
 
-  async #end(game: Game, moved: MovedSetup, keeps: boolean): Promise<void> {
+  async #end(game: Game, moved: MovedSetup, how: TrialEnd): Promise<void> {
     const host = this.#host;
+    const { manager } = moved;
     const id = trialTask(game);
-    const again = () => void this.#end(game, moved, keeps);
+    const again = () => void this.#end(game, moved, how);
+    const said = {
+      only: [`Taking ${game.name}'s mods out of ${manager}`, `Not all of ${game.name}'s mods are only in Stroma yet`],
+      both: [`Copying ${game.name}'s mods for Stroma`, `Not all of ${game.name}'s mods have files of their own`],
+      stop: [`Taking ${game.name}'s mods out of Stroma`, `Not all of ${game.name}'s mods could be taken out`],
+    }[how];
     const about = {
       id,
-      title: keeps ? `Copying ${game.name}'s mods for Stroma` : `Taking ${game.name}'s mods out of Stroma`,
-      failed: keeps
-        ? `Not all of ${game.name}'s mods have files of their own`
-        : `Not all of ${game.name}'s mods could be taken out`,
+      title: said[0],
+      failed: said[1],
       again,
       cancel: () => void host.call('cancel_task', { id }),
     };
-    const done = await host.operations.run(about, (tell: Tell) =>
-      invoke<TrialEnded>('end_trial', {
-        game: game.id,
-        at: moved.at,
-        keeps,
-        progress: keeps ? bytesTold(tell) : modsTold(tell),
-      }),
-    );
+    const done = await host.operations.run(about, async (tell: Tell) => {
+      const progress = how === 'both' ? bytesTold(tell) : modsTold(tell);
+      const done = await invoke<TrialEnded>('end_trial', { game: game.id, at: moved.at, how, progress });
+      if (done.because) throw done.because;
+      return done;
+    });
     await host.refresh();
     await host.reportChanged(game.id);
     if (!done) return;
     const { mods, left, open } = done;
     const why = left.length ? `${left[0][0]}: ${left[0][1].replace(/\.+$/, '')}.` : '';
     const more = left.length > 1 ? `${why} The Output has the others.` : why;
-    const goOn: NoticeAction[] = open ? [{ label: 'Go On', run: again }] : [];
-    if (keeps)
-      return host.notify(
-        left.length ? 'warning' : 'info',
-        open
-          ? `Some of ${game.name}'s mods still share their files with ${moved.manager}.`
-          : `${game.name}'s mods in Stroma have files of their own now.`,
-        more,
-        goOn,
-      );
-    const out = `${plural(mods.length, 'mod')} left Stroma`;
     const stay = left.length ? `, ${left.length} ${left.length === 1 ? 'is' : 'are'} still here` : '';
+    const over = {
+      only: left.length
+        ? `${game.name}'s mods are out of ${manager}, but not all of ${plural(left.length, 'mod')}.`
+        : `${game.name}'s mods are only in Stroma now.`,
+      both: `${game.name}'s mods in Stroma have files of their own now.`,
+      stop: `${plural(mods.length, 'mod')} left Stroma${stay}. ${manager} keeps its files.`,
+    }[how];
     host.notify(
       left.length ? 'warning' : 'info',
-      open
-        ? `${out}${stay}. The rest is still being tried out.`
-        : `${out}${stay}. ${moved.manager} has its files as before.`,
+      open ? `${said[1]}. The rest is still being tried out.` : over,
       more,
-      goOn,
+      open ? [{ label: 'Go On', run: again }] : [],
     );
   }
 

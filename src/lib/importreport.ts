@@ -54,9 +54,6 @@ export interface MovedSetup {
   over: number;
   mods: number;
   state: 'moving' | 'done' | 'back' | 'trying';
-  /** What files of Stroma's own would take, and the room there is: while it is tried out, and one game was asked for. */
-  shared: number | null;
-  free: number | null;
 }
 
 /** How a trial can end (othermanagers.ts), by the names it has everywhere. */
@@ -365,7 +362,7 @@ export function reportBlocks(
         : r.came === 'trying'
           ? `The mods share their files with ${r.manager}.`
           : r.came === 'taken-out'
-            ? 'The mods were taken out of Stroma again since, but for those you changed.'
+            ? "The mods were taken out of Stroma again since, but for those that weren't the same in both."
             : `${r.manager}'s own files are as they were.`;
   const intro = `Into ${game}, ${new Date(r.when * 1000).toLocaleString()}. ${files}`;
   const under = (label: string, blocks: Block[]) => (blocks.length ? [heading(label), ...blocks] : []);
