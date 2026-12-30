@@ -8,7 +8,8 @@
 //! the trial are touched. Whether a file is still shared is asked of Windows, not of the lists: the other manager's mods may
 //! have been renamed since.
 
-use std::collections::HashMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,8 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 
 use super::{
-    busy, by_origin, is_as, is_over, is_same, linked, mod_from, stamp_of, title, FileList, Moved, State, DIR, HELD,
-    LIST, OVER,
+    busy, by_origin, is_as, is_over, is_same, linked, mod_from, refused_in, stamp_of, title, FileList, Moved, State,
+    DIR, HELD, LIST, OVER,
 };
 use crate::error::{io, Error, Result};
 use crate::files::{self, literal, missing_ok, name_key, same_name, FolderName};
@@ -30,6 +31,8 @@ use crate::other_managers::{mo2, Setup};
 pub(super) const COPIED: &str = "Copied.txt";
 /// Beside it: the files it was copied from. None: they couldn't be read, so nobody can tell later whether they are all there.
 pub(super) const ORIGINALS: &str = "Originals.txt";
+/// Beside a mod's list: its original is being deleted. Files missing there are this deletion's doing then.
+pub(super) const GOING: &str = "Going.txt";
 
 /// What came of ending a trial.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -43,6 +46,9 @@ pub struct Ended {
     pub open: bool,
     /// Why it was stopped, when it wasn't the user.
     pub because: Option<String>,
+    /// Those that are in both for good, when others were moved.
+    #[serde(skip)]
+    pub both: Vec<String>,
 }
 
 /// Why the mods of `setup` can't be tried out in `game`, whose move is refused for the reason `refused`; None: they can.
@@ -58,45 +64,81 @@ pub fn not_tried(setup: &Setup, game: &GameSetup, refused: Option<&str>) -> Opti
     (!is_one_drive).then(|| "it only works where its mods and the game's Stroma library are on the same drive".into())
 }
 
-/// The files of the mod at `at` that have another name elsewhere, and their sizes.
-fn shared_in(at: &Path) -> Result<Vec<(PathBuf, u64)>> {
+/// The files of the mod at `at`, their sizes, and how many names each has. None: it can't be looked at.
+fn names_in(at: &Path) -> Result<Vec<(PathBuf, u64, Option<u32>)>> {
     let (_, found) = mover::walk(at)?;
     let found: Vec<_> = found.into_iter().map(|(path, (size, _))| (at.join(path), size)).collect();
     let names = files::at_once(&found, |(path, _)| crate::desktop::names_of_file(&literal(path)));
+    Ok(found.into_iter().zip(names).map(|((path, size), names)| (path, size, names)).collect())
+}
+
+/// The files of the mod at `at` that have another name elsewhere, and their sizes.
+fn shared_in(at: &Path) -> Result<Vec<(PathBuf, u64)>> {
     let mut shared = Vec::new();
-    for ((path, size), names) in found.into_iter().zip(names) {
-        match names {
-            // (nobody knows then whether it is shared)
-            None => {
-                let why = "it can't be looked at: does another program have it open?";
-                return Err(Error::refused("File", path.display().to_string(), why));
-            }
-            Some(names) if names > 1 => shared.push((path, size)),
-            Some(_) => {}
+    for (path, size, names) in names_in(at)? {
+        // (none: nobody knows whether it is shared)
+        if names.ok_or_else(|| unseen(&path))? > 1 {
+            shared.push((path, size));
         }
     }
     Ok(shared)
 }
 
-/// Makes the files of the mod at `at` its own: how many weren't. None: `stop` was set.
-fn part_mod(at: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<Option<usize>> {
-    let shared = shared_in(at)?;
-    let count = shared.len();
+fn unseen(path: &Path) -> Error {
+    Error::refused("File", path.display().to_string(), "it can't be looked at: does another program have it open?")
+}
+
+/// Makes the files of the mod at `at` its own; false: `stop` was set.
+fn part_mod(at: &Path, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
+    part_files(at, shared_in(at)?, stop, told)
+}
+
+/// Gives the mod at `at` files of its own for `shared`; false: `stop` was set.
+fn part_files(at: &Path, shared: Vec<(PathBuf, u64)>, stop: &AtomicBool, told: &mut dyn FnMut(u64)) -> Result<bool> {
     mover::has_room(at, shared.iter().map(|(_, size)| size).sum())?;
     for (path, size) in shared {
         mover::cut();
         match mover::copy_whole(&path, &path, stop) {
-            Err(Error::Stopped) => return Ok(None),
+            Err(Error::Stopped) => return Ok(false),
             done => done?,
         }
         told(size);
     }
-    Ok(Some(count))
+    Ok(true)
 }
 
-/// [`part_mod`] that nobody stops.
-fn part_whole(at: &Path) -> Result<usize> {
-    part_mod(at, &AtomicBool::new(false), &mut |_| {}).map(Option::unwrap_or_default)
+/// The files in the other manager's folders. They are only looked at when somebody has to know: which mod has another name
+/// there. (A second name elsewhere, in the Recycle Bin say, is nobody's mod.)
+struct Theirs {
+    places: BTreeSet<PathBuf>,
+    ids: OnceCell<HashSet<(u32, u64)>>,
+}
+
+impl Theirs {
+    fn ids(&self) -> Result<&HashSet<(u32, u64)>> {
+        if let Some(ids) = self.ids.get() {
+            return Ok(ids);
+        }
+        let mut all = HashSet::new();
+        for place in self.places.iter().filter(|place| place.is_dir()) {
+            let found: Vec<_> = mover::walk(place)?.1.into_keys().map(|path| place.join(path)).collect();
+            let ids = files::at_once(&found, |path| crate::desktop::file_id(&literal(path)));
+            for (path, id) in found.iter().zip(ids) {
+                all.insert(id.ok_or_else(|| unseen(path))?);
+            }
+        }
+        Ok(self.ids.get_or_init(|| all))
+    }
+
+    /// The files of the mod at `at` that are among them.
+    fn shared_in(&self, at: &Path) -> Result<Vec<(PathBuf, u64)>> {
+        let mut shared = shared_in(at)?;
+        if !shared.is_empty() {
+            let ids = self.ids()?;
+            shared.retain(|(path, _)| crate::desktop::file_id(&literal(path)).is_none_or(|id| ids.contains(&id)));
+        }
+        Ok(shared)
+    }
 }
 
 impl FileList {
@@ -138,21 +180,35 @@ impl FileList {
     /// The files that a mod was copied from, as they were: why they aren't all there as they are listed; None: they are.
     fn is_still_there(&self) -> Result<Option<String>> {
         for (old, _, was) in &self.files {
-            if !stamp_of(&self.from.join(old))?.is_some_and(|found| is_as(found, was)) {
+            // (what a link leads to: that was copied)
+            let at = self.from.join(old);
+            let found = missing_ok(fs::metadata(literal(&at))).map_err(io("read", &at))?;
+            if !found.is_some_and(|found| is_as(mover::stamp(&found), was)) {
                 return Ok(Some(format!("Mod Organizer 2 has no {old} any more, or another one")));
             }
         }
         Ok(None)
     }
 
-    /// The list by which the originals of the mod at `at` may be deleted: every one that is there is the same as here. None: one
-    /// isn't, so the mod was changed in one of the two.
-    fn to_delete(&self, at: &Path) -> Result<Option<Self>> {
+    /// The list by which the originals of the mod at `at` may be deleted: all that is there is the same as here. None: it isn't,
+    /// so the mod was changed in one of the two. `has_begun`: some are deleted already.
+    fn to_delete(&self, at: &Path, has_begun: bool) -> Result<Option<Self>> {
+        let known: HashSet<String> = self.files.iter().map(|(old, ..)| name_key(old)).collect();
+        let is_managers = |path: &str| OF_MANAGERS.iter().any(|own| same_name(own, path));
+        // (installed again there, as another version: its files belong together, also those that are the same)
+        if mover::walk(&self.from)?.1.keys().any(|path| !known.contains(&name_key(path)) && !is_managers(path)) {
+            return Ok(None);
+        }
         let id = |path: &Path| crate::desktop::file_id(&literal(path));
         let mut files = Vec::new();
         for (old, new, _) in &self.files {
             let (there, here) = (self.from.join(old), at.join(new));
-            let Some((size, time)) = stamp_of(&there)? else { continue };
+            let Some((size, time)) = stamp_of(&there)? else {
+                if has_begun {
+                    continue;
+                }
+                return Ok(None);
+            };
             if id(&there).is_some() && id(&there) == id(&here) {
                 files.push((old.clone(), new.clone(), linked((size, time))));
                 continue;
@@ -226,6 +282,69 @@ impl Moved {
         Ok(here)
     }
 
+    /// Where the other manager has files that may be shared.
+    fn theirs(&self) -> Result<Theirs> {
+        let mut places: BTreeSet<_> =
+            self.lists()?.mods.keys().filter_map(|from| from.parent()).map(Path::to_owned).collect();
+        // (the instance may be gone)
+        places.extend(mo2::mods_dir(&self.note.at.dir));
+        places.extend(mo2::overwrite_dir(&self.note.at.dir));
+        Ok(Theirs { places, ids: OnceCell::new() })
+    }
+
+    /// Like [`Moved::shared`], to show it: a file that can't be looked at counts, as all were shared at first.
+    pub fn shared_about(&self, game: &GameSetup) -> u64 {
+        let of = |name: FolderName| {
+            names_in(&game.mods_dir().join(&name)).unwrap_or_else(|e| {
+                log::warn!("how much of {name} is shared isn't known: {e}");
+                Vec::new()
+            })
+        };
+        let mine = self.mine(game).unwrap_or_else(|e| {
+            log::warn!("which mods of {} are shared isn't known: {e}", self.note.setup);
+            HashMap::new()
+        });
+        mine.into_values().flat_map(of).filter(|(_, _, names)| *names != Some(1)).map(|(_, size, _)| size).sum()
+    }
+
+    /// Gives the mods here files of their own, but for those named in `but`.
+    fn part_rest(&self, game: &GameSetup, but: &HashSet<String>, stop: &AtomicBool, done: &mut Ended) -> Result<()> {
+        for name in self.mine(game)?.into_values().filter(|name| !but.contains(name.as_str())) {
+            match part_mod(&game.mods_dir().join(&name), stop, &mut |_| {}) {
+                Ok(true) => {}
+                Ok(false) => {
+                    done.open = true;
+                    return Ok(());
+                }
+                Err(e) => {
+                    done.open = true;
+                    done.left.push((name.to_string(), format!("its files are still shared: {e}")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes the rest of the originals that were being deleted when the trial's end was cut short.
+    fn finish_begun(&self, game: &GameSetup) -> Result<()> {
+        let here = by_origin(game)?;
+        let is_begun = |dir: &Path| dir.join(GOING).exists() && !dir.join(OVER).exists();
+        let begun: Vec<_> = self.lists()?.mods.into_iter().filter(|(_, dir)| is_begun(dir)).collect();
+        if begun.is_empty() {
+            return Ok(());
+        }
+        if let Some(why) = busy() {
+            return Err(Error::refused("Setup", self.note.setup.clone(), why));
+        }
+        let theirs = self.theirs()?;
+        for (from, dir) in begun {
+            if let Some(name) = mod_from(&here, &from) {
+                self.keep_one(&dir, &game.mods_dir().join(name), &theirs)?;
+            }
+        }
+        Ok(())
+    }
+
     /// What files of Stroma's own would take, in bytes: that much is shared still. (Every file is asked.)
     pub fn shared(&self, game: &GameSetup) -> Result<u64> {
         let mut all = 0;
@@ -241,7 +360,14 @@ impl Moved {
         self.reachable()?;
         self.recover(game)?;
         let (here, lists) = (by_origin(game)?, self.lists()?);
-        let (total, mut done) = (lists.mods.len() as u64, Ended::default());
+        let theirs = self.theirs()?;
+        // (what holds for a move holds here: another instance may use the same mods by now)
+        for mods in theirs.places.iter().filter(|_| !lists.mods.is_empty()) {
+            if let Some(why) = refused_in(&self.note.at.dir, mods, game) {
+                return Err(Error::refused("Setup", self.note.setup.clone(), why));
+            }
+        }
+        let (total, mut done, mut seen) = (lists.mods.len() as u64, Ended::default(), HashSet::new());
         if busy().is_none() {
             self.keep_lists(&[])?;
         }
@@ -254,7 +380,8 @@ impl Moved {
             }
             // (deleted here: it stays there)
             let Some(name) = mod_from(&here, from) else { continue };
-            match self.keep_one(dir, &game.mods_dir().join(name)) {
+            seen.insert(name.to_string());
+            match self.keep_one(dir, &game.mods_dir().join(name), &theirs) {
                 Ok(why) => done.left.extend(why.map(|why| (name.to_string(), why))),
                 Err(e) => {
                     done.open = true;
@@ -264,21 +391,29 @@ impl Moved {
         }
         done.left.extend(lists.broken);
         done.left.extend(self.only_copied(&here)?);
+        // (one whose list can't be read is named, and shares its files still)
+        self.part_rest(game, &seen, stop, &mut done)?;
         self.end(game, done)
     }
 
     /// The mods that could only be copied, and are in both for good, so. (Overwrite always is: nobody expects it to go.)
     fn only_copied(&self, here: &HashMap<String, FolderName>) -> Result<Vec<(String, String)>> {
-        let overwrite = mo2::overwrite_dir(&self.note.at.dir)?;
+        let overwrite = mo2::overwrite_dir(&self.note.at.dir).ok();
         let mut copies = Vec::new();
         for dir in self.mod_dirs()? {
             let at = dir.join(ORIGINALS);
             if dir.join(LIST).exists() || !at.exists() {
                 continue;
             }
-            let from = FileList::read(&at)?.from;
+            let from = match FileList::read(&at) {
+                Ok(list) => list.from,
+                Err(e) => {
+                    copies.push((title(&dir), e.to_string()));
+                    continue;
+                }
+            };
             let Some(name) = mod_from(here, &from).filter(|_| from.exists()) else { continue };
-            if !crate::libraries::same_dir(&from, &overwrite) {
+            if !overwrite.as_ref().is_some_and(|overwrite| crate::libraries::same_dir(&from, overwrite)) {
                 copies.push((name.to_string(), "it was copied, so the one in Mod Organizer 2 wasn't deleted".into()));
             }
         }
@@ -286,39 +421,49 @@ impl Moved {
     }
 
     /// Deletes the original of the mod at `at`, whose list is in `dir`. Why it isn't gone, or not all of it.
-    fn keep_one(&self, dir: &Path, at: &Path) -> Result<Option<String>> {
+    fn keep_one(&self, dir: &Path, at: &Path, theirs: &Theirs) -> Result<Option<String>> {
+        let no_stop = AtomicBool::new(false);
         let mut why = None;
         if !dir.join(OVER).exists() {
-            let list = FileList::read(&dir.join(LIST))?;
-            if !list.from.exists() {
-                // (renamed there, when somebody has its files still)
-                let renamed = "it has another name in Mod Organizer 2 now, so it is still there";
-                why = (part_whole(at)? > 0).then(|| renamed.into());
-                if why.is_none() {
-                    is_over(dir)?;
+            let (list, has_begun) = (FileList::read(&dir.join(LIST))?, dir.join(GOING).exists());
+            if list.from.exists() {
+                let Some(list) = list.to_delete(at, has_begun)? else {
+                    part_mod(at, &no_stop, &mut |_| {})?;
+                    if has_begun {
+                        is_over(dir)?;
+                    }
+                    let from = list.from.display();
+                    return Ok(Some(format!(
+                        "it isn't the same in both any more, so the one in {from} wasn't deleted"
+                    )));
+                };
+                if !has_begun {
+                    mover::write_new(&dir.join(GOING), b"This mod's original is being deleted.\r\n")?;
                 }
-                return Ok(why);
+                mover::cut();
+                why = self.free(&list, at, true)?;
+            } else if !has_begun {
+                let shared = theirs.shared_in(at)?;
+                if !shared.is_empty() {
+                    part_files(at, shared, &no_stop, &mut |_| {})?;
+                    return Ok(Some("it has another name in Mod Organizer 2 now, so it is still there".into()));
+                }
             }
-            let Some(list) = list.to_delete(at)? else {
-                part_whole(at)?;
-                let from = list.from.display();
-                return Ok(Some(format!("it isn't the same in both any more, so the one in {from} wasn't deleted")));
-            };
-            why = self.free(&list, at, true)?;
         }
         // (one that was renamed or copied there within the mods)
-        if part_whole(at)? > 0 && why.is_none() {
-            why = Some("some of its files are still in Mod Organizer 2, under other names".into());
+        let shared = theirs.shared_in(at)?;
+        if !shared.is_empty() {
+            part_files(at, shared, &no_stop, &mut |_| {})?;
+            why = why.or_else(|| Some("some of its files are still in Mod Organizer 2, under other names".into()));
         }
-        if why.is_some() {
-            is_over(dir)?;
-        }
+        is_over(dir)?;
         Ok(why)
     }
 
     /// Ends the trial with the mods in both: Stroma gets files of its own.
     pub fn part(self, game: &GameSetup, stop: &AtomicBool, told: &mut dyn FnMut(u64, u64)) -> Result<Ended> {
         self.recover(game)?;
+        self.finish_begun(game)?;
         let (mut done, mut bytes, total) = (Ended::default(), 0, self.shared(game)?);
         // (all that came from elsewhere, not only what the lists name: one that can't be read shares its files too)
         for name in self.mine(game)?.into_values() {
@@ -327,12 +472,20 @@ impl Moved {
                 told(bytes.min(total), total);
             });
             match parted {
-                Ok(Some(_)) => {}
-                Ok(None) => return Ok(Ended { open: true, ..done }),
+                Ok(true) => {}
+                Ok(false) => return Ok(Ended { open: true, ..done }),
                 Err(e) => done.left.push((name.to_string(), e.to_string())),
             }
         }
         done.open = !done.left.is_empty();
+        let moved: HashSet<_> =
+            self.lists()?.mods.into_iter().filter(|(_, dir)| dir.join(OVER).exists()).map(|(from, _)| from).collect();
+        if !moved.is_empty() {
+            let moved: HashSet<_> = moved.iter().map(|from| name_key(&from.display().to_string())).collect();
+            let both = self.mine(game)?.into_iter().filter(|(from, _)| !moved.contains(from));
+            done.both = both.map(|(_, name)| name.to_string()).collect();
+            done.both.sort();
+        }
         self.end(game, done)
     }
 
@@ -341,7 +494,8 @@ impl Moved {
     pub fn take_out(self, game: &GameSetup, stop: &AtomicBool, told: &mut dyn FnMut(u64, u64)) -> Result<Ended> {
         self.reachable()?;
         self.recover(game)?;
-        let (here, dirs, mut done) = (by_origin(game)?, self.mod_dirs()?, Ended::default());
+        self.finish_begun(game)?;
+        let (here, dirs, mut done, mut failed) = (by_origin(game)?, self.mod_dirs()?, Ended::default(), HashSet::new());
         let total = dirs.len() as u64;
         for (n, dir) in (0..).zip(&dirs) {
             told(n, total);
@@ -367,17 +521,13 @@ impl Moved {
                 Ok(Some(why)) => done.left.push((name.to_string(), format!("it stays in Stroma: {why}"))),
                 Err(e) => {
                     done.open = true;
+                    failed.insert(name.to_string());
                     done.left.push((name.to_string(), e.to_string()));
                 }
             }
         }
-        // (what stays gets files of its own; also one whose list can't be read, which names no mod)
-        for name in self.mine(game)?.into_values() {
-            if let Err(e) = part_whole(&game.mods_dir().join(&name)) {
-                done.open = true;
-                done.left.push((name.to_string(), format!("its files are still shared: {e}")));
-            }
-        }
+        // (what stays gets files of its own; also one whose list can't be read, which names no mod. What failed is tried again)
+        self.part_rest(game, &failed, stop, &mut done)?;
         told(total, total);
         self.end(game, done)
     }
@@ -392,7 +542,8 @@ impl Moved {
         let lists = self.lists()?.mods;
         for dir in self.mod_dirs()? {
             let from = lists.iter().find_map(|(from, at)| (*at == dir).then_some(from));
-            if from.is_some_and(|from| mod_from(&here, from).is_some()) && dir.join(OVER).exists() {
+            // (a list that can't be read names no mod: its original is gone all the same)
+            if from.is_none_or(|from| mod_from(&here, from).is_some()) && dir.join(OVER).exists() {
                 is_moved = true;
             } else {
                 fs::remove_dir_all(literal(&dir)).map_err(io("delete", &dir))?;
@@ -594,12 +745,115 @@ mod tests {
     }
 
     #[test]
+    fn one_installed_again_there_stays_whole() {
+        let made = Made::new();
+        made.bring(true);
+        let roads = made.mo2().join("mods\\Roads");
+        fs::remove_file(roads.join("archive\\pc\\mod\\roads.archive")).expect("made");
+        crate::testing::files(&roads, &[("archive/pc/mod/roads 2.archive", "version 2")]);
+        let before = tree(&roads);
+        let ended = end(&made, How::Only);
+        assert_eq!((ended.left.len(), ended.open), (1, false), "{:?}", ended.left);
+        assert_eq!(tree(&roads), before);
+        assert!(!is_shared(&made, "Roads"));
+    }
+
+    #[test]
+    fn one_in_the_recycle_bin_is_gone_there() {
+        let made = Made::new();
+        made.bring(true);
+        // (a file there keeps its names)
+        let bin = made.mo2().join("bin");
+        fs::rename(made.mo2().join("mods\\Roads"), &bin).expect("made");
+        let ended = end(&made, How::Only);
+        assert_eq!((&ended.left[..], ended.open), (&[][..], false));
+        assert!(is_shared(&made, "Roads"));
+    }
+
+    #[test]
+    fn one_whose_list_cant_be_read_shares_nothing_afterwards() {
+        for how in [How::Only, How::Stop, How::Both] {
+            let made = Made::new();
+            made.bring(true);
+            let list = trial(&made).place(&made.mo2().join("mods\\Roads")).join(LIST);
+            fs::write(list, "what is this").expect("made");
+            let ended = end(&made, how);
+            assert!(!ended.open, "{:?}", ended.left);
+            assert!(!is_shared(&made, "Roads"));
+            assert!(made.mo2().join("mods\\Roads\\archive\\pc\\mod\\roads.archive").is_file());
+        }
+    }
+
+    #[test]
+    fn a_moved_one_whose_list_cant_be_read_keeps_what_is_kept_of_it() {
+        let made = Made::new();
+        made.bring(true);
+        let stop = AtomicBool::new(false);
+        let told = &mut |done, _| stop.store(done == 1, Ordering::Relaxed);
+        assert!(trial(&made).keep_only(&made.game, &stop, told).expect("made").open);
+        let kept = trial(&made).place(&made.mo2().join("mods\\Papers"));
+        fs::write(kept.join(LIST), "what is this").expect("made");
+        end(&made, How::Both);
+        assert!(kept.join(OVER).is_file() && !trial(&made).is_trial());
+    }
+
+    #[test]
+    fn the_other_manager_may_be_gone() {
+        for how in [How::Only, How::Stop, How::Both] {
+            let made = Made::new();
+            made.bring(true);
+            mover::remove_all(&made.mo2()).expect("made");
+            let ended = end(&made, how);
+            assert!(!ended.open, "{:?}", ended.left);
+            assert_eq!(mods(&made).len(), 4);
+        }
+    }
+
+    #[test]
+    fn those_in_both_are_named_when_others_were_moved() {
+        let made = Made::new();
+        made.bring(true);
+        let stop = AtomicBool::new(false);
+        let told = &mut |done, _| stop.store(done == 1, Ordering::Relaxed);
+        assert!(trial(&made).keep_only(&made.game, &stop, told).expect("made").open);
+        assert_eq!(end(&made, How::Both).both, ["Overwrite (Mod Organizer 2)", "Rain", "Roads"]);
+    }
+
+    #[test]
+    fn cut_off_while_it_deletes_it_ends_in_another_way_and_can_go_back() {
+        for (how, count) in [(How::Both, 1), (How::Stop, 0)] {
+            for at in 0.. {
+                let made = Made::new();
+                let before = tree(&made.mo2());
+                made.bring(true);
+                mover::cut_after(Some(at));
+                let ends = || drop(end(&made, How::Only));
+                let is_cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(ends)).is_err();
+                mover::cut_after(None);
+                if !is_cut {
+                    assert!(at > 5);
+                    break;
+                }
+                if Moved::of(&made.game, &made.at).is_some_and(|it| it.is_trial()) {
+                    assert!(!end(&made, how).open);
+                }
+                assert!(!mods(&made).iter().any(|name| is_shared(&made, name)), "cut {at}");
+                if Moved::of(&made.game, &made.at).is_some() {
+                    made.back();
+                }
+                assert_eq!(tree(&made.mo2()), before, "cut {at}");
+                assert!(mods(&made).len() >= count, "cut {at}");
+            }
+        }
+    }
+
+    #[test]
     fn mods_on_another_drive_by_now_are_kept_there_all_the_same() {
         let made = Made::new();
         made.bring(true);
         // (what a move to another drive makes of the links)
         for name in mods(&made) {
-            part_whole(&made.game.mods_dir().join(name)).expect("made");
+            part_mod(&made.game.mods_dir().join(name), &AtomicBool::new(false), &mut |_| {}).expect("made");
         }
         assert_eq!(trial(&made).shared(&made.game).expect("made"), 0);
         let ended = end(&made, How::Only);

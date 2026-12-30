@@ -183,7 +183,11 @@ pub fn refused(setup: &Setup, game: &GameSetup) -> Option<String> {
     if setup.at.manager != Manager::Mo2 {
         return Some("Vortex keeps the same files in the game's folder too, so its mods can only be copied".into());
     }
-    let mods = &setup.programs.mods_dir;
+    refused_in(&setup.at.dir, &setup.programs.mods_dir, game)
+}
+
+/// Why nothing may be moved into `game` out of `mods`, where the instance of Mod Organizer 2 in `dir` has its mods.
+fn refused_in(dir: &Path, mods: &Path, game: &GameSetup) -> Option<String> {
     if !crate::desktop::has_hard_links(&game.dir) {
         return Some(
             "the library's drive isn't formatted with NTFS, which Stroma needs to keep track of the files".into(),
@@ -203,7 +207,7 @@ pub fn refused(setup: &Setup, game: &GameSetup) -> Option<String> {
         is_inside.then(|| "its mods are in Stroma's own folder".into())
     };
     let shared = || {
-        let mut others = mo2::instances().into_iter().filter(|dir| !crate::libraries::same_dir(dir, &setup.at.dir));
+        let mut others = mo2::instances().into_iter().filter(|other| !crate::libraries::same_dir(other, dir));
         others.find_map(|dir| match mo2::mods_dir(&dir) {
             Ok(theirs)
                 if placement::is_within(&real(&theirs), &mods) || placement::is_within(&mods, &real(&theirs)) =>
@@ -619,7 +623,7 @@ impl Moved {
     fn keep(&self, list: &FileList) -> Result<()> {
         let dir = self.place(&list.from);
         files::create_dirs([literal(&dir)])?;
-        for old in [OVER, COMING, trial::COPIED, trial::ORIGINALS] {
+        for old in [OVER, COMING, trial::COPIED, trial::ORIGINALS, trial::GOING] {
             mover::remove(&dir.join(old))?;
         }
         for file in &list.taken {

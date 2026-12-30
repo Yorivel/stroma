@@ -523,8 +523,13 @@ pub async fn end_trial(
                 _ if is_moved => others::Came::Moved,
                 _ => others::Came::Copied,
             };
-            if how == TrialEnd::Only {
-                report.stay.clone_from(&done.left);
+            match how {
+                TrialEnd::Only => report.stay.clone_from(&done.left),
+                TrialEnd::Both => {
+                    let why = "Stroma has files of its own of it";
+                    report.stay = done.both.iter().map(|name| (name.clone(), why.to_owned())).collect();
+                }
+                TrialEnd::Stop => {}
             }
             if let Err(e) = report.write(&at) {
                 log::warn!("the import's report doesn't say how the trial ended: {e}");
