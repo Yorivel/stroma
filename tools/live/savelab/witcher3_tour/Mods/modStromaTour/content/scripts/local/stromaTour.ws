@@ -205,6 +205,10 @@ timer function StromaTour(passed : float, id : int)
 	switch (stromaTourStep)
 	{
 		case 1:
+			if (StromaTourGoesOn()) // (each round's text begins anew: the game cuts a setting off after some 4000 letters)
+			{
+				theGame.GetInGameConfigWrapper().SetVarValue('StromaTour', 'Said', "menu");
+			}
 			StromaTourSay("loaded");
 			SetImmortalityMode(AIM_Invulnerable, AIC_Scene);
 			if (StromaTourStreams())

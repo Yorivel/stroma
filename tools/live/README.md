@@ -22,6 +22,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `tour_list.py`      | The tour through Skyrim with a whole Wabbajack list, in Stroma and in the list's own Mod Organizer 2                                                |
 | `tour_witcher.py`   | Plays The Witcher 3 by itself: moves, calls the horse, fights, sees night and rain, saves, travels; with one mod or a whole list                    |
 | `tour_crimson.py`   | Plays Crimson Desert by itself, by keys: moves, fights, opens map and bag, saves, loads that save; with a profile's mods                            |
+| `tour_hogwarts.py`  | Flies through Hogwarts Legacy by itself, fast over the valley and back, and counts every pause between two pictures                                 |
 | `no_controller.rs`  | An ASI plugin `tour_crimson.py` builds and gives the hidden game: it sees no controller, so one used elsewhere doesn't reach it                     |
 | `toolchain.py`      | Skyrim's tools one after another, then again after the mods they work with changed: what is marked, what they make anew                             |
 | `listimport.py`     | A Wabbajack list, installed by Wabbajack, imported into a new library: the same files, order and winners as in its Mod Organizer 2                  |

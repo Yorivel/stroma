@@ -6,9 +6,10 @@
 A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
 time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
 tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
-game's folder may not change. With `minutes=` it goes on for so long, loading its own save
-again each time; `only=` leaves all other mods of the list off, to see whether a crash is theirs. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
-counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
+game's folder may not change. With `minutes=` it goes on for so long, loading its own save again each time; `only=` leaves all
+other mods of the list off, to see whether a crash is theirs. With `stream` it only flies fast over the whole city and back,
+and every pause between two pictures counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to
+`testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
 import re
 import shutil

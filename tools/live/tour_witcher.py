@@ -39,7 +39,7 @@ def told(folders: list[Path]) -> list[str]:
     for folder in folders:
         for file in folder.rglob('*.settings'):
             try:
-                found = re.search(r'(?m)^Said="?(.*?)"?\r?$', file.read_text(encoding='utf-8', errors='replace'))
+                found = re.search(r'(?m)^Said="?([^\n]*?)"?\n', file.read_text(encoding='utf-8', errors='replace'))
             except OSError:  # (the game is writing it)
                 continue
             if found and '|' in found[1]:
@@ -118,6 +118,8 @@ def main() -> int:
             except Exception:  # noqa: BLE001 (no sound yet, or just ended)
                 pass
             lines = told([profile / 'Settings'])
+            if lines and lines[:len(said)] != said:  # (the next round's text, which begins anew)
+                said = lines[:1]
             for line in lines[len(said):]:
                 last = time.time()
                 print(f'{last - since:6.1f} s  {line}', flush=True)
