@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stroma: mod list mockup</title>
+    <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
+    <style>
+      :root {
+        --shell: #3c3c3c;
+        --bg: #1e1e1e;
+        --side: #252526;
+        --fg: #ccc;
+        --strong: #fff;
+        --dim: rgba(204, 204, 204, 0.7);
+        --off: #8c8c8c;
+        --line: rgba(204, 204, 204, 0.13);
+        --hover: #2a2d2e;
+        --sel: #04395e;
+        --box: #3c3c3c;
+        --boxline: #6b6b6b;
+        --blue: #59a4f9;
+        --green: #73c991;
+        --red: #f48771;
+        --yellow: #cca700;
+        --band: #2a2a2c;
+        --add: rgba(155, 185, 85, 0.2);
+        --rem: rgba(255, 0, 0, 0.2);
+        --accent: #007acc;
+        color-scheme: dark;
+      }
+      :root[data-t='light'] {
+        --shell: #ddd;
+        --bg: #fff;
+        --side: #f3f3f3;
+        --fg: #3b3b3b;
+        --strong: #000;
+        --dim: #717171;
+        --off: #8e8e90;
+        --line: rgba(97, 97, 97, 0.18);
+        --hover: #f0f0f0;
+        --sel: #cfe4f7;
+        --box: #fff;
+        --boxline: #919191;
+        --blue: #0063d3;
+        --green: #007100;
+        --red: #a1260d;
+        --yellow: #7a6200;
+        --band: #f3f3f3;
+        --add: rgba(155, 185, 85, 0.25);
+        --rem: rgba(255, 0, 0, 0.12);
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--shell);
+        color: var(--fg);
+        font:
+          13px/1.4 'Segoe UI',
+          system-ui,
+          sans-serif;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 1px solid var(--accent);
+        outline-offset: 1px;
+      }
+      header {
+        padding: 12px 16px 10px;
+      }
+      header .r {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+      }
+      header h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--strong);
+      }
+      header p {
+        margin: 8px 0 0;
+        max-width: 130ch;
+        font-size: 14px;
+        min-height: 40px;
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--boxline);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .seg button {
+        padding: 5px 14px;
+      }
+      .seg [aria-pressed='true'] {
+        background: var(--accent);
+        color: #fff;
+      }
+      main {
+        flex: 1;
+        min-height: 0;
+        margin: 0 6px 6px;
+        background: var(--bg);
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .crumb {
+        padding: 8px 16px 4px;
+        color: var(--dim);
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 4px 16px 8px;
+        align-items: center;
+      }
+      .bar .find {
+        flex: 0 1 240px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 26px;
+        padding: 0 8px;
+        border-radius: 4px;
+        background: var(--box);
+        border: 1px solid var(--line);
+      }
+      .bar input {
+        all: unset;
+        flex: 1;
+        font: inherit;
+      }
+      .chip {
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 4px;
+        border: 1px solid var(--line);
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--dim);
+      }
+      .chip:hover {
+        background: var(--hover);
+      }
+      .chip[aria-pressed='true'] {
+        border-color: var(--accent);
+        color: var(--strong);
+        background: color-mix(in srgb, var(--accent) 25%, transparent);
+      }
+      .chip .codicon {
+        font-size: 14px;
+      }
+      #list {
+        flex: 1;
+        overflow: auto;
+        position: relative;
+        outline: none;
+        padding-bottom: 12px;
+      }
+      .row {
+        display: grid;
+        align-items: center;
+        cursor: default;
+        user-select: none;
+        position: relative;
+      }
+      .row:hover {
+        background: var(--hover);
+      }
+      .row.sel {
+        background: var(--sel) !important;
+      }
+      #list:focus .row.sel {
+        outline: 1px solid var(--accent);
+        outline-offset: -1px;
+      }
+      .row.win {
+        background: var(--add);
+      }
+      .row.lose {
+        background: var(--rem);
+      }
+      .row.off .n,
+      .row.off .v {
+        color: var(--off);
+      }
+      .row.off .pic {
+        filter: grayscale(1);
+        opacity: 0.5;
+      }
+      .n {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .n b {
+        font-weight: inherit;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .n small,
+      .v {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .n small {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 0 9 auto;
+      }
+      .v {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ck {
+        width: 16px;
+        height: 16px;
+        border: 1px solid var(--boxline);
+        background: var(--box);
+        border-radius: 3px;
+        display: grid;
+        place-items: center;
+      }
+      .ck .codicon {
+        font-size: 13px;
+      }
+      .sw {
+        width: 28px;
+        height: 16px;
+        border-radius: 8px;
+        border: 1px solid var(--boxline);
+        background: var(--box);
+        position: relative;
+      }
+      .sw:after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: var(--dim);
+      }
+      .sw.on {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+      .sw.on:after {
+        left: 14px;
+        background: #fff;
+      }
+      .sw.some:after {
+        left: 8px;
+        background: var(--strong);
+      }
+      .tw {
+        width: 16px;
+        font-size: 16px;
+      }
+      .pic {
+        border-radius: 3px;
+        display: grid;
+        place-items: center;
+        color: rgba(255, 255, 255, 0.85);
+        flex: none;
+      }
+      .st {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        white-space: nowrap;
+        overflow: hidden;
+        font-size: 12px;
+      }
+      .st span,
+      .st button {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+      }
+      .st .codicon {
+        font-size: 14px;
+      }
+      .up {
+        color: var(--blue);
+      }
+      .w {
+        color: var(--green);
+      }
+      .l {
+        color: var(--red);
+      }
+      .m {
+        color: var(--yellow);
+      }
+      .q {
+        color: var(--dim);
+      }
+      .up button,
+      button.up {
+        border: 1px solid currentColor;
+        border-radius: 3px;
+        padding: 0 6px;
+        height: 18px;
+      }
+      .th {
+        display: grid;
+        align-items: center;
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: var(--bg);
+        font-weight: 600;
+        height: 28px;
+      }
+      .num {
+        text-align: right;
+        color: var(--dim);
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+      }
+      /* today */
+      .today .row,
+      .today .th {
+        grid-template-columns: 62px 1fr 136px 130px 100px;
+        height: 24px;
+      }
+      .today .ck {
+        margin-left: 30px;
+        width: 15px;
+        height: 15px;
+      }
+      .today .sep {
+        display: flex;
+        gap: 6px;
+        padding-left: 8px;
+      }
+      .today .sep .c {
+        color: var(--dim);
+      }
+      .today .st {
+        gap: 6px;
+      }
+      .today .st .codicon {
+        font-size: 16px;
+      }
+      /* A: table */
+      .a .row,
+      .a .th {
+        grid-template-columns: 44px 26px 34px minmax(160px, 1fr) minmax(150px, 300px) 110px;
+        padding-right: 16px;
+        height: 28px;
+        gap: 0 6px;
+      }
+      .a .mod {
+        border-bottom: 1px solid var(--line);
+      }
+      .a .pic {
+        width: 28px;
+        height: 20px;
+        font-size: 12px;
+      }
+      .a .row.sep {
+        display: flex;
+        gap: 8px;
+        height: 30px;
+        margin-top: 6px;
+        padding: 0 16px 0 12px;
+        background: var(--band);
+        position: sticky;
+        top: 28px;
+        z-index: 2;
+      }
+      .sep strong {
+        font-weight: 600;
+        color: var(--strong);
+      }
+      .sep .c {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .sep .st {
+        margin-left: auto;
+      }
+      .kid .n {
+        padding-left: 0;
+      }
+      .a .kid .pic,
+      .c .kid .pic {
+        visibility: hidden;
+      }
+      .a .kid .n,
+      .c .kid .n {
+        border-left: 1px solid var(--boxline);
+        padding-left: 12px;
+        margin-left: 8px;
+        height: 100%;
+      }
+      /* B: two lines */
+      .b .row {
+        grid-template-columns: 44px 64px minmax(160px, 1fr) minmax(120px, auto) 40px;
+        gap: 0 12px;
+        height: 54px;
+        padding: 0 16px;
+        margin: 0 6px;
+        border-radius: 6px;
+      }
+      .b .pic {
+        width: 64px;
+        height: 40px;
+        font-size: 18px;
+        border-radius: 4px;
+      }
+      .b .two {
+        display: grid;
+        gap: 1px;
+      }
+      .b .n {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--strong);
+      }
+      .b .row.sep {
+        display: flex;
+        gap: 8px;
+        height: 36px;
+        margin-top: 12px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+      }
+      .b .sep strong {
+        font-size: 14px;
+      }
+      .b .kid {
+        grid-template-columns: 44px minmax(160px, 1fr) minmax(120px, auto) 40px;
+        height: 32px;
+      }
+      .b .kid .two {
+        margin-left: 76px;
+        border-left: 1px solid var(--boxline);
+        padding-left: 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 100%;
+      }
+      .b .kid .n {
+        font-size: 13px;
+        font-weight: 400;
+      }
+      /* C: order first */
+      .c .row {
+        grid-template-columns: 56px 52px 26px 34px minmax(160px, 1fr) minmax(150px, 280px) 100px;
+        gap: 0 6px;
+        height: 28px;
+        padding-right: 16px;
+      }
+      .c .pic {
+        width: 28px;
+        height: 20px;
+        font-size: 12px;
+      }
+      .c .num {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      .c .off .num {
+        color: var(--off);
+        font-weight: 400;
+      }
+      .c .row.sep {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+        height: 30px;
+        padding: 0 16px 0 12px;
+        border-bottom: 1px solid var(--boxline);
+      }
+      .c .sep strong {
+        font-size: 14px;
+      }
+      .c .rail {
+        height: 100%;
+      }
+      svg.arcs {
+        position: absolute;
+        left: 62px;
+        top: 0;
+        width: 52px;
+        pointer-events: none;
+        z-index: 2;
+      }
+      svg.arcs path {
+        fill: none;
+        stroke-width: 2;
+      }
+      .ends {
+        display: flex;
+        justify-content: space-between;
+        padding: 2px 16px 4px;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      footer {
+        padding: 6px 16px;
+        border-top: 1px solid var(--line);
+        color: var(--dim);
+        min-height: 32px;
+      }
+      @media (max-width: 760px) {
+        .st span i.t {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="r">
+        <h1>Mod list</h1>
+        <div class="seg" id="looks"></div>
+        <button class="chip" id="theme"><span class="codicon codicon-color-mode"></span>Light / dark</button>
+      </div>
+      <p id="about"></p>
+    </header>
+    <main>
+      <div class="crumb">Cyberpunk 2077 &nbsp;›&nbsp; Main &nbsp;›&nbsp; Mod List</div>
+      <div class="bar" id="bar"></div>
+      <div id="list" tabindex="0" role="tree" aria-label="Mod list"></div>
+      <footer id="note"></footer>
+    </main>
+    <script>
+      {
+        const $ = (id) => document.getElementById(id),
+          esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
+        const LOOKS = {
+          today: [
+            'Today',
+            'The list as it is now: one line of plain text a mod, separators like folded code, small signs far from the names, the order as a pale number at the end. 24 px a row.',
+          ],
+          a: [
+            'A  Table',
+            'Still a table, but clearly one of mods: a small picture, the place in the order in front, separators as bands that stay in sight while you scroll, and signs that say what they mean. 28 px a row: about three quarters as many mods fit as today.',
+          ],
+          b: [
+            'B  Two lines',
+            "Like VS Code's Extensions view: a larger picture, name, and author and version under it, with a switch. The easiest to look at and the friendliest with few mods. 54 px a row: less than half as many fit, which hurts with hundreds of mods.",
+          ],
+          c: [
+            'C  Order first',
+            'Built around what a mod list is for: who wins. The place is large, and selecting a mod draws lines to those it wins over (green) and loses to (red). Click HD Roads or a Turtleneck file. 28 px a row, otherwise close to A.',
+          ],
+        };
+        const S = (s) => ({ s }),
+          M = (n, a, v, x = {}) => ({ n, a, v, ...x });
+        const DATA = [
+          S('Frameworks'),
+          M('Cyber Engine Tweaks', 'Rook', '1.37.1', { i: 'terminal', h: 210 }),
+          M('RED4ext', 'Rook', '1.28.0', { i: 'extensions', h: 0 }),
+          M('ArchiveXL', 'Quill', '1.23.0', { i: 'extensions', h: 25, up: '1.24.0' }),
+          M('TweakXL', 'Quill', '1.10.8', { i: 'extensions', h: 45 }),
+          S('Interface'),
+          M('Better Minimap', 'Orin', '7.0', { i: 'map', h: 190, t: 1 }),
+          M('Stats Bar UI Fix', 'Wick', '1.0', { i: 'graph', h: 280 }),
+          M('Preem Menu', 'Sable', '1.3.0', { i: 'layout', h: 320, t: 1 }),
+          S('Night City'),
+          M('Neon Streets', 'Lumen', '1.1', {
+            i: 'lightbulb',
+            h: 300,
+            lose: ['Better Rain', 'HD Roads'],
+            note: 'too bright?',
+          }),
+          M('Better Rain', 'Nimbus', '1.4', { i: 'cloud', h: 205, win: ['Neon Streets'], lose: ['HD Roads'] }),
+          M('HD Roads', 'Halk', '2.0', { i: 'milestone', h: 35, win: ['Neon Streets', 'Better Rain'] }),
+          S('Gameplay'),
+          M('Enemy Quickhack Fixes', 'Sorrow', '1.0.0', { i: 'zap', h: 170 }),
+          M('Metro System', 'Marlo', '1.92', { i: 'symbol-event', h: 230 }),
+          M('Missing Persons', 'Pell', '2.3.0', { i: 'search', h: 15 }),
+          M('Vehicle Combat', 'Tarn', '1.22', { i: 'flame', h: 5, off: 1 }),
+          M('Senkoh LX Bolt Fix', 'Tsuki', '2.12', { i: 'target', h: 140 }),
+          S('Clothes & Looks'),
+          { n: 'Turtleneck Bodysuit', a: 'Velvet', g: 'tb', i: 'person', h: 335 },
+          M('Black', 'Velvet', '1.0', { p: 'tb', lose: ['Tweaks', 'Comfy Leggings'] }),
+          M('Shiny Black', 'Velvet', '1.0', { p: 'tb', off: 1 }),
+          M('Tweaks', 'Velvet', '1.1', { p: 'tb', win: ['Black'] }),
+          M('Comfy Leggings', 'Aria', '1.0', { win: ['Black'], i: 'person', h: 265 }),
+          M('Military Combat Pants', 'Ghost', '1.6.1', { i: 'shield', h: 90, up: '1.7.0', t: 1 }),
+          M('Zenitex FM12 Respirator', 'Zenitex', '1.0', { i: 'shield', h: 60, ask: 1 }),
+          M('Head Cyberware CCXL', 'Nova', '3.0', { i: 'circuit-board', h: 250, t: 1 }),
+          M('Stiletto Platform Heels', 'Aria', '1.2', { i: 'heart', h: 330 }),
+        ];
+        let at = 0;
+        {
+          let sep, g;
+          for (const e of DATA) {
+            if (e.s) sep = e.s;
+            else {
+              e.sep = sep;
+              if (!e.g) e.o = ++at;
+              e.on = !e.off;
+            }
+          }
+        }
+        const mods = DATA.filter((e) => e.o),
+          kids = (g) => mods.filter((m) => m.p === g),
+          low = mods.map((m) => m.lose);
+        mods.forEach((m) => {
+          m.win ??= [];
+          m.lose ??= [];
+        });
+        for (const m of mods) {
+          for (const n of m.win) {
+            const o = mods.find((x) => x.n === n);
+            if (!o.lose.includes(m.n)) o.lose.push(m.n);
+          }
+        }
+        let look = 'a',
+          sel = 'HD Roads',
+          folded = new Set(),
+          only = '',
+          find = '';
+        const ic = (n, c = '') => `<span class="codicon codicon-${n} ${c}"></span>`,
+          TESTS = { updates: (m) => m.up || m.ask, conflicts: (m) => m.win.length || m.lose.length, off: (m) => !m.on };
+        const passes = (m) =>
+          (!only || TESTS[only](m)) &&
+          (!find || `${m.n} ${m.p ? 'Turtleneck Bodysuit' : ''} ${m.a}`.toLowerCase().includes(find));
+        const check = (e, on, some) =>
+          look === 'b'
+            ? `<button data-c class="sw ${some ? 'some' : on ? 'on' : ''}" role="checkbox" aria-checked="${some ? 'mixed' : on}" aria-label="${esc(e.n)}"></button>`
+            : `<button data-c class="ck" role="checkbox" aria-checked="${some ? 'mixed' : on}" aria-label="${esc(e.n)}">${some ? ic('dash') : on ? ic('check') : ''}</button>`;
+        const pic = (e) =>
+          `<span class="pic" style="background:linear-gradient(135deg,hsl(${e.h ?? 220} 45% 42%),hsl(${(e.h ?? 220) + 50} 50% 22%))">${ic(e.i ?? 'package')}</span>`;
+        const state = (m) => {
+          const w = m.win.length,
+            l = m.lose.length,
+            k =
+              w && l
+                ? ['m', 'arrow-swap', `Wins ${w}, loses ${l}`]
+                : w
+                  ? ['w', 'arrow-up', `Wins over ${w}`]
+                  : l
+                    ? ['l', 'arrow-down', `Loses to ${l}`]
+                    : null;
+          if (look === 'today')
+            return `${m.up ? ic('cloud-download', 'up') : m.ask ? ic('question', 'up') : ''}${k ? ic(k[1], k[0]) : ''}${m.t ? ic('eye', 'q') : ''}`;
+          return `${m.up ? `<button class="up" data-say="Updates ${esc(m.n)} to ${m.up}.">${ic('cloud-download')}${m.up}</button>` : ''}${m.ask ? `<button class="up" data-say="Asks whether the newer file is its update.">${ic('question')}Update?</button>` : ''}${k ? `<span class="${k[0]}">${ic(k[1])}${k[2]}</span>` : ''}${m.note ? `<span class="q">${ic('note')}${esc(m.note)}</span>` : ''}`;
+        };
+        const sums = (of) => {
+          const u = of.filter((m) => TESTS.updates(m)).length,
+            c = of.filter((m) => TESTS.conflicts(m)).length;
+          return `<span class="st">${u ? `<span class="up">${ic('cloud-download')}${u}</span>` : ''}${c ? `<span class="m">${ic('arrow-swap')}${c}</span>` : ''}</span>`;
+        };
+        const tw = (k) =>
+          `<button class="tw codicon codicon-chevron-${folded.has(k) ? 'right' : 'down'}" data-f="${esc(k)}" aria-label="Fold"></button>`;
+        function row(e) {
+          if (e.s) {
+            const of = mods.filter((m) => m.sep === e.s),
+              on = of.filter((m) => m.on).length;
+            if (!of.some(passes)) return '';
+            return `<div class="row sep" data-s="${esc(e.s)}">${tw(e.s)}<strong style="${look === 'today' ? 'font-weight:400;color:inherit' : ''}">${esc(e.s)}</strong><span class="c">${look === 'today' ? of.length : on === of.length ? `${on} mods` : `${on} of ${of.length} on`}</span>${look !== 'today' && folded.has(e.s) ? sums(of) : ''}</div>`;
+          }
+          if (folded.has(e.sep)) return '';
+          const inG = e.g ? kids(e.g) : null,
+            full = look === 'today' && e.p ? `Turtleneck Bodysuit - ${e.n}` : e.n;
+          if (inG ? look === 'today' || !inG.some(passes) : !passes(e) || (e.p && look !== 'today' && folded.has(e.p)))
+            return '';
+          const on = inG ? inG.filter((m) => m.on).length : +e.on,
+            some = inG && on && on < inG.length,
+            o = mods.find((m) => m.n === sel),
+            cls = [
+              'row',
+              'mod',
+              on ? '' : 'off',
+              e.p && look !== 'today' ? 'kid' : '',
+              sel === e.n ? 'sel' : '',
+              o && o !== e && !inG ? (o.win.includes(e.n) ? 'lose' : o.lose.includes(e.n) ? 'win' : '') : '',
+            ].join(' ');
+          const num = `<span class="num">${inG ? `${inG[0].o}–${inG.at(-1).o}` : e.o}</span>`,
+            st = `<span class="st">${inG ? (folded.has(e.g) ? sums(inG) : '') : state(e)}</span>`,
+            v = `<span class="v">${inG ? `${on} of ${inG.length} files on` : e.v}</span>`,
+            name = `<b>${esc(full)}</b>`,
+            fold = inG ? tw(e.g) : '';
+          const head = `<div class="${cls}" role="treeitem" aria-selected="${sel === e.n}" data-m="${esc(e.n)}">`;
+          if (look === 'today')
+            return `${head}${check(e, on)}<span class="n">${name}</span>${st}${v}<span class="v">${e.o}</span></div>`;
+          if (look === 'a')
+            return `${head}${num}${check(e, on, some)}${pic(e)}<span class="n">${fold}${name}${e.p ? '' : `<small>${esc(e.a)}</small>`}</span>${st}${v}</div>`;
+          if (look === 'b')
+            return `${head}${num}${e.p ? '' : pic(e)}<span class="two"><span class="n">${fold}${name}</span><span class="v">${e.p ? e.v : `${esc(e.a)}  ·  ${inG ? `${on} of ${inG.length} files on` : e.v}`}</span></span>${st}${check(e, on, some)}</div>`;
+          return `${head}${num}<span class="rail"></span>${check(e, on, some)}${pic(e)}<span class="n">${fold}${name}${e.p ? '' : `<small>${esc(e.a)}</small>`}</span>${st}${v}</div>`;
+        }
+        function draw() {
+          const top = $('list').scrollTop,
+            n = (k) => mods.filter(TESTS[k]).length;
+          $('looks').innerHTML = Object.entries(LOOKS)
+            .map(([k, [t]]) => `<button aria-pressed="${k === look}" data-l="${k}">${t}</button>`)
+            .join('');
+          $('about').textContent = LOOKS[look][1];
+          $('bar').style.display = look === 'today' ? 'none' : '';
+          $('bar')
+            .querySelectorAll('.chip')
+            .forEach((c) => c.remove());
+          $('bar').insertAdjacentHTML(
+            'beforeend',
+            [
+              ['', 'layers', `${mods.filter((m) => m.on).length} of ${mods.length} on`],
+              ['updates', 'cloud-download', `${n('updates')} updates`],
+              ['conflicts', 'arrow-swap', `${n('conflicts')} in conflict`],
+              ['off', 'circle-slash', `${n('off')} off`],
+            ]
+              .map(
+                ([k, i, t]) =>
+                  `<button class="chip" data-o="${k}" aria-pressed="${only === k && !!k}">${ic(i)}${t}</button>`,
+              )
+              .join(''),
+          );
+          const heads = {
+            today:
+              '<div class="th"><span style="padding-left:30px">On</span><span>Name</span><span>Flags</span><span>Version</span><span>Priority</span></div>',
+            a: '<div class="th"><span class="num" style="font-weight:600">Order</span><span></span><span></span><span>Name</span><span>State</span><span>Version</span></div>',
+            b: '',
+            c: `<div class="ends"><span>${ic('arrow-down')} Loaded first: loses</span></div>`,
+          };
+          $('list').className = look;
+          $('list').innerHTML =
+            heads[look] +
+            (DATA.map(row).join('') || '<p style="padding:16px">No mods match.</p>') +
+            (look === 'c' ? `<div class="ends"><span>${ic('arrow-up')} Loaded last: wins</span></div>` : '');
+          $('list').scrollTop = top;
+          if (look === 'c') arcs();
+        }
+        function arcs() {
+          const L = $('list'),
+            mid = (n) => {
+              const m = mods.find((x) => x.n === n),
+                r =
+                  L.querySelector(`[data-m="${CSS.escape(n)}"]`) ??
+                  (m?.p && L.querySelector('[data-m="Turtleneck Bodysuit"]')) ??
+                  L.querySelector(`[data-s="${CSS.escape(m?.sep ?? '')}"]`);
+              return r && r.offsetTop + r.offsetHeight / 2;
+            };
+          const o = mods.find((m) => m.n === sel),
+            y = o && mid(sel);
+          if (!y) return;
+          const line = (n, c, i) => {
+            const t = mid(n);
+            if (!t || t === y) return '';
+            const x = 40 - i * 12,
+              d = t > y ? 1 : -1;
+            return `<path stroke="var(--${c})" d="M50 ${y}H${x + 6}Q${x} ${y} ${x} ${y + 6 * d}V${t - 6 * d}Q${x} ${t} ${x + 6} ${t}H48"/><circle cx="48" cy="${t}" r="3" fill="var(--${c})"/>`;
+          };
+          L.insertAdjacentHTML(
+            'beforeend',
+            `<svg class="arcs" height="${L.scrollHeight}">${o.win.map((n, i) => line(n, 'green', i)).join('')}${o.lose.map((n, i) => line(n, 'red', i + o.win.length)).join('')}</svg>`,
+          );
+        }
+        $('bar').innerHTML =
+          `<label class="find">${ic('search')}<input id="find" placeholder="Search mods" aria-label="Search mods"></label>`;
+        $('find').oninput = (e) => {
+          find = e.target.value.trim().toLowerCase();
+          draw();
+        };
+        $('theme').onclick = () => {
+          const r = document.documentElement;
+          r.dataset.t = r.dataset.t === 'light' ? '' : 'light';
+        };
+        const HINT =
+          "Try: click a mod, its box, a fold sign, the filters. Dragging isn't in the mockup. The pictures stand in for those of the Nexus Mods pages; authors and conflicts are made up.";
+        const toggle = (n) => {
+          const g = DATA.find((e) => e.n === n && e.g),
+            of = g ? kids(g.g) : mods.filter((m) => m.n === n);
+          if (g && of.some((m) => m.on)) {
+            g.was = of.filter((m) => m.on);
+            of.forEach((m) => (m.on = false));
+          } else if (g) (g.was ?? of).forEach((m) => (m.on = true));
+          else of.forEach((m) => (m.on = !m.on));
+        };
+        const flip = (k) => (folded.has(k) ? folded.delete(k) : folded.add(k));
+        document.addEventListener('click', (e) => {
+          const t = e.target,
+            L = t.closest('[data-l]'),
+            f = t.closest('[data-f]'),
+            o = t.closest('[data-o]'),
+            y = t.closest('[data-say]'),
+            m = t.closest('[data-m]'),
+            s = t.closest('[data-s]');
+          $('note').textContent = y ? y.dataset.say : HINT;
+          if (L) ((look = L.dataset.l), (location.hash = look));
+          else if (f) flip(f.dataset.f);
+          else if (o) only = only === o.dataset.o ? '' : o.dataset.o;
+          else if (t.closest('[data-c]') && m) toggle(m.dataset.m);
+          else if (m) sel = m.dataset.m;
+          else if (s) flip(s.dataset.s);
+          else return;
+          draw();
+          if (m || s) $('list').focus({ preventScroll: true });
+        });
+        $('list').onkeydown = (e) => {
+          const r = [...$('list').querySelectorAll('[data-m]')],
+            i = r.findIndex((x) => x.dataset.m === sel),
+            to = { ArrowDown: i + 1, ArrowUp: i - 1 }[e.key];
+          if (e.key === ' ' && e.target === $('list')) toggle(sel);
+          else if (to !== undefined && r[to]) sel = r[to].dataset.m;
+          else return;
+          e.preventDefault();
+          draw();
+          $('list').querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+        };
+        const from = () => {
+          const h = location.hash.slice(1);
+          if (LOOKS[h]) look = h;
+          draw();
+        };
+        addEventListener('hashchange', from);
+        $('note').textContent = HINT;
+        from();
+      }
+    </script>
+  </body>
+</html>
