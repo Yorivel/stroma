@@ -20,10 +20,13 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - The Witcher 3: better script merges, found by comparing 1,384 pairs of mods with what Script Merger's KDiff3 makes of them. With large overhauls a merged function could run into the next one, or a script could come out twice, so the game wouldn't start. A line that one mod changes and another turns off is now shown as a conflict instead of being lost. Fewer functions are taken whole from one mod, so more changes of both are used
+- **The Witcher 3: a mod's script from an older version of the game gets what the game has added since, also when no other mod changes that script** (#151). Before, Stroma did this only where it merged several mods, and one such mod could make the game switch off all merged scripts. Of 28 mods tried together, 26 play now instead of 19; Stroma names the other two before the start
 - **Hogwarts Legacy: a profile's own saves and settings work again** (#114). The game now keeps them in `%LOCALAPPDATA%\Phoenix` on some PCs, where Stroma only knew `Hogwarts Legacy`, so such a profile played the shared ones. Stroma knows both now
 - Crimson Desert: when two mods add entries to the same list, both stay in more kinds of lists: where weapons and tools hang on a character, sockets, bones, shapes and some settings. Before, such a list was the lower mod's alone, so a sheath mod could lose its pike to another one. **Conflicts** names the single entries there too
 - Crimson Desert: where Stroma puts several mods' copies of one of the game's XML files together, a mod made before a game update no longer takes out what that update added. An entry goes only if the mod still has it as a comment, as most authors leave it. Characters' looks and what models are covered with are as before: what a mod leaves out there is gone
 - Crimson Desert: a list that a mod brings with a wrong count of its entries gets the right one, also when the whole list is the mod's
+- A mod whose folder is gone, because it was deleted in Windows' Explorer for example, can be deleted from the mod list. Before, Stroma only said that the mod doesn't exist
+- With the drive full (#126), the mod list still opens when a mod's folder was added, a new mod that couldn't be put into the list leaves no empty folder behind, installing says that there is not enough space instead of calling the archive unreadable, and deleting a mod asks whether to delete it for good, as the Recycle Bin has no room either
 
 ## [0.66.0] - 2026-12-29
 
