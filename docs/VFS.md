@@ -1,8 +1,9 @@
-# Stroma's virtual file system (design)
+# Stroma's virtual file system
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 6 are
-built, 5 without its review (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
-never written"). Decisions here are never final: review them before each step.
+How Stroma puts mods over a game without changing the game's own files. **It is built and runs every supported game** (`src-tauri/vfs/`,
+`src-tauri/vfs-hook/`); still open are the review after a session (#45) and what "Open questions" and "Milestones" name. The first
+discussion is in issue #14 (closed); the decision behind it is in ROADMAP.md ("The game folder is never written"). Decisions here are
+never final: review them before each step.
 
 **Name (user, 2026-12-14): Stroma VFS.** The hook DLL is `StromaVFS.dll` (with MinHook compiled in, no separate file),
 loaded from Stroma's own folder, never copied beside the game; a standalone launcher, if one is made, `StromaVFS.exe`;
@@ -10,12 +11,9 @@ the crate stays `stroma-vfs`. Being loaded first, it can load ASI mods itself, s
 needed under it. Written in Rust (user, 2026-12-14), reading the index through `stroma-vfs` itself; the hooks
 never let a panic cross into the game, and guard against re-entering themselves.
 Injected through the import table (user, 2026-12-14): the game is started paused and `StromaVFS.dll` is added as
-the first import in memory, so it loads before every other DLL; to be proven on Crimson Desert first (#40 Q5),
-including games behind Steam's DRM wrapper or anti-tamper.
+the first import in memory, so it loads before every other DLL. Games with a folder DLL (below) load it through that instead.
 Stroma uses it first (user, 2026-12-14): Stroma is the core and sets everything up; other managers (the MO2
-Crimson Desert plugin) adopt it afterwards as ordinary users of the finished component.
-The first live game test (Crimson Desert, with M3) runs with the user at the PC, starting it from Stroma while the logs
-are watched live; prepared builds the user runs alone are for later regression checks.
+Crimson Desert plugin) can adopt it afterwards as ordinary users of the finished component.
 A mod file with the name of a folder (or the other way round) is not decided by the VFS (user, 2026-12-14): Stroma
 names both sides and the user fixes it (usually a badly packed mod: an empty folder stored as a 0-byte file); the
 launch waits until then. **Reproduce it with the user once a build runs games** (a test archive with such a file).
@@ -27,18 +25,21 @@ start.
 
 ## The rule
 
-- **Stroma never writes into a game's folder**: not during a session, not for a loader, not through links.
+- **Stroma puts no mod into a game's folder**: not during a session, not through links. The game's own files stay as they are.
 - **The game's own writes don't reach it either** while it runs modded: they go to `Game Output\`.
-- **Exception:** known setups with a proven method of their own keep it. Crimson Desert keeps its loader and ASI mods
-  in `bin64` for a session, recorded and removed after, as DMM does (ROADMAP.md, "How Stroma runs Crimson Desert"), until the VFS is proven there:
-  Crimson Desert is its first test ("Crimson Desert first" below).
+- **Exception:** the folder DLL and its note (below), two files of Stroma's own, so that mods load however the game is started. They
+  are recorded, and come out again after the run unless the player wants mods outside Stroma.
+- **Left from before the VFS:** the session method (`session::deploy`) copies files in for a session and takes them out after. A launch
+  uses it only for a game that has no folder DLL and isn't started by its exe. None of the supported games is one.
 
 ## How it works
 
 1. **Before launch:** the core compiles one **read-only index** from the profile: every path the game can see and the
    file that wins it (decided by mod priority), plus every folder's merged listing, sorted as NTFS sorts, with 8.3
-   short names resolved. Compiled again at every launch (see milestone 1: a saved one saves nothing).
-2. **Launch:** Stroma starts the game paused, injects its hook DLL, maps the index into it, and resumes it. Steam can
+   short names resolved. Compiled again at every launch from Stroma; a start outside it takes the one written before
+   ("Performance" says why).
+2. **Launch:** a game with a folder DLL loads the hook DLL through it. Any other, and every tool, Stroma starts paused, with the hook
+   DLL added to its imports, and resumes it. The hook DLL maps the index. Steam can
    launch through Stroma with its launch options (`"...\Stroma.exe" --launch %command%`; built as `steam_start.rs`, for games without a folder DLL); games that restart
    themselves through Steam get the `SteamAppId` environment variable, never a file in the game folder.
 3. **In the game:** the DLL intercepts file calls at the lowest level (ntdll). Every path lookup goes, in order:
@@ -49,17 +50,17 @@ start.
 4. **Writes are copy-on-write:** the first real write to an existing file (a mod's or a vanilla one) copies it to
    `Game Output\` and writes the copy. On the first actual write, not on open: many games ask for write access they
    never use, and copying a 4 GB archive on open would be ruinous. New files go straight to `Game Output\`.
-5. **Deletes and renames are virtual:** the path goes on the deleted list (kept in memory, saved to `Game Output\` for
-   the review); nothing on disk changes. A file the game created this session lives in `Game Output\` (ours), so
+5. **Deletes and renames are virtual:** the path goes on the deleted list (in memory, shared by the session's programs,
+   and noted in the session log); no file of the game's or a mod's changes. A file the game created this session lives in `Game Output\` (ours), so
    deleting it really deletes it, plus a deleted-list entry if a mod or vanilla file sits under it. Creating the path
    again takes it off the list.
 6. **Child processes** (launchers, tools the game starts) inside the game's folder are started paused and injected the
    same way, from the same index; a program elsewhere (Steam, a browser) runs as it is. What a tool starts gets it too when
    it lies in the tool's folder or is a console program: that is where its helpers are.
-7. **After exit:** nothing to undo. The review shows what the game read (the access log: mods used, never touched,
-   which conflicting files really loaded, what was read before a crash) and what it wrote or deleted: keep, move into
-   a mod, or throw away / undo.
-8. **A crash or power cut leaves nothing behind:** there is nothing on disk to repair.
+7. **After exit:** no mod has to be undone. The session log says which mods' files were opened and what was deleted. The review
+   of that (keep, move into a mod, or throw away / undo) isn't built yet (#45).
+8. **A crash or power cut leaves nothing behind:** no file of the game's has to be repaired. A folder DLL that should
+   have come out is taken out at Stroma's next start.
 
 ## Compared: links, USVFS, Stroma
 
@@ -67,10 +68,10 @@ start.
                     LINKS                  USVFS                  STROMA
                     ─────                  ─────                  ──────
 BEFORE LAUNCH       put links into the     build a tree of        compile ONE read-only index
-                    game folder, move      mappings in shared     (reused until mods change)
+                    game folder, move      mappings in shared     at every launch from Stroma
                     vanilla files aside    memory, every launch
 GAME READS          real file (the link)   tree → mod's file      index → mod's file
-GAME LISTS          real folder            real listing + mod     precomputed, in batches
+GAME LISTS          real folder            real listing + mod     merged before, in batches
 a folder                                   entries, one per call
 GAME WRITES         changes the mod or     changes the mod or     copy to Game Output on the
 an existing file    vanilla file           vanilla file IN PLACE  first write, write the copy
@@ -80,8 +81,8 @@ GAME DELETES        really deleted         really deleted;        deleted list o
 or renames                                 handle-based ones      on disk changes
                                            missed entirely
 CHILD PROCESSES     (n/a)                  paused + injected      paused + injected
-AFTER EXIT          remove links, put      nothing to undo        nothing to undo; review reads
-                    vanilla back                                  and writes
+AFTER EXIT          remove links, put      nothing to undo        nothing to undo; the log says
+                    vanilla back                                  what was used and deleted
 CRASH               half-modded folder     nothing left           nothing left
 ```
 
@@ -104,7 +105,7 @@ CRASH               half-modded folder     nothing left           nothing left
   `Game Output\` and writes the copy; mod and vanilla stay untouched.
 - **The game deletes it:** USVFS deletes the mod's file and drops its mapping, so the path falls through to the real
   folder and **the vanilla `sky.dds` reappears**: the delete undid the mod and damaged it. Stroma puts the path on the
-  deleted list: the game sees no `sky.dds`, both files stay, and the review offers Keep (hide it next time too) or Undo.
+  deleted list: the game sees no `sky.dds`, both files stay, and the planned review (#45) is to offer Keep (hide it next time too) or Undo.
 
 ```
                     USVFS                                  STROMA
@@ -113,7 +114,7 @@ sky.dds"            → drop the mapping                     path on the deleted
 game: "exists?"     not mapped → falls through to the      on the deleted list → "not found"
                     game folder → VANILLA sky.dds
 game lists folder   shows vanilla sky.dds                  leaves sky.dds out
-after the session   mod missing a file; nothing says so    both untouched; review: Keep / Undo
+after the session   mod missing a file; nothing says so    both untouched; the log names it
 ```
 
 ## Performance
@@ -140,9 +141,9 @@ a 5 GB one does with the same number of files and folders (a 500 GB Skyrim list 
 | Step                     | USVFS (with MO2)                         | Stroma                                               | Likely winner                |
 | ------------------------ | ---------------------------------------- | ---------------------------------------------------- | ---------------------------- |
 | Mapping the mods         | walks every mod folder, every launch     | the same: what was changed by hand has to be noticed | even                         |
-| Opening a file           | tree lookup, microseconds                | hash lookup, microseconds                            | even                         |
+| Opening a file           | tree lookup, microseconds                | binary search, microseconds                          | even                         |
 | Reading data             | straight from the real file              | straight from the real file                          | even: zero overhead in both  |
-| Listing folders          | real listing + merge, one entry per call | precomputed, batched                                 | **Stroma, clearly**          |
+| Listing folders          | real listing + merge, one entry per call | names merged before, batched                         | **Stroma, clearly**          |
 | Writing an existing file | in place, free                           | copy on the first write                              | USVFS (rare: configs, saves) |
 | Deleted list             | (none)                                   | a set lookup per open                                | negligible                   |
 
@@ -189,10 +190,11 @@ folder untouched, even with the manager writing nothing.
 **Better:**
 
 1. Copy-on-write and virtual deletes/renames: mods and the game folder never change.
-2. Every hook in ntdll, including the calls USVFS misses: Win32's internals don't matter.
-3. The compiled, read-only index: no reallocation dance; listings precomputed and batched; reused across launches.
+2. Every file call hooked in ntdll, including renames and deletes through a handle, which USVFS misses. Only starting programs and
+   asking for a file's or module's name are hooked in kernelbase as well.
+3. The compiled, read-only index: no reallocation dance; listings merged before and batched; reused by starts outside Stroma.
 4. Short names resolved; no clean-up at exit.
-5. The access log and the post-session review.
+5. The access log; the review after a session is to come (#45).
 
 **Harder (where it could end up worse if done carelessly):**
 
@@ -203,8 +205,7 @@ folder untouched, even with the manager writing nothing.
 - **The index can't change mid-session:** a mod installed while the game runs applies next launch.
 - **Real-world surprises** (launchers, anti-tamper, odd engines, Wine/Proton): USVFS has met most of them; we meet them
   one by one.
-- **USVFS's years of real use are its lead:** ours is a better design, and becomes a better system only once the test
-  program and real games prove it.
+- **USVFS's years of real use are its lead:** ours runs whole mod lists in several games by now, but has met far fewer setups.
 
 ## Root files and DLL loaders (no Root Builder)
 
@@ -244,7 +245,7 @@ imports.
   with the DLL really in the folder, up to its effect runtime. Its settings and log go to Game Output.
 - **Proven with Cyberpunk 2077's loaders** (2026-12-17), in a test program started through its import table: RED4ext's
   `winmm.dll` loads `RED4ext.dll`, and Cyber Engine Tweaks' `version.dll` finds and loads the plugins in `bin\x64\plugins`.
-- **Crimson Desert is where this is proven first** (next section).
+- **Crimson Desert was the first game it ran in** ("Crimson Desert first" below).
 
 ## The folder DLL (#44, built 2026-12-15)
 
@@ -372,7 +373,8 @@ decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
 
 ## Crimson Desert first (decided 2026-12-13)
 
-The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.
+The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3. **Done:** it starts through its folder DLL, and nothing is
+copied into `bin64` any more. The reasons, as they were written then:
 
 - **Hooks at this level already run there:** played through MO2, the ASIs' logs land in MO2's `overwritein64`, so
   USVFS catches the game's file writes in-process without trouble (the logouts came from probe tools' memory scans
@@ -380,15 +382,12 @@ The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.
 - **A small scope that holds the hardest part:** the game's mods are packed data served by our loader's hooks on the
   game's own pack lookups, not by file calls. What is left for the VFS is `bin64`: the ASI loader (a proxy DLL), the
   `.asi` files, their `.ini` files and what they write. That is exactly the early-loading case above.
-- **A safe fallback:** the `bin64` session method stays; a launch the VFS can't serve falls back to it, so the
-  user's setup never breaks. Once the VFS is proven there, it replaces that method and Crimson Desert stops being an
-  exception.
+- **A safe fallback:** the `bin64` session method stayed until the VFS was proven there. The VFS has replaced it since.
 - **Something to compare with:** DMM's mount log, MO2CDLoader's log and the session method's results; and it is the
   game the user plays daily.
-- **Two managers, one VFS:** the VFS is built as a standalone component (a launcher plus the hook DLL, reading a
-  compiled index), so Stroma uses it for every game and the MO2CrimsonDesert plugin starts the game through it
-  itself (not as an MO2 executable, so USVFS isn't involved). The plugin then compiles the index from MO2's active
-  mods. Which manager uses it first is still open; MO2's would test it where the user's setup runs today.
+- **Two managers, one VFS:** the VFS is a component of its own (a launcher plus the hook DLL, reading a compiled index). Stroma uses it for
+  every game; the MO2CrimsonDesert plugin could start the game through it too (not as an MO2 executable, so USVFS isn't involved),
+  compiling the index from MO2's active mods.
 
 ## Browsing the virtual folder
 
@@ -407,17 +406,18 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 
 ## Open questions
 
-- Injection: a stub that runs before the game's own code, or a remote thread.
+- The review after a session: what it shows and where (#45).
+- Renaming a folder that a mod or the game has: refused until now (milestone 5).
 - Unwind information for the hooks, so debuggers and profilers keep working (USVFS #89).
 - Answering "what path is this handle" without breaking under Wine (USVFS #102).
-- Hooking code: our own trampolines, or a small permissive library (MinHook, BSD, as Outfit Manager uses).
 - Whether Windows bind links count as touching the game folder (no file written, but system-wide and admin): research
   only for now.
-- Early loading: confirm it on Crimson Desert with the user (the folder DLL loads with the game's imports; the
-  import-table launch stays for games that can't take a folder DLL).
-- Which manager uses the VFS first on Crimson Desert: the MO2CrimsonDesert plugin or Stroma.
+- Whether the MO2CrimsonDesert plugin adopts the VFS.
 - ProjFS for browsing in Explorer: worth it, and read-only or not.
 - Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.
+
+**Settled since:** the hook DLL gets in through the import table or the folder DLL, and by a queued call into programs of .NET Framework
+(milestone 6); the hooks are MinHook's; early loading works in Crimson Desert; Stroma was the first manager to use the VFS.
 
 ## Milestones (from #14, adjusted)
 
@@ -528,9 +528,10 @@ Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW`
    folder from `Game Output\` and its file from a mod were two unrelated places, and every CET mod with a log or
    settings file in `Game Output\` failed to load ("sol: file error: cannot open").
 
-7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
-   fallback.
-8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).
+7. Crimson Desert `bin64` end to end (the ASIs loaded early, their writes). **Done:** through the folder DLL, without an ASI loader and
+   without the session method.
+8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings). **It runs with its mods**; the
+   measuring against MO2 is open.
 9. The virtual folder view (the index as an Explorer-like tree): done in 0.39.0 (#78).
 10. Bind-link prototype (parallel, small, research).
 
