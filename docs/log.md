@@ -44,7 +44,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **TESTED** after the update: that list through the tour with a copy of a save (165 s, hidden: walking, riding, weather, travelling, saving), and once more from Steam, now to the
   main menu with the mods. An older DLL in the game's own folder wins over a mod's, and Stroma only says "didn't load" (#160).
 - **#158 is built** (unreleased): a function in a class that a mod's annotation adds as well is told on the mod's row and before the start. TESTED on that list's scripts as they were (it
-  names the one that stopped the game) and on all its mods now, where it found two that can't be on together. NOT tried in the window, and what the game does where its own script has
+  names the one that stopped the game) and on all its mods now, where it found two that can't be on together. The mod's row says it in the window. NOT tried: the question before the start with it, and what the game does where its own script has
   the function already isn't looked into.
 - **Left:** Hogwarts Legacy and Cyberpunk 2077 from Steam. They open on the real screen, so they wait until nobody is using the PC.
 
