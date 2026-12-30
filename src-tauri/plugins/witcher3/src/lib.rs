@@ -19,6 +19,7 @@ mod by_words;
 pub mod caches;
 #[cfg(test)]
 mod cases;
+mod facts;
 pub mod functions;
 pub mod loose;
 pub mod menus;
@@ -90,9 +91,10 @@ fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
 }
 
 /// The mods whose scripts the game can't use.
-fn unfit(game: &Path, version: &str, files: &[ModFile]) -> Vec<Unfit> {
-    let mut all = scripts::unfit(game, version, files);
-    all.extend(natives::unfit(game, files));
+fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
+    let scripts = facts::of_mods(files);
+    let mut all = scripts::unfit(game, &scripts);
+    all.extend(natives::unfit(game, files, &scripts));
     all
 }
 
@@ -270,9 +272,109 @@ mod tests {
         assert_eq!((clash.won.order, clash.lost.order, clash.settled), (1, 0, Settled::Later));
         assert_eq!(clash.at.as_deref(), Some("A, line 3"));
 
-        // (what Script Merger made stays in use)
-        files.push(file(r"Mods\mod0000_MergedFiles\content\scripts\game\a.ws", 2, &one));
-        assert_eq!(plugin.make(tmp.path(), &files, &tmp.path().join("Made"), &|_, _| Ok(())).unwrap().made, []);
+        // (what Script Merger made of both stays in use, whatever it left out)
+        let both = put("3", &own.replace("x = 1", "x = 10").replace("y = 2", "y = 20"));
+        files.push(file(r"Mods\mod0000_MergedFiles\content\scripts\game\a.ws", 2, &both));
+        let made =
+            |files: &[ModFile]| plugin.make(tmp.path(), files, &tmp.path().join("Made"), &|_, _| Ok(())).unwrap();
+        assert_eq!((made(&files).made, made(&files).told), (vec![], vec![]));
         assert_eq!(plugin.clashes(tmp.path(), &files, tmp.path()).found, []);
+        // (a mod it was made without goes in, and loses where they contradict each other)
+        let later = put("4", &own.replace("x = 1", "x = 12").replace("}\n", "\tz = 3;\n}\n"));
+        files.push(file(r"Mods\modC\content\scripts\game\a.ws", 3, &later));
+        let now = made(&files);
+        let expected = own.replace("x = 1", "x = 10").replace("y = 2;\n", "y = 20;\n\tz = 3;\n").replace('\n', "\r\n");
+        assert_eq!(now.made[0].content, stroma_game_api::Content::Bytes(expected.into_bytes()));
+        assert!(now.told[0].starts_with("The merged scripts in Mod were made without Mod."), "{:?}", now.told);
+        let clashes = plugin.clashes(tmp.path(), &files, tmp.path()).found;
+        let orders: Vec<_> = clashes.iter().map(|clash| (clash.won.order, clash.lost.order)).collect();
+        assert_eq!(orders, [(2, 3)]);
+    }
+
+    /// How long each look at a real list's mods takes, twice; and what of the other mods is in a merge the list brings.
+    /// `STROMA_W3_GAME`: the game; `STROMA_W3_LIBRARY`: Stroma's folder for it, only read; `STROMA_W3_KEPT`: a folder to write in.
+    #[test]
+    #[ignore = "needs the game and a library"]
+    fn real_times() {
+        let folder = |name: &str| std::path::PathBuf::from(std::env::var_os(name).unwrap());
+        let (game, library, kept) = (folder("STROMA_W3_GAME"), folder("STROMA_W3_LIBRARY"), folder("STROMA_W3_KEPT"));
+        let order = std::fs::read_to_string(library.join(r"Profiles\Default\Load order.toml")).unwrap();
+        let mods: Vec<String> = order
+            .split("[[entry]]")
+            .filter(|entry| entry.contains("enabled = true"))
+            .filter_map(|entry| Some(entry.split_once("mod = \"")?.1.split_once('"')?.0.to_owned()))
+            .collect();
+        let without = std::env::var("STROMA_W3_WITHOUT").unwrap_or_default();
+        let mut found: std::collections::BTreeMap<String, (String, Vec<(usize, std::path::PathBuf)>)> =
+            std::collections::BTreeMap::new();
+        for (order, name) in mods.iter().enumerate().filter(|(_, name)| **name != without) {
+            let root = library.join("Mods").join(name);
+            let mut folders = vec![root.clone()];
+            while let Some(dir) = folders.pop() {
+                for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        folders.push(path);
+                    } else {
+                        let inside = path.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+                        let one = found.entry(inside.to_lowercase()).or_insert_with(|| (inside, Vec::new()));
+                        one.1.push((order, path));
+                    }
+                }
+            }
+        }
+        let copy = |(order, source): &(usize, std::path::PathBuf)| ModCopy {
+            order: *order,
+            from: &mods[*order],
+            source: source.clone(),
+            over: &[],
+        };
+        let files: Vec<ModFile> =
+            found.values().map(|(path, copies)| ModFile { path, copies: copies.iter().map(copy).collect() }).collect();
+        println!("{} mods, {} files", mods.len(), files.len());
+        for round in 1..=2 {
+            let mut since = std::time::Instant::now();
+            let mut took = |what: &str| {
+                println!("{round}: {what} {:?}", since.elapsed());
+                since = std::time::Instant::now();
+            };
+            let all = scripts::clashes(&game, &files, &kept);
+            took(&format!("script clashes ({})", all.found.len()));
+            let all = tables::clashes(&game, &files).unwrap();
+            took(&format!("table clashes ({})", all.len()));
+            let _ = loose::clashes(&game, &files);
+            took("loose clashes");
+            let merged = tables::merged(&game, &files);
+            took("tables merged, for the bundles");
+            let all = bundles::contests(&files, &merged);
+            took(&format!("bundles ({})", all.len()));
+            let _ = unfit(&game, "", &files);
+            took("unfit");
+            let made = make(&game, &files, &kept.join("Made"), &|_, _| Ok(())).unwrap();
+            took(&format!("all of a launch ({} files)", made.made.len()));
+            if round == 1 {
+                println!("told: {}\nnotes: {}", made.told.join("\n  "), made.notes.join("\n  "));
+            }
+        }
+        // (a mod's lines that the game's own script hasn't, and how many of them the merge has)
+        let lines = |path: &Path| -> std::collections::HashSet<String> {
+            let text = stroma_game_api::text::text_of(&std::fs::read(path).unwrap());
+            text.lines().map(merge::plain).filter(|line| line.len() > 3).collect()
+        };
+        for file in files.iter().filter(|file| file.path.to_lowercase().contains(r"mod0000_mergedfiles\")) {
+            let lower = file.path.to_lowercase();
+            let Some((_, name)) = lower.split_once(r"\content\scripts\") else { continue };
+            let own = game.join(r"content\content0\scripts").join(name);
+            let its = lines(file.source());
+            println!("{name}: the game's own is {}there", if own.is_file() { "" } else { "not " });
+            let own = if own.is_file() { lines(&own) } else { std::collections::HashSet::new() };
+            for other in files.iter().filter(|other| other.path.to_lowercase() != lower) {
+                if other.path.to_lowercase().ends_with(&format!(r"\content\scripts\{name}")) {
+                    let more: Vec<String> = lines(other.source()).difference(&own).cloned().collect();
+                    let there = more.iter().filter(|line| its.contains(*line)).count();
+                    println!("    {}: {there} of {} lines", other.copies.last().unwrap().from, more.len());
+                }
+            }
+        }
     }
 }

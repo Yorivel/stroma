@@ -9,14 +9,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use stroma_game_api::packed::{hash, By, Contest, Holder};
 use stroma_game_api::ModFile;
 
 use crate::caches;
+use crate::facts::{stamp, Stamp};
 use crate::order::{self, split};
 
 const MAGIC: &[u8] = b"POTATO70";
@@ -90,9 +90,6 @@ pub type Version = (u32, u32);
 /// The bundles that have a file, by their places, each with its version.
 type Holders = Vec<(usize, Version)>;
 
-/// A bundle as it was when it was read.
-type Stamp = (PathBuf, Option<SystemTime>, u64);
-
 /// What the bundles held when they were last read: they are looked at again after every change to the mod list.
 static READ: LazyLock<Mutex<HashMap<Stamp, Arc<Vec<Packed>>>>> = LazyLock::new(Mutex::default);
 
@@ -158,9 +155,7 @@ fn reader(path: &str) -> Option<Reader> {
 /// # Errors
 /// It can't be read now: another program may have it.
 pub(crate) fn known(path: &Path, reader: Reader) -> Result<Arc<Vec<Packed>>> {
-    let facts = std::fs::metadata(path).ok();
-    let stamp =
-        (path.to_owned(), facts.as_ref().and_then(|facts| facts.modified().ok()), facts.map_or(0, |facts| facts.len()));
+    let stamp = stamp(path);
     let there = READ.lock().unwrap_or_else(PoisonError::into_inner).get(&stamp).cloned();
     if let Some(there) = there {
         return Ok(there);
@@ -236,6 +231,8 @@ pub fn contests(files: &[ModFile], merged: &BTreeSet<String>) -> Vec<Contest> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use stroma_game_api::ModCopy;
 

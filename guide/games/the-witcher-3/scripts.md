@@ -37,6 +37,7 @@ The game's tables are an exception: the packed `.xml` and `.csv` files with its 
 
 ## You Used Script Merger Before
 
-Bring its result along: it is the folder `mod0000_MergedFiles`. As long as it is on in your list, the game gets its scripts, and Stroma merges only the rest.
+Bring its result along: it is the folder `mod0000_MergedFiles`. Many mod lists have one too. As long as it is on in your list, the game gets its scripts, and Stroma merges the rest.
 
-- Did you add, update or remove a mod whose scripts are in it? Switch it off. Stroma then merges all of them anew
+- **You add a mod that isn't in it:** you don't have to do anything. Stroma merges it into the finished scripts and tells you once. Where the two change the same lines, the finished scripts win, and **Conflicts** shows the place
+- **You update or remove a mod that is in it:** switch `mod0000_MergedFiles` off. Stroma then merges all your mods anew. It can't tell such a change from something the merge's author left out on purpose

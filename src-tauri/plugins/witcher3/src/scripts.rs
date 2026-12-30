@@ -3,19 +3,24 @@
 //! a copy made for an earlier version of the game, with what the update changed ([`versions`](crate::versions)).
 //! Scripts of a mod's own, also those that add to the game's by annotations, need nothing.
 //!
-//! What Script Merger made (`mod0000_MergedFiles`) stays in use where a mod in the list has it.
+//! What Script Merger made (`mod0000_MergedFiles`) stays in use where a mod in the list has it: most lists on Nexus Mods bring
+//! one. A mod that isn't in it, as it came to the list later, is merged with it ([`taken`]).
+//!
+//! What came of a script is kept while the game's and the mods' files, and the mods' order, stay as they are ([`From`]): the
+//! conflicts ask after each change to the list, and the launch then takes what they found.
 
-use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cell::{Cell, OnceCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use stroma_game_api::{io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Unfit};
+use stroma_game_api::{at_once, io, mod_of, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Unfit};
 
-use crate::functions;
 use stroma_game_api::text::text_of;
 
-use crate::merge::{merge, Merged, Remark};
+use crate::facts::{is_script, stamp, Of, Stamp};
+use crate::functions;
+use crate::merge::{merge, plain, Merged, Remark};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
 
@@ -35,6 +40,8 @@ struct Script<'a> {
     /// Its path among the game's scripts, as the first mod writes it.
     name: &'a str,
     copies: Vec<Copy<'a>>,
+    /// Whether the first copy is one that a merging program made.
+    is_merged: bool,
 }
 
 impl Script<'_> {
@@ -43,17 +50,17 @@ impl Script<'_> {
         ClashSide { order: self.copies[at].order, path: self.copies[at].path.to_owned() }
     }
 
-    /// Where the `merged` copies contradict each other.
-    fn clashes(&self, merged: &Merged) -> Vec<Clash> {
-        merged.for_user(&format!(r"scripts\{}", self.name), |at| self.side(at))
+    /// Where the `merged` copies contradict each other; `taken`: which of its copies they are.
+    fn clashes(&self, merged: &Merged, taken: &[usize]) -> Vec<Clash> {
+        merged.for_user(&format!(r"scripts\{}", self.name), |at| self.side(taken[at]))
     }
 }
 
-/// The scripts that `folders` have; of one that a merging program put together, only its copy.
+/// The scripts that `folders` have.
 fn scripts<'a>(files: &'a [ModFile<'a>], folders: &[Folder]) -> Vec<Script<'a>> {
     const SCRIPTS: &str = r"content\scripts\";
     let mut found: BTreeMap<String, Vec<(usize, &str, Copy)>> = BTreeMap::new();
-    for file in files.iter().filter(|file| file.path.to_ascii_lowercase().ends_with(".ws")) {
+    for file in files.iter().filter(|file| is_script(file.path)) {
         let Some((folder, inside)) = split(file.path) else { continue };
         let name = inside
             .get(SCRIPTS.len()..)
@@ -65,10 +72,8 @@ fn scripts<'a>(files: &'a [ModFile<'a>], folders: &[Folder]) -> Vec<Script<'a>> 
     }
     let each = found.into_values().map(|mut copies| {
         copies.sort_by_key(|(place, ..)| *place);
-        if order::is_merged(&folders[copies[0].0].name) {
-            copies.truncate(1);
-        }
-        Script { name: copies[0].1, copies: copies.into_iter().map(|(.., copy)| copy).collect() }
+        let is_merged = order::is_merged(&folders[copies[0].0].name);
+        Script { name: copies[0].1, copies: copies.into_iter().map(|(.., copy)| copy).collect(), is_merged }
     });
     each.collect()
 }
@@ -79,13 +84,16 @@ fn read(path: &Path) -> Result<String> {
 
 /// A script made into one.
 struct Ready {
-    merged: Merged,
+    /// Which of the copies are in it, the one that wins first; what else is said of copies counts by the places in here.
+    taken: Vec<usize>,
+    /// None: the first one does as it is, or the game has no such script.
+    merged: Option<Merged>,
     old: Vec<Old>,
 }
 
 /// A mod's copy that was made for an earlier version of the game.
 struct Old {
-    /// Its place among the copies.
+    /// Its place among those taken.
     at: usize,
     /// The functions with the mod's lines where the update changed the same ones, and with the update's.
     both: Vec<String>,
@@ -94,32 +102,50 @@ struct Old {
 
 /// What the mods' scripts are looked at with.
 struct Known<'a> {
-    versions: Versions,
+    versions: Arc<Versions>,
     game: &'a Path,
     files: &'a [ModFile<'a>],
-    names: OnceCell<HashSet<String>>,
+    /// The game's scripts, and what they are known by.
+    own: OnceCell<(Vec<(String, PathBuf)>, u64)>,
+    names: OnceCell<Option<Arc<Names>>>,
+    theirs: OnceCell<HashSet<String>>,
+    /// What all scripts there are are known by.
+    all: OnceCell<u64>,
 }
 
 impl<'a> Known<'a> {
     /// `kept` as [`make`] gets it.
     fn of(game: &'a Path, files: &'a [ModFile<'a>], kept: &Path) -> Self {
-        Self { versions: Versions::known(kept), game, files, names: OnceCell::new() }
+        Self {
+            versions: Versions::known(kept),
+            game,
+            files,
+            own: OnceCell::new(),
+            names: OnceCell::new(),
+            theirs: OnceCell::new(),
+            all: OnceCell::new(),
+        }
     }
 
-    /// Every name in the game's scripts and in the mods' own, and the functions that mods add in their copies of the game's
-    /// (another name in those may be one the game had): read once it is needed.
-    fn names(&self) -> &HashSet<String> {
-        self.names.get_or_init(|| {
-            let own = versions::scripts(&self.game.join(OWN)).unwrap_or_default();
-            let texts = own.iter().filter_map(|(_, path)| read(path).ok());
-            let mut all: HashSet<String> = texts.flat_map(|text| functions::names(&text)).collect();
-            for file in self.files {
+    fn own(&self) -> &(Vec<(String, PathBuf)>, u64) {
+        self.own.get_or_init(|| versions::scripts(&self.game.join(OWN)).unwrap_or_default())
+    }
+
+    /// Whether `name` is in one of the game's scripts or of the mods' own, or a function that a mod adds in its copy of one of the
+    /// game's (another name in those may be one the game had). All are read once it is asked.
+    fn is_there(&self, name: &str) -> bool {
+        let own = self.names.get_or_init(|| names_of(self.own()));
+        // (what can't be read may have it)
+        own.as_ref().is_none_or(|own| own.all.contains(name) || self.theirs().contains(name))
+    }
+
+    fn theirs(&self) -> &HashSet<String> {
+        self.theirs.get_or_init(|| {
+            let mut all = HashSet::new();
+            for file in self.files.iter().filter(|file| is_script(file.path)) {
                 let path = file.path.to_ascii_lowercase();
                 let Some((_, name)) = path.split_once(r"\content\scripts\") else { continue };
-                if path.split('.').next_back() != Some("ws") {
-                    continue;
-                }
-                let is_copy = own.iter().any(|(own, _)| own == name);
+                let is_copy = self.game.join(OWN).join(name).is_file();
                 for text in file.copies.iter().filter_map(|copy| read(&copy.source).ok()) {
                     if is_copy {
                         let lines: Vec<&str> = text.lines().collect();
@@ -134,28 +160,116 @@ impl<'a> Known<'a> {
             all
         })
     }
+
+    /// What all scripts there are are known by: another one once a name may be there or gone.
+    fn all(&self) -> u64 {
+        *self.all.get_or_init(|| {
+            let mut all = Vec::new();
+            for file in self.files.iter().filter(|file| is_script(file.path)) {
+                all.extend(file.copies.iter().map(|copy| (file.path.to_owned(), copy.source.clone())));
+            }
+            stroma_game_api::packed::hash(&format!("{} {}", self.own().1, versions::stamp(&all)))
+        })
+    }
 }
 
-/// `script` made into one; None: the first mod's copy does as it is, or the game has no such script.
-fn ready(game: &Path, script: &Script, known: &Known) -> Result<Option<Ready>> {
-    let own = game.join(OWN).join(script.name);
-    if !own.is_file() {
-        return Ok(None);
+/// What a script was made from: the same comes of it as long as this is the same.
+#[derive(PartialEq, Eq)]
+struct From {
+    /// The game's own script.
+    own: Stamp,
+    /// The mods' copies, the one that wins first.
+    copies: Vec<Stamp>,
+    is_merged: bool,
+    versions: u64,
+}
+
+/// What came of a script.
+struct Kept {
+    from: From,
+    /// [`Known::all`], where a name was asked for.
+    all: Option<u64>,
+    ready: Arc<Ready>,
+}
+
+/// How often each script is kept: a mod that is switched off for a moment and on again changes nothing in the end.
+const KEPT: usize = 2;
+
+/// [`put_together`], unless it was and nothing has changed since.
+fn ready(game: &Path, script: &Script, known: &Known) -> Result<Arc<Ready>> {
+    static MADE: LazyLock<Mutex<HashMap<PathBuf, Vec<Kept>>>> = LazyLock::new(Mutex::default);
+    let made = || MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    let own = game.join(OWN).join(script.name.to_lowercase());
+    // (looked at before they are read: what changes meanwhile counts as another the next time)
+    let from = From {
+        own: stamp(&own),
+        copies: script.copies.iter().map(|copy| stamp(&copy.source)).collect(),
+        is_merged: script.is_merged,
+        versions: known.versions.stamp(),
+    };
+    let is_same = |one: &Kept| one.from == from && one.all.is_none_or(|all| all == known.all());
+    if let Some(ready) = made().get(&own).and_then(|all| all.iter().find(|one| is_same(one))).map(|one| &one.ready) {
+        return Ok(ready.clone());
     }
-    let own = read(&own)?;
+    let asked = Cell::new(false);
+    let is_there = |name: &str| {
+        asked.set(true);
+        known.is_there(name)
+    };
+    let ready = Arc::new(put_together(&own, script, &known.versions, &is_there)?);
+    let all = asked.get().then(|| known.all());
+    let mut made = made();
+    let its = made.entry(own).or_default();
+    its.retain(|one| one.from != from);
+    its.insert(0, Kept { from, all, ready: ready.clone() });
+    its.truncate(KEPT);
+    Ok(ready)
+}
+
+/// `script` made into one; `own`: the game's.
+fn put_together(own: &Path, script: &Script, known: &Versions, is_there: &dyn Fn(&str) -> bool) -> Result<Ready> {
+    let first = |taken| Ready { taken, merged: None, old: Vec::new() };
+    if !own.is_file() {
+        let used = if script.is_merged { 1 } else { script.copies.len() };
+        return Ok(first((0..used).collect()));
+    }
+    let own = read(own)?;
     let mut copies = script.copies.iter().map(|copy| read(&copy.source)).collect::<Result<Vec<_>>>()?;
+    let taken = if script.is_merged {
+        taken(&own, &copies, &|line| known.had(script.name, line))
+    } else {
+        (0..copies.len()).collect()
+    };
+    let mut at = 0..;
+    copies.retain(|_| at.next().is_some_and(|at| taken.contains(&at)));
     let mut old = Vec::new();
     for (at, copy) in copies.iter_mut().enumerate() {
-        if let Some(carried) = known.versions.carried(script.name, &own, copy, &|name| known.names().contains(name)) {
+        if let Some(carried) = known.carried(script.name, &own, copy, is_there) {
             *copy = carried.text;
             old.push(Old { at, both: carried.both, without: carried.without });
         }
     }
     if copies.len() < 2 && old.is_empty() {
-        return Ok(None);
+        return Ok(first(taken));
     }
     let merged = merge(&own, &copies.iter().map(String::as_str).collect::<Vec<_>>());
-    Ok(Some(Ready { merged, old }))
+    Ok(Ready { taken, merged: Some(merged), old })
+}
+
+/// Which of the `copies` of the game's script `own` are used, the first being one that a merging program made: that one, and those
+/// of the mods it was made without. A mod with a line of its own in it was there, and what is missing of it was left out by whoever
+/// made it. `had`: whether an earlier version of the game had a line, which says nothing about the mod then.
+fn taken(own: &str, copies: &[String], had: &dyn Fn(&str) -> bool) -> Vec<usize> {
+    // (braces and the like are everywhere)
+    let lines = |text: &str| -> HashSet<String> {
+        text.lines().map(plain).filter(|line| line.chars().any(char::is_alphanumeric)).collect()
+    };
+    let (own, merged) = (lines(own), lines(&copies[0]));
+    let is_missing = |at: &usize| {
+        let mut its = lines(&copies[*at]).into_iter().filter(|line| !own.contains(line) && !had(line)).peekable();
+        its.peek().is_some() && !its.any(|line| merged.contains(&line))
+    };
+    std::iter::once(0).chain((1..copies.len()).filter(is_missing)).collect()
 }
 
 /// Puts the merged scripts into `making`; whether there are any. `kept`: where what is known of the game's versions is kept.
@@ -170,15 +284,22 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
     versions::remember(&game.join(OWN), kept)?;
     let known = Known::of(game, files, kept);
     let mut any = false;
+    // (the mods that a merge was made without, by who brings it)
+    let mut added: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut contested: BTreeMap<(String, Contested), Vec<String>> = BTreeMap::new();
     for script in scripts {
-        let Some(Ready { merged, old }) = ready(game, &script, &known)? else { continue };
+        let ready = ready(game, &script, &known)?;
+        let Ready { taken, merged: Some(merged), old } = &*ready else { continue };
         any = true;
+        let its_mod = |at: usize| mod_of(script.copies[taken[at]].from);
+        if script.is_merged && taken.len() > 1 {
+            added.entry(its_mod(0).to_owned()).or_default().extend((1..taken.len()).map(|at| its_mod(at).to_owned()));
+        }
         for old in old {
-            let copy = &script.copies[old.at];
+            let copy = &script.copies[taken[old.at]];
             let merged = split(copy.path).is_some_and(|(folder, _)| order::is_merged(folder));
             let both = if merged { Contested::Merged } else { Contested::Mods };
-            for (whose, functions) in [(both, old.both), (Contested::Games, old.without)] {
+            for (whose, functions) in [(both, &old.both), (Contested::Games, &old.without)] {
                 if !functions.is_empty() {
                     let place =
                         format!("{}: {}", script.name.rsplit('\\').next().unwrap_or_default(), functions.join(", "));
@@ -186,14 +307,21 @@ pub fn make(game: &Path, files: &[ModFile], folders: &[Folder], kept: &Path, mak
                 }
             }
         }
-        let its_mod = |at: usize| mod_of(script.copies[at].from);
         making.told.extend(merged.remarks.iter().map(|remark| told(remark, script.name, its_mod)));
-        making.clashes.extend(script.clashes(&merged));
+        making.clashes.extend(script.clashes(merged, taken));
         making.made.push(Made {
             path: format!(r"Mods\{MERGED}\content\scripts\{}", script.name),
-            content: Content::Bytes(merged.text.into_bytes()),
+            content: Content::Bytes(merged.text.clone().into_bytes()),
             from: vec![format!(r"{OWN}\{}", script.name)],
         });
+    }
+    for (merge, mods) in added {
+        let names: Vec<String> = mods.into_iter().collect();
+        making.told.push(format!(
+            "The merged scripts in {merge} were made without {}. Stroma merges what is missing into them, and your files stay as \
+             they are.",
+            names.join(", ")
+        ));
     }
     for ((name, whose), places) in contested {
         let to = if whose == Contested::Games { &mut making.notes } else { &mut making.told };
@@ -255,13 +383,15 @@ impl Contested {
 
 /// The names a script can be known to miss: classes, and functions outside of them (in lower case).
 #[derive(Debug, Default)]
-struct Names {
-    classes: HashSet<String>,
-    functions: HashSet<String>,
+pub(crate) struct Names {
+    pub classes: HashSet<String>,
+    pub functions: HashSet<String>,
+    /// Every name there is, also inside of classes and functions; only of the game's scripts.
+    all: HashSet<String>,
 }
 
 impl Names {
-    fn add(&mut self, text: &str) {
+    pub fn add(&mut self, text: &str) {
         self.classes.extend(functions::classes(text));
         // (one that only changes another's looks like it, but doesn't have it)
         let wrapped = functions::wrapped(text);
@@ -271,19 +401,27 @@ impl Names {
 }
 
 /// The names in the game's `scripts`; None: one can't be read. Kept, as the mod list asks after each change.
-fn names_of(scripts: &[(String, PathBuf)]) -> Option<Arc<Names>> {
+fn names_of((scripts, stamp): &(Vec<(String, PathBuf)>, u64)) -> Option<Arc<Names>> {
     static KEPT: Mutex<Option<(u64, Arc<Names>)>> = Mutex::new(None);
-    let stamp = versions::stamp(scripts);
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, names)) = kept.as_ref().filter(|(of, _)| *of == stamp) {
+    if let Some((_, names)) = kept.as_ref().filter(|(of, _)| of == stamp) {
         return Some(names.clone());
     }
+    let each = at_once(scripts, |(_, path)| {
+        let text = read(path).ok()?;
+        let mut names = Names { all: functions::names(&text), ..Names::default() };
+        names.add(&text);
+        Some(names)
+    });
     let mut names = Names::default();
-    for (_, path) in scripts {
-        names.add(&read(path).ok()?);
+    for its in each {
+        let its = its?;
+        names.classes.extend(its.classes);
+        names.functions.extend(its.functions);
+        names.all.extend(its.all);
     }
     let names = Arc::new(names);
-    *kept = Some((stamp, names.clone()));
+    *kept = Some((*stamp, names.clone()));
     Some(names)
 }
 
@@ -292,29 +430,21 @@ fn names_of(scripts: &[(String, PathBuf)]) -> Option<Arc<Names>> {
 /// name.
 ///
 /// [`GamePlugin::unfit`]: stroma_game_api::GamePlugin::unfit
-pub fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
-    let scripts = files.iter().filter(|file| file.path.to_ascii_lowercase().ends_with(".ws"));
-    let copies = scripts.filter_map(|file| Some((file.path, file.copies.last()?)));
-    let texts: Vec<_> = copies.filter_map(|(path, copy)| Some((path, copy.order, read(&copy.source).ok()?))).collect();
-    let mut wanted: Vec<_> = texts
-        .iter()
-        .map(|(path, order, text)| (*path, *order, functions::annotated(text), functions::wrapped(text)))
-        .collect();
-    wanted.retain(|(.., classes, wrapped)| !classes.is_empty() || !wrapped.is_empty());
-    let Some(own) = versions::scripts(&game.join(OWN)).ok().filter(|own| !wanted.is_empty() && !own.is_empty()) else {
+pub(crate) fn unfit(game: &Path, scripts: &[Of]) -> Vec<Unfit> {
+    let wanted: Vec<_> =
+        scripts.iter().filter(|(.., its)| !its.annotated.is_empty() || !its.wrapped.is_empty()).collect();
+    let Some(own) = versions::scripts(&game.join(OWN)).ok().filter(|(own, _)| !wanted.is_empty() && !own.is_empty())
+    else {
         return Vec::new();
     };
     let Some(own) = names_of(&own) else { return Vec::new() }; // (what can't be read may have it)
-    let mut theirs = Names::default();
-    for (.., text) in &texts {
-        theirs.add(text);
-    }
-    let lost = |(path, order, classes, wrapped): (&str, usize, BTreeSet<String>, BTreeSet<String>)| {
-        let classes =
-            classes.into_iter().filter(|class| !own.classes.contains(class) && !theirs.classes.contains(class));
-        let is_there = |name: &String| own.functions.contains(name) || theirs.functions.contains(name);
-        let functions = wrapped.into_iter().filter(|name| !is_there(name));
-        let lost: Vec<String> = classes.chain(functions).collect();
+    let of_mods = |has: &dyn Fn(&Names) -> bool| scripts.iter().any(|(.., its)| has(&its.names));
+    let lost = |(path, order, its): &Of| {
+        let has_class = |name: &String| own.classes.contains(name) || of_mods(&|its| its.classes.contains(name));
+        let has_function = |name: &String| own.functions.contains(name) || of_mods(&|its| its.functions.contains(name));
+        let classes = its.annotated.iter().filter(|class| !has_class(class));
+        let lost: Vec<&str> =
+            classes.chain(its.wrapped.iter().filter(|name| !has_function(name))).map(String::as_str).collect();
         let (shown, more) = lost.split_at(lost.len().min(3));
         let more = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
         let why = format!(
@@ -322,7 +452,7 @@ pub fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
             shown.join(", ")
         );
         let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
-        (!lost.is_empty()).then_some(Unfit { order: Some(order), file, why, ..Unfit::default() })
+        (!lost.is_empty()).then_some(Unfit { order: Some(*order), file, why, ..Unfit::default() })
     };
     wanted.into_iter().filter_map(lost).collect()
 }
@@ -332,16 +462,16 @@ pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = Clashes::default();
     let known = Known::of(game, files, kept);
     for script in scripts(files, &order::folders(files)).into_iter().filter(|script| script.copies.len() > 1) {
-        match ready(game, &script, &known) {
-            Ok(Some(Ready { merged, .. })) => all.found.extend(script.clashes(&merged)),
-            Ok(None) => {
+        match ready(game, &script, &known).as_deref() {
+            Ok(Ready { taken, merged: Some(merged), .. }) => all.found.extend(script.clashes(merged, taken)),
+            Ok(Ready { taken, .. }) => {
                 let same = |at: usize| {
                     let bytes = |copy: &Copy| std::fs::read(&copy.source).ok();
                     bytes(&script.copies[0]) == bytes(&script.copies[at])
                 };
-                let mods = (0..script.copies.len()).filter(|&at| at == 0 || !same(at));
+                let mods = taken.iter().copied().filter(|&at| at == 0 || !same(at));
                 let whole = Merged::whole(mods.map(|at| (at, String::new())).collect());
-                all.found.extend(script.clashes(&whole));
+                all.found.extend(script.clashes(&whole, taken));
             }
             Err(e) => all.unread.push(e.to_string()),
         }
@@ -354,7 +484,7 @@ mod tests {
     use stroma_game_api::ModCopy;
 
     use super::*;
-    use crate::merge::plain;
+    use crate::facts::of_mods;
 
     #[test]
     fn what_a_merge_leaves_open_is_told_by_the_mods_names() {
@@ -373,6 +503,60 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_that_a_merge_was_made_without_is_told_from_one_in_it() {
+        let own = "function A()\n{\n\tx = 1;\n\ty = 2;\n\tz = 3;\n}\n";
+        let merge = own.replace("x = 1", "x = 10").replace("y = 2", "y = 20");
+        let copies = [
+            merge.clone(),
+            own.replace("x = 1", "x = 10"),
+            // (whoever made the merge left the other line out)
+            own.replace("y = 2", "\ty  =  20").replace("z = 3", "z = 30"),
+            own.replace("z = 3", "z = 33"),
+            own.to_owned(),
+            // (made for an earlier version of the game)
+            own.replace("z = 3", "z = 0"),
+            own.replace("z = 3", "}\n{"),
+        ];
+        assert_eq!(taken(own, &copies, &|line| line.trim() == "z = 0;"), [0, 3]);
+        assert_eq!(taken(own, &copies[..1], &|_| false), [0]);
+    }
+
+    #[test]
+    fn a_script_is_put_together_again_once_something_is_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        let write = |path: PathBuf, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let own = "function A()\n{\n\tx = 1;\n\n\ty = 2;\n}\n";
+        let games = game.join(OWN).join("a.ws");
+        write(games.clone(), own);
+        let one = write(dir.path().join("1.ws"), &own.replace("x = 1", "x = 10"));
+        let two = write(dir.path().join("2.ws"), &own.replace("x = 1", "x = 11").replace("y = 2", "y = 20"));
+        let made = |sources: [&PathBuf; 2]| {
+            let copies = sources.map(|source| Copy { order: 0, path: "", from: "", source: source.clone() });
+            let script = Script { name: "a.ws", copies: copies.into(), is_merged: false };
+            ready(&game, &script, &Known::of(&game, &[], &dir.path().join("kept"))).unwrap()
+        };
+        let text = |ready: &Ready| ready.merged.as_ref().unwrap().text.replace("\r\n", "\n");
+        let first = made([&one, &two]);
+        assert!(Arc::ptr_eq(&first, &made([&one, &two])), "nothing is another");
+        let turned = made([&two, &one]);
+        assert!(text(&first).contains("x = 10;") && text(&turned).contains("x = 11;"), "the order counts");
+        assert!(Arc::ptr_eq(&first, &made([&one, &two])), "as it was before");
+        write(two.clone(), &own.replace("y = 2", "y = 200"));
+        assert!(text(&made([&one, &two])).contains("y = 200;"));
+        write(games, &format!("{own}function B()\n{{\n}}\n"));
+        assert!(text(&made([&one, &two])).contains("function B()"), "the game's own is another");
+        std::fs::remove_file(&two).unwrap();
+        let script = [&one, &two].map(|source| Copy { order: 0, path: "", from: "", source: source.clone() });
+        let script = Script { name: "a.ws", copies: script.into(), is_merged: false };
+        assert!(ready(&game, &script, &Known::of(&game, &[], &dir.path().join("kept"))).is_err(), "it can't be read");
+    }
+
+    #[test]
     fn a_script_for_a_class_that_is_nowhere_is_told() {
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, text: &str| {
@@ -387,7 +571,7 @@ mod tests {
         let file = |path, source, order| ModFile { path, copies: vec![ModCopy { order, from: "", source, over: &[] }] };
         let paths = [r"Mods\modA\content\scripts\local\own.ws", r"Mods\modB\content\scripts\local\lost.ws"];
         let files = [file(paths[0], own, 0), file(paths[1], lost, 1)];
-        let found = unfit(dir.path(), "", &files);
+        let found = unfit(dir.path(), &of_mods(&files));
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].order, found[0].file.as_str()), (Some(1), "lost.ws"));
         assert!(found[0].why.starts_with("changes CGone, which"));
@@ -395,11 +579,11 @@ mod tests {
         let patch = write("patch.ws", "@wrapMethod\nfunction swx1()\n{\n}\n");
         let its_mod = write("its.ws", "function SWX1()\n{\n}\n");
         let patched = [file(paths[0], patch, 0), file(paths[1], its_mod, 1)];
-        let alone = unfit(dir.path(), "", &patched[..1]);
+        let alone = unfit(dir.path(), &of_mods(&patched[..1]));
         assert!(alone[0].why.starts_with("changes swx1, which neither the game nor"), "{alone:?}");
-        assert_eq!(unfit(dir.path(), "", &patched), []);
+        assert_eq!(unfit(dir.path(), &of_mods(&patched)), []);
         // (a game whose scripts aren't there tells nothing)
-        assert_eq!(unfit(&dir.path().join("none"), "", &files), []);
+        assert_eq!(unfit(&dir.path().join("none"), &of_mods(&files)), []);
     }
 
     /// What [`unfit`] says of the same mods.
@@ -423,10 +607,10 @@ mod tests {
         let copy = |from, source: &PathBuf| vec![ModCopy { source: source.clone(), from, order: 0, over: &[] }];
         let files: Vec<_> = found.iter().map(|(path, source)| ModFile { path, copies: copy(path, source) }).collect();
         let start = std::time::Instant::now();
-        println!("{:#?} in {:?}", unfit(&game, "", &files), start.elapsed());
+        println!("{:#?} in {:?}", unfit(&game, &of_mods(&files)), start.elapsed());
         for _ in 0..2 {
             let start = std::time::Instant::now();
-            println!("{:#?} in {:?}", crate::natives::unfit(&game, &files), start.elapsed());
+            println!("{:#?} in {:?}", crate::natives::unfit(&game, &files, &of_mods(&files)), start.elapsed());
         }
     }
 
@@ -539,5 +723,81 @@ mod tests {
         });
         let (pairs, clean) = (pairs.into_inner(), clean.into_inner());
         println!("{pairs} merges of {} scripts, {clean} without a contradiction", found.len());
+    }
+
+    /// What `tools/live/merges.py` compares with another program's merges: for each pair of the mods in the folders
+    /// `STROMA_W3_MODS` (split by `;`, each mod a folder) that change one script of the game in `STROMA_W3_GAME`, the game's, the two
+    /// and what is made of them, in a folder of its own in `STROMA_W3_OUT`.
+    #[test]
+    #[ignore = "needs the game and a folder of mods"]
+    fn real_pairs() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let folder = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+        let (game, out) = (folder("STROMA_W3_GAME").join(OWN), folder("STROMA_W3_OUT"));
+        let mut found: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        let mut all = Vec::new();
+        for mods in std::env::split_paths(&std::env::var_os("STROMA_W3_MODS").unwrap()) {
+            let mut folders = vec![mods.clone()];
+            while let Some(dir) = folders.pop() {
+                for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                    let (path, lower) = (entry.path(), entry.path().to_string_lossy().to_lowercase());
+                    if path.is_dir() {
+                        folders.push(path);
+                    } else if let Some((_, name)) = lower.split_once(r"\content\scripts\") {
+                        all.push((format!(r"Mods\modA\content\scripts\{name}"), path.clone()));
+                        if is_script(name) && game.join(name).is_file() && !lower.contains(r"\mod0000_") {
+                            let of = path.strip_prefix(&mods).unwrap().iter().next().unwrap();
+                            let copies = found.entry(name.to_owned()).or_default();
+                            // (one text of several mods is compared once)
+                            copies.entry(read(&path).unwrap()).or_insert(of.to_string_lossy().into_owned());
+                        }
+                    }
+                }
+            }
+        }
+        let mut pairs = Vec::new();
+        for (name, copies) in &found {
+            let mut copies: Vec<_> = copies.iter().map(|(text, of)| (of, text)).collect();
+            copies.sort();
+            for (place, one) in copies.iter().enumerate() {
+                pairs.extend(copies[place + 1..].iter().map(|other| (name, *one, *other)));
+            }
+        }
+        // (as a launch does it: copies for an earlier version of the game are brought to this one first)
+        let (root, kept) = (folder("STROMA_W3_GAME"), folder("STROMA_W3_KEPT"));
+        let next = AtomicUsize::new(0);
+        let work = || {
+            // (what the mods' own scripts have is there)
+            let copies = |source: &PathBuf| vec![ModCopy { order: 0, from: "", source: source.clone(), over: &[] }];
+            let files: Vec<_> = all.iter().map(|(path, source)| ModFile { path, copies: copies(source) }).collect();
+            let known = Known::of(&root, &files, &kept);
+            while let Some((at, (name, (one, first), (other, second)))) =
+                Some(next.fetch_add(1, Relaxed)).and_then(|at| Some((at, pairs.get(at)?)))
+            {
+                let own = read(&game.join(name)).unwrap();
+                let dir = out.join(format!("{at:04}"));
+                std::fs::create_dir_all(&dir).unwrap();
+                for (file, text) in [("game.ws", &own), ("1.ws", first), ("2.ws", second)] {
+                    std::fs::write(dir.join(file), text).unwrap();
+                }
+                let copies = [("1.ws", one), ("2.ws", other)].into_iter().enumerate();
+                let copies =
+                    copies.map(|(order, (file, of))| Copy { order, path: file, from: of, source: dir.join(file) });
+                let script = Script { name, copies: copies.collect(), is_merged: false };
+                let ready = ready(&root, &script, &known).unwrap();
+                let Ready { merged: Some(merged), old, .. } = &*ready else { panic!("{name}") };
+                std::fs::write(dir.join("ours.ws"), &merged.text).unwrap();
+                let clashes = merged.clashes.iter().map(|c| format!("{} {:?} {:?}", c.line, c.function, c.mods));
+                let old = old.iter().map(|old| format!("old {}: {:?} {:?}", old.at + 1, old.both, old.without));
+                let facts: Vec<String> = [name, *one, *other].into_iter().cloned().chain(clashes).chain(old).collect();
+                std::fs::write(dir.join("facts.txt"), facts.join("\n")).unwrap();
+            }
+        };
+        std::thread::scope(|threads| {
+            for _ in 0..12 {
+                threads.spawn(work);
+            }
+        });
+        println!("{} pairs of {} scripts", pairs.len(), found.len());
     }
 }

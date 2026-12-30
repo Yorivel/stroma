@@ -10,7 +10,9 @@
 //! `Generated\\Known Scripts\\` ([`remember`]) for the updates to come.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::fs::Metadata;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use stroma_game_api::{io, packed::hash, Result};
@@ -33,7 +35,11 @@ const MOST: usize = 8;
 type Version = HashMap<String, Vec<u32>>;
 
 /// The versions there were.
-pub struct Versions(Vec<Version>);
+pub struct Versions {
+    all: Vec<Version>,
+    /// What the files they were read from are known by.
+    stamp: u64,
+}
 
 /// A line's number: what stands between its words doesn't count.
 fn number(line: &str) -> u32 {
@@ -112,16 +118,33 @@ fn write<'a>(scripts: impl Iterator<Item = (&'a str, String)>) -> Vec<u8> {
 
 impl Versions {
     /// Those known on this PC; `kept`: the folder [`remember`] gets.
-    pub fn known(kept: &Path) -> Self {
-        let there = std::fs::read_dir(kept.join(FOLDER)).into_iter().flatten().flatten();
-        let there = there.filter_map(|entry| read(&std::fs::read(entry.path()).ok()?));
-        Self(read_several(SHIPPED).into_iter().flatten().chain(there).collect())
+    pub fn known(kept: &Path) -> Arc<Self> {
+        /// Those read last: there are up to [`MOST`] versions, each with a number for all lines of the game's scripts.
+        static READ: Mutex<Option<Arc<Versions>>> = Mutex::new(None);
+        let there = std::fs::read_dir(kept.join(FOLDER)).into_iter().flatten().flatten().map(|entry| entry.path());
+        let mut there: Vec<_> = there.map(|path| (path.to_string_lossy().into_owned(), path)).collect();
+        there.sort();
+        let stamp = stamp(&there);
+        let mut last = READ.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(last) = last.as_ref().filter(|last| last.stamp == stamp) {
+            return last.clone();
+        }
+        let there = there.iter().filter_map(|(_, path)| read(&std::fs::read(path).ok()?));
+        let all = read_several(SHIPPED).into_iter().flatten().chain(there).collect();
+        let now = Arc::new(Self { all, stamp });
+        *last = Some(now.clone());
+        now
+    }
+
+    /// Another one once there are other versions.
+    pub fn stamp(&self) -> u64 {
+        self.stamp
     }
 
     /// The script `name` in each.
     fn of(&self, name: &str) -> impl Iterator<Item = &[u32]> {
         let name = name.to_lowercase();
-        self.0.iter().filter_map(move |version| version.get(&name)).map(Vec::as_slice)
+        self.all.iter().filter_map(move |version| version.get(&name)).map(Vec::as_slice)
     }
 
     /// Whether the game's script `name` had this line in one of them.
@@ -211,8 +234,8 @@ impl Judge for Update<'_> {
     }
 }
 
-/// The scripts in `dir`, by their paths in it (lower case), sorted.
-pub(crate) fn scripts(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+/// The scripts in `dir`, by their paths in it (lower case), sorted; and what they are known by ([`stamp`]).
+pub(crate) fn scripts(dir: &Path) -> Result<(Vec<(String, PathBuf)>, u64)> {
     let (mut found, mut folders) = (Vec::new(), vec![dir.to_owned()]);
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).map_err(io("read", &folder))? {
@@ -222,20 +245,26 @@ pub(crate) fn scripts(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
                 folders.push(path);
             } else if path.extension().is_some_and(|end| end.eq_ignore_ascii_case("ws")) {
                 let name = path.strip_prefix(dir).unwrap_or(&path).to_string_lossy().to_lowercase();
-                found.push((name, path));
+                // (the folder's list has them already: asking each file takes ten times as long)
+                found.push((name, path, entry.metadata().ok()));
             }
         }
     }
-    found.sort();
-    Ok(found)
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let stamp = stamp_of(found.iter().map(|(name, _, facts)| (name.as_str(), facts.as_ref())));
+    Ok((found.into_iter().map(|(name, path, _)| (name, path)).collect(), stamp))
 }
 
-/// What `scripts` are known by, their files' sizes and dates: an update writes them anew.
-pub fn stamp(scripts: &[(String, std::path::PathBuf)]) -> u64 {
-    let each = scripts.iter().map(|(name, path)| {
-        let facts = std::fs::metadata(path).ok();
-        let changed = facts.as_ref().and_then(|facts| facts.modified().ok()?.duration_since(UNIX_EPOCH).ok());
-        format!("{name} {} {}", facts.map_or(0, |facts| facts.len()), changed.map_or(0, |time| time.as_secs()))
+/// What `files` are known by, their sizes and dates: an update writes them anew.
+pub fn stamp(files: &[(String, PathBuf)]) -> u64 {
+    let facts: Vec<_> = files.iter().map(|(_, path)| std::fs::metadata(path).ok()).collect();
+    stamp_of(files.iter().zip(&facts).map(|((name, _), facts)| (name.as_str(), facts.as_ref())))
+}
+
+fn stamp_of<'a>(files: impl Iterator<Item = (&'a str, Option<&'a Metadata>)>) -> u64 {
+    let each = files.map(|(name, facts)| {
+        let changed = facts.and_then(|facts| facts.modified().ok()?.duration_since(UNIX_EPOCH).ok());
+        format!("{name} {} {}", facts.map_or(0, Metadata::len), changed.map_or(0, |time| time.as_secs()))
     });
     hash(&each.collect::<Vec<_>>().join("\n"))
 }
@@ -249,15 +278,14 @@ pub fn remember(dir: &Path, kept: &Path) -> Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
-    let scripts = scripts(dir)?;
+    let (scripts, stamp) = scripts(dir)?;
     let folder = kept.join(FOLDER);
-    let file = folder.join(format!("{:016x}.bin", stamp(&scripts)));
+    let file = folder.join(format!("{stamp:016x}.bin"));
     if file.is_file() {
         return Ok(());
     }
-    let read = |(name, path): &(String, std::path::PathBuf)| {
-        Ok((name.clone(), text_of(&std::fs::read(path).map_err(io("read", path))?)))
-    };
+    let read =
+        |(name, path): &(String, PathBuf)| Ok((name.clone(), text_of(&std::fs::read(path).map_err(io("read", path))?)));
     let texts = scripts.iter().map(read).collect::<Result<Vec<_>>>()?;
     std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
     let new = file.with_extension("new");
@@ -282,7 +310,7 @@ mod tests {
     const OLD: &str = "class A\n{\n\tvar a : int;\n\n\tfunction One()\n\t{\n\t\tx = 1;\n\t\ty = 2;\n\t}\n\n\tfunction Two()\n\t{\n\t\tz = 3;\n\t}\n}\n";
 
     fn versions(text: &str) -> Versions {
-        Versions(vec![read(&write([(r"game\a.ws", text.to_owned())].into_iter())).unwrap()])
+        Versions { all: vec![read(&write([(r"game\a.ws", text.to_owned())].into_iter())).unwrap()], stamp: 0 }
     }
 
     #[test]
@@ -396,7 +424,7 @@ mod tests {
     #[test]
     #[ignore = "needs earlier versions of the game's scripts"]
     fn write_versions() {
-        let new = std::path::PathBuf::from(std::env::var_os("STROMA_W3_NEW").unwrap());
+        let new = PathBuf::from(std::env::var_os("STROMA_W3_NEW").unwrap());
         let old = std::env::var("STROMA_W3_OLD").unwrap();
         let text = |path: &Path| std::fs::read(path).map(|bytes| text_of(&bytes)).ok();
         let code = |text: &str| -> Vec<String> {
@@ -405,7 +433,7 @@ mod tests {
         };
         let mut all: std::collections::BTreeMap<String, Vec<(usize, Vec<u32>)>> = std::collections::BTreeMap::new();
         for (which, folder) in old.split(';').enumerate() {
-            for (name, path) in scripts(Path::new(folder)).unwrap() {
+            for (name, path) in scripts(Path::new(folder)).unwrap().0 {
                 let (its, Some(now)) = (text(&path).unwrap(), text(&new.join(&name))) else {
                     println!("{which}: {name} is gone");
                     continue;

@@ -8,9 +8,9 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use stroma_game_api::{ModFile, Unfit};
 
+use crate::facts::Of;
 use crate::functions::code_lines;
 use crate::versions;
-use stroma_game_api::text::text_of;
 
 /// Where programs go that the game loads.
 const PLACE: &str = r"bin\x64_dx12";
@@ -18,7 +18,7 @@ const PLACE: &str = r"bin\x64_dx12";
 const EXTENDER: &str = "tw3se_";
 
 /// The functions `text` takes from programs, outside of any class.
-fn imported(text: &str) -> Vec<String> {
+pub(crate) fn imported(text: &str) -> Vec<String> {
     let mut depth = 0_i64;
     let mut all = Vec::new();
     for line in code_lines(text) {
@@ -82,21 +82,17 @@ fn missing(names: &[String], programs: &[PathBuf]) -> Option<String> {
 type Kept = HashMap<(u64, Vec<String>), Option<String>>;
 
 /// The mods' scripts that call a function in a program that isn't there.
-pub fn unfit(game: &Path, files: &[ModFile]) -> Vec<Unfit> {
+pub(crate) fn unfit(game: &Path, files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
     // (kept, as the mod list asks after each change, and the programs are large: by what they and the names are)
     static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
     let mut wanted = Vec::new();
-    for file in files {
-        let lower = file.path.to_ascii_lowercase();
+    for (path, order, its) in scripts.iter().filter(|(.., its)| !its.imported.is_empty()) {
+        let lower = path.to_ascii_lowercase();
         // (a copy of one of the game's own scripts takes them from the game)
         let is_games =
             [r"\scripts\game\", r"\scripts\engine\", r"\scripts\core\"].iter().any(|own| lower.contains(own));
-        let is_script = lower.rsplit_once('.').is_some_and(|(_, end)| end == "ws");
-        let Some(copy) = file.copies.last().filter(|_| is_script && !is_games) else { continue };
-        let Ok(bytes) = std::fs::read(&copy.source) else { continue };
-        let names = imported(&text_of(&bytes));
-        if !names.is_empty() {
-            wanted.push((file.path, copy.order, names));
+        if !is_games {
+            wanted.push((*path, *order, its.imported.clone()));
         }
     }
     if wanted.is_empty() {
@@ -127,6 +123,7 @@ pub fn unfit(game: &Path, files: &[ModFile]) -> Vec<Unfit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facts::of_mods;
     use stroma_game_api::ModCopy;
 
     #[test]
@@ -160,9 +157,10 @@ mod tests {
             file(r"Mods\modC\content\scripts\game\r4game.ws", 2, &script),
         ];
         let game = dir.path().join("game");
-        let told = |files: &[ModFile]| unfit(&game, files).iter().map(|one| one.order).collect::<Vec<_>>();
+        let told =
+            |files: &[ModFile]| unfit(&game, files, &of_mods(files)).iter().map(|one| one.order).collect::<Vec<_>>();
         assert_eq!(told(&files), [Some(0), Some(1)]);
-        assert!(unfit(&game, &files)[0].why.starts_with("needs The Witcher 3 Script Extender"));
+        assert!(unfit(&game, &files, &of_mods(&files))[0].why.starts_with("needs The Witcher 3 Script Extender"));
         files.push(file(r"bin\x64_dx12\fog.asi", 1, &program));
         assert_eq!(told(&files), [Some(0)]);
         // (put into the game's folder by hand)
