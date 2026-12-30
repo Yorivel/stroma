@@ -1009,7 +1009,7 @@ export class Downloads {
     // (the updates may still be those of the game shown before)
     if (!this.#host.premium || this.updatesGame !== this.#host.current?.game.id) return;
     for (const u of found) {
-      // (one that the user called a different file, though Nexus links it: theirs to take)
+      // (one that the user called a different file, though Nexus links it, or for a merged mod: theirs to take)
       const key = u.update.kind === 'available' && !u.update.byHand ? `${u.modName}:${u.update.fileId}` : '';
       if (u.updates !== 'auto' || !key || this.#autoUpdated.has(key)) continue;
       this.#autoUpdated.add(key);

@@ -1086,6 +1086,7 @@ impl GameSetup {
                 different: old.update_answers.different,
             },
             requirement: old.requirement,
+            merged: if staged.is_the_mod_itself() { old.merged } else { Vec::new() },
             edited,
             moved,
             ..staged.info.clone()

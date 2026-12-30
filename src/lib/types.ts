@@ -1621,7 +1621,8 @@ export interface DownloadUpdate {
   modName: string;
   updates: ModUpdates | null;
   installedFile: number;
-  /** `byHand`: the user said earlier that it is a different file, so Auto Update leaves it. `possible`: only they can tell. */
+  /** `byHand`: Auto Update leaves it, as the user said earlier that it is a different file, or the mod was merged from
+   *  several files. `possible`: only they can tell. */
   update:
     | { kind: 'available'; fileId: number; byHand: boolean }
     | { kind: 'possible'; fileId: number }

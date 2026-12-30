@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::mod_info::ModInfo;
+use super::mod_info::{MergedFile, ModInfo};
 
 const FILE: &str = "meta.ini";
 
@@ -95,16 +95,22 @@ fn info(ini: &Ini) -> Option<ModInfo> {
         return None;
     }
     let nexus_id = ini.number("General", "modid")?;
-    // (`1\modid=107`, `1\fileid=9`: the newest entry of this page's is the file that is in)
-    let nexus_file_id = ini
+    // (`1\modid=107`, `1\fileid=9`: Merge adds an entry, every other way of installing starts the list anew. The newest
+    // of this page's is taken as the mod's file, the rest as merged into it)
+    let number = |at: &str| ini.number("installedFiles", &format!(r"{at}\fileid")).unwrap_or_default();
+    let mut merged: Vec<MergedFile> = ini
         .section("installedFiles")
-        .rev()
-        .filter_map(|(key, value)| Some((key.strip_suffix(r"\modid")?, value.parse::<u64>().ok()?)))
-        .find(|&(_, page)| page == nexus_id)
-        .and_then(|(at, _)| ini.number("installedFiles", &format!(r"{at}\fileid")));
+        .filter_map(|(key, page)| Some((key.strip_suffix(r"\modid")?, page.parse().unwrap_or_default())))
+        .map(|(at, page)| MergedFile { nexus_id: page, nexus_file_id: number(at) })
+        .collect();
+    // (none of this page's: the mod's own archive came without a page, which was chosen later)
+    let own = merged.iter().rposition(|f| f.nexus_id == nexus_id).or(merged.len().checked_sub(1));
+    let own = own.map(|at| merged.remove(at)).filter(|f| f.nexus_id == nexus_id && f.nexus_file_id > 0);
+    let nexus_file_id = own.map(|f| f.nexus_file_id);
     Some(ModInfo {
         nexus_id: Some(nexus_id),
         nexus_file_id,
+        merged,
         version: ini.get("General", "version"),
         ..ModInfo::default()
     })
@@ -138,7 +144,27 @@ mod tests {
         // (put together from two pages: the file of its own)
         let two = text.replace("size=1", "2\\modid=9\r\n2\\fileid=77\r\nsize=2");
         assert_eq!(parse(&two).unwrap().nexus_file_id, Some(55));
+        assert_eq!(parse(&two).unwrap().merged, [MergedFile { nexus_id: 9, nexus_file_id: 77 }]);
         assert_eq!(parse("[General]\nmodid=107\n").unwrap().nexus_file_id, None);
+    }
+
+    #[test]
+    fn what_was_merged_into_a_mod_is_kept() {
+        let read = |files: &str| {
+            let info = parse(&format!("[General]\nmodid=107\n[installedFiles]\n{files}")).unwrap();
+            (info.nexus_file_id, info.merged.iter().map(|f| (f.nexus_id, f.nexus_file_id)).collect::<Vec<_>>())
+        };
+        assert_eq!(read("1\\modid=107\n1\\fileid=55\nsize=1\n"), (Some(55), vec![]));
+        // (the main file, then an optional one)
+        let two = "1\\modid=107\n1\\fileid=55\n2\\modid=107\n2\\fileid=60\nsize=2\n";
+        assert_eq!(read(two), (Some(60), vec![(107, 55)]));
+        // (an archive from elsewhere merged in; the mod's own archive without a page)
+        assert_eq!(
+            read(&two.replace("2\\modid=107\n2\\fileid=60", "2\\modid=0\n2\\fileid=0")),
+            (Some(55), vec![(0, 0)])
+        );
+        assert_eq!(read("1\\modid=0\n1\\fileid=0\nsize=1\n"), (None, vec![]));
+        assert_eq!(read("size=0\n"), (None, vec![]));
     }
 
     #[test]

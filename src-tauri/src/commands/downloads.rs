@@ -384,7 +384,7 @@ pub async fn download_updates(
     game: String,
     fresh: bool,
 ) -> Answer<Vec<DownloadUpdate>> {
-    use crate::nexus::files::{update_for, Update};
+    use crate::nexus::files::{update_of_merged, Update};
     if let Err(e) = identify_files(&state, &nexus, &game).await {
         log::warn!("{game}: mods' Nexus files not looked up: {e}");
     }
@@ -401,7 +401,7 @@ pub async fn download_updates(
                 .into_iter()
                 .map(|n| {
                     let info = g.setup.mod_info(&n);
-                    (n.to_string(), (info.updates, info.update_answers))
+                    (n.to_string(), (info.updates, info.update_answers, info.merged))
                 })
                 .collect();
             Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads, choices))
@@ -426,10 +426,11 @@ pub async fn download_updates(
         let by_id = |id: u64| page.iter().find(|f| f.file_id == id).cloned();
         let installed: Vec<u64> = mods.iter().map(|m| m.0).collect();
         for (installed_file, mod_name) in mods {
-            let (choice, said) = choices.get(&mod_name).cloned().unwrap_or_default();
+            let (choice, said, merged) = choices.get(&mod_name).cloned().unwrap_or_default();
+            let merged: Vec<u64> = merged.iter().filter(|f| f.nexus_id == mod_id).map(|f| f.nexus_file_id).collect();
             let update = match by_version.as_ref().filter(|by| by.covers(mod_id)) {
                 Some(by_version) => by_version.update(mod_id, page, installed_file),
-                None => update_for(page, installed_file, &installed, &said),
+                None => update_of_merged(page, installed_file, &merged, &installed, &said),
             };
             updates.push(DownloadUpdate {
                 key: key.clone(),
@@ -1192,6 +1193,36 @@ fn takes_as_tool(game: &ManagedGame, staged: &mut Staged, replaces: Option<&Fold
     Ok(is_one)
 }
 
+/// Before `staged` replaces the installed mod `name`: whether it may, asked when that one was merged from several files, as
+/// `staged` is only one of them.
+fn gives_up_merged(user: &Asker, game: &ManagedGame, staged: &Staged, name: &FolderName) -> bool {
+    if !game.setup.has_mod(name) || staged.is_the_mod_itself() {
+        return true;
+    }
+    let others = game.setup.mod_info(name).merged.len();
+    if others == 0 {
+        return true;
+    }
+    let file = staged.archive().file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    let (them, mods) = if others == 1 { ("the other file", "a mod") } else { ("the other files", "mods") };
+    let agreed = user.ask(
+        DialogKind::Warning,
+        &format!("'{name}' was merged from {} files. Do you want to replace it with '{file}' alone?", others + 1),
+        &format!(
+            "What came from {them} isn't in it. The mod's files go to the Recycle Bin. To have {them} again, install \
+             {} afterwards as {mods} of {} own.",
+            if others == 1 { "it" } else { "them" },
+            if others == 1 { "its" } else { "their" },
+        ),
+        &["&Replace"],
+        None,
+    );
+    if agreed.is_none() {
+        log::info!("{}: {name} stays as it is, merged from {} files", game.name, others + 1);
+    }
+    agreed.is_some()
+}
+
 /// Before `staged` replaces the installed mod `name`: whether it is to have what the user changed in that one's files,
 /// asked when they did (none: cancelled).
 fn keeps_changes(user: &Asker, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
@@ -1348,6 +1379,9 @@ fn put(
     changes: &mut Changes,
 ) -> Result<()> {
     let archive = staged.archive().to_owned();
+    if !gives_up_merged(user, game, &staged, name) {
+        return Ok(());
+    }
     let Some(keep) = keeps_changes(user, game, &staged, name) else { return Ok(()) };
     let _alone = alone(&game.id.to_string());
     let new = !game.setup.has_mod(name);

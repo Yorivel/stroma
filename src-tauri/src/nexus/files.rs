@@ -72,7 +72,8 @@ pub enum Update {
     Available {
         /// The update's file id.
         file_id: u64,
-        /// The user said earlier that it is a different file: Auto Update leaves it to them.
+        /// The user said earlier that it is a different file, or it would replace a mod merged from several: Auto Update
+        /// leaves it to them.
         by_hand: bool,
     },
     /// This file could be its update: only the user can tell.
@@ -127,6 +128,27 @@ pub fn update_for(files: &[ModFile], installed: u64, others: &[u64], said: &Upda
         Some(file) => Update::Possible { file_id: file.file_id },
         None if mine.current() => Update::Current,
         None => Update::Retired,
+    }
+}
+
+/// [`update_for`] a mod that the page's files `merged` were merged into: the update of the first of them that has one (the
+/// main file comes before what was added to it). It would replace the whole mod, so Auto Update leaves it to the user.
+pub fn update_of_merged(
+    files: &[ModFile],
+    installed: u64,
+    merged: &[u64],
+    others: &[u64],
+    said: &UpdateAnswers,
+) -> Update {
+    if merged.is_empty() {
+        return update_for(files, installed, others, said);
+    }
+    let others: Vec<u64> = others.iter().chain(merged).copied().filter(|&id| id != installed).collect();
+    let found = |id: u64| update_for(files, id, &others, said);
+    let first = merged.iter().map(|&id| found(id)).find(|u| matches!(u, Update::Available { .. }));
+    match first.unwrap_or_else(|| found(installed)) {
+        Update::Available { file_id, .. } => Update::Available { file_id, by_hand: true },
+        other => other,
     }
 }
 
@@ -222,6 +244,19 @@ mod tests {
         let files = [file(1, "Mod", "MAIN", 20, 1), file(2, "Mod", "MAIN", 10, 1)];
         assert_eq!(alone(&files, 1), Update::Current);
         assert_eq!(alone(&files, 2), available(1));
+    }
+
+    #[test]
+    fn a_merged_mod_goes_by_its_main_file_and_is_left_to_the_user() {
+        let main = file(1, "Roads", "OLD_VERSION", 10, 1);
+        let patch = file(2, "Roads - Patch", "OPTIONAL", 11, 2);
+        let of = |files: &[ModFile]| update_of_merged(files, 2, &[1], &[2], &UpdateAnswers::default());
+        let by_hand = |file_id| Update::Available { file_id, by_hand: true };
+        let newer = [file(3, "Roads", "MAIN", 20, 1), file(4, "Roads - Patch", "OPTIONAL", 21, 2)];
+        assert_eq!(of(&[main.clone(), patch.clone()]), Update::Current);
+        assert_eq!(of(&[main.clone(), patch.clone(), newer[1].clone()]), by_hand(4));
+        assert_eq!(of(&[main.clone(), patch.clone(), newer[0].clone(), newer[1].clone()]), by_hand(3));
+        assert_eq!(update_of_merged(&[main, newer[0].clone()], 1, &[], &[1], &UpdateAnswers::default()), available(3));
     }
 
     #[test]

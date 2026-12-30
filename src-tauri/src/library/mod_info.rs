@@ -80,6 +80,10 @@ pub struct ModInfo {
     /// What the user said about the page's other files, where Nexus doesn't say which of them is its update.
     #[serde(skip_serializing_if = "UpdateAnswers::is_empty")]
     pub update_answers: UpdateAnswers,
+    /// The other files another mod manager merged into it (`[[merged]]` tables): no archive has all of it, so its update
+    /// is asked about.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub merged: Vec<MergedFile>,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
@@ -101,6 +105,16 @@ pub struct ModInfo {
     /// What of the other mods a tool made it with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub made_with: Option<MadeWith>,
+}
+
+/// A file merged into a mod, by its page and number on Nexus Mods (0: not from there).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct MergedFile {
+    /// The page's id.
+    pub nexus_id: u64,
+    /// The file's id.
+    pub nexus_file_id: u64,
 }
 
 /// Something a mod's Nexus page lists as required: another page of the game's, a page elsewhere, or a DLC.
@@ -481,6 +495,11 @@ each part's files in its own folder, and the profiles say which parts are used."
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
              on). \"variants\": the parts replace each other, and each profile uses one.",
         ),
+        (
+            "merged",
+            "Another file that was merged into this mod in Mod Organizer 2: its page and number on Nexus Mods (0: not from\n\
+             there). Stroma asks before one file takes the whole mod's place.",
+        ),
         ("part", "A part: its folder next to this file, what it does, whether it is required, the set it is in,\n\
              when only one of several can be on (one-of), and whether it needs the game's DLC (needs-dlc)."),
         (
@@ -671,6 +690,7 @@ mod tests {
             notes: Some("F10 opens it\nhttps://example.com".into()),
             tool: Some(ToolFiles::Own),
             ignored_requirements: vec![7],
+            merged: vec![MergedFile { nexus_id: 4029, nexus_file_id: 20999 }],
             part: vec![
                 Part {
                     folder: "Main (required)".into(),
@@ -702,6 +722,10 @@ mod tests {
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
         assert!(text.contains("updates = \"auto\"") && text.contains("tool = \"own\""), "{text}");
         assert!(text.contains("[made-with]\nmade-by = \"BodySlide\""), "{text}");
+        assert!(
+            text.contains("# Another file that was merged") && text.contains("[[merged]]\nnexus-id = 4029"),
+            "{text}"
+        );
         assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
         assert!(text.contains("ignored-requirements = [7]") && text.contains("[[requirement]]"), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));
