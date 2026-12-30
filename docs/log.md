@@ -32,7 +32,9 @@ or mod lists, private paths or unreleased matters of others in it.
 - The game itself then stopped at a script error: an old result of Script Merger, imported as a mod, and a newer mod both had the same function (#158). NOT built yet.
 - **TESTED** hidden: a list of about 140 mods updated as a user would, by the window only. With the old result gone and the updates in, a launch from Stroma compiles all scripts and
   reaches the main menu. What was missing on the way is #159: mods that are never checked, and a new version under another name that lands beside the old one, matter most.
-- **Left:** the other games' start from Steam.
+- **TESTED** after the update: that list through the tour with a copy of a save (165 s, hidden: walking, riding, weather, travelling, saving), and once more from Steam, now to the
+  main menu with the mods. An older DLL in the game's own folder wins over a mod's, and Stroma only says "didn't load" (#160).
+- **Left:** Hogwarts Legacy and Cyberpunk 2077 from Steam. They open on the real screen, so they wait until nobody is using the PC.
 
 ## 2026-12-30, what mods leave in saves: the rest (#128)
 
