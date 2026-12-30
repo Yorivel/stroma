@@ -12,6 +12,8 @@ Rules for all of them:
 - A throwaway setup where files are changed or deleted, never the user's own mods or saves.
 - Not in the picture: names, email, API key, paths with the Windows user's name, private notes (hide the Notes column), adult titles or
   pictures.
+- Real mods, and conflicts they really have. The made-up ones in `guide_pictures.py` (Neon Streets, Better Rain, HD Roads) go with the
+  next retake: Static Mesh Improvement Mod, Skyland Bits and Bobs and Rally's Barrels share Skyrim's `barrel01.nif`.
 - Look at the result before committing it: sharp, the right thing in it, no tooltip or notification in the way.
 - Set State to done here in the same commit.
 

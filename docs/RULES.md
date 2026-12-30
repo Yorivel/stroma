@@ -174,6 +174,8 @@ acted on.
 
 - Short: what doesn't fit goes into a spoiler, which ends with its page of the guide. What a picture says is in the text too.
 - Other mod managers are treated with respect, and what is said about them comes from their own documentation.
+- Examples are real: mods that exist, and a conflict they really have (counted in a list, noted beside the example). No made-up names, on the
+  page, in the guide or in its pictures.
 - A number names its list, PC, versions and runs, and what was the same. It is measured again before a release relies on it.
 - A feature the page names has to be in the release people download.
 

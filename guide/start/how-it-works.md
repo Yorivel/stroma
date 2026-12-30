@@ -13,10 +13,10 @@ Each mod lives in a folder of its own, outside the game. When the game starts, S
 <details>
 <summary>Example</summary>
 
-The game has `rain.dds`. Your mod **Better Rain** has one too.
+Skyrim has a barrel, `barrel01.nif`. The mod **Static Mesh Improvement Mod** has a better one.
 
-- The game asks for `rain.dds` → it gets **Better Rain**'s
-- You turn **Better Rain** off → at the next start it gets its own again
+- The game asks for `barrel01.nif` → it gets the mod's
+- You turn the mod off → at the next start it gets its own again
 - The game's own file was never touched
 
 </details>

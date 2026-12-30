@@ -31,13 +31,13 @@ In the Conflicts view, right-click a file it loses and choose **Move Below**, an
 <details>
 <summary>Example</summary>
 
-Your list, from top to bottom: **HD Roads**, **Better Rain**
+Two Skyrim mods, from top to bottom: **Static Mesh Improvement Mod** (SMIM), **Skyland Bits and Bobs**
 
-Both have `road_wet.dds`.
+Both remake the barrel you see in every cellar, `barrel01.nif`.
 
-- As it is → the game uses **Better Rain**'s, because it is lower
-- Drag **HD Roads** below **Better Rain** → the game uses **HD Roads**'s
-- All their other files work as before. Only the shared one changes
+- As it is → you get **Skyland**'s barrel, because it is lower
+- Drag **SMIM** below **Skyland** → you get **SMIM**'s, and the same goes for every other file both have
+- What only one of them has works as before
 
 </details>
 
@@ -54,11 +54,11 @@ To change or remove a rule, right-click one of the two mods and look under **Con
 <details>
 <summary>Example</summary>
 
-**HD Roads** is above **Better Rain**, and you want it to stay there. Only the wet road looks better in **HD Roads**.
+**SMIM** is above **Skyland**, and you want it to stay there. Only the lantern you like better in **SMIM**.
 
-- Right-click `road_wet.dds` under **HD Roads** and choose **Always Win Over...**
+- Right-click `candlelantern01.nif` under **SMIM** and choose **Always Win Over...**
 - **For**: A single file
-- **Add Rule** → that one file comes from **HD Roads**, everything else as before
+- **Add Rule** → the lantern comes from **SMIM**, everything else as before
 
 </details>
 

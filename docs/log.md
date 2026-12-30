@@ -31,6 +31,8 @@ or mod lists, private paths or unreleased matters of others in it.
 - **The page** has one source now, `docs/nexus/` (before: a copy here and one on the `nexus` branch): about 400 words in sight, the rest in spoilers with links into the guide,
   artwork made by `tools/media/nexus_page.py`, which refuses a picture whose text doesn't fit. The first version was seen on Nexus Mods; after that the games got a part of
   their own, the comparisons became tables, and the look flatter. TESTED: the builder's own checks, and the preview looked at. NOT tried on Nexus Mods: animated PNGs, spoilers.
+- **Third version:** the page's parts are Stroma's tabs, captions are in the pictures, the seconds against Mod Organizer 2 run in real time, each game leads to its guide, and
+  the examples are real mods (counted in Nordic Souls 3.2.3). Pictures say what a spoiler says in text as well. The guide's text examples are real too; its pictures aren't yet.
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
   new pictures: nearly all of the guide's are older than the mod's page (#130), Home (#125) and the mod list on cards (#157). Only four are taken by a script so far.
 - **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.

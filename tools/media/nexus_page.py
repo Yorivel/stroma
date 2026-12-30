@@ -32,6 +32,7 @@ MEDIA = "https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/"
 GUIDE = "https://github.com/Yorivel/stroma/blob/main/guide/"
 TAGS = {"b", "i", "center", "size", "color", "url", "img", "list", "*", "line", "spoiler"}
 VISIBLE_WORDS = 480  # outside spoilers
+SHEET = 10  # frames of a film taken at once
 
 
 def measured() -> dict:
@@ -101,30 +102,38 @@ def work_folder(folder: Path) -> None:
         shutil.copyfile(covers[0], folder / f"{app}.jpg")
 
 
-def picture(piece: str, height: int, frame: int, folder: Path) -> Image.Image:
+def picture(piece: str, width: int, height: int, frame: int, folder: Path, count: int = 1) -> Image.Image:
+    """One picture, or `count` frames of a film from `frame` on, below each other."""
     to = folder / f"{piece}{frame}.png"
-    address = (folder / "art.html").as_uri() + f"?piece={piece}&frame={frame}"
+    address = (folder / "art.html").as_uri() + f"?piece={piece}&frame={frame}&from={frame}&count={count}"
     subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", f"--user-data-dir={folder / f'profile-{piece}{frame}'}", "--no-first-run",
                     "--allow-file-access-from-files", "--hide-scrollbars", "--default-background-color=00000000", "--force-device-scale-factor=1",
-                    f"--window-size=1200,{height}", "--virtual-time-budget=4000", f"--screenshot={to}", address], check=True, capture_output=True, timeout=60)
+                    f"--window-size=1200,{height * count}", "--virtual-time-budget=4000", f"--screenshot={to}", address], check=True, capture_output=True, timeout=60)
     with Image.open(to) as image:
-        return image.convert("RGBA").crop((0, 0, 1200, height))
+        return image.convert("RGBA").crop((0, 0, width, height * count))
 
 
 def artwork(names: list[str]) -> None:
     source = (SOURCE / "art.html").read_text(encoding="utf-8")
-    heights = {name: int(height) for name, height in re.findall(r'<section id="(\w+)" data-height="(\d+)"', source)}
-    frames = {name: int(count) for name, count in re.findall(r'<section id="(\w+)"[^>]*data-frames="(\d+)"', source)}
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, ThreadPoolExecutor(3) as pool:
+    pieces = {match[1]: dict(re.findall(r'data-(\w+)="(\d+)"', match[0])) for match in re.finditer(r'<section\s+id="(\w+)"[^>]*>', source)}
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, ThreadPoolExecutor(4) as pool:
         work_folder(Path(folder))
-        jobs = {name: [pool.submit(picture, name, heights[name], frame, Path(folder)) for frame in range(frames.get(name, 1))] for name in names}
-        done = {name: [shot.result() for shot in shots] for name, shots in jobs.items()}
+        jobs = {}
+        for name in names:
+            piece = {key: int(value) for key, value in pieces[name].items()}
+            width, height, film = piece.get("width", 1200), piece["height"], piece.get("film", 0)
+            sheets = [(at, min(SHEET, film - at)) for at in range(0, film, SHEET)] or [(at, 1) for at in range(piece.get("frames", 1))]
+            jobs[name] = height, [pool.submit(picture, name, width, height, at, Path(folder), count) for at, count in sheets]
+        done = {name: [sheet.crop((0, top, sheet.width, top + height)) for sheet in (shot.result() for shot in shots) for top in range(0, sheet.height, height)]
+                for name, (height, shots) in jobs.items()}
         empty = [name for name, images in done.items() if any(image.getextrema()[3][1] == 0 for image in images)]
         if empty:
             raise SystemExit(f"{', '.join(empty)} came out empty: something is missing, or the text needs more than its data-height")
         for name, images in done.items():
-            # (an animated PNG: soft edges on any ground, where a GIF has hard ones)
-            more = {"save_all": True, "append_images": images[1:], "duration": 1800, "loop": 0, "disposal": 1} if len(images) > 1 else {}
+            more = {}
+            if len(images) > 1:  # (an animated PNG: soft edges on any ground, where a GIF has hard ones)
+                pace = [int(pieces[name]["hold"])] + [int(pieces[name]["ms"])] * (len(images) - 1) if "film" in pieces[name] else 1800
+                more = {"save_all": True, "append_images": images[1:], "duration": pace, "loop": 0, "blend": 0, "disposal": 0}
             to = OUT / "media" / f"page-{name}.png"
             images[0].save(to, optimize=True, **more)
             print(f"{to.name}: {len(images)} picture(s), {to.stat().st_size // 1024} KB")
