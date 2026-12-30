@@ -23,6 +23,7 @@ use crate::functions;
 use crate::merge::{merge, plain, Merged, Remark};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
+use crate::whole::lacks_some;
 
 /// Where the game has its own.
 const OWN: &str = r"content\content0\scripts";
@@ -249,7 +250,8 @@ fn put_together(own: &Path, script: &Script, known: &Versions, is_there: &dyn Fn
             old.push(Old { at, both: carried.both, without: carried.without });
         }
     }
-    if copies.len() < 2 && old.is_empty() {
+    // (a copy that is older than some of the game's script goes to the game with that too, also when no other mod has one)
+    if copies.len() < 2 && old.is_empty() && !copies.iter().any(|copy| lacks_some(copy, &own)) {
         return Ok(first(taken));
     }
     let merged = merge(&own, &copies.iter().map(String::as_str).collect::<Vec<_>>());
@@ -554,6 +556,31 @@ mod tests {
         let script = [&one, &two].map(|source| Copy { order: 0, path: "", from: "", source: source.clone() });
         let script = Script { name: "a.ws", copies: script.into(), is_merged: false };
         assert!(ready(&game, &script, &Known::of(&game, &[], &dir.path().join("kept"))).is_err(), "it can't be read");
+    }
+
+    #[test]
+    fn a_copy_older_than_a_function_of_the_game_gets_it_also_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let class = |inside: &str| format!("class A\n{{\n\tfunction One()\n\t{{\n{inside}\t}}\n}}\n");
+        let own = class("").replace("\t}\n}\n", "\t}\n\n\tfunction New()\n\t{\n\t}\n}\n");
+        write(&format!(r"{OWN}\game\a.ws"), &own);
+        write(&format!(r"{OWN}\game\b.ws"), &class(""));
+        let (old, fits) = (write("a.ws", &class("\t\tMine();\n")), write("b.ws", &class("\t\tMine();\n")));
+        let file = |path, source| ModFile { path, copies: vec![ModCopy { order: 0, from: "", source, over: &[] }] };
+        let files =
+            [file(r"Mods\modA\content\scripts\game\a.ws", old), file(r"Mods\modA\content\scripts\game\b.ws", fits)];
+        let mut making = Making::default();
+        assert!(make(dir.path(), &files, &order::folders(&files), &dir.path().join("kept"), &mut making).unwrap());
+        let [made] = &making.made[..] else { panic!("the one that fits stays as it is: {:?}", making.made) };
+        let Content::Bytes(text) = &made.content else { panic!("it is made anew") };
+        let text = text_of(text);
+        assert!(made.path.ends_with("a.ws") && text.contains("Mine();") && text.contains("function New()"), "{text}");
     }
 
     #[test]

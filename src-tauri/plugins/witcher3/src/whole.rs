@@ -129,6 +129,20 @@ pub fn complete(made: &str, game: &str, mods: &[&str], installed: &str) -> (Stri
     (variables_first(&made).unwrap_or(made), lists)
 }
 
+/// Whether `copy`, a mod's, has less than the `installed` game's script: a class, a list or a name in it, a function or a variable.
+pub fn lacks_some(copy: &str, installed: &str) -> bool {
+    let (copy, installed) = (Parts::of(copy), Parts::of(installed));
+    let is_whole = |block: &Block| {
+        copy.block(&block.name).is_some_and(|its| {
+            let has: HashSet<String> = copy.list(its).into_iter().map(|(name, _)| name).collect();
+            !block.name.starts_with("enum ") || installed.list(block).iter().all(|(name, _)| has.contains(name))
+        })
+    };
+    !installed.blocks.iter().all(is_whole)
+        || !keys(&installed.functions).is_subset(&keys(&copy.functions))
+        || !keys(&installed.variables).is_subset(&keys(&copy.variables))
+}
+
 /// The script `made` with each class and list once, the longest one; what that one lacks is added after. None: it is so, as far as the
 /// scripts it was made of (`from`) are.
 fn blocks_once<'a, I: Iterator<Item = &'a Parts>>(made: &Parts, from: impl Fn() -> I) -> Option<String> {
