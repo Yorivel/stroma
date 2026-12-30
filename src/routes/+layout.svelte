@@ -6,11 +6,13 @@
   import '@vscode/codicons/dist/codicon.css';
   import '../app.css';
   import '#lib/themes.generated.css';
+  import { leaveComposingAlone } from '#lib/composing.ts';
   import { logUncaughtErrors } from '#lib/log.ts';
 
   let { children } = $props();
 
   logUncaughtErrors();
+  leaveComposingAlone();
 </script>
 
 {@render children()}

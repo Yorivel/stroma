@@ -36,6 +36,11 @@ or mod lists, private paths or unreleased matters of others in it.
 - **TESTED:** in the core and the interface; five of the new tests were seen failing without their fixes. Hidden with the real program and a made-up setup of 24 mods: Move and Move Back on one drive and between two, killed 24 times; the three ends of Try Out, killed 27 times with the import, with a `meta.ini` changed meanwhile; the folder there was the same byte for byte after each way back. With a program called `ModOrganizer.exe` started while a mod was copied, the move stopped with that mod's original whole; after the next start **Resume Paused Downloads** wasn't offered, and Move Back from the report took the paused move away. FOUND there, FIXED: the report said "You stopped it" when it wasn't the user. NOT tested: a real power cut (that the drive empties its cache in time can't be seen in a test), and whether Keep in Both is slower for it (one more write to the drive for each 512 small files, and for each large one).
 - **Move Back's bar counts bytes** (12-30), so it moves during one very large mod too. TESTED in the core only (40 MB, copied); not seen in the window.
 
+## 2026-12-30, Enter while a word is put together (#156, one of its three points)
+
+- **CODE-INSPECTED:** only the search box left the keys of an input method (Japanese, Chinese, Korean) alone; renaming, the input box and six other places took the Enter that confirms a word. **FIXED** in one place for the whole page (`src/lib/composing.ts`); Monaco's editor has its own way and still gets them.
+- **TESTED** with made-up key events only. NOT tried: a real input method. Left of #156: Stroma run as administrator, the web view's process ending.
+
 ## 2026-12-30, mods merged in Mod Organizer 2 (#146, the part about imports)
 
 - **CODE-INSPECTED** (Mod Organizer 2's `installationmanager.cpp`): **Merge** adds an entry to `[installedFiles]` in `meta.ini`, every other way of installing starts the list anew. **OBSERVED:** of about 1,600 mods in the setups here none has a second entry, so it is rare, and Replace leaves none behind.

@@ -28,7 +28,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.isComposing) return;
+    if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
     if (e.key === 'ArrowDown' && ondown) ondown();
     else if (e.key === 'Escape' && value) value = '';
     else return;
