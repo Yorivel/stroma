@@ -83,3 +83,11 @@ copy of a finished game's save, as a mod that is gone leaves them, and the game 
 - The game did save its own changes in the same tables: quests, places, and mounts it took out of the inventory by itself.
 - INFERRED: with the mod on again they are usable as before, as only their names are stored.
 - NOT tried: a real mod's item, turning the mod on again, opening the bag or changing clothes without the mod, a mod's quest or place.
+
+## Crimson Desert
+
+A list of 28 mods, played by the tour (`tools/live/tour_crimson.py --keep`), which saves; then that save loaded with all of them off (`--saves-from`, `--empty`). 1 run.
+
+- The save loads and plays without the mods, and the game saves again. The player's bag, gear and values look the same in both.
+- INFERRED: mods of this game change what its files say, and the save keeps what the player has of the game's own things.
+- NOT tried: a mod with an item of its own (none is in that list as far as is known), a save the mods were used in for long. The saves can't be read from outside, so only what the game shows was compared.
