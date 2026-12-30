@@ -354,7 +354,11 @@ impl Move {
     pub fn take_back(&self) -> Result<()> {
         let (first, partial) = (self.note.from.join(&self.note.first), self.partial());
         fs::symlink_metadata(literal(&first)).map_err(io("read", &first))?;
-        if fs::symlink_metadata(literal(&partial)).is_ok() {
+        // (not to be seen isn't gone: with its drive away the note has to stay, or nothing would clear the copy up later)
+        if let Some(library) = partial.parent() {
+            fs::metadata(literal(library)).map_err(io("read", library))?;
+        }
+        if missing_ok(fs::symlink_metadata(literal(&partial))).map_err(io("read", &partial))?.is_some() {
             remove_all(&partial)?;
         }
         self.close()
@@ -981,6 +985,23 @@ mod tests {
         assert_eq!(tree(&made.to), before);
         let meta = fs::metadata(made.to.join("Mods\\A\\more.bin")).unwrap();
         assert!(meta.permissions().readonly() && meta.modified().unwrap() == time);
+    }
+
+    #[test]
+    fn a_copy_on_a_drive_that_is_away_is_cleared_up_once_it_is_back() {
+        let made = made();
+        let before = tree(&made.from);
+        let it = made.begin();
+        let (library, away) = (made.to.parent().unwrap(), made.tmp.path().join("Away"));
+        fs::create_dir_all(it.partial().join("Mods")).unwrap();
+        fs::rename(library, &away).unwrap();
+        assert!(it.take_back().is_err());
+        assert_eq!(it.settle().unwrap(), Stands::Away);
+        fs::rename(&away, library).unwrap();
+        assert_eq!(it.settle().unwrap(), Stands::Before);
+        it.take_back().unwrap();
+        assert!(!it.partial().exists() && fs::read_dir(&made.notes).unwrap().next().is_none());
+        assert_eq!(tree(&made.from), before);
     }
 
     #[test]

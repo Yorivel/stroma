@@ -560,15 +560,15 @@ fn bring_mods<'a>(
                 done.stopped = true;
                 return false;
             }
-            Err(e) if into.moving.is_some() && !m.dir.parent().is_some_and(Path::is_dir) => {
-                log::warn!("import: {}: {e}", m.name);
-                let folder = m.dir.parent().unwrap_or(&m.dir).display();
-                (done.stopped, done.because) =
-                    (true, Some(format!("{folder} isn't there any more: is its drive connected?")));
-                return false;
-            }
             Err(e) => {
                 log::warn!("import: {}: {e}", m.name);
+                // (its drive or the library's is away: none of the others would come in either)
+                let library = &into.game.dir;
+                if let Some(folder) = [m.dir.parent(), Some(library)].into_iter().flatten().find(|dir| !dir.is_dir()) {
+                    let because = format!("{} isn't there any more: is its drive connected?", folder.display());
+                    (done.stopped, done.because) = (true, Some(because));
+                    return false;
+                }
                 done.failed.push((m.name.clone(), e.to_string()));
             }
         }
