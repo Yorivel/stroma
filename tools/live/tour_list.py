@@ -237,6 +237,10 @@ def main() -> int:
                         for loader in running('skse64_loader.exe'):
                             loader.kill()
                         manager.kill()
+                        # (Mod Organizer 2 has it ask at each start whether Nexus Mods' links are its own; it waits for the answer for ever)
+                        for asks in running('nxmhandler.exe'):
+                            if Path(asks.exe()).parent == given:
+                                asks.kill()
                 results.append((way, result))
                 print(f'{turn} {way}:', {key: value for key, value in result.items() if key != 'said'}, flush=True)
                 for line in result['said']:
