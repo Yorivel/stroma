@@ -137,18 +137,22 @@ To measure again: `cargo test --release -p stroma-vfs-hook --test inject -- --ig
 Size doesn't matter, counts do: neither system copies file contents to make them visible, so a 500 GB list costs what
 a 5 GB one does with the same number of files and folders (a 500 GB Skyrim list is a few hundred thousand files).
 
-| Step                     | USVFS (with MO2)                         | Stroma                                                           | Likely winner                  |
-| ------------------------ | ---------------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
-| Mapping the mods         | walks every mod folder, every launch     | first launch the same; later the saved index (changed mods only) | Stroma, from the second launch |
-| Opening a file           | tree lookup, microseconds                | hash lookup, microseconds                                        | even                           |
-| Reading data             | straight from the real file              | straight from the real file                                      | even: zero overhead in both    |
-| Listing folders          | real listing + merge, one entry per call | precomputed, batched                                             | **Stroma, clearly**            |
-| Writing an existing file | in place, free                           | copy on the first write                                          | USVFS (rare: configs, saves)   |
-| Deleted list             | (none)                                   | a set lookup per open                                            | negligible                     |
+| Step                     | USVFS (with MO2)                         | Stroma                                               | Likely winner                |
+| ------------------------ | ---------------------------------------- | ---------------------------------------------------- | ---------------------------- |
+| Mapping the mods         | walks every mod folder, every launch     | the same: what was changed by hand has to be noticed | even                         |
+| Opening a file           | tree lookup, microseconds                | hash lookup, microseconds                            | even                         |
+| Reading data             | straight from the real file              | straight from the real file                          | even: zero overhead in both  |
+| Listing folders          | real listing + merge, one entry per call | precomputed, batched                                 | **Stroma, clearly**          |
+| Writing an existing file | in place, free                           | copy on the first write                              | USVFS (rare: configs, saves) |
+| Deleted list             | (none)                                   | a set lookup per open                                | negligible                   |
 
 The folder listing is the known one: USVFS's own issue #95 measured batching on Skyrim (start-up file scan 21.4 s →
-2.8 s, time to main menu down about a third). Expected: about even or slightly ahead on a first launch, ahead on every
-launch after, tens of seconds on folder-heavy games. To be proven: Witcher 3 against MO2 on a large list (#14).
+2.8 s, time to main menu down about a third).
+
+**Why a launch doesn't take the saved index** (#150): a file added, changed or deleted by hand in a mod has to reach the game,
+and a folder's own time doesn't show a change deeper down. So every mod's folders are read at each launch, and once they are,
+making the index of them takes a third of a second for 196,000 files. A start outside Stroma does take the index written
+before, as nothing of Stroma runs then.
 
 ## What reading USVFS taught
 
