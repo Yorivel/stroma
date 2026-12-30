@@ -69,6 +69,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Fourth version:** about a third shorter to scroll (about 4,950 px closed): headers of one line, four features in one picture, a comparison opens only for one's own manager.
 - **One style:** the artwork's sizes, colours and widths come from one short set (top of `art.html`), after four rounds of changes had spread them. Text is measured after the
   font has loaded.
+- **Three zones:** cards, one block of spoilers, small print. The tab headers are gone (they looked clickable and weren't), and the three comparison tables are one.
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
   new pictures: nearly all of the guide's are older than the mod's page (#130), Home (#125) and the mod list on cards (#157). Only four are taken by a script so far.
 - **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.

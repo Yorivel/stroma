@@ -172,7 +172,10 @@ acted on.
 `python tools/media/nexus_page.py` checks tags, guide links and length, then writes a preview and the finished text to
 `testing/nexus-page/`. The page loads its pictures from the `nexus` branch: put `media/` there first.
 
-- Short: what doesn't fit goes into a spoiler, which ends with its page of the guide. What a picture says is in the text too.
+- Three zones, never mixed: cards (pictures, each with its own title and text), one block of spoilers, the small print. No loose text or
+  spoilers between the cards.
+- Short: what doesn't fit goes into a spoiler, with links to its pages of the guide. What a picture says is in the spoiler with the page as text.
+- What looks clickable is a link. Nexus Mods has no jump links, so no tabs or menus.
 - Other mod managers are treated with respect, and what is said about them comes from their own documentation.
 - One style, set once at the top of `art.html` with its rules: Inter as on Nexus Mods, four sizes, two surfaces, one line colour, and blue only
   for what is Stroma's, picked or the main button. Something new uses what is there, or changes it for all pictures.

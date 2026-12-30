@@ -92,31 +92,18 @@
   .box.hot .codicon {
     color: var(--text);
   }
-  /* the parts of the page: Stroma's tabs in one line, the open one says where you are */
-  .part.on {
-    display: flex;
-    align-items: end;
-    padding: 6px 6px 0;
-    background: var(--raised);
-  }
-  .part span {
-    height: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 16px;
-  }
-  .part .open {
-    padding-right: 24px;
-    background: var(--card);
-    border-radius: 6px 6px 0 0;
+  /* a card's own title, with a line under it */
+  h2 {
     font-size: var(--title);
+    line-height: 1.3;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  .part .open .codicon {
-    font-size: 24px !important;
-    color: var(--text);
+  .titled {
+    padding: 20px 24px;
+  }
+  .titled p {
+    margin-top: 4px;
   }
   /* buttons: pictures with a link. The room to the left of one is part of it, as a space on the page has no fixed width */
   .button {
@@ -142,7 +129,8 @@
   .button .codicon {
     color: var(--text);
   }
-  #open_guide div {
+  #open_guide div,
+  #open_setup div {
     flex-direction: column;
     gap: 6px;
   }
@@ -172,6 +160,11 @@
     top: 266px;
     width: 390px;
     font-size: var(--name);
+  }
+  #hero > small {
+    position: absolute;
+    left: 40px;
+    bottom: 34px;
   }
   .window {
     position: absolute;
@@ -316,10 +309,10 @@
     padding: 20px 24px;
     border-top: 1px solid var(--line);
   }
-  .cells > div:nth-child(-n + 2) {
+  #features > div:nth-child(-n + 2) {
     border-top: 0;
   }
-  .cells > div:nth-child(even) {
+  .cells > div.right {
     border-left: 1px solid var(--line);
   }
   /* features */
@@ -427,34 +420,60 @@
     align-items: center;
     white-space: nowrap;
   }
-  /* hand, vortex, mo2: the same task now and in Stroma */
-  .compare > div {
+  /* compare: four ways to mod, one task a row */
+  #compare .title {
+    padding: 20px 24px;
+  }
+  #compare .title p {
+    margin-top: 4px;
+  }
+  #compare .row {
     display: grid;
-    grid-template-columns: 224px 380px 1fr;
+    grid-template-columns: 180px 1fr 1fr 1fr 1fr;
     border-top: 1px solid var(--line);
   }
-  .compare > div:first-child {
-    border-top: 0;
-    font-weight: 600;
-  }
-  .compare > div > * {
-    padding: 14px 20px;
-  }
-  .compare b {
-    font-weight: 600;
-  }
-  .compare span {
+  #compare .row > * {
+    padding: 13px 16px;
+    font-weight: 400;
+    line-height: 1.4;
     color: var(--soft);
     border-left: 1px solid var(--line);
   }
-  .compare span:last-child {
+  #compare .row > :first-child {
+    padding-left: 24px;
+    border-left: 0;
+    color: var(--text);
+    font-weight: 600;
+  }
+  #compare .row > :last-child {
     color: var(--text);
     background: var(--raised);
   }
-  .compare > div:first-child span:last-child {
+  #compare .head > * {
+    color: var(--text);
+    font-weight: 600;
+  }
+  #compare .head > :last-child {
     background: var(--blue);
   }
+  /* start: three steps in a line */
+  #start ol {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    margin-top: 14px;
+    list-style: none;
+  }
+  #start li p {
+    margin: 0;
+  }
   /* care: what looks after the player */
+  #care > .titled {
+    grid-column: 1 / 3;
+    height: auto;
+    padding: 20px 24px;
+    border: 0;
+  }
   #care > div {
     height: 112px;
     padding-left: 60px;
@@ -476,6 +495,7 @@
   <div class="name"><img src="logo-small.svg" />Stroma</div>
   <h1>All your mods.<br />None of the mess.</h1>
   <p>Your mods stay in their own folders. Your game's own files stay as they are.</p>
+  <small>Free and open source. Windows 11 and Steam.</small>
   <div class="window">
     <div class="bar1"><img src="logo-small.svg" />Skyrim Special Edition &middot; Nordic Souls</div>
     <div class="activity">
@@ -488,15 +508,15 @@
   </div>
 </section>
 
-<section id="race" data-height="312" data-film="39" data-ms="100" data-hold="4500"></section>
+<section id="race" data-height="348" data-film="39" data-ms="100" data-hold="4500"></section>
 
-<section id="part_speed" data-height="56" class="part"></section>
-<section id="part_features" data-height="56" class="part"></section>
-<section id="part_games" data-height="56" class="part"></section>
-<section id="part_switch" data-height="56" class="part"></section>
-<section id="part_care" data-height="56" class="part"></section>
-<section id="part_start" data-height="56" class="part"></section>
-
+<section id="games" data-height="128" class="titled">
+  <h2>Built for each game, not one size for all</h2>
+  <p>
+    Every game has its own way with mods: where files go, what has to be merged, who wins. Stroma learns that before it
+    starts one. That's why there are six, and not sixty.
+  </p>
+</section>
 <section id="game_skyrim" data-height="118" data-width="908" class="known"></section>
 <section id="game_cyberpunk" data-height="118" data-width="908" class="known"></section>
 <section id="game_witcher3" data-height="118" data-width="908" class="known"></section>
@@ -531,7 +551,7 @@
       <div class="running"><img src="292030.jpg" /></div>
     </div>
   </div>
-  <div>
+  <div class="right">
     <h3>One barrel. Three mods.</h3>
     <p>Click one, and see which Skyrim barrel you get.</p>
     <div class="demo"><div class="list"></div></div>
@@ -557,7 +577,7 @@
       </div>
     </div>
   </div>
-  <div>
+  <div class="right">
     <h3>One game. Every way you play.</h3>
     <p>Mods, order and saves for each profile.</p>
     <div class="demo sets">
@@ -574,10 +594,29 @@
   </div>
 </section>
 
-<section id="hand" data-height="289" class="compare"></section>
-<section id="vortex" data-height="265" class="compare"></section>
-<section id="mo2" data-height="392" class="compare"></section>
-<section id="care" data-height="450" class="cells"></section>
+<section id="compare" data-height="476"></section>
+<section id="care" data-height="523" class="cells"></section>
+
+<section id="start" data-height="164" data-width="908" class="titled">
+  <h2>Start in three steps</h2>
+  <ol>
+    <li>
+      <h3>1. Install</h3>
+      <p>Run StromaSetup.exe. It needs no admin rights.</p>
+    </li>
+    <li>
+      <h3>2. Add your game</h3>
+      <p>Stroma finds the ones you have on Steam.</p>
+    </li>
+    <li>
+      <h3>3. Launch</h3>
+      <p>Bring your setup or get a mod, and go.</p>
+    </li>
+  </ol>
+</section>
+<section id="open_setup" data-height="164" data-width="108" class="button">
+  <div class="box"><i class="codicon codicon-book"></i>Guide</div>
+</section>
 
 <script>
   const q = new URLSearchParams(location.search),
@@ -639,19 +678,6 @@
     const [cover, name, ...facts] = games[i];
     e.innerHTML = `<img src="${cover}"><h3>${name}</h3><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul>`;
   });
-  const PARTS = [
-    ['rocket', `${window.NUMBERS.mods} mods. Press Play.`],
-    ['layers', 'What you get'],
-    ['game', 'Built for each game, not one size for all'],
-    ['arrow-swap', 'How do you mod now?'],
-    ['shield', 'It looks out for you'],
-    ['play', 'Start in three steps'],
-  ];
-  all('.part').forEach((e, at) => {
-    e.innerHTML = PARTS.map(([sign, name], i) =>
-      i === at ? `<span class="open">${icon(sign)}${name}</span>` : `<span>${icon(sign)}</span>`,
-    ).join('');
-  });
   // Real: in Nordic Souls 3.2.3 these three have meshes\\clutter\\barrel01.nif, in this order. Counted: the files each two of them share.
   // Clicked: each in turn. The lower one wins.
   const order = ['Static Mesh Improvement Mod', 'Skyland Bits and Bobs', "Rally's Barrels"];
@@ -705,80 +731,59 @@
         return `<div class="box lane ${us} ${now === ends ? 'there' : ''}"><h3>${name}</h3><span class="time">${now.toFixed(1)} s</span>
           <div class="track"><i style="width:${(now / N.open_mo2[0]) * 100}%"></i></div><img src="489830.jpg"></div>`;
       };
-      e.innerHTML = `<p>${N.list} for Skyrim, started in both. In real time.</p>
+      e.innerHTML = `<h2>${N.mods} mods. Press Play.</h2><p>${N.list} for Skyrim, started in both. In real time.</p>
         ${lane('Stroma', N.open_stroma[1], 'us')}${lane('Mod Organizer 2', N.open_mo2[0], '')}
         <p>Until the game's own program runs. Stroma's slowest run against Mod Organizer 2's fastest.</p>`;
     },
   };
-  const compare = (id, now, rows) => {
-    $(id).innerHTML = [['', now, 'In Stroma'], ...rows]
-      .map(([task, before, after]) => `<div><b>${task}</b><span>${before}</span><span>${after}</span></div>`)
+  $('#compare').innerHTML =
+    `<div class="title"><h2>How do you mod now?</h2><p>Vortex has more than 250 games, Mod Organizer 2 years of large lists. Stroma is new, and goes deep into six games.</p></div>` +
+    [
+      ['', 'By hand', 'Vortex', 'Mod Organizer 2', 'Stroma'],
+      [
+        'Mods go',
+        "Among the game's own files",
+        "As links into the game's folder",
+        'Into their own folders',
+        'Into their own folders',
+      ],
+      [
+        'You start from',
+        'Anywhere',
+        'Anywhere',
+        'MO2 or its shortcut',
+        'Anywhere, for some games after one step in Steam',
+      ],
+      [
+        'SMIM and Skyland bring a barrel',
+        'The last one copied overwrites the other',
+        'A rule says which comes after',
+        'The lower one wins',
+        'The lower one wins, or a rule for a file or folder',
+      ],
+      ['Take a mod out', 'You look for its files', 'You disable it', 'You untick it', 'You untick it'],
+    ]
+      .map(
+        (row, i) => `<div class="row ${i ? '' : 'head'}">${row.map((text) => `<span>${text}</span>`).join('')}</div>`,
+      )
       .join('');
-  };
-  compare('#hand', 'By hand', [
+  $('#care').innerHTML =
+    `<div class="titled"><h2>It looks out for you</h2></div>` +
     [
-      'Install a mod',
-      "You unpack it, and its files go in among the game's.",
-      "You press Install. The mod stays in a folder of its own, outside the game's.",
-    ],
-    [
-      'SMIM and Skyland both bring a barrel',
-      'The one you copy last overwrites the other.',
-      'Both stay whole. The lower one in your list is used.',
-    ],
-    ['Take a mod out', 'You look for its files and delete them one by one.', 'You untick it.'],
-  ]);
-  compare('#vortex', 'In Vortex', [
-    [
-      'Get mods into the game',
-      "Vortex deploys them: their files are linked into the game's folder.",
-      'You press Play. The game sees them while it runs, and nothing is linked.',
-    ],
-    [
-      'SMIM and Skyland both bring a barrel',
-      'You set a rule for which one comes after the other.',
-      'You drag one below the other, and it wins. Rules are there too.',
-    ],
-    [
-      'Install a collection',
-      "It gets its author's order and choices.",
-      'The same, in a profile of its own if you like.',
-    ],
-  ]);
-  compare('#mo2', 'In Mod Organizer 2', [
-    [
-      'Start the game',
-      'From MO2, or a shortcut made with it.',
-      'From Stroma, Steam or a shortcut. Some games need one more step in Steam.',
-    ],
-    [
-      'Settle a conflict',
-      "The lower mod wins. For single files, you hide the other mod's.",
-      'The lower mod wins. For a file or a folder, you set a rule.',
-    ],
-    [
-      'Add SKSE or ReShade',
-      "Files beside the game's exe go in by hand or with Root Builder, depending on the game.",
-      'You install them like any mod.',
-    ],
-    [
-      'Run a tool',
-      'New files go to Overwrite, or to a mod you pick.',
-      'New files go to Game Output, or to a mod you pick.',
-    ],
-  ]);
-  $('#care').innerHTML = [
-    ['bug', 'Which mod breaks my game?', 'Stroma finds it with you: about 7 starts for 40 mods.'],
-    ['save', 'Saves from before', 'Playing with other mods now? Stroma copies your newest saves first.'],
-    ['shield', 'The game was updated', 'Stroma asks before you play, and marks the mods it touched.'],
-    ['edit', 'Your own changes stay', 'A mod gets an update? Stroma can make your edits to it again.'],
-    ['extensions', 'This mod needs others', 'Stroma says so, and can bring them in first.'],
-    ['history', 'The new version is worse', 'Go back to an older one in a few clicks.'],
-    ['archive', 'Backups that stay small', '800 MB of mods can become 3 MB. Nexus Mods has the rest.'],
-    ['discard', 'Oops', 'Ctrl+Z. Stroma remembers the last 50 changes to your list.'],
-  ]
-    .map(([sign, title, text]) => `<div>${icon(sign)}<h3>${title}</h3><small>${text}</small></div>`)
-    .join('');
+      ['bug', 'Which mod breaks my game?', 'Stroma finds it with you: about 7 starts for 40 mods.'],
+      ['save', 'Saves from before', 'Playing with other mods now? Stroma copies your newest saves first.'],
+      ['shield', 'The game was updated', 'Stroma asks before you play, and marks the mods it touched.'],
+      ['edit', 'Your own changes stay', 'A mod gets an update? Stroma can make your edits to it again.'],
+      ['extensions', 'This mod needs others', 'Stroma says so, and can bring them in first.'],
+      ['history', 'The new version is worse', 'Go back to an older one in a few clicks.'],
+      ['archive', 'Backups that stay small', '800 MB of mods can become 3 MB. Nexus Mods has the rest.'],
+      ['discard', 'Oops', 'Ctrl+Z. Stroma remembers the last 50 changes to your list.'],
+    ]
+      .map(
+        ([sign, title, text], i) =>
+          `<div class="${i % 2 ? 'right' : ''}">${icon(sign)}<h3>${title}</h3><small>${text}</small></div>`,
+      )
+      .join('');
   const piece = document.getElementById(q.get('piece'));
   if (piece.dataset.width) piece.style.width = `${piece.dataset.width}px`;
   piece.style.height = `${piece.dataset.height}px`;
