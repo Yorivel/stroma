@@ -69,3 +69,17 @@ Read from the game itself: a helper says how many of the item the player has and
 - The save Stroma had copied before the start without the mod, put back, is byte for byte the one with the items, with all files of its folder.
 - INFERRED: as in the other two, what helps is a copy of the saves from before.
 - NOT tried: items that are worn or in the stash, clothes and cars of mods, a quest, a save made without the frameworks, a long list.
+
+## Hogwarts Legacy (1.0.2206568)
+
+This game keeps the player's things in a database inside each save. So no mod was made for this: names no file of the game knows were put into a
+copy of a finished game's save, as a mod that is gone leaves them, and the game loaded it and saved (`tools/live/savelab_hogwarts.py`, `tour_hogwarts.py --what save`).
+
+| What was put in                                                         | After one save without it                                                    | Runs |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---- |
+| Three of an item, in the bag and among the ingredients, and a robe worn | **all of it is still in the save**, the robe as the one worn, without a word | 1    |
+
+- So here a mod's things aren't lost with the first save without it, other than in the three games above.
+- The game did save its own changes in the same tables: quests, places, and mounts it took out of the inventory by itself.
+- INFERRED: with the mod on again they are usable as before, as only their names are stored.
+- NOT tried: a real mod's item, turning the mod on again, opening the bag or changing clothes without the mod, a mod's quest or place.

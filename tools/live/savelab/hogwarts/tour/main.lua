@@ -104,29 +104,21 @@ local function fly()
 	end)
 end
 
--- Has the game save, in each way it knows until one is taken.
+-- Has the game save, as the player and as it does by itself. (Its functions say whether they did.)
 local function save()
-	for _, name in ipairs({ "SaveManager:AutoSaveGameData", "SaveManager:BP_AutoSaveGame", "SaveManager:UserSaveGameData", "SaveManager:AutoSaveFlush",
-		"SaveManager:IsAutoSaveGameBlocked", "SaveManager:IsSaveGameBlocked", "PhoenixGameInstance:AutoSaveGameData" }) do
-		local takes = name .. ":"
-		StaticFindObject("/Script/Phoenix." .. name):ForEachProperty(function(one)
-			takes = takes .. " " .. one:GetFName():ToString() .. " (" .. one:GetClass():GetFName():ToString() .. ")"
-		end)
-		say(takes)
-	end
 	local tries = {
-		function() FindFirstOf("SaveManager"):ClearSaveGameBlocks() end,
-		function() FindFirstOf("SaveManager"):BP_AutoSaveGame() end,
-		function() FindFirstOf("SaveManager"):AutoSaveGameData() end,
-		function() FindFirstOf("PhoenixGameInstance"):AutoSaveGameData() end,
+		{ "blocked", function(manager) return manager:IsSaveGameBlocked() end },
+		{ "saved as the player", function(manager) return manager:UserSaveGameData() end },
+		{ "saved by itself", function(manager) return manager:BP_AutoSaveGame(0) end },
+		{ "saved by itself, the other way", function(manager) return manager:AutoSaveGameData(0, true) end },
 	}
 	local at = 0
 	LoopInGameThreadWithDelay(12000, function()
 		at = at + 1
 		if tries[at] then
-			local fine, why = pcall(tries[at])
-			say("try " .. at .. ": " .. tostring(fine) .. " " .. tostring(why):sub(1, 200))
-		elseif at == #tries + 1 then
+			local _, answer = pcall(tries[at][2], FindFirstOf("SaveManager"))
+			say(tries[at][1] .. ": " .. tostring(answer):sub(1, 200))
+		elseif at == #tries + 2 then
 			say("done")
 		end
 	end)
