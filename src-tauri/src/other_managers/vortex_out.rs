@@ -507,6 +507,41 @@ mod tests {
         }
     }
 
+    /// Imports what a real Vortex has (its folder `STROMA_VORTEX`) into a new game at `STROMA_LIBRARY`, and takes its mods out of
+    /// the game's folder it names, for a game that Stroma doesn't know.
+    #[test]
+    #[ignore = "takes a real Vortex's mods out"]
+    fn real_vortex() {
+        use crate::library::check::Judge;
+        use crate::library::GameSetup;
+        let var = |name: &str| PathBuf::from(std::env::var(name).unwrap());
+        let game = GameSetup::at(var("STROMA_LIBRARY"));
+        game.create_folders().unwrap();
+        let setup = super::super::vortex::read_all(&var("STROMA_VORTEX")).unwrap().remove(0);
+        let folder = setup.game_folder.clone().unwrap();
+        println!("{} mods, profile {:?}, game in {}", setup.mods.len(), setup.main, folder.display());
+        let turn: &'static std::sync::Mutex<()> = Box::leak(Box::default());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let target = super::super::Target {
+            game: &game,
+            judge: Judge { plugin: None, game: Some(&folder) },
+            plugin_list: Vec::new(),
+            stop: &stop,
+            turn: &|| turn.lock().unwrap(),
+            moving: None,
+        };
+        let done = super::super::bring_in(&setup, &target, &[setup.main.clone().unwrap()], &mut |_, _| ()).unwrap();
+        println!("{} came in, failed {:?}", done.mods.len(), done.failed);
+        let named: usize = lists(&folder).unwrap().iter().map(|list| list.files.len()).sum();
+        let found = var("STROMA_LIBRARY").join("Found Files");
+        let out = take_out(&folder, lists(&folder).unwrap(), &found, &|_| false, &mut |_, _| ()).unwrap();
+        println!(
+            "{named} named, {} out, found {:?}, back {:?}, failed {:?}",
+            out.files, out.found, out.back, out.failed
+        );
+        assert!(!super::super::vortex::is_deployed(&folder) && out.failed.is_empty() && done.failed.is_empty());
+    }
+
     #[test]
     fn copies_and_links_go_and_the_games_own_come_back() {
         let made = made(
