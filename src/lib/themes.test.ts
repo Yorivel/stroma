@@ -118,6 +118,9 @@ describe('a theme of ones own', () => {
     });
     theme.parts.menus = { main: { background: '#ffffff' }, values: {} };
     expect(noticeColors(theme, dark).background).toBe('#ffffff');
+    // (a high contrast theme has no fill for what the pointer is on: the notice, which only fills it, gets one)
+    const framed = new Map([...dark, ['toolbar-hover', 'transparent'], ['widget-border', '#6fc3df']]);
+    expect(noticeColors(theme, framed).hover).toBe('#dcf1f7');
     expect(Object.values(noticeColors(theme, light)).every((it) => /^#[\da-f]{6}$/.test(it))).toBe(true);
   });
 

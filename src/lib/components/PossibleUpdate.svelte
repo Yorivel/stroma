@@ -5,6 +5,7 @@
    */
   import Dialog from './Dialog.svelte';
   import { bytes, shortDate } from '#lib/format.ts';
+  import { hover } from '#lib/hover.ts';
   import { FILE_KINDS } from '#lib/pagefiles.ts';
   import { stillOffered } from '#lib/updates.ts';
   import type { DownloadUpdate, ModFile } from '#lib/types.ts';
@@ -49,7 +50,9 @@
               {file.name}{#if file.version}<span class="label-description">{file.version}</span>{/if}
             </div>
             <div class="about">{about(file)}</div>
-            {#if file.description}<div class="words">{file.description}</div>{/if}
+            {#if file.description}
+              <div class="words" {@attach hover({ text: file.description, whenCut: true })}>{file.description}</div>
+            {/if}
           </dd>
         </div>
       {/if}
@@ -80,7 +83,13 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
+  /* (both files stay in sight) */
   .words {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
     margin-top: 4px;
     white-space: pre-line;
     overflow-wrap: anywhere;

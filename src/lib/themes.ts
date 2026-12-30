@@ -384,20 +384,26 @@ export function noticeColors(theme: OwnTheme, base: Values): Record<string, stri
     return it?.alpha ? over(it, below) : below;
   };
   const [main, other] = [on(background, 'button-bg'), on(background, 'button-secondary-bg')];
+  // (the high contrast themes frame what the pointer is on; the notice only fills it, so there it gets some of the border)
+  const border = on(background, 'widget-border');
+  const pointed = (below: Color, value: string) => {
+    const fill = on(background, value);
+    return hexOf(fill) === hexOf(below) ? over({ ...border, alpha: 0.24 }, below) : fill;
+  };
   const all = {
     background,
-    border: on(background, 'widget-border'),
+    border,
     text: on(background, 'fg'),
     description: on(background, 'fg-description'),
     icon: on(background, 'fg-icon'),
-    hover: on(background, 'toolbar-hover'),
+    hover: pointed(background, 'toolbar-hover'),
     progress: on(background, 'progress'),
     main,
     'main-hover': on(background, 'button-hover'),
     'main-border': on(main, 'button-border'),
     'main-text': on(main, 'button-fg'),
     other,
-    'other-hover': on(background, 'button-secondary-hover'),
+    'other-hover': pointed(other, 'button-secondary-hover'),
     'other-border': on(other, 'button-secondary-border'),
     'other-text': on(other, 'button-secondary-fg'),
   };
