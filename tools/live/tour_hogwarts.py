@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from live import DATA, ROOT, RUNS, hold, join_hidden_desktop, picture, running, windows
+from live import DATA, ROOT, RUNS, hold, join_hidden_desktop, picture, profile_of, running, windows
 
 NAME, EXE, TO, FILES = 'Hogwarts Legacy', 'HogwartsLegacy.exe', RUNS / 'tour-hogwarts', DATA / 'hogwarts-tour'
 MOD = Path('Phoenix/Binaries/Win64/ue4ss/Mods/StromaTour')
@@ -27,12 +27,12 @@ KEYS = {'f': ord('F'), 'space': 0x20}
 STARTS, SILENT = 420, 120
 
 
-def helper(save: str, minutes: float) -> Path:
+def helper(save: str, minutes: float, what: str = 'fly') -> Path:
     """The helper for this run, as files of a mod."""
     shutil.rmtree(FILES, ignore_errors=True)
     (FILES / MOD / 'Scripts').mkdir(parents=True)
     script = (Path(__file__).parent / 'savelab/hogwarts/tour/main.lua').read_text(encoding='utf-8')
-    values = {'REPORT': (TO / 'report.txt').as_posix(), 'SAVE': save, 'CHARACTER': str(int(save.split('-')[1])), 'MINUTES': str(minutes)}
+    values = {'REPORT': (TO / 'report.txt').as_posix(), 'SAVE': save, 'CHARACTER': str(int(save.split('-')[1])), 'MINUTES': str(minutes), 'WHAT': what}
     for name, value in values.items():
         script = script.replace(f'@{name}@', value)
     (FILES / MOD / 'Scripts/main.lua').write_text(script, encoding='utf-8')
@@ -53,7 +53,7 @@ def play(run: subprocess.Popen) -> str:
             continue
         if not joined:
             join_hidden_desktop()
-            joined = True
+            joined, last = True, time.time()  # (it may have waited long for its turn)
         most = max(most, process.memory_info().private >> 20)
         lines = report.read_text(encoding='utf-8', errors='replace').splitlines() if report.is_file() else []
         for line in lines[len(said):]:
@@ -87,18 +87,22 @@ def main() -> int:
     parser.add_argument('saves', type=Path)
     parser.add_argument('save')
     parser.add_argument('--minutes', type=float, default=0)
+    parser.add_argument('--what', choices=['fly', 'save'], default='fly')
+    parser.add_argument('--keep', type=Path)
     asked, others = parser.parse_known_args()
     if not re.fullmatch(r'HL-\d\d-\d\d', asked.save):
         sys.exit(f'{asked.save}: a save is called as HL-01-00')
     shutil.rmtree(TO, ignore_errors=True)
     TO.mkdir(parents=True)
     command = [sys.executable, Path(__file__).with_name('game.py'), NAME, EXE, str(1200 + round(asked.minutes * 60)), '--saves-from', asked.saves.resolve(),
-               '--own-settings', '--saves', SAVES, '--anyway', '--files', helper(asked.save, asked.minutes), *others]
-    how = 'the game did not start'
+               '--own-settings', '--saves', SAVES, '--anyway', '--files', helper(asked.save, asked.minutes, asked.what), *others]
+    how, since = 'the game did not start', time.time()
     with (TO / 'game.txt').open('w', encoding='utf-8') as out:
         run = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
         try:
             how = play(run)
+            if asked.keep and how == 'whole':
+                shutil.copytree(profile_of(NAME, since) / 'Saves', asked.keep)
         finally:
             with (RUNS / 'steer.txt').open('a', encoding='utf-8') as steer:
                 steer.write('end\n')

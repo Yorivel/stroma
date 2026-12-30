@@ -2,6 +2,7 @@
 -- (a script mod for UE4SS. The game takes no movement on a desktop nobody sees, and its first pages only keys, which the test presses when
 -- a line here says so)
 local REPORT, SAVE, CHARACTER, MINUTES = "@REPORT@", "@SAVE@", @CHARACTER@, @MINUTES@
+local WHAT = "@WHAT@" -- ("fly", or "save": only has the game save, for savelab_hogwarts.py)
 local HIGH, FAR, SPEED = -70000, 300000, 10000 -- (centimetres: 120 m over the start, 3 km, 100 m a second)
 
 local function say(text)
@@ -103,6 +104,34 @@ local function fly()
 	end)
 end
 
+-- Has the game save, in each way it knows until one is taken.
+local function save()
+	for _, name in ipairs({ "SaveManager:AutoSaveGameData", "SaveManager:BP_AutoSaveGame", "SaveManager:UserSaveGameData", "SaveManager:AutoSaveFlush",
+		"SaveManager:IsAutoSaveGameBlocked", "SaveManager:IsSaveGameBlocked", "PhoenixGameInstance:AutoSaveGameData" }) do
+		local takes = name .. ":"
+		StaticFindObject("/Script/Phoenix." .. name):ForEachProperty(function(one)
+			takes = takes .. " " .. one:GetFName():ToString() .. " (" .. one:GetClass():GetFName():ToString() .. ")"
+		end)
+		say(takes)
+	end
+	local tries = {
+		function() FindFirstOf("SaveManager"):ClearSaveGameBlocks() end,
+		function() FindFirstOf("SaveManager"):BP_AutoSaveGame() end,
+		function() FindFirstOf("SaveManager"):AutoSaveGameData() end,
+		function() FindFirstOf("PhoenixGameInstance"):AutoSaveGameData() end,
+	}
+	local at = 0
+	LoopInGameThreadWithDelay(12000, function()
+		at = at + 1
+		if tries[at] then
+			local fine, why = pcall(tries[at])
+			say("try " .. at .. ": " .. tostring(fine) .. " " .. tostring(why):sub(1, 200))
+		elseif at == #tries + 1 then
+			say("done")
+		end
+	end)
+end
+
 local looks, asked, in_world = 0, 0, 0
 local function lead()
 	if who then
@@ -116,7 +145,11 @@ local function lead()
 		if in_world >= 3 then
 			who = found
 			say("in the world")
-			fly()
+			if WHAT == "save" then
+				save()
+			else
+				fly()
+			end
 		end
 		return
 	end

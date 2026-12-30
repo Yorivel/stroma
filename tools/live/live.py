@@ -126,6 +126,16 @@ def _run_hidden(seconds: int) -> int:
     return code.value
 
 
+def profile_of(game: str, since: float) -> Path | None:
+    """The test's profile, once `game.py` has said it (what an earlier run said is still there at first)."""
+    log = RUNS / 'game.log'
+    if not log.is_file() or log.stat().st_mtime < since:
+        return None
+    lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
+    said = next((line[9:] for line in lines if line.startswith('profile: ')), '')
+    return Path(said) if game in said and any(line.startswith('launch') for line in lines) else None
+
+
 def join_hidden_desktop() -> None:
     """Has the calling thread see the windows of the run that is going on. Before it touches any window."""
     user32.OpenDesktopW.restype = ctypes.c_void_p

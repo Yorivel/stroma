@@ -1,12 +1,13 @@
 """Plays Crimson Desert by itself on a desktop nobody sees, with the mods of a profile (#126).
 
-    python tools/live/tour_crimson.py [--minutes <how long>] [what `game.py` takes: --stroma <exe>, --copy-of <profile>, --empty, --on <mod>, --files <folder>]
+    python tools/live/tour_crimson.py [--minutes <how long>] [--keep <new folder>] [what `game.py` takes: --stroma <exe>, --copy-of <profile>, --empty, --on <mod>, --files <folder>]
 
 `game.py` starts the game in a test profile with its own copy of the saves and settings, and puts everything back. This script plays
 beside it, by keys and clicks as messages: loads the last save, walks, runs, jumps, fights, opens the map and the bag, saves into an
 empty slot, loads that save and walks again. With `--minutes` it goes on for so long: it loads that save, walks about, fights and
 opens the menus, again and again, and writes down what the game holds each time (`rounds.tsv`). It goes by what the game shows (the ring of the small map, the line under the menu's tab),
-not by time. Never touched: Cross-Save, which goes online, and Delete.
+not by time. `--keep` copies the profile's saves with the tour's own to that folder, for `--saves-from`
+of another run (#128). Never touched: Cross-Save, which goes online, and Delete.
 
 Pictures go to `testing/runs/tour-crimson`. Ends with 1 when it wasn't whole, or when `game.py` found something else changed.
 """
@@ -21,7 +22,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageChops, ImageStat
 
-from live import DATA, ROOT, RUNS, click, hold, join_hidden_desktop, picture, running, size_of, windows
+from live import DATA, ROOT, RUNS, click, hold, join_hidden_desktop, picture, profile_of, running, size_of, windows
 
 EXE, TO = 'CrimsonDesert.exe', RUNS / 'tour-crimson'
 SAVES = Path.home() / 'AppData/Local/Pearl Abyss/CD/save'
@@ -275,19 +276,10 @@ def without_controllers() -> Path:
     return files
 
 
-def profile_of(since: float) -> Path | None:
-    """The test's profile, once `game.py` has said it (what an earlier run said is still there at first)."""
-    log = RUNS / 'game.log'
-    if not log.is_file() or log.stat().st_mtime < since:
-        return None
-    lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
-    said = next((line[9:] for line in lines if line.startswith('profile: ')), '')
-    return Path(said) if 'Crimson Desert' in said and any(line.startswith('launch') for line in lines) else None
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--minutes', type=float, default=0)
+    parser.add_argument('--keep', type=Path)
     asked, others = parser.parse_known_args()
     shutil.rmtree(TO, ignore_errors=True)
     TO.mkdir(parents=True)
@@ -297,7 +289,7 @@ def main() -> int:
     with (TO / 'game.txt').open('w', encoding='utf-8') as out:
         run = subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
         try:
-            while run.poll() is None and not (profile := profile_of(since)):
+            while run.poll() is None and not (profile := profile_of('Crimson Desert', since)):
                 time.sleep(1)
             if run.poll() is None:
                 join_hidden_desktop()
@@ -313,6 +305,8 @@ def main() -> int:
                         own = play(tour, profile / 'Saves')
                         if asked.minutes:
                             go_on(tour, own, asked.minutes)
+                        if asked.keep:
+                            shutil.copytree(profile / 'Saves', asked.keep)
                     except Ended as why:
                         how = f'broken off: {why}'
                     tour.say(f'{how}, most {tour.most} MB')
