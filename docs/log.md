@@ -154,7 +154,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **After that crash** the list's Crash Logger wrote its whole report or stopped after 15 lines and held the game: four of six in Stroma, none of four in Mod Organizer 2. OBSERVED in one held game: it asks Skyrim about the object the crash was in, whose memory was given back already, and waits for a lock in there. Nothing of Stroma's is in that thread. UNKNOWN: whether the difference is chance.
 - **FOUND:** a test with `Stroma.exe --launch` while its Stroma is closed opens one on the user's desktop with the user's own data, as Windows' Explorer starts it. The README says so now, and the test uses `--play`. A game window that no longer answers held a run up for an hour; it is asked first now.
 - What rewrote a `StromaVFS.toml` in a real game's folder on 12-30 was a normal start of Stroma, which looks after these notes.
-- **An hour with Crimson Desert and 28 mods:** whole, 22 rounds of loading, walking, fighting and menus, at most 14.2 GB. The game's open handles rose slowly to 3,596; whether they do without mods isn't known yet.
+- **An hour with Crimson Desert and 28 mods:** whole, 22 rounds of loading, walking, fighting and menus, at most 14.2 GB. The game's open handles rose slowly from 3,240 to 3,596. **The same hour without mods:** whole, 22 rounds, at most 12.9 GB, and the handles rose just as much, from 3,026 to 3,414. So it isn't the mods. Stroma was in both; Cyberpunk 2077, which was compared without it, took the same number more per load either way.
 
 ## 2026-12-30, The Witcher 3's script merges against Script Merger's
 
