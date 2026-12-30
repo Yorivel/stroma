@@ -14,9 +14,13 @@ and every pause between two pictures counts (timed by the helper, summed up by `
 import re
 import shutil
 import sys
+import threading
 import time
 import tomllib
+from collections import deque
 from pathlib import Path
+
+import psutil
 
 import frames
 import savelab_cyberpunk as cyberpunk
@@ -28,6 +32,31 @@ PROFILE, HELPER, TO = 'Stroma Tour', 'Stroma Tour Helper', RUNS / 'tour-cyberpun
 MOD = Path('bin/x64/plugins/cyber_engine_tweaks/mods/stroma_tour')
 #: The start with many scripts takes long; then as long as nothing new is said the game is stuck.
 LONGEST, SILENT, STARTS = 600, 90, 300
+
+
+def watch_memory(process, since: float) -> None:
+    """Says when the game takes more than 2 GB within a second, and how much that became: one that ends by itself may have asked
+    for too much."""
+    last, top, began = deque(maxlen=20), 0, 0.0
+    while True:
+        try:
+            now = process.memory_info().private >> 20
+        except psutil.Error:
+            now = 0
+        if top:
+            top = max(top, now)
+            if now < last[0] + 1024 or time.time() - since > began + 10:
+                print(f'{began:6.1f} s  MEMORY from {last[0]} to {top} MB, over after {time.time() - since - began:.1f} s', flush=True)
+                top = 0
+                last.clear()
+        elif last and now > last[0] + 2048:
+            top, began = now, time.time() - since
+            print(f'{began:6.1f} s  MEMORY jumps from {last[0]} MB', flush=True)
+        if not now:
+            return
+        if not top:
+            last.append(now)
+        time.sleep(0.05)
 
 
 def main() -> int:
@@ -95,6 +124,8 @@ def main() -> int:
                 if time.time() > since + 90:
                     break
                 continue
+            if not ran:
+                threading.Thread(target=watch_memory, args=(process, since), daemon=True).start()
             ran, how = ran or ended_by(process.pid), 'too long'
             try:
                 mute(process.pid)
