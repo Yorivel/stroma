@@ -104,6 +104,11 @@ it('says that it was stopped, and that nothing came in', () => {
     'You stopped it before it was done. Import Again... goes on from there.',
     'Nothing came in.',
   ]);
+  const because = 'Mod Organizer 2 is open: close it first';
+  expect(page({ stopped: true, because })[0]).toBe(
+    `It stopped before it was done: ${because}. Import Again... goes on from there.`,
+  );
+  expect(page({ stopped: true, came: 'moved-back' }).join(' ')).not.toContain('goes on from there');
 });
 
 it('is short in the message', () => {

@@ -393,7 +393,17 @@ export function reportBlocks(
         );
       }),
     ...(r.stopped
-      ? [says('You stopped it before it was done. ', link('Import Again...', { to: 'again' }), ' goes on from there.')]
+      ? [
+          says(
+            r.because
+              ? `It stopped before it was done: ${r.because.replace(/\.+$/, '')}. `
+              : 'You stopped it before it was done. ',
+            // (what came in left Stroma since: there is nothing to go on from)
+            ...(r.came === 'moved-back' || r.came === 'taken-out'
+              ? []
+              : [link('Import Again...', { to: 'again' }), ' goes on from there.']),
+          ),
+        ]
       : []),
     ...under('Needs a Look', look),
     ...under("Didn't Come Along", missing),
