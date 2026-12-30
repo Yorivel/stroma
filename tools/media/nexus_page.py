@@ -93,7 +93,7 @@ def work_folder(folder: Path) -> None:
     """Puts art.html and all it names into one folder."""
     source = (SOURCE / "art.html").read_text(encoding="utf-8")
     (folder / "numbers.js").write_text("window.NUMBERS=" + json.dumps(measured()), encoding="utf-8")
-    for path in (SOURCE / "art.html", ROOT / "assets" / "logo-small.svg", SHOTS / "home.png", ICONS / "codicon.css", ICONS / "codicon.ttf"):
+    for path in (SOURCE / "art.html", ROOT / "assets" / "logo-small.svg", SOURCE / "Inter.woff2", ICONS / "codicon.css", ICONS / "codicon.ttf"):
         shutil.copyfile(path, folder / path.name)
     for app in set(re.findall(r"\b(\d{5,7})\.jpg", source)):
         covers = [path for part in ("library_600x900.jpg", "library_capsule.jpg") for path in (STEAM / app).rglob(part)]
@@ -121,7 +121,7 @@ def artwork(names: list[str]) -> None:
         jobs = {}
         for name in names:
             piece = {key: int(value) for key, value in pieces[name].items()}
-            width, height, film = piece.get("width", 1200), piece["height"], piece.get("film", 0)
+            width, height, film = piece.get("width", 1016), piece["height"], piece.get("film", 0)
             sheets = [(at, min(SHEET, film - at)) for at in range(0, film, SHEET)] or [(at, 1) for at in range(piece.get("frames", 1))]
             jobs[name] = height, [pool.submit(picture, name, width, height, at, Path(folder), count) for at, count in sheets]
         done = {name: [sheet.crop((0, top, sheet.width, top + height)) for sheet in (shot.result() for shot in shots) for top in range(0, sheet.height, height)]
@@ -170,9 +170,11 @@ def main() -> None:
     text = re.sub(r"\[shot\]([^\[]+)\[/shot\]", rf"[img]{MEDIA}\1[/img]", text)
     (OUT / "description.bbcode").write_text(text, encoding="utf-8")
     shutil.copyfile(SOURCE / "summary.txt", OUT / "summary.txt")
+    shutil.copyfile(SOURCE / "Inter.woff2", OUT / "Inter.woff2")  # (Nexus Mods' own font, for the preview)
     (OUT / "preview.html").write_text("""<!doctype html><meta charset="utf-8"><title>Stroma on Nexus Mods (preview)</title><style>
+@font-face{font-family:Inter;src:url(Inter.woff2);font-weight:100 900}
 body{background:#29292e;color:#d4d4d8;font:16px/1.55 Inter,"Segoe UI",sans-serif;margin:0}main{max-width:1020px;margin:0 auto;padding:32px 24px}
-img{max-width:100%;vertical-align:middle}.center{text-align:center}a{color:#3794ff}hr{border:0;border-top:1px solid #3f3f46;margin:26px 0}
+img{max-width:100%;vertical-align:middle}.center{text-align:center}a{color:#4daafc}hr{border:0;border-top:1px solid #3f3f46;margin:26px 0}
 .s1{font-size:12px}.s2{font-size:14px}.s3{font-size:16px}.s4{font-size:19px}.s5{font-size:25px}.s6{font-size:32px}ul,ol{margin:8px 0;padding-left:26px}
 details{margin:6px 0 16px;border:1px solid #3f3f46;border-radius:6px}summary{cursor:pointer;padding:7px 14px;color:#a1a1aa}details>div{padding:4px 16px 14px}
 </style><main>""" + drawn(text) + "</main>", encoding="utf-8")

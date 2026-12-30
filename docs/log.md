@@ -58,6 +58,8 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Third version:** the page's parts are Stroma's tabs, captions are in the pictures, the seconds against Mod Organizer 2 run in real time, each game leads to its guide, and
   the examples are real mods (counted in Nordic Souls 3.2.3). Pictures say what a spoiler says in text as well. The guide's text examples are real too; its pictures aren't yet.
 - **Fourth version:** about a third shorter to scroll (about 4,950 px closed): headers of one line, four features in one picture, a comparison opens only for one's own manager.
+- **One style:** the artwork's sizes, colours and widths come from one short set (top of `art.html`), after four rounds of changes had spread them. Text is measured after the
+  font has loaded.
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
   new pictures: nearly all of the guide's are older than the mod's page (#130), Home (#125) and the mod list on cards (#157). Only four are taken by a script so far.
 - **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.

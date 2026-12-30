@@ -174,6 +174,8 @@ acted on.
 
 - Short: what doesn't fit goes into a spoiler, which ends with its page of the guide. What a picture says is in the text too.
 - Other mod managers are treated with respect, and what is said about them comes from their own documentation.
+- One style, set once at the top of `art.html` with its rules: Inter as on Nexus Mods, four sizes, two surfaces, one line colour, and blue only
+  for what is Stroma's, picked or the main button. Something new uses what is there, or changes it for all pictures.
 - Examples are real: mods that exist, and a conflict they really have (counted in a list, noted beside the example). No made-up names, on the
   page, in the guide or in its pictures.
 - A number names its list, PC, versions and runs, and what was the same. It is measured again before a release relies on it.

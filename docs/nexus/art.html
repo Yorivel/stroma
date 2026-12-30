@@ -1,9 +1,34 @@
 <!doctype html><meta charset="utf-8" />
-<!-- The artwork of the Nexus page. Each <section> is one picture, 1200 wide (or data-width) on a transparent ground; tools/media/nexus_page.py copies this
-     page to its work folder, with the covers and pictures it names, and takes them one by one (?piece=name&frame=n). Letters stay at 24 px or more: the page shows the pictures smaller.
-     The look is Stroma's Dark+ (src/app.css): flat, thin lines, small corners. -->
+<!-- The artwork of the Nexus page. Each <section> is one picture on a transparent ground; tools/media/nexus_page.py copies this page to its
+     work folder, with the covers it names, and takes them one by one (?piece=name&frame=n).
+
+     One style, set once below (:root). Before adding anything, use what is there:
+     - Every picture is 1016 wide, or as wide together with its neighbours: just under Nexus Mods' 1020, so nothing is scaled and all edges meet.
+     - Inter, as Nexus Mods sets its own text, in four sizes. Titles are 600, the rest 400.
+     - Two surfaces: a card, and what is raised on it. One line colour, 1 px. Corners 8, inside a card 6.
+     - Blue means Stroma's side, what is picked, or the main button. Signs are grey. Green and red are only for who wins a conflict. -->
 <link rel="stylesheet" href="codicon.css" />
 <style>
+  @font-face {
+    font-family: Inter;
+    src: url(Inter.woff2);
+    font-weight: 100 900;
+  }
+  :root {
+    --card: #1e1e1e;
+    --raised: #2a2a2a;
+    --line: #3f3f3f;
+    --text: #f0f0f0;
+    --soft: #a9a9a9;
+    --blue: #0078d4;
+    --picked: #04395e;
+    --wins: #34432a;
+    --loses: #4d2a2a;
+    --hero: 46px;
+    --title: 25px;
+    --name: 20px;
+    --body: 17px;
+  }
   * {
     box-sizing: border-box;
     margin: 0;
@@ -15,597 +40,442 @@
     overflow: hidden;
   }
   body {
-    font:
-      26px/1.4 'Segoe UI',
-      sans-serif;
-    color: #fff;
-    -webkit-font-smoothing: antialiased;
+    font: 400 var(--body) / 1.45 Inter;
+    color: var(--text);
   }
   section {
     display: none;
     position: relative;
-    width: 1200px;
+    width: 1016px;
     overflow: hidden;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
   }
   section.on {
     display: block;
   }
-  .card {
-    background: #1e1e1e;
-    border: 2px solid #3c3c3c;
-    border-radius: 10px;
-  }
-  h2 {
-    font-size: 52px;
-    line-height: 1.12;
+  h1 {
+    font-size: var(--hero);
+    line-height: 1.15;
     font-weight: 600;
-    letter-spacing: -0.5px;
+    letter-spacing: -0.02em;
   }
-  .soft {
-    color: #b8b8b8;
+  h3 {
+    font-size: var(--name);
+    line-height: 1.3;
+    font-weight: 600;
   }
-  .blue {
-    color: #6cb8ff;
+  p,
+  small {
+    font-size: var(--body);
+    color: var(--soft);
   }
   .codicon {
-    font-size: inherit !important;
+    font-size: 20px !important;
     line-height: 1 !important;
+    color: var(--soft);
   }
-  /* hero: Stroma's window over the headline, its list running through a real one */
-  #hero h1 {
-    position: absolute;
-    left: 52px;
-    top: 164px;
-    font-size: 58px;
-    line-height: 1.12;
-    font-weight: 600;
-    letter-spacing: -1px;
+  img {
+    border-radius: 6px;
+    object-fit: cover;
   }
-  #hero .name {
-    position: absolute;
-    left: 52px;
-    top: 54px;
+  .box {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .box.hot {
+    background: var(--picked);
+    border-color: var(--blue);
+  }
+  .box.hot .codicon {
+    color: var(--text);
+  }
+  /* the parts of the page: Stroma's tabs in one line, the open one says where you are */
+  .part.on {
+    display: flex;
+    align-items: end;
+    padding: 6px 6px 0;
+    background: var(--raised);
+  }
+  .part span {
+    height: 100%;
     display: flex;
     align-items: center;
-    gap: 22px;
-    font-size: 62px;
+    gap: 12px;
+    padding: 0 16px;
+  }
+  .part .open {
+    padding-right: 24px;
+    background: var(--card);
+    border-radius: 6px 6px 0 0;
+    font-size: var(--title);
     font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .part .open .codicon {
+    font-size: 24px !important;
+    color: var(--text);
+  }
+  /* buttons: pictures with a link. The room to the left of one is part of it, as a space on the page has no fixed width */
+  .button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .button div {
+    position: absolute;
+    inset: 0 0 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-weight: 600;
+    border-radius: 8px;
+  }
+  .button.first div {
+    left: 0;
+    background: var(--blue);
+    border-color: var(--blue);
+  }
+  .button .codicon {
+    color: var(--text);
+  }
+  #open_guide div {
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* hero: Stroma's window beside the headline, its list running through a real one */
+  #hero .name {
+    position: absolute;
+    left: 40px;
+    top: 48px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: var(--hero);
+    font-weight: 600;
+    letter-spacing: -0.02em;
   }
   #hero .name img {
-    width: 78px;
+    width: 58px;
   }
-  #hero .promise {
+  #hero h1 {
     position: absolute;
-    left: 52px;
-    top: 318px;
-    width: 440px;
-    font-size: 28px;
-    color: #b8b8b8;
+    left: 40px;
+    top: 142px;
+  }
+  #hero > p {
+    position: absolute;
+    left: 40px;
+    top: 266px;
+    width: 390px;
+    font-size: var(--name);
   }
   .window {
     position: absolute;
-    left: 560px;
-    top: 36px;
-    width: 720px;
-    height: 436px;
-    background: #181818;
-    border: 2px solid #4a4a4a;
-    border-radius: 10px 0 0 10px;
+    left: 490px;
+    top: 32px;
+    width: 560px;
+    height: 366px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
     overflow: hidden;
   }
-  .window .bar1 {
-    height: 52px;
+  .window .bar1,
+  .window .status {
+    height: 40px;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 0 18px;
-    font-size: 24px;
-    color: #b8b8b8;
+    gap: 10px;
+    padding: 0 16px;
   }
   .window .bar1 img {
-    width: 26px;
+    width: 20px;
   }
   .window .activity {
     position: absolute;
     left: 0;
-    top: 52px;
-    bottom: 48px;
-    width: 62px;
+    top: 40px;
+    width: 50px;
     display: grid;
-    align-content: start;
     justify-items: center;
-    gap: 20px;
+    gap: 24px;
     padding-top: 16px;
-    font-size: 28px;
-    color: #868686;
   }
   .window .activity .codicon:nth-child(2) {
-    color: #fff;
+    color: var(--text);
   }
   .window .view {
     position: absolute;
-    left: 62px;
-    right: 0;
-    top: 52px;
-    bottom: 48px;
+    inset: 40px 0 40px 50px;
     overflow: hidden;
-    background: #1f1f1f;
-    border-radius: 8px 0 0 0;
+    background: var(--card);
+    border-radius: 6px 0 0 0;
   }
   .group {
-    margin: 10px 0 0 10px;
-    padding: 6px 0;
-    background: #282828;
-    border-radius: 8px 0 0 8px;
+    margin: 8px 0 0 8px;
+    padding: 4px 0;
+    background: var(--raised);
+    border-radius: 6px 0 0 6px;
   }
   .group div {
-    height: 42px;
-    padding-left: 20px;
+    height: 32px;
+    padding-left: 14px;
     display: flex;
     align-items: center;
-    gap: 16px;
-    font-size: 24px;
-    color: #d0d0d0;
+    gap: 12px;
     white-space: nowrap;
   }
   .group div:first-child {
     font-weight: 600;
-    color: #e8e8e8;
   }
   .group small {
-    font-size: 24px;
     font-weight: 400;
-    color: #8c8c8c;
   }
   .group .more {
-    color: #8c8c8c;
-    padding-left: 60px;
+    padding-left: 46px;
+    color: var(--soft);
   }
   .window .status {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 48px;
-    padding: 0 18px;
-    display: flex;
-    align-items: center;
-    gap: 28px;
-    background: #007acc;
-    font-size: 24px;
+    gap: 24px;
+    background: var(--blue);
   }
   .window .status span {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+  }
+  .window .status .codicon {
+    color: var(--text);
   }
   /* race: the measured seconds, as long as they really are */
   #race {
-    padding: 28px 52px 0;
-  }
-  #race .under {
-    color: #b8b8b8;
-    font-size: 28px;
-    margin: 4px 0 18px;
+    padding: 20px 24px;
   }
   .lane {
     position: relative;
-    height: 106px;
-    margin-bottom: 14px;
-    padding: 10px 24px;
-    border: 2px solid #3c3c3c;
-    border-radius: 8px;
-    background: #181818;
+    height: 88px;
+    margin: 14px 0;
   }
-  .lane b {
-    font-size: 30px;
-    font-weight: 600;
+  .lane h3 {
+    position: absolute;
+    left: 20px;
+    top: 14px;
   }
   .lane .time {
     position: absolute;
-    right: 120px;
-    top: 0;
-    font-size: 44px;
+    right: 88px;
+    top: 9px;
+    font-size: var(--title);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .lane .track {
     position: absolute;
-    left: 24px;
-    right: 120px;
+    left: 20px;
+    right: 88px;
     bottom: 16px;
-    height: 24px;
+    height: 16px;
     border-radius: 6px;
-    background: #2f2f2f;
+    background: var(--card);
     overflow: hidden;
   }
   .lane .track i {
     display: block;
     height: 100%;
-    background: #7a7a7a;
+    background: var(--soft);
   }
   .lane.us .track i {
-    background: #007acc;
+    background: var(--blue);
   }
   .lane img {
     position: absolute;
-    right: 24px;
-    top: 7px;
-    width: 59px;
-    height: 88px;
-    object-fit: cover;
-    border-radius: 4px;
+    right: 18px;
+    top: 8px;
+    width: 47px;
+    height: 70px;
     filter: grayscale(1) brightness(0.35);
   }
   .lane.there img {
     filter: none;
   }
-  .lane.there .time {
-    color: #73c991;
-  }
-  .foot {
-    font-size: 24px;
-    color: #a8a8a8;
-  }
-  /* the parts of the page: Stroma's tabs in one line, the open one says where you are */
-  .part {
-    display: none;
-    align-items: end;
-    gap: 4px;
-    padding: 8px 8px 0;
-    background: #303031;
-    border: 2px solid #3c3c3c;
-    border-radius: 10px 10px 0 0;
-  }
-  .part.on {
-    display: flex;
-  }
-  .part span {
-    height: 100%;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 0 20px;
-    font-size: 26px;
-    color: #9d9d9d;
-  }
-  .part .open {
-    padding-right: 28px;
-    background: #1e1e1e;
-    border-radius: 8px 8px 0 0;
-    font-size: 32px;
-    font-weight: 600;
-    color: #fff;
-  }
-  .part .open .codicon {
-    color: #3794ff;
-  }
-  /* buttons: pictures with a link */
-  .button {
-    border-radius: 6px;
-    border: 2px solid #4a4a4a;
-    background: #313131;
-    text-align: center;
-    font-size: 24px;
-    font-weight: 600;
-  }
-  .button.on {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-  }
-  .button.first {
-    background: #0078d4;
-    border-color: #0078d4;
-  }
-  /* features: four in one picture, two beside each other */
-  #features {
-    display: none;
+  /* cells: two beside each other, with a line between */
+  .cells.on {
+    display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  #features.on {
-    display: grid;
-  }
-  #features > div {
+  .cells > div {
     position: relative;
-    height: 334px;
-    padding: 24px 28px;
-    border-top: 2px solid #333;
+    padding: 20px 24px;
+    border-top: 1px solid var(--line);
   }
-  #features > div:nth-child(-n + 2) {
+  .cells > div:nth-child(-n + 2) {
     border-top: 0;
   }
-  #features > div:nth-child(even) {
-    border-left: 2px solid #333;
+  .cells > div:nth-child(even) {
+    border-left: 1px solid var(--line);
   }
-  #features h3 {
-    font-size: 36px;
-    line-height: 1.2;
-    font-weight: 600;
-  }
-  #features p {
-    font-size: 24px;
-    color: #b8b8b8;
-    white-space: nowrap;
+  /* features */
+  #features > div {
+    height: 252px;
   }
   .demo {
     position: absolute;
-    left: 28px;
-    right: 28px;
-    top: 122px;
-    height: 180px;
+    left: 24px;
+    right: 24px;
+    bottom: 22px;
+    height: 144px;
     display: flex;
-    gap: 14px;
+    gap: 10px;
   }
-  .starts {
-    width: 300px;
-    display: grid;
-    gap: 12px;
-  }
-  .starts div {
-    border-radius: 6px;
-    background: #2a2d2e;
-    border: 2px solid #3c3c3c;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 0 18px;
-    font-size: 24px;
-    color: #b8b8b8;
-  }
-  .starts div.hot {
-    background: #0e639c;
-    border-color: #007acc;
-    color: #fff;
-  }
-  .demo > .codicon-arrow-right {
-    align-self: center;
-    font-size: 34px !important;
-    color: #6cb8ff;
-  }
-  .running {
-    flex: 1;
-    position: relative;
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .running img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 50% 30%;
-  }
-  .running span {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    padding: 4px 12px;
-    border-radius: 6px;
-    background: #1f1f1fee;
-    font-size: 24px;
-  }
+  .starts,
   .list {
-    width: 100%;
+    flex: 1;
+    display: grid;
+    gap: 9px;
   }
+  .starts div,
   .list div {
-    height: 58px;
-    margin-bottom: 3px;
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 0 14px;
-    font-size: 23px;
     white-space: nowrap;
-    border-radius: 6px;
   }
-  .list b {
-    font-weight: 400;
+  .list span {
     margin-left: auto;
   }
   .list .win {
-    background: #3a4a25;
+    background: var(--wins);
   }
   .list .lose {
-    background: #5a2424;
+    background: var(--loses);
   }
-  .list .pick {
-    outline: 2px solid #007acc;
-    outline-offset: -2px;
-    background: #04395e;
+  .demo > .codicon {
+    align-self: center;
   }
-  .ways div {
+  .running {
+    position: relative;
+    width: 160px;
+  }
+  .running img,
+  .sets img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-position: 50% 25%;
+  }
+  .ways > div {
     flex: 1;
     display: grid;
     align-content: center;
     justify-items: start;
     padding: 0 16px;
-    border-radius: 6px;
-    border: 2px solid #3c3c3c;
-    background: #2a2d2e;
-    font-size: 27px;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-  .ways small,
-  .sets small {
-    display: block;
-    font-size: 24px;
-    font-weight: 400;
-    color: #b8b8b8;
   }
   .ways .codicon {
-    font-size: 32px !important;
-    color: #4daafc;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .sets > div {
     flex: 1;
-    border-radius: 6px;
-    overflow: hidden;
     position: relative;
-    box-shadow: 0 0 0 2px #3c3c3c;
-  }
-  .sets > div.hot {
-    box-shadow: 0 0 0 4px #007acc;
-  }
-  .sets img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 50% 20%;
+    overflow: hidden;
   }
   .sets > div:not(.hot) img {
     filter: saturate(0.35) brightness(0.55);
   }
   .sets span {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding: 34px 12px 8px;
-    background: linear-gradient(transparent, #000d 45%);
-    font-size: 25px;
+    inset: auto 0 0;
+    padding: 30px 12px 8px;
+    background: linear-gradient(transparent, #000d 50%);
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.3;
   }
-  /* games: what Stroma does for each, and beside it a button to its pages of the guide. Two pictures in one line are shown at their own size,
-     so these two are drawn as large as the others end up on the page (1020 wide), and a little narrower together. */
-  .known {
-    border-radius: 8px;
+  .sets small {
+    display: block;
+    font-weight: 400;
+    color: #d0d0d0;
   }
+  /* games: what Stroma does for each, and beside it a button to its pages of the guide */
   .known img {
     position: absolute;
-    left: 18px;
-    top: 9px;
+    left: 16px;
+    top: 11px;
     width: 64px;
     height: 96px;
-    object-fit: cover;
-    border-radius: 4px;
   }
   .known h3 {
-    font-size: 23px;
-    font-weight: 600;
-    line-height: 1.2;
-    margin: 9px 0 5px 100px;
+    margin: 13px 0 6px 98px;
   }
   .known ul {
-    margin-left: 100px;
+    margin-left: 98px;
     display: grid;
-    grid-template-columns: 376px 400px;
-    gap: 1px 8px;
+    grid-template-columns: 384px 400px;
+    gap: 2px 8px;
     list-style: none;
-    color: #ccc;
   }
   .known li {
     display: flex;
     gap: 10px;
     align-items: center;
-    font-size: 20px;
     white-space: nowrap;
   }
-  .known li .codicon {
-    color: #73c991;
-    font-size: 20px !important;
-  }
-  #open_guide div {
-    position: absolute;
-    left: 8px;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 6px;
-    border: 2px solid #4a4a4a;
-    border-radius: 8px;
-    background: #313131;
-    font-size: 21px;
-    font-weight: 600;
-  }
-  #open_guide .codicon {
-    font-size: 30px !important;
-    color: #4daafc;
-  }
-  /* hand, vortex, mo2: the same task now and in Stroma, as in the compare editor */
+  /* hand, vortex, mo2: the same task now and in Stroma */
   .compare > div {
     display: grid;
-    grid-template-columns: 250px 455px 1fr;
-    border-top: 2px solid #333;
-  }
-  .compare > div > * {
-    padding: 18px 22px;
-    font-size: 25px;
-    line-height: 1.3;
+    grid-template-columns: 224px 380px 1fr;
+    border-top: 1px solid var(--line);
   }
   .compare > div:first-child {
     border-top: 0;
-    background: #252526;
-  }
-  .compare > div:first-child > * {
-    padding: 12px 22px;
     font-weight: 600;
+  }
+  .compare > div > * {
+    padding: 14px 20px;
   }
   .compare b {
     font-weight: 600;
   }
   .compare span {
-    color: #ccc;
-    border-left: 2px solid #333;
+    color: var(--soft);
+    border-left: 1px solid var(--line);
   }
   .compare span:last-child {
-    color: #fff;
-    background: #04395e66;
-    border-left: 4px solid #007acc;
+    color: var(--text);
+    background: var(--raised);
+  }
+  .compare > div:first-child span:last-child {
+    background: var(--blue);
   }
   /* care: what looks after the player */
-  #care {
-    display: none;
-    grid-template-columns: 1fr 1fr;
-  }
-  #care.on {
-    display: grid;
-  }
-  #care div {
-    padding: 20px 24px 0 78px;
-    position: relative;
-    height: 150px;
-    border-top: 2px solid #333;
-  }
-  #care div:nth-child(-n + 2) {
-    border-top: 0;
-  }
-  #care div:nth-child(even) {
-    border-left: 2px solid #333;
+  #care > div {
+    height: 112px;
+    padding-left: 60px;
   }
   #care .codicon {
     position: absolute;
     left: 24px;
-    top: 24px;
-    font-size: 34px !important;
-    color: #3794ff;
-  }
-  #care b {
-    display: block;
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 1.2;
-    margin-bottom: 6px;
+    top: 23px;
   }
   #care small {
     display: block;
-    font-size: 25px;
-    line-height: 1.28;
-    color: #b0b0b0;
+    margin-top: 4px;
+    line-height: 1.4;
   }
 </style>
 <script src="numbers.js"></script>
 
-<section id="hero" data-height="510" data-bleeds class="card" data-film="22" data-ms="90" data-hold="4000">
+<section id="hero" data-height="430" data-bleeds data-film="22" data-ms="90" data-hold="4000">
   <div class="name"><img src="logo-small.svg" />Stroma</div>
   <h1>All your mods.<br />None of the mess.</h1>
-  <p class="promise">Your mods stay in their own folders. Your game's own files stay as they are.</p>
+  <p>Your mods stay in their own folders. Your game's own files stay as they are.</p>
   <div class="window">
     <div class="bar1"><img src="logo-small.svg" />Skyrim Special Edition &middot; Nordic Souls</div>
     <div class="activity">
@@ -618,43 +488,47 @@
   </div>
 </section>
 
-<section id="race" data-height="448" class="card" data-film="39" data-ms="100" data-hold="4500"></section>
+<section id="race" data-height="312" data-film="39" data-ms="100" data-hold="4500"></section>
 
-<section id="part_games" data-height="70" class="part"></section>
-<section id="part_switch" data-height="70" class="part"></section>
-<section id="part_care" data-height="70" class="part"></section>
-<section id="part_start" data-height="70" class="part"></section>
+<section id="part_speed" data-height="56" class="part"></section>
+<section id="part_features" data-height="56" class="part"></section>
+<section id="part_games" data-height="56" class="part"></section>
+<section id="part_switch" data-height="56" class="part"></section>
+<section id="part_care" data-height="56" class="part"></section>
+<section id="part_start" data-height="56" class="part"></section>
 
-<section id="game_skyrim" data-height="118" data-width="908" class="card known"></section>
-<section id="game_cyberpunk" data-height="118" data-width="908" class="card known"></section>
-<section id="game_witcher3" data-height="118" data-width="908" class="card known"></section>
-<section id="game_crimson" data-height="118" data-width="908" class="card known"></section>
-<section id="game_hogwarts" data-height="118" data-width="908" class="card known"></section>
-<section id="game_witcher" data-height="118" data-width="908" class="card known"></section>
-
-<section id="open_guide" data-height="118" data-width="108">
-  <div><i class="codicon codicon-book"></i>Guide</div>
-</section>
-<section id="get" data-height="68" data-width="280" class="button first">
-  <i class="codicon codicon-desktop-download"></i>Download
-</section>
-<section id="guide" data-height="68" data-width="280" class="button"><i class="codicon codicon-book"></i>Guide</section>
-<section id="code" data-height="68" data-width="280" class="button">
-  <i class="codicon codicon-github-inverted"></i>Source code
+<section id="game_skyrim" data-height="118" data-width="908" class="known"></section>
+<section id="game_cyberpunk" data-height="118" data-width="908" class="known"></section>
+<section id="game_witcher3" data-height="118" data-width="908" class="known"></section>
+<section id="game_crimson" data-height="118" data-width="908" class="known"></section>
+<section id="game_hogwarts" data-height="118" data-width="908" class="known"></section>
+<section id="game_witcher" data-height="118" data-width="908" class="known"></section>
+<section id="open_guide" data-height="118" data-width="108" class="button">
+  <div class="box"><i class="codicon codicon-book"></i>Guide</div>
 </section>
 
-<section id="features" data-height="672" class="card" data-frames="3">
+<section id="get" data-height="56" data-width="334" class="button first">
+  <div class="box"><i class="codicon codicon-desktop-download"></i>Download</div>
+</section>
+<section id="guide" data-height="56" data-width="341" class="button">
+  <div class="box"><i class="codicon codicon-book"></i>Guide</div>
+</section>
+<section id="code" data-height="56" data-width="341" class="button">
+  <div class="box"><i class="codicon codicon-github-inverted"></i>Source code</div>
+</section>
+
+<section id="features" data-height="506" class="cells" data-frames="3">
   <div>
     <h3>Press Play. Anywhere.</h3>
     <p>Stroma doesn't even have to be open.</p>
     <div class="demo">
       <div class="starts">
-        <div><i class="codicon codicon-layers"></i>Stroma</div>
-        <div><i class="codicon codicon-play"></i>Steam</div>
-        <div><i class="codicon codicon-link-external"></i>Shortcut</div>
+        <div class="box"><i class="codicon codicon-layers"></i>Stroma</div>
+        <div class="box"><i class="codicon codicon-play"></i>Steam</div>
+        <div class="box"><i class="codicon codicon-link-external"></i>Shortcut</div>
       </div>
       <i class="codicon codicon-arrow-right"></i>
-      <div class="running"><img src="292030.jpg" /><span>Playing</span></div>
+      <div class="running"><img src="292030.jpg" /></div>
     </div>
   </div>
   <div>
@@ -666,32 +540,44 @@
     <h3>Bring your setup. Or just try.</h3>
     <p>From Vortex, Mod Organizer 2 or Wabbajack.</p>
     <div class="demo ways">
-      <div><i class="codicon codicon-copy"></i>Copy<small>Keeps both</small></div>
-      <div><i class="codicon codicon-arrow-right"></i>Move<small>From MO2</small></div>
-      <div><i class="codicon codicon-beaker"></i>Try Out<small>From MO2</small></div>
+      <div class="box">
+        <i class="codicon codicon-copy"></i>
+        <h3>Copy</h3>
+        <small>Keeps both</small>
+      </div>
+      <div class="box">
+        <i class="codicon codicon-arrow-right"></i>
+        <h3>Move</h3>
+        <small>From MO2</small>
+      </div>
+      <div class="box">
+        <i class="codicon codicon-beaker"></i>
+        <h3>Try Out</h3>
+        <small>From MO2</small>
+      </div>
     </div>
   </div>
   <div>
     <h3>One game. Every way you play.</h3>
     <p>Mods, order and saves for each profile.</p>
     <div class="demo sets">
-      <div>
+      <div class="box">
         <img src="1091500.jpg" /><span>Main<small>Long run</small></span>
       </div>
-      <div>
+      <div class="box">
         <img src="1091500.jpg" /><span>Night City<small>Collection</small></span>
       </div>
-      <div>
+      <div class="box">
         <img src="1091500.jpg" /><span>Test<small>New mods</small></span>
       </div>
     </div>
   </div>
 </section>
 
-<section id="hand" data-height="405" class="card compare"></section>
-<section id="vortex" data-height="405" class="card compare"></section>
-<section id="mo2" data-height="540" class="card compare"></section>
-<section id="care" data-height="604" class="card"></section>
+<section id="hand" data-height="289" class="compare"></section>
+<section id="vortex" data-height="265" class="compare"></section>
+<section id="mo2" data-height="392" class="compare"></section>
+<section id="care" data-height="450" class="cells"></section>
 
 <script>
   const q = new URLSearchParams(location.search),
@@ -754,10 +640,12 @@
     e.innerHTML = `<img src="${cover}"><h3>${name}</h3><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul>`;
   });
   const PARTS = [
+    ['rocket', `${window.NUMBERS.mods} mods. Press Play.`],
+    ['layers', 'What you get'],
     ['game', 'Built for each game, not one size for all'],
     ['arrow-swap', 'How do you mod now?'],
     ['shield', 'It looks out for you'],
-    ['rocket', 'Start in three steps'],
+    ['play', 'Start in three steps'],
   ];
   all('.part').forEach((e, at) => {
     e.innerHTML = PARTS.map(([sign, name], i) =>
@@ -774,12 +662,12 @@
       const i = order.indexOf(m);
       let c = '',
         t = '';
-      if (i === at) ((c = 'pick'), (t = 'clicked'));
+      if (i === at) ((c = 'hot'), (t = 'clicked'));
       else if (i >= 0) {
         c = i > at ? 'win' : 'lose';
         t = `${i > at ? 'wins' : 'loses'} ${shared[[i, at].sort()]} files`;
       }
-      return `<div class="${c}"><i class="codicon codicon-check"></i>${m}<b>${t}</b></div>`;
+      return `<div class="box ${c}">${icon('check')}${m}<span>${t}</span></div>`;
     })
     .join('');
   all('.starts div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
@@ -814,12 +702,12 @@
       const second = i === 0 ? N.open_mo2[0] : (i - 1) / 10;
       const lane = (name, ends, us) => {
         const now = Math.min(second, ends);
-        return `<div class="lane ${us} ${now === ends ? 'there' : ''}"><b>${name}</b><span class="time">${now.toFixed(1)} s</span>
+        return `<div class="box lane ${us} ${now === ends ? 'there' : ''}"><h3>${name}</h3><span class="time">${now.toFixed(1)} s</span>
           <div class="track"><i style="width:${(now / N.open_mo2[0]) * 100}%"></i></div><img src="489830.jpg"></div>`;
       };
-      e.innerHTML = `<h2>${N.mods} mods. Press Play.</h2><p class="under">${N.list} for Skyrim, in real time.</p>
+      e.innerHTML = `<p>${N.list} for Skyrim, started in both. In real time.</p>
         ${lane('Stroma', N.open_stroma[1], 'us')}${lane('Mod Organizer 2', N.open_mo2[0], '')}
-        <p class="foot">Until the game's own program runs. Stroma's slowest run against Mod Organizer 2's fastest.</p>`;
+        <p>Until the game's own program runs. Stroma's slowest run against Mod Organizer 2's fastest.</p>`;
     },
   };
   const compare = (id, now, rows) => {
@@ -889,26 +777,29 @@
     ['archive', 'Backups that stay small', '800 MB of mods can become 3 MB. Nexus Mods has the rest.'],
     ['discard', 'Oops', 'Ctrl+Z. Stroma remembers the last 50 changes to your list.'],
   ]
-    .map(([sign, title, text]) => `<div>${icon(sign)}<b>${title}</b><small>${text}</small></div>`)
+    .map(([sign, title, text]) => `<div>${icon(sign)}<h3>${title}</h3><small>${text}</small></div>`)
     .join('');
   const piece = document.getElementById(q.get('piece'));
   if (piece.dataset.width) piece.style.width = `${piece.dataset.width}px`;
   piece.style.height = `${piece.dataset.height}px`;
-  piece.classList.add('on');
-  // A film comes as a sheet: several of its frames below each other (?from=0&count=10).
-  const draw = films[piece.id];
-  if (draw) {
-    const from = +(q.get('from') || 0),
-      count = +(q.get('count') || 1);
-    for (let i = 0; i < count; i++) {
-      const e = i ? piece.cloneNode(true) : piece;
-      if (i) document.body.append(e);
+  // (the font first: with another one everything has another size)
+  Promise.all(['400 17px Inter', '600 17px Inter', '20px codicon'].map((f) => document.fonts.load(f))).then(() => {
+    piece.classList.add('on');
+    // A film comes as a sheet: several of its frames below each other (?from=0&count=10).
+    const draw = films[piece.id];
+    if (draw) {
+      const from = +(q.get('from') || 0),
+        count = +(q.get('count') || 1);
+      for (let i = 0; i < count; i++) {
+        const e = i ? piece.cloneNode(true) : piece;
+        if (i) document.body.append(e);
+      }
+      all('section.on').forEach((e, i) => draw(e, from + i, +piece.dataset.film));
     }
-    all('section.on').forEach((e, i) => draw(e, from + i, +piece.dataset.film));
-  }
-  // (what doesn't fit isn't cut off quietly: the picture stays empty, and the script stops there)
-  const tight = (e) =>
-    e.clientWidth && (e.scrollWidth > e.clientWidth || (e === piece && e.scrollHeight > e.clientHeight));
-  if (!('bleeds' in piece.dataset) && [piece, ...all('*', piece)].some(tight))
-    all('section.on').forEach((e) => e.classList.remove('on'));
+    // (what doesn't fit isn't cut off quietly: the picture stays empty, and the script stops there)
+    const tight = (e) =>
+      e.clientWidth && (e.scrollWidth > e.clientWidth || (e === piece && e.scrollHeight > e.clientHeight));
+    if (!('bleeds' in piece.dataset) && [piece, ...all('*', piece)].some(tight))
+      all('section.on').forEach((e) => e.classList.remove('on'));
+  });
 </script>
