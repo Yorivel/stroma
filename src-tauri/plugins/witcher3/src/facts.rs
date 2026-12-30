@@ -29,6 +29,9 @@ pub(crate) struct Facts {
     /// The classes and the functions outside of them that it changes by annotations.
     pub annotated: BTreeSet<String>,
     pub wrapped: BTreeSet<String>,
+    /// The functions it adds to classes by annotations, and those within its own classes.
+    pub added: BTreeSet<functions::Key>,
+    pub methods: BTreeSet<functions::Key>,
     /// What it has itself.
     pub names: Names,
     /// The functions it takes from programs.
@@ -42,6 +45,8 @@ impl Facts {
         Self {
             annotated: functions::annotated(text),
             wrapped: functions::wrapped(text),
+            added: functions::added(text),
+            methods: functions::methods(text),
             names,
             imported: imported(text),
         }

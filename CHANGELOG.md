@@ -19,6 +19,7 @@ All notable changes to Stroma are recorded here. The format follows
 - **Stroma offers to open Nexus Mods links** when it starts and another program has them, or none (#46), with **Use Stroma** and **Don't Show Again**. Before, it offered this only right after signing in. A program that was removed no longer counts as having them
 - **A large mod list starts sooner** (#150): Stroma reads the mods once before the game starts, not twice. A Skyrim list with over a thousand mods got from Play to the game's start in about 2 seconds instead of 4, with its files already in memory
 - **The Witcher 3: mods that aren't in a finished script merge count now.** Many mod lists bring the result of Script Merger. A mod with the same script that came to the list later had no effect, and nothing said so. Stroma now merges it into the finished scripts and tells you once. What the merge's author left out stays out
+- **The Witcher 3: an outdated Script Merger result is found before the start** (#158). Once an updated mod adds a function by itself that the old result still has, the game stops with a script error. Stroma now names the script, the function and the mod, and says to switch the old result off
 - **The Witcher 3: script merges are kept** until a script, the mods' order or the game changes. In a list of 121 mods Stroma's part of a start went from about 1.5 to 0.1 seconds once the merges were made, and the conflicts are there at once after a change to the list
 
 ### Fixed

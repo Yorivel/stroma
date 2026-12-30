@@ -88,13 +88,43 @@ fn class(code: &str) -> Option<String> {
     Some(of.map_or_else(|| name.to_owned(), |of| format!("{name} in {of}")))
 }
 
-/// The classes, states and structs that `text` has, as annotations name them (a state: `CPlayerStateSwimming`).
+/// A class, state or struct as annotations name it (a state: `CPlayerStateSwimming`).
+fn as_annotated(class: &str) -> String {
+    class.split_once(" in ").map_or_else(|| class.to_owned(), |(state, of)| format!("{of}State{state}"))
+}
+
+/// The classes, states and structs that `text` has, [`as_annotated`].
 pub fn classes(text: &str) -> HashSet<String> {
     let mut code = Code::default();
     let named = text.lines().filter_map(|line| class(&code.of(line)));
-    named
-        .map(|name| name.split_once(" in ").map_or_else(|| name.clone(), |(state, of)| format!("{of}State{state}")))
-        .collect()
+    named.map(|name| as_annotated(&name)).collect()
+}
+
+/// The functions within classes that `text` has itself: the class [`as_annotated`], and the name.
+pub fn methods(text: &str) -> BTreeSet<Key> {
+    let within = functions(text).into_iter().filter(|function| !function.key.0.is_empty());
+    within.map(|function| (as_annotated(&function.key.0), function.key.1)).collect()
+}
+
+/// The functions that `text` adds to classes by annotations (`@addMethod(CR4Player) function Name(...)`).
+pub fn added(text: &str) -> BTreeSet<Key> {
+    let mut code = Code::default();
+    let (mut class, mut all) = (None, BTreeSet::new());
+    for line in text.lines().map(|line| code.of(line)) {
+        let its = line.trim();
+        let mut rest = its;
+        if let Some((of, after)) =
+            its.strip_prefix("@addMethod").and_then(|after| after.trim_start().strip_prefix('(')?.split_once(')'))
+        {
+            (class, rest) = (Some(of.trim().to_owned()), after);
+        } else if its.starts_with('@') {
+            class = None;
+        }
+        if let Some(name) = head(rest) {
+            all.extend(class.take().map(|class| (class, name.to_owned())));
+        }
+    }
+    all
 }
 
 /// The classes that `text` adds to or changes by annotations (`@wrapMethod(CR4Player)`).

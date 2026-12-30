@@ -38,11 +38,14 @@ or mod lists, private paths or unreleased matters of others in it.
 
 - **TESTED** on the real screen with the released 0.66.0, one start each: The Witcher 3 from Steam (through its REDprelauncher), from its exe and from a shortcut. The mods were
   mounted each time and the notice showed. Saves and settings stayed as they were.
-- The game itself then stopped at a script error: an old result of Script Merger, imported as a mod, and a newer mod both had the same function (#158). NOT built yet.
+- The game itself then stopped at a script error: an old result of Script Merger, imported as a mod, and a newer mod both had the same function (#158).
 - **TESTED** hidden: a list of about 140 mods updated as a user would, by the window only. With the old result gone and the updates in, a launch from Stroma compiles all scripts and
   reaches the main menu. What was missing on the way is #159: mods that are never checked, and a new version under another name that lands beside the old one, matter most.
 - **TESTED** after the update: that list through the tour with a copy of a save (165 s, hidden: walking, riding, weather, travelling, saving), and once more from Steam, now to the
   main menu with the mods. An older DLL in the game's own folder wins over a mod's, and Stroma only says "didn't load" (#160).
+- **#158 is built** (unreleased): a function in a class that a mod's annotation adds as well is told on the mod's row and before the start. TESTED on that list's scripts as they were (it
+  names the one that stopped the game) and on all its mods now, where it found two that can't be on together. NOT tried in the window, and what the game does where its own script has
+  the function already isn't looked into.
 - **Left:** Hogwarts Legacy and Cyberpunk 2077 from Steam. They open on the real screen, so they wait until nobody is using the PC.
 
 ## 2026-12-30, what mods leave in saves: the rest (#128)

@@ -459,6 +459,60 @@ pub(crate) fn unfit(game: &Path, scripts: &[Of]) -> Vec<Unfit> {
     wanted.into_iter().filter_map(lost).collect()
 }
 
+/// The mods' copies of scripts with a function in a class that another mod adds to it by an annotation: it is there twice then,
+/// and the game stops at its start. Mostly what a merging program made of an earlier version of that mod, which had the function
+/// in its copy of the script.
+pub(crate) fn twice(files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
+    let mut added: HashMap<&functions::Key, usize> = HashMap::new();
+    for (_, order, its) in scripts {
+        added.extend(its.added.iter().map(|key| (key, *order)));
+    }
+    if added.is_empty() {
+        return Vec::new();
+    }
+    let place = |path: &str| {
+        let (folder, _) = split(path)?;
+        let lower = path.to_lowercase();
+        let (_, name) = lower.split_once(r"\content\scripts\")?;
+        Some((order::is_merged(folder), name.to_owned()))
+    };
+    let places: Vec<_> = scripts.iter().map(|(path, ..)| place(path)).collect();
+    // (of a script that a merging program made, the mods' own copies aren't used)
+    let merged: HashSet<&String> =
+        places.iter().flatten().filter(|(merged, _)| *merged).map(|(_, name)| name).collect();
+    let its_mod = |order: usize| {
+        let copies = files.iter().filter_map(|file| file.copies.last());
+        copies.into_iter().find(|copy| copy.order == order).map_or("another mod", |copy| mod_of(copy.from))
+    };
+    let mut all = Vec::new();
+    for ((path, order, its), place) in scripts.iter().zip(&places) {
+        let Some((is_merged, name)) = place else { continue };
+        if !is_merged && merged.contains(name) {
+            continue;
+        }
+        let there: Vec<_> = its.methods.iter().filter_map(|key| Some((key.1.as_str(), *added.get(key)?))).collect();
+        let Some((_, other)) = there.first() else { continue };
+        let more = there.len() - 1;
+        let more = if more == 0 { String::new() } else { format!(" and {more} more") };
+        let what = if *is_merged {
+            "It was merged from an earlier version of a mod. Switched off, Stroma merges the scripts anew."
+        } else {
+            "Switch one of the two off, unless an update is without it."
+        };
+        all.push(Unfit {
+            order: Some(*order),
+            file: path.rsplit('\\').next().unwrap_or(path).to_owned(),
+            why: format!(
+                "has {}{more}, which another mod adds as well, so the game stops at its start with a script error. {what}",
+                there[0].0
+            ),
+            needed: format!(" The other mod: {}.", its_mod(*other)),
+            ..Unfit::default()
+        });
+    }
+    all
+}
+
 /// Where the mods' scripts contradict each other. `kept` as [`make`] gets it.
 pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let mut all = Clashes::default();
@@ -613,6 +667,38 @@ mod tests {
         assert_eq!(unfit(&dir.path().join("none"), &of_mods(&files)), []);
     }
 
+    #[test]
+    fn a_function_that_an_old_merge_has_and_a_mod_adds_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let menu = write("menu.ws", "class CMenu extends CBase\n{\n\tfunction Hide() : bool\n\t{\n\t}\n}\n");
+        let state = write("state.ws", "state Swim in CMenu\n{\n\tevent OnHide()\n\t{\n\t}\n}\n");
+        let adds = "// @addMethod( CMenu ) function Not()\n@addMethod( CMenu ) function Hide() : bool\n{\n}\n\
+                    @addMethod(CMenuStateSwim)\nfunction OnHide()\n{\n}\n@wrapMethod( CMenu )\nfunction Show()\n{\n}\n";
+        let adds = write("adds.ws", adds);
+        let file = |path, source: &PathBuf, order, from| ModFile {
+            path,
+            copies: vec![ModCopy { order, from, source: source.clone(), over: &[] }],
+        };
+        let merged = file(r"Mods\mod0000_MergedFiles\content\scripts\game\menu.ws", &menu, 0, "Merge");
+        let old = file(r"Mods\modOld\content\scripts\game\Menu.ws", &menu, 1, "Old");
+        let hud = file(r"Mods\modHud\content\scripts\local\adds.ws", &adds, 2, "Hud");
+        let swim = file(r"Mods\modOld\content\scripts\game\swim.ws", &state, 1, "Old");
+        let told = |files: &[ModFile]| twice(files, &of_mods(files));
+        let all = [merged, old, hud, swim];
+        let found = told(&all);
+        let of: Vec<_> = found.iter().map(|its| (its.order, its.file.as_str())).collect();
+        assert_eq!(of, [(Some(0), "menu.ws"), (Some(1), "swim.ws")], "the copy that isn't used says nothing");
+        assert!(found[0].why.starts_with("has Hide, which another mod adds") && found[0].why.contains("merges"));
+        assert!(found[0].needed.contains("Hud"), "{found:?}");
+        assert_eq!(told(&all[1..3]).len(), 1, "without a merge the mod's own is used");
+        assert_eq!(told(&all[..2]), [], "no mod adds it");
+    }
+
     /// What [`unfit`] says of the same mods.
     #[test]
     #[ignore = "needs the game and a folder of mods"]
@@ -635,6 +721,7 @@ mod tests {
         let files: Vec<_> = found.iter().map(|(path, source)| ModFile { path, copies: copy(path, source) }).collect();
         let start = std::time::Instant::now();
         println!("{:#?} in {:?}", unfit(&game, &of_mods(&files)), start.elapsed());
+        println!("twice: {:#?}", twice(&files, &of_mods(&files)));
         for _ in 0..2 {
             let start = std::time::Instant::now();
             println!("{:#?} in {:?}", crate::natives::unfit(&game, &files, &of_mods(&files)), start.elapsed());
