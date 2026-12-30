@@ -43,7 +43,9 @@ Noise: every save has some 10 to 35 changed forms of the game more or less, and 
 - INFERRED: as in The Witcher 3, what helps is a copy of the saves from before.
 - **Items in a chest** go the same way: four of the made-up item in one were gone after one save without the mod, and still gone with it again. 1 run.
 - **Another order of the plugins** does nothing to them: with the mod's plugin before another one instead of behind it, and back again, the items the player had, those in the chest and the number the script remembers were all there. 1 run each way, light plugins. So Stroma only mentions another order beside a save, and copies nothing for it.
-- NOT tried: items that are worn, a quest or a place of a mod, another version of a mod, another order of full plugins or of mods with the same files.
+- **Something worn and a quest** go the same way: a made-up ring on the player's hand was gone after one save without the mod, and a made-up quest that had come to its stage 30 stood at 0 with the mod on again. 1 run.
+- **A save made in a place of the mod** loads without it: the player stands in the Sleeping Giant Inn in Riverwood instead of the mod's room. 1 run; whether it is always that inn isn't known.
+- NOT tried: a mod's quest with a journal entry, another version of a mod, another order of full plugins or of mods with the same files.
 
 ## Cyberpunk 2077 (2.51)
 

@@ -7,6 +7,7 @@ desktop. Each step starts from a copy of that one save, so the steps don't depen
         --start <step>                     the steps after it start from what that one saved, not from the first save
         --give <step>                      Skyrim, Cyberpunk 2077: three of the item of the made-up mod "Stroma Lab Things"
                                            (Cyberpunk 2077 has its later versions too: "Stroma Lab Things Added", "... Renamed")
+        --go <step>                        Skyrim: the player is in that mod's room when this step saves
         --item <name> --give <step>        The Witcher 3: whether the player has this item in each step, and the step that hands one out
         --seconds 200                      how long a step waits for the game to save
 
@@ -76,6 +77,7 @@ def main() -> int:
     parser.add_argument('--from', dest='first', type=Path, required=True)
     parser.add_argument('--item', default='none')
     parser.add_argument('--give', action='append', default=[])
+    parser.add_argument('--go', action='append', default=[])
     parser.add_argument('--seconds', type=int, default=200)
     parser.add_argument('--library', type=Path, help='Cyberpunk 2077, the first time: its folder in a library, for the frameworks; only read')
     parser.add_argument('--install', type=Path, help='Cyberpunk 2077, the first time: where the game is')
@@ -113,6 +115,7 @@ def main() -> int:
         """Our mod for the step `name`: its script says which step it is in."""
         if helper == 'skyrim':
             script = skyrim.SCRIPT.read_text(encoding='utf-8').replace('return 0', f'return {3 * (name in args.give)}')
+            script = script.replace('return false', f'return {name in args.go}')
             skyrim.make(install, setup / 'Mods' / HELPER, script)
             return
         if helper == 'cyberpunk':
