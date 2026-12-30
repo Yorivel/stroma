@@ -54,6 +54,11 @@ or mod lists, private paths or unreleased matters of others in it.
 - **FOUND:** emptying the drive's cache for each file took 60 s for 2,000 files on a hard disk. Written out one by one with one such flush at the end: 5 s.
 - **NOT tried:** a real power cut or a drive pulled out (a killed process proves nothing about those), a full drive for real, hundreds of thousands of files, exFAT, a drive mounted in a folder, Restart to Update in the middle of a move.
 
+## 2026-12-30, a game that Steam moved (#152)
+
+- **FIXED:** `Games.toml` counted as long as the old folder existed, which it often does (what mods and tools left there isn't Steam's to delete). Now Steam's word counts and the record follows; the record alone is for when Steam can't be read. Stroma's DLL goes along: out of the old folder, unless another Stroma keeps it there, and into the new one.
+- **TESTED** with a made-up Steam of two libraries (`tools/live/moved_game.py`), before and after the fix. NOT tried: a real move by Steam, and one while Stroma is open.
+
 ## 2026-12-30, fast flights in Cyberpunk 2077 and The Witcher 3, and a mod's outdated script (#126, #151)
 
 - **TESTED** hidden, **Cyberpunk 2077** with a whole Wabbajack list (Welcome to Night City): 5.6 km from the harbour in the north to the south and back, 150 m a second. Whole, 56 to 58 pictures a second, one pause over 50 ms (96 ms), at most 20.9 GB.

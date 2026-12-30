@@ -12,6 +12,7 @@ and keyboard stay the user's, and a game is muted. Programs a run started are en
 | `faulty.py`         | The search for the faulty mod with the real Skyrim and a mod made up to end it at its start                                                         |
 | `rough.py`          | What goes wrong at a bad moment: Play pressed twice, two games, Stroma ended hard, a mod switched while starting                                    |
 | `full_drive.py`     | What Stroma does with a full drive: each change is refused with the reason, nothing is lost, and it goes on once there is room                      |
+| `moved_game.py`     | A game Steam moved to another library, its old folder left behind: Stroma and its DLL in the game's folder go along                                 |
 | `gameupdate.py`     | An update of Crimson Desert, rehearsed with an older version of it: the question, the mods, what is made anew                                       |
 | `saves.py`          | What Stroma remembers of each save (Skyrim): the note a run leaves, and the Saves & Settings view                                                   |
 | `tour.py`           | Plays Skyrim by itself (runs, fights, travels, uses the mods), through Stroma and through Mod Organizer 2 in turns                                  |
