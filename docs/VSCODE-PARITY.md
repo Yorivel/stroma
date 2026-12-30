@@ -437,6 +437,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   column lines fading in (0.2s ease-out, `tree.tableColumnsBorder`) while the pointer is over the table; rows 24px,
   square, edge to edge, cells 10px in; 4px sashes in the header that trade width between two neighbours. No striped
   rows (the user's word; the Keyboard Shortcuts editor has them).
+- **With icons (#157):** a mod's picture, 32 x 22 px, stands before its name in rows of 30 px (VS Code's rows have a 16 px file icon and keep 22 px,
+  too small to know a picture by). Separators, a mod's parts and the files of a page's group stay at 24 px without one.
 - **On cards (#157, the user's choice of 2026-12-30, the default):** a separator and its mods stand on a card, 4% of the
   text's color over the editor's background, 8px corners, 4px around the rows and 8px to the next; in High Contrast it has
   the contrast border. The rows stand 14px in (6px in a list under 500px) with a tree's 4px corners, and the column lines

@@ -522,6 +522,8 @@ export interface Entry {
   asks?: Ask[];
   /** Its page on the web, where that isn't on Nexus Mods. */
   page?: string | null;
+  /** Its own picture's file, beside its Mod.toml. */
+  picture?: string | null;
   /** It was moved here from the game's own folder, and can go back there. */
   fromGame?: boolean;
   /** It lies in the game's own folder: not Stroma's, and not in the load order. */
@@ -1047,6 +1049,8 @@ export interface TitleBarShown {
   'hidden-layout-controls': string[];
 }
 
+export type ModListView = 'list' | 'icons';
+
 /** The mod list as the user set it up (lib/modcolumns.ts). */
 export interface ModListState {
   /** The columns after On and Name, in order. */
@@ -1057,6 +1061,8 @@ export interface ModListState {
   folded: Record<string, string[]>;
   /** Whether ignored conflicts show too (#84). */
   'show-ignored-conflicts': boolean;
+  /** How its mods show: rows, or rows with the mods' pictures. */
+  view: ModListView;
   /** Each separator with its mods on a card. */
   'groups-on-cards': boolean;
   /** The titles over the columns. */

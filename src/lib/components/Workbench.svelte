@@ -5,6 +5,8 @@
    * Every action is a command (lib/commands.ts), defined once below: the menus, the command palette and the keyboard
    * all take it from there.
    */
+  import { adultPictures } from '#lib/adult.ts';
+  import type { ModPictureOf } from '#lib/modpictures.ts';
   import { crashText } from '#lib/crash.ts';
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
@@ -199,6 +201,7 @@
     COLUMNS,
     DEFAULT_COLUMNS,
     DEFAULT_LOOK,
+    LIST_VIEWS,
     shownColumns,
     toggleColumn,
     type Flags,
@@ -756,7 +759,12 @@
     'separator',
     { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
   ];
-  const toggleLook = (what: keyof typeof DEFAULT_LOOK) => (listState[what] = !listState[what]);
+  /** An installed mod's picture; an adult page's only as the account shows them. */
+  function pictureOf(game: string, { name, picture, nexusId, installed = null }: Entry): ModPictureOf | null {
+    if (!picture || (nexusId && downloads.pages[nexusId]?.adult && !adultPictures(nexus.adult))) return null;
+    return { game, mod: name, file: picture, installed };
+  }
+  const toggleLook = (what: 'groups-on-cards' | 'column-headers') => (listState[what] = !listState[what]);
   function resetListView() {
     listState = { ...listState, ...DEFAULT_COLUMNS, ...DEFAULT_LOOK };
     delete sorts[profileTab];
@@ -764,6 +772,12 @@
   /** How the mod list looks (#157): the headings' right-click menu, View > Mod List View and, with the columns and the
    *  sorting, the View button beside its path. */
   const lookEntries = (): MenuEntry[] => [
+    ...LIST_VIEWS.map(([id, label]) => ({
+      label: `View as ${label}`,
+      checked: listState.view === id,
+      run: () => void (listState.view = id),
+    })),
+    'separator',
     {
       label: 'Groups on Cards',
       checked: listState['groups-on-cards'],
@@ -5752,6 +5766,11 @@
       label: `Home: View as ${label}`,
       run: () => setHomeView(id),
     })),
+    ...LIST_VIEWS.map(([id, label]) => ({
+      id: `mod-list-view-${id}`,
+      label: `Mod List: View as ${label}`,
+      run: () => void (listState.view = id),
+    })),
     { id: 'mod-list-cards', label: 'Mod List: Toggle Groups on Cards', run: () => toggleLook('groups-on-cards') },
     { id: 'mod-list-headers', label: 'Mod List: Toggle Column Headers', run: () => toggleLook('column-headers') },
     { id: 'mod-list-reset-view', label: 'Mod List: Reset View', run: resetListView },
@@ -7382,6 +7401,8 @@
               'separator',
               ...lookEntries(),
             ]}
+            pictures={listState.view === 'icons'}
+            pictureOf={(mod) => pictureOf(current!.game.id, mod)}
             cards={listState['groups-on-cards']}
             headers={listState['column-headers']}
             sort={listSort}

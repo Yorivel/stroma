@@ -7,7 +7,7 @@
  * Priority ascending, the list is the load order.
  */
 import { byName } from './format';
-import type { Ask, Contest, Entry, ModConflicts, ModListState, Outdated, Requirement } from './types';
+import type { Ask, Contest, Entry, ModConflicts, ModListState, ModListView, Outdated, Requirement } from './types';
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
@@ -44,9 +44,16 @@ export const DEFAULT_COLUMNS: Pick<ModListState, 'columns' | 'widths'> = {
   widths: {},
 };
 
+/** The views of the list (#157), by the names Home's have. */
+export const LIST_VIEWS = [
+  ['list', 'List'],
+  ['icons', 'List with Icons'],
+] as const satisfies [ModListView, string][];
+
 /** How the list looks as it starts, and as Reset View puts it: `groups-on-cards`, each separator with its mods on a card;
  *  `column-headers`, the titles over the columns (without them the version stands behind the name). */
-export const DEFAULT_LOOK: Pick<ModListState, 'groups-on-cards' | 'column-headers'> = {
+export const DEFAULT_LOOK: Pick<ModListState, 'view' | 'groups-on-cards' | 'column-headers'> = {
+  view: 'list',
   'groups-on-cards': true,
   'column-headers': true,
 };

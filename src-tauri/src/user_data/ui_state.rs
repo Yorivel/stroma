@@ -195,7 +195,9 @@ pub struct ModListState {
     pub folded: BTreeMap<String, Vec<String>>,
     /// Whether ignored conflicts show too, in the Conflicts view and the flags (#84).
     pub show_ignored_conflicts: bool,
-    /// Each separator with its mods on a card (#157).
+    /// How its mods show (#157): `list`, or `icons`, with their pictures. Anything else is taken as `list`.
+    pub view: String,
+    /// Each separator with its mods on a card.
     pub groups_on_cards: bool,
     /// The titles over the columns.
     pub column_headers: bool,
@@ -208,6 +210,7 @@ impl Default for ModListState {
             widths: BTreeMap::new(),
             folded: BTreeMap::new(),
             show_ignored_conflicts: false,
+            view: "list".into(),
             groups_on_cards: true,
             column_headers: true,
         }
@@ -534,7 +537,7 @@ hidden one by one (hidden-layout-controls), by label.",
             "The mod list: the columns after On and Name, in order (flags, notes, version, priority, nexus-id,
 author, installed, size); the widths they were given, as shares of the list's; each profile's
 folded separators; whether conflicts the user ignores show too (show-ignored-conflicts); and how it
-looks: each separator with its mods on a card (groups-on-cards), titles over the columns (column-headers).",
+looks: rows, or rows with the mods' pictures (view: list, icons), each separator with its mods on a card (groups-on-cards), titles over the columns (column-headers).",
         ),
         (
             "nexus-browse",
@@ -742,6 +745,7 @@ mod tests {
                 widths: BTreeMap::from([("name".to_owned(), 410.5)]),
                 folded: BTreeMap::from([("profile:dev/Game|Default".to_owned(), vec!["Armor".to_owned()])]),
                 show_ignored_conflicts: true,
+                view: "icons".into(),
                 groups_on_cards: false,
                 column_headers: false,
             },

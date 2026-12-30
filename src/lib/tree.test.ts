@@ -257,7 +257,7 @@ describe('virtual rows', () => {
 
 describe('rows in blocks', () => {
   // (three groups of 3, 1 and 20 rows, each with 4 px around its rows, 8 px apart)
-  const layout = layOut([0, 3, 4], 24, { rowHeight: 24, pad: 4, gap: 8 });
+  const layout = layOut([0, 3, 4], Array(24).fill(24), { pad: 4, gap: 8 });
 
   it('stands each row in its block, with room between the blocks', () => {
     expect(layout.tops.slice(0, 5)).toEqual([4, 28, 52, 92, 132]);
@@ -267,12 +267,17 @@ describe('rows in blocks', () => {
       { first: 4, last: 24, top: 128, bottom: 616 },
     ]);
     expect(layout.height).toBe(616);
-    expect(layOut([], 0, { rowHeight: 24, pad: 4, gap: 8 }).height).toBe(0);
+    expect(layOut([], [], { pad: 4, gap: 8 }).height).toBe(0);
   });
   it('stands rows as a plain list does without room around them', () => {
-    const plain = layOut([0], 300, { rowHeight: 22, pad: 0, gap: 0 });
+    const plain = layOut([0], Array(300).fill(22), { pad: 0, gap: 0 });
     expect(shownIn(plain, 2200, 219)).toEqual(shownRange(2200, 219, 300));
     expect(revealIn(plain, 10, 0, 220)).toBe(revealTop(10, 0, 220));
+  });
+  it('gives each row its own height', () => {
+    const mixed = layOut([0, 3], [24, 30, 30, 24, 30], { pad: 4, gap: 8 });
+    expect([mixed.tops, mixed.height]).toEqual([[4, 28, 58, 104, 128], 162]);
+    expect(revealIn(mixed, 1, 0, 40)).toBe(18);
   });
   it('finds the row and the block at a height, between two the one above', () => {
     expect([0, 4, 27, 28, 85, 91, 92, 9999].map((y) => rowAt(layout, y))).toEqual([-1, 0, 0, 1, 2, 2, 3, 23]);
@@ -282,7 +287,7 @@ describe('rows in blocks', () => {
   it('keeps the rows in view in the page, none of an empty list', () => {
     expect(shownIn(layout, 0, 100)).toEqual({ first: 0, last: 14 });
     expect(shownIn(layout, 516, 100)).toEqual({ first: 10, last: 24 });
-    expect(shownIn(layOut([], 0, { rowHeight: 24, pad: 4, gap: 8 }), 0, 100)).toEqual({ first: 0, last: 0 });
+    expect(shownIn(layOut([], [], { pad: 4, gap: 8 }), 0, 100)).toEqual({ first: 0, last: 0 });
   });
   it("shows a block's first and last row with its edge, another under the sticky one", () => {
     expect(revealIn(layout, 0, 50, 100)).toBe(0);

@@ -55,6 +55,8 @@ pub struct EntryView {
     nexus_id: Option<u64>,
     /// Its page elsewhere.
     page: Option<String>,
+    /// Its own picture's file, beside its `Mod.toml`.
+    picture: Option<String>,
     /// It was moved here out of the game's own folder, and can go back.
     from_game: bool,
     /// What Stroma does with its updates (`Mod.toml`; none: shows them).
@@ -299,6 +301,7 @@ pub(super) fn entry_views(
                     installed: info.installed.map(|d| d.to_string()),
                     notes: info.notes,
                     tool: info.tool,
+                    picture: info.picture,
                     options: (!info.fomod.is_empty())
                         .then(|| info.source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file())),
                 }
@@ -1109,6 +1112,23 @@ pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String
         Ok(if path.is_empty() { dir } else { dir.join(crate::library::mod_files::inside(&path)?) })
     }))?;
     reveal_in_windows(file).await
+}
+
+/// A mod's own picture, the file its `Mod.toml` names (empty: it has none, or it can't be read).
+#[tauri::command]
+pub async fn mod_picture(state: State<'_>, game: String, name: String) -> Answer<tauri::ipc::Response> {
+    let setup = answer(state.user_data().and_then(|data| Ok(ManagedGame::open(data, &game)?.setup)))?;
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        let name = setup.existing_mod(&name)?;
+        let Some(picture) = setup.mod_info(&name).picture else { return Ok(Vec::new()) };
+        let file = setup.mods_dir().join(&name).join(crate::library::mod_files::inside(&picture)?);
+        std::fs::read(&file).map_err(crate::error::io("read", &file))
+    });
+    let bytes = read.await.map_err(|e| e.to_string())?.unwrap_or_else(|e: Error| {
+        log::warn!("mod picture: {}", e.log_line());
+        Vec::new()
+    });
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// The game's mods that no profile has on (Clean Up Unused Mods).

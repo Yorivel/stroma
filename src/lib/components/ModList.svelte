@@ -64,6 +64,8 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
+  import ModPicture from './ModPicture.svelte';
+  import type { ModPictureOf } from '#lib/modpictures.ts';
   import { say } from '#lib/aria.ts';
   import { copyText } from '#lib/dom.ts';
   import { finds } from '#lib/finds.ts';
@@ -133,6 +135,7 @@
     revealIn,
     rowAt as rowAtY,
     shownIn,
+    PICTURE_ROW_HEIGHT,
     TABLE_ROW_HEIGHT as ROW_HEIGHT,
     type Landing,
     type Row,
@@ -205,6 +208,8 @@
     oncolumns,
     onwidths,
     columnsMenu,
+    pictures,
+    pictureOf,
     cards,
     headers,
     sort,
@@ -299,6 +304,10 @@
     onwidths: (widths: Record<string, number>) => void;
     /** The header's right-click menu: which columns show. */
     columnsMenu: () => MenuEntry[];
+    /** Rows with the mods' pictures in front of their names. */
+    pictures: boolean;
+    /** A mod's picture (null: it has none, or none that may show). */
+    pictureOf: (mod: Entry) => ModPictureOf | null;
     /** Each separator with its mods on a card. */
     cards: boolean;
     /** The titles over the columns. */
@@ -608,7 +617,7 @@
       return pages.find((g) => isPageFolded(g.id) && g.files.some((e) => e.name === name))?.key ?? null;
     },
     multiple: () => true,
-    page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
+    page: () => Math.max(1, Math.floor(viewHeight / (pictures ? PICTURE_ROW_HEIGHT : ROW_HEIGHT)) - 1),
     reveal: revealRow,
     onopen: (key) => open(rowOf(key)!),
     onmoved(key) {
@@ -621,10 +630,11 @@
   });
   const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
 
+  /** A row has a picture, or the sign in its place: not a separator, nor what stands under a mod or a page's name. */
+  const hasPicture = (row: Row) => pictures && !row.entry.isSeparator && !row.part && row.label === undefined;
+  const heightOf = (row: Row) => (hasPicture(row) ? PICTURE_ROW_HEIGHT : ROW_HEIGHT);
   /** Where the rows stand: a separator with its mods is a block. */
-  const layout = $derived(
-    layOut(blockStarts(rows, OUTPUT_KEY), rows.length, { rowHeight: ROW_HEIGHT, ...(cards ? ON_CARDS : PLAIN) }),
-  );
+  const layout = $derived(layOut(blockStarts(rows, OUTPUT_KEY), rows.map(heightOf), cards ? ON_CARDS : PLAIN));
   /** The rows in the page (virtual: tree.ts shownIn). */
   const room = $derived(findOpen ? FIND_ROOM : 0);
   const shownRange = $derived(shownIn(layout, scrollTop - room, viewHeight));
@@ -633,12 +643,11 @@
   const shownBlocks = $derived(
     cards ? layout.blocks.filter((b) => b.first < shownRange.last && b.last > shownRange.first) : [],
   );
+  const bottomOf = (i: number) => layout.tops[i] + layout.heights[i];
   /** The room above row `i`, after the one before it. */
-  const roomAbove = (i: number) => layout.tops[i] - layout.tops[i - 1] - ROW_HEIGHT;
+  const roomAbove = (i: number) => layout.tops[i] - bottomOf(i - 1);
   const spaceAbove = $derived(room + (layout.tops[shownRange.first] ?? 0));
-  const spaceBelow = $derived(
-    shownRange.last ? layout.height - layout.tops[shownRange.last - 1] - ROW_HEIGHT : layout.height,
-  );
+  const spaceBelow = $derived(shownRange.last ? layout.height - bottomOf(shownRange.last - 1) : layout.height);
   // (scrolled, the rows stay where they are while the find box makes its room or gives it back)
   let roomMade = 0;
   $effect(() => {
@@ -693,8 +702,7 @@
       )
       .filter((i) => i >= 0);
     const top = scroller.scrollTop - room;
-    const inSight = (i: number) =>
-      layout.tops[i] >= top + stickyHeight && layout.tops[i] + ROW_HEIGHT <= top + viewHeight;
+    const inSight = (i: number) => layout.tops[i] >= top + stickyHeight && bottomOf(i) <= top + viewHeight;
     if (!at.length || at.some(inSight)) return;
     revealRow(Math.max(...at));
     revealRow(Math.min(...at));
@@ -1197,7 +1205,7 @@
     const at = y - (tree?.getBoundingClientRect().top ?? 0) - room;
     if (at >= layout.height) return { i: -1, fraction: 1 };
     const i = Math.max(0, rowAtY(layout, at));
-    return { i, fraction: Math.min(1, Math.max(0, (at - layout.tops[i]) / ROW_HEIGHT)) };
+    return { i, fraction: Math.min(1, Math.max(0, (at - layout.tops[i]) / layout.heights[i])) };
   }
 
   /** Where the drag over the list would land. */
@@ -1428,6 +1436,7 @@
     {/if}
   </div>
   <div class="cell">
+    {#if hasPicture(row)}<ModPicture of={pictureOf(entry)} />{/if}
     {#if renaming === row.key}
       {@render renameBox(entry)}
     {:else}
@@ -1550,6 +1559,7 @@
     </button>
   </div>
   <div class="cell">
+    {#if pictures}<ModPicture of={files.map(pictureOf).find((p) => p) ?? null} />{/if}
     {@render label(row.entry, undefined)}
     <span class="label-description">{filesCount(files)}</span>
   </div>
@@ -1593,8 +1603,11 @@
 <!-- Game Output: its own icon where a mod has its checkbox. -->
 {#snippet outputRow()}
   {const conflicts = $derived(flagsOf(OUTPUT).conflicts)}
-  <div class="cell on"><span class="codicon codicon-output output-icon"></span></div>
+  <div class="cell on">
+    {#if !pictures}<span class="codicon codicon-output output-icon"></span>{/if}
+  </div>
   <div class="cell">
+    {#if pictures}<ModPicture icon="output" />{/if}
     {@render label(OUTPUT, undefined)}
     <span class="label-description">{output} {output === 1 ? 'file' : 'files'}</span>
   </div>
@@ -1607,10 +1620,12 @@
 
 <!-- A mod on its way to this place: what it waits for, how far it is, or why it failed. -->
 {#snippet arrivingRow({ name, detail, cancel, resume, failed, retry }: Arriving)}
+  {const icon = $derived(failed ? 'error' : 'cloud-download')}
   <div class="cell on">
-    <span class={['codicon output-icon', failed ? 'codicon-error' : 'codicon-cloud-download']}></span>
+    {#if !pictures}<span class="codicon output-icon codicon-{icon}"></span>{/if}
   </div>
   <div class="cell">
+    {#if pictures}<ModPicture {icon} />{/if}
     <span class="name" {@attach hover({ text: name, whenCut: true })}>{name}</span>
     <span class="label-description" {@attach hover({ text: detail, whenCut: true })}>{detail}</span>
     <span class="spacer"></span>
@@ -1666,6 +1681,7 @@
         focused: list.focused === row.key,
         arriving: row.arriving,
         'of-page': row.label !== undefined,
+        'of-mod': part,
         'wins-over': mark === 'wins',
         'loses-to': mark === 'loses',
         'wins-and-loses': mark === 'both',
@@ -1682,6 +1698,7 @@
       },
     ]}
     style:margin-top={above ? `${above}px` : undefined}
+    style:--row-height="{heightOf(row)}px"
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
@@ -1722,7 +1739,7 @@
 {/snippet}
 
 <div
-  class={['mod-table', { cards, inset: inset > 0 }]}
+  class={['mod-table', { cards, pictures, narrow: areaWidth > 0 && areaWidth < 500, inset: inset > 0 }]}
   style:--columns={gridOf(columns, widths, 2 * inset)}
   style:--row-inset="{inset}px"
   bind:clientWidth={areaWidth}
@@ -1817,7 +1834,7 @@
         {const length = $derived(room + layout.height)}
         <div class="ruler" aria-hidden="true" style:height="{Math.min(viewHeight, length)}px">
           {#each ruler as { i, as } (i)}
-            <span class={as} style:top="{((room + layout.tops[i] + ROW_HEIGHT / 2) / length) * 100}%"></span>
+            <span class={as} style:top="{((room + layout.tops[i] + layout.heights[i] / 2) / length) * 100}%"></span>
           {/each}
         </div>
       {/if}
@@ -1881,7 +1898,7 @@
   }
   /* The rows: a table's (24 px, square, to the edges), the columns on the header's grid. */
   .mod-table .monaco-list-row {
-    height: 24px;
+    height: var(--row-height);
     margin: 0;
     padding: 0;
     border-radius: 0;
@@ -1963,7 +1980,7 @@
   }
   .cell {
     position: relative;
-    height: 24px;
+    height: var(--row-height);
     min-width: 0;
     padding-left: 10px;
     display: flex;
@@ -1972,7 +1989,7 @@
   }
   .cell.text {
     display: block;
-    line-height: 24px;
+    line-height: var(--row-height);
     text-overflow: ellipsis;
     color: var(--fg-description);
     font-variant-numeric: tabular-nums;
@@ -1997,6 +2014,15 @@
   }
   .of-page .cell.on + .cell {
     padding-left: 20px;
+  }
+  /* (little room for names: a square of the picture, and what stands under them where it did) */
+  .narrow :global(.mod-picture) {
+    width: 22px;
+    margin-right: 6px;
+  }
+  /* (with pictures, what stands under a mod or a page's name begins where that name does) */
+  .pictures:not(.narrow) :is(.of-page, .of-mod) .cell.on + .cell {
+    padding-left: 60px;
   }
   .flags {
     display: grid;
@@ -2145,7 +2171,7 @@
     --checkbox-size: 15px;
     --checkbox-tick: 13px; /* (on a 15 px line from the top of the box's inside, views.css:184-187) */
     align-self: flex-start;
-    margin: 4px 6px 3px 0;
+    margin: calc((var(--row-height) - 16px) / 2) 6px 3px 0;
   }
   .checkbox .codicon {
     line-height: 15px;
@@ -2177,8 +2203,11 @@
   }
   .rename-place {
     flex: 1;
-    align-self: stretch;
+    height: min(100%, 24px);
     display: flex;
+  }
+  .monaco-list-row.off :global(.mod-picture) {
+    opacity: 0.5;
   }
   .monaco-list-row.off :is(.name, .text) {
     color: var(--fg-deemphasized);

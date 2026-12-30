@@ -23,6 +23,8 @@ import type {
 export const ROW_HEIGHT = 22;
 /** A table's row height (the Keyboard Shortcuts editor's: keybindingsEditor.ts), the mod list's. */
 export const TABLE_ROW_HEIGHT = 24;
+/** A mod's row with its picture in front. */
+export const PICTURE_ROW_HEIGHT = 30;
 /** Rows kept in the page above and below the view, so a quick scroll shows no gap. */
 const OVERSCAN = 10;
 /** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
@@ -78,30 +80,31 @@ export interface Block {
 export interface Layout {
   /** Each row's top. */
   tops: number[];
+  /** Each row's own height. */
+  heights: number[];
   blocks: Block[];
   height: number;
-  rowHeight: number;
   /** The room in a block above its first row and below its last. */
   pad: number;
 }
 
-/** Lays rows out in the blocks that begin at `starts`, `gap` between two of them. */
-export function layOut(
-  starts: number[],
-  count: number,
-  { rowHeight, pad, gap }: { rowHeight: number; pad: number; gap: number },
-): Layout {
+/** Lays rows of these `heights` out in the blocks that begin at `starts`, `gap` between two of them. */
+export function layOut(starts: number[], heights: number[], { pad, gap }: { pad: number; gap: number }): Layout {
   const tops: number[] = [];
   const blocks: Block[] = [];
   let height = 0;
   starts.forEach((first, n) => {
-    const last = starts[n + 1] ?? count;
+    const last = starts[n + 1] ?? heights.length;
     const top = n ? height + gap : 0;
-    for (let i = first; i < last; i++) tops.push(top + pad + (i - first) * rowHeight);
-    height = top + 2 * pad + (last - first) * rowHeight;
+    height = top + pad;
+    for (let i = first; i < last; i++) {
+      tops.push(height);
+      height += heights[i];
+    }
+    height += pad;
     blocks.push({ first, last, top, bottom: height });
   });
-  return { tops, blocks, height, rowHeight, pad };
+  return { tops, heights, blocks, height, pad };
 }
 
 /** The last of `count` whose `top` is at `y` or above it (-1: none). */
@@ -133,7 +136,7 @@ export function revealIn(layout: Layout, index: number, scrollTop: number, viewH
   const at = layout.tops[index];
   const block = blockAt(layout, at)!;
   const top = index === block.first ? block.top : at;
-  const bottom = index === block.last - 1 ? block.bottom : at + layout.rowHeight;
+  const bottom = index === block.last - 1 ? block.bottom : at + layout.heights[index];
   return spanTop({ top, bottom }, scrollTop, viewHeight, covered);
 }
 
