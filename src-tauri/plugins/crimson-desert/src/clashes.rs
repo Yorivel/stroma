@@ -228,7 +228,7 @@ fn side((copy, path, _): &File) -> ClashSide {
 fn made(key: &str, target: &Target, places: &Places) -> Result<Option<(Vec<u8>, Vec<usize>)>> {
     let mut refused = Vec::new();
     let winner = || target.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
-    let bytes = match make::content(key, target, places, &mut Vec::new(), &mut refused)? {
+    let bytes = match make::content(key, target, places, (&mut Vec::new(), &mut Vec::new()), &mut refused)? {
         Some((Content::Bytes(bytes), _)) => bytes,
         Some((Content::Same(source) | Content::Copy(source), _)) => make::read(&source)?,
         // (`make::content` makes none of these)
@@ -264,9 +264,8 @@ fn of_target(key: &str, target: &Target, places: &Places) -> Result<Vec<Clash>> 
     let copies = used.iter().map(|f| places.whole(key, f.0, &mut Vec::new())).collect::<Result<Vec<_>>>()?;
     found.extend(of_patches(target, game.as_deref().or(copies.last().map(Vec::as_slice)), whole.last().copied()));
     let game_doc = game.as_deref().and_then(|bytes| doc(key, bytes));
-    // (a copy that isn't merged with others is in the game as it is, and all it lacks isn't)
-    let merged = game.is_some() && copies.iter().any(|copy| Some(copy) != copies.last());
-    let read = |copy: &Vec<u8>| if merged { make::copy_merging(key, copy).ok() } else { doc(key, copy) };
+    // (where the game has none, all that a copy lacks is missing)
+    let read = |copy: &Vec<u8>| if game.is_some() { make::copy_merging(key, copy).ok() } else { doc(key, copy) };
     let mut docs: Vec<Option<Doc>> = copies.iter().map(read).collect();
     if make::merges(key) && (docs.iter().any(Option::is_none) || game.is_some() && game_doc.is_none()) {
         // (one that can't be read can't be merged: the last one's copy is used whole)

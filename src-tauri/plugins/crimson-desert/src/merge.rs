@@ -71,6 +71,32 @@ pub(crate) fn takes_out(copy: &Doc, key: &Key, game: &[Key]) -> bool {
     key.1.as_ref().is_none_or(|(_, name)| copy.takes_out(name)) || is_shared()
 }
 
+/// What `merged` still has of the game's though `copy` lacks it, as `copy` may only be too old for it ([`takes_out`]): the names,
+/// without those of what is in such an element.
+pub(crate) fn kept(game: &Doc, copy: &Doc, merged: &Doc) -> Vec<String> {
+    fn look((game, g): (&Doc, Id), (copy, m): (&Doc, Id), (merged, r): (&Doc, Id), out: &mut Vec<String>) {
+        let (game_keys, mod_keys) = (keys(game, game.children(g)), keys(copy, copy.children(m)));
+        if is_other_list(&game_keys, &mod_keys) {
+            return;
+        }
+        let merged_keys = keys(merged, merged.children(r));
+        let in_mod: HashMap<&Key, Id> = mod_keys.iter().zip(copy.children(m).iter().copied()).collect();
+        let in_merged: HashMap<&Key, Id> = merged_keys.iter().zip(merged.children(r).iter().copied()).collect();
+        for (key, &was) in game_keys.iter().zip(game.children(g)) {
+            match (in_mod.get(key), in_merged.get(key), &key.1) {
+                (Some(&is), Some(&now), _) if !game.same(was, copy, is) => {
+                    look((game, was), (copy, is), (merged, now), out);
+                }
+                (None, Some(_), Some((by, _))) => out.extend(game.attribute(was, by).map(crate::xml::plain)),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    look((game, TOP), (copy, TOP), (merged, TOP), &mut out);
+    out
+}
+
 /// Makes the changes from the game's element `g` to the mod's `m` in `merged`'s `r`.
 fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
     for (name, value) in copy.attributes(m) {
@@ -168,6 +194,18 @@ mod tests {
         ];
         let mods = [&mods[0][..], &mods[1][..]];
         assert_eq!(merged(&mods, true), format!("<L><i Name='b' v='1'/><i Name='c'/><i Name='new'/>{two}</L>"));
+        // (what is told of the second: the first took one of the two out)
+        let shared = |text: &str| {
+            let mut doc = Doc::parse(text.as_bytes()).unwrap();
+            doc.lacks_by_comment(text.as_bytes());
+            doc
+        };
+        let game =
+            Doc::parse(b"<L><i Name='A'/><i Name='New'><i Name='in'/></i><i Name='o'><i Name='Too'/></i></L>").unwrap();
+        let copies = ["<L><!-- 'a' --><i Name='o'><i Name='Too'/></i></L>", "<L><i Name='o' v='1'/></L>"].map(shared);
+        let all = merge(&game, &copies);
+        assert_eq!(kept(&game, &copies[0], &all), ["New"]);
+        assert_eq!(kept(&game, &copies[1], &all), ["New", "Too"]);
         // (a look says all there is)
         assert_eq!(merged(&mods, false), format!("<L><i Name='b' v='1'/><i Name='c'/>{two}</L>"));
         // (of two with one name, one is gone, and none is there twice)

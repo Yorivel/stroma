@@ -70,6 +70,7 @@ fn main() {
     }
     making.unready.iter().for_each(|path| println!("UNREADY {path}"));
     making.notes.iter().for_each(|note| println!("NOTE {note}"));
+    making.told.iter().for_each(|told| println!("TOLD {told}"));
     let start = std::time::Instant::now();
     let clashes = find(game, &files);
     println!("{} clashes in {:?}", clashes.found.len(), start.elapsed());

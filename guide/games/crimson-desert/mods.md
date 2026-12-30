@@ -34,6 +34,12 @@ Both change the same data with JSON.
 
 </details>
 
+## A Mod From Before a Game Update
+
+Some mods bring a whole XML file of the game, like its key bindings. If the game has added something to that file since, the mod's copy doesn't have it. Stroma puts it back in, and tells you once which entries it kept.
+
+Did the mod leave an entry out on purpose, and you want it gone? Write it into the mod's file as a comment, like `<!-- <Key Name="Example"/> -->`, and Stroma leaves it out.
+
 ## Modules and Variants
 
 One archive often has several parts:

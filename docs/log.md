@@ -45,6 +45,13 @@ or mod lists, private paths or unreleased matters of others in it.
 - **FOUND there, FIXED:** a new file had its explanation below the colors; the search box was cramped; the small bars offered colors that never show in them.
 - **NOT tried:** the notice beside a game with such colors, a screen reader, Windows' color picker itself, a high contrast theme as the base.
 
+## 2026-12-30, a single mod's outdated XML copy (#153)
+
+- **Built** (`completed`, `merge::kept`): an XML file of the game that only one mod brings gets what the game added since, by the rule for several mods' copies: what is left as a comment in the mod's file goes, what is only missing stays. A copy that lacks nothing goes to the game as it is, byte for byte. Characters' looks and what covers a model aren't touched.
+- **What was kept is told once at a start**, with the mod, the file and the first three entries; also where several copies are merged.
+- **TESTED** with 28 real mods (a dry run, no game started): one key bindings file from before an update had taken eight entries away, among them keys for housing. They are back, and nothing of the mod's own is lost; every other file came out as before. All of the plugin's tests, Clippy.
+- NOT tried: the game with the completed file, the notice in the window. **Left of #153:** the kept entries in Conflicts, with a way to take one out from there; until then a comment in the mod's file does it (in the guide).
+
 ## 2026-12-30, an import that moves the mods (#132, steps 3 and 4)
 
 - **Built:** Copy or Move on the import's card (`other_managers/moving.rs`), for Mod Organizer 2. One mod after the other: its files come into Stroma, which of them became which is written down, the drive writes it out, then the original goes, file by file from that list. On the same drive each file gets a second name (a hard link) and loses the first one, so nothing is copied and there is no moment without a whole mod; between two drives each copy is compared as in Move to Library.... Pause, Resume and Cancel, also after a restart. **Move Back...** in the import report.

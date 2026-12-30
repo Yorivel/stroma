@@ -134,7 +134,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             copies.extend(copies_of(target, own, &ranks, &mut making.notes)?);
             continue;
         }
-        let made = content(key, target, &places, &mut making.notes, &mut Vec::new())?;
+        let made = content(key, target, &places, (&mut making.notes, &mut making.told), &mut Vec::new())?;
         making.made.extend(made.map(|(content, from_game)| Made {
             path: target.path.clone(),
             content,
@@ -315,7 +315,7 @@ fn change_tables(
         }
         // (what of the patches doesn't fit the game's own is told already)
         let mut notes = Vec::new();
-        let made = content(key, target, places, &mut notes, &mut Vec::new())?;
+        let made = content(key, target, places, (&mut notes, &mut making.told), &mut Vec::new())?;
         notes.retain(|note| !making.notes.contains(note));
         making.notes.extend(notes);
         making.made.extend(made.map(|(content, from_game)| Made {
@@ -580,12 +580,17 @@ pub(crate) fn merging(path: &str, bytes: &[u8]) -> std::result::Result<Doc, Stri
     packages::read(bytes).ok_or_else(|| "one isn't laid out as this version of Stroma knows".into())
 }
 
-/// [`merging`] for a mod's whole copy that is merged with others. A look (`.app_xml`) or a model's cover (`.pac_xml`) says all
+/// Whether it is one of the lists the game adds to with its updates, by its name.
+fn is_added_to(path: &str) -> bool {
+    extension(path) == "xml"
+}
+
+/// [`merging`] for a mod's whole copy. A look (`.app_xml`) or a model's cover (`.pac_xml`) says all
 /// there is to its character or model; of the game's other XML files a copy may only be older than some entries it lacks. (Lists
 /// of packages have no comments that could tell.)
 pub(crate) fn copy_merging(path: &str, bytes: &[u8]) -> std::result::Result<Doc, String> {
     let mut doc = merging(path, bytes)?;
-    if extension(path) == "xml" {
+    if is_added_to(path) {
         doc.lacks_by_comment(bytes);
     }
     Ok(doc)
@@ -788,13 +793,83 @@ fn one_copy(key: &str, copy: &ModCopy, places: &Places, notes: &mut Vec<String>)
     Ok(made.map(Content::Bytes))
 }
 
+/// The only mod's `copy` of an XML file of the game (`bytes`, where they are read already) with what it may only be too old to
+/// have, as if it were merged with another's; None when it lacks nothing like that.
+fn completed(
+    key: &str,
+    copy: &ModCopy,
+    bytes: Option<&[u8]>,
+    own: Option<&Packed>,
+    kept: &mut Vec<String>,
+) -> Result<Option<Vec<u8>>> {
+    let Some(own) = own.filter(|_| is_added_to(key)) else { return Ok(None) };
+    let bytes = bytes.map_or_else(|| read(&copy.source), |bytes| Ok(bytes.to_vec()))?;
+    // (one that isn't XML goes to the game as it is)
+    let Ok(docs) = documents(key, Some(&own.read()?), &[bytes]) else { return Ok(None) };
+    let all = crate::merge::merge(&docs[0], &docs[1..]);
+    let note = kept_note(copy.from, key, &crate::merge::kept(&docs[0], &docs[1], &all));
+    let made = note.is_some().then(|| all.write().into_bytes());
+    kept.extend(note);
+    Ok(made)
+}
+
+/// What the user is told about the entries `names` that `from`'s copy lacks and the game keeps.
+fn kept_note(from: &str, key: &str, names: &[String]) -> Option<String> {
+    /// How many are named.
+    const NAMED: usize = 3;
+    // (of a file of the game its name, without the folders)
+    let last = names.iter().take(NAMED).filter_map(|name| name.rsplit(['/', '\\']).next());
+    let all: Vec<String> = last.map(crate::clashes::quoted).collect();
+    let more = names.len().saturating_sub(NAMED);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    let what = if names.len() == 1 { "an entry" } else { "entries" };
+    let file = name_of(key);
+    (!all.is_empty())
+        .then(|| format!("{from}: {file}: {what} missing in it stayed as in the game: {}{more}", all.join(", ")))
+}
+
+/// What `whole`, several mods' copies of the packed file `key`, become (`copies`: what is in them), and whether the game's own
+/// is in it.
+fn together(
+    key: &str,
+    whole: &[&ModCopy],
+    copies: &[Vec<u8>],
+    own: Option<&Packed>,
+    (notes, kept): (&mut Vec<String>, &mut Vec<String>),
+) -> Result<(Vec<u8>, bool)> {
+    let (Some(last), Some(winner)) = (whole.last(), copies.last().cloned()) else { return Ok((Vec::new(), false)) };
+    if copies.iter().all(|c| *c == winner) {
+        let all = completed(key, last, Some(&winner), own, kept)?;
+        let from_game = all.is_some();
+        return Ok((all.unwrap_or(winner), from_game));
+    }
+    let game = own.map(Packed::read).transpose()?;
+    let all = documents(key, game.as_deref(), copies).and_then(|docs| {
+        let all = crate::merge::merge(&docs[0], &docs[1..]);
+        for (copy, doc) in whole.iter().zip(&docs[1..]).filter(|_| game.is_some()) {
+            kept.extend(kept_note(copy.from, key, &crate::merge::kept(&docs[0], doc, &all)));
+        }
+        if is_xml(key) {
+            return Ok(all.write().into_bytes());
+        }
+        packages::write(&all).ok_or_else(|| "together they are more than it can hold".into())
+    });
+    let all = all.unwrap_or_else(|why| {
+        let what = format!("other mods' changes to it are left out, as the copies can't be merged ({why})");
+        notes.push(format!("{}: {}: {what}", last.from, name_of(key)));
+        winner
+    });
+    Ok((all, game.is_some()))
+}
+
 /// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
-/// is right as it is. `refused` is told which of the target's files can't be used at all.
+/// is right as it is. `kept` is told what a copy lacks and the game keeps, `refused` which of the target's files can't be used
+/// at all.
 pub(crate) fn content(
     key: &str,
     target: &Target,
     places: &Places,
-    notes: &mut Vec<String>,
+    (notes, kept): (&mut Vec<String>, &mut Vec<String>),
     refused: &mut Vec<usize>,
 ) -> Result<Option<(Content, bool)>> {
     let own = places.own(key);
@@ -812,43 +887,26 @@ pub(crate) fn content(
     let merged = merges(key) && whole.len() > 1;
     if !merged && changes().next().is_none() {
         let Some(winner) = whole.last() else { return Ok(None) };
+        if let Some(all) = completed(key, winner, None, own, kept)? {
+            return Ok(Some((Content::Bytes(packs_form(&all, true).unwrap_or(all)), true)));
+        }
         let made =
             one_copy(key, winner, places, notes)?.or_else(|| moved.then(|| Content::Same(winner.source.clone())));
         return Ok(made.map(|content| (content, moved)));
     }
     let mut from_game = moved;
     let mut told = Vec::new();
-    let mut note = |from: &str, file: &str, what: &str| notes.push(format!("{from}: {}: {what}", name_of(file)));
+    let note = |from: &str, file: &str, what: &str| format!("{from}: {}: {what}", name_of(file));
     let mut bytes = if merged {
         let copies = whole.iter().map(|c| places.whole(key, c, &mut told)).collect::<Result<Vec<_>>>()?;
-        let winner = copies.last().cloned().unwrap_or_default();
-        if copies.iter().all(|c| *c == winner) {
-            winner
-        } else {
-            let game = own.map(Packed::read).transpose()?;
-            from_game |= game.is_some();
-            let all = documents(key, game.as_deref(), &copies).and_then(|docs| {
-                let all = crate::merge::merge(&docs[0], &docs[1..]);
-                if is_xml(key) {
-                    return Ok(all.write().into_bytes());
-                }
-                packages::write(&all).ok_or_else(|| "together they are more than it can hold".into())
-            });
-            match all {
-                Ok(all) => all,
-                Err(why) => {
-                    let from = whole.last().map_or("", |c| c.from);
-                    note(
-                        from,
-                        key,
-                        &format!("other mods' changes to it are left out, as the copies can't be merged ({why})"),
-                    );
-                    winner
-                }
-            }
-        }
+        let (all, with_game) = together(key, &whole, &copies, own, (notes, kept))?;
+        from_game |= with_game;
+        all
     } else if let Some(winner) = whole.last() {
-        places.whole(key, winner, &mut told)?
+        let copy = places.whole(key, winner, &mut told)?;
+        let all = completed(key, winner, Some(&copy), own, kept)?;
+        from_game |= all.is_some();
+        all.unwrap_or(copy)
     } else if let Some(own) = own {
         from_game = true;
         own.read()?
@@ -861,7 +919,7 @@ pub(crate) fn content(
             } else {
                 "the game has no such file, and no mod brings it"
             };
-            note(copy.from, file, why);
+            notes.push(note(copy.from, file, why));
         }
         return Ok(None);
     };
@@ -880,7 +938,7 @@ pub(crate) fn content(
             }
         }
         for what in said {
-            note(copy.from, file, &what);
+            notes.push(note(copy.from, file, &what));
         }
     }
     if whole.is_empty() && bytes == start {
@@ -1536,6 +1594,26 @@ mod tests {
         mods.file(0, path, "another game's");
         let making = mods.make().unwrap();
         assert!(making.notes[0].contains("can't be merged (one isn't laid out"), "{:?}", making.notes);
+    }
+
+    #[test]
+    fn a_single_copy_gets_what_it_is_too_old_for() {
+        let mut mods = Mods::new();
+        let game: &[u8] = b"<K><k Name='Jump' v='1'/><k Name='Old'/><k Name='Fly'/></K>";
+        let all = ["ui/keys.xml", "ui/said.xml", "ui/whole.xml", "ui/look.app_xml"].map(|path| (path, game, 2));
+        crate::packs::tests::group(&mods.game().join("0000"), &all);
+        mods.file(0, r"ui\keys.xml", "<K><!-- <k Name='Old'/> --><k Name='Jump' v='2'/></K>");
+        // (in the packs' form, so that nothing has to be made of them)
+        let as_is = |text: &str| [BOM, text.as_bytes()].concat();
+        mods.file(0, r"ui\said.xml", as_is("<K><!-- 'Old' 'Fly' --><k Name='Jump' v='2'/></K>"));
+        mods.file(1, r"ui\whole.xml", as_is("<K><k Name='Fly'/><k Name='Jump' v='2'/><k Name='Old'/></K>"));
+        mods.file(1, r"ui\look.app_xml", as_is("<K><k Name='Jump' v='2'/></K>"));
+        let making = mods.make().unwrap();
+        assert_eq!(making.made.len(), 1, "the others are right as they are: {:?}", making.made);
+        assert_eq!(text(&making, r"ui\keys.xml"), "<K><k Name='Jump' v='2'/><k Name='Fly'/></K>");
+        assert_eq!(making.made[0].from, [packs::GROUPS], "made anew after a game update");
+        assert_eq!(making.told, ["One: keys.xml: an entry missing in it stayed as in the game: \"Fly\""]);
+        assert!(making.notes.is_empty(), "{:?}", making.notes);
     }
 
     #[test]
