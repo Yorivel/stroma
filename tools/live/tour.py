@@ -9,7 +9,6 @@ game. With `stream` it only flies straight across the map and back, through ever
 land is loaded all the time, and every pause between two pictures counts (`frames.py`). What can't be the same: SKSE's program lies in the game's folder for Mod Organizer 2, as it has to, and comes from its mod
 in Stroma. Each manager starts it from its window and as from outside. Needs `testing/data/skytools`, `testing/games/mo2` and a copy of the game, `testing/games/skyrim/steamapps`.
 """
-import ctypes
 import json
 import os
 import re
@@ -22,7 +21,7 @@ from pathlib import Path
 
 import frames
 import savelab_skyrim as skyrim
-from live import (DATA, HIDDEN, ROOT, RUNS, TESTING, Live, beside_the_game, compared, fingerprint, mute, on_hidden_desktop, picture,
+from live import (DATA, HIDDEN, ROOT, RUNS, TESTING, Live, beside_the_game, compared, ended_by, fingerprint, mute, on_hidden_desktop, picture,
                   running, set_aside, windows)
 
 NAME = 'Skyrim Special Edition'
@@ -97,18 +96,6 @@ def put_into_mo2(plugins: Path) -> None:
     program = (f'[customExecutables]\nsize=1\n1\\title=Tour\n1\\arguments=\n1\\binary={slashes(GAME / "skse64_loader.exe")}\n1\\hide=false\n'
                f'1\\ownicon=false\n1\\toolbar=false\n1\\steamAppID=\n1\\workingDirectory={slashes(GAME)}\n')
     ini.write_text(text[:start] + program + (text[end:] if end > 0 else ''), encoding='utf-8')
-
-
-def ended_by(pid: int):
-    """Remembers the process, for its exit code once it is over."""
-    kernel = ctypes.WinDLL('kernel32')
-    kernel.OpenProcess.restype = ctypes.c_void_p
-    handle, code = kernel.OpenProcess(0x1000, False, pid), ctypes.c_ulong()
-
-    def ask() -> str:
-        kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
-        return f'0x{code.value:08x}'
-    return ask
 
 
 def deeds(said: list[str]) -> dict:

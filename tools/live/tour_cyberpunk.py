@@ -21,7 +21,7 @@ from pathlib import Path
 import frames
 import savelab_cyberpunk as cyberpunk
 from listimport import LISTS, listing
-from live import HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, keeping_beside, mute, on_hidden_desktop, picture, running, windows
+from live import HIDDEN, ROOT, RUNS, Live, beside_the_game, compared, ended_by, keeping_beside, mute, on_hidden_desktop, picture, running, windows
 from savelab import REMEMBERS, without_cloud
 
 PROFILE, HELPER, TO = 'Stroma Tour', 'Stroma Tour Helper', RUNS / 'tour-cyberpunk'
@@ -84,18 +84,18 @@ def main() -> int:
         answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
         if answer['kind'] != 'started':
             raise RuntimeError(f'not started: {str(answer)[:600]}')
-        ran = False
+        ran = None  # (its exit code, once it runs)
         while time.time() < since + longest:
             time.sleep(0.4)
             process = next(iter(running(cyberpunk.EXE)), None)
             if not process:
                 if ran:
-                    how = 'ended by itself'
+                    how = f'ended by itself, {ran()}'
                     break
                 if time.time() > since + 90:
                     break
                 continue
-            ran, how = True, 'too long'
+            ran, how = ran or ended_by(process.pid), 'too long'
             try:
                 mute(process.pid)
                 most = max(most, process.memory_info().private >> 20)

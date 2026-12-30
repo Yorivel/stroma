@@ -141,6 +141,18 @@ def started(pid: int) -> None:
         out.write(f'{pid} {psutil.Process(pid).create_time()}\n')
 
 
+def ended_by(pid: int):
+    """Remembers the process, for its exit code once it is over."""
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle, code = kernel.OpenProcess(0x1000, False, pid), ctypes.c_ulong()
+
+    def ask() -> str:
+        kernel.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+        return f'0x{code.value:08x}'
+    return ask
+
+
 def running(name: str) -> list[psutil.Process]:
     return [p for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() == name.lower()]
 
