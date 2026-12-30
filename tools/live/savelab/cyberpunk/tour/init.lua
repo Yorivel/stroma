@@ -5,6 +5,7 @@ local asked, begun, queue = false, false, {}
 local frames, longest, slow = 0, 0, 0
 local streams = false -- (tour_cyberpunk.py turns this on: only the fast flight over the city)
 local goes_on = false -- (and this one with `minutes=`: the save just made is loaded at the end, and all begins again)
+local only_loads = false -- (and this one with `loads`: nothing but loading the first save, again and again)
 local home = nil -- where the first round began: the next ones begin there too, not where the one before ended
 local flight = nil -- the way that is flown now: from, to, metres done, what
 local pictures = nil -- when each picture of the flight came, in seconds (`frames.py`: a plugin that hooks the game's own way of showing them
@@ -187,6 +188,14 @@ end
 local function play()
 	local function step(name, seconds, act)
 		table.insert(queue, { step = name, seconds = seconds, act = act })
+	end
+	if only_loads then
+		step('load', 5, function()
+			say('round done')
+			begun = false
+			Game.GetSystemRequestsHandler():LoadLastCheckpoint(true)
+		end)
+		return
 	end
 	step('start', 10, function()
 		say('in the world')

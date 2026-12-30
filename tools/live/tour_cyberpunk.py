@@ -1,14 +1,15 @@
 """Plays Cyberpunk 2077 by itself on a desktop nobody sees, with a list that `listimport.py` brought in (#126, #63).
 
     python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream]
-        [minutes=<how long>] [only=<mod>,<mod>]
+        [minutes=<how long> [loads]] [only=<mod>,<mod>]
 
 A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
 time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
 tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
 game's folder may not change. With `minutes=` it goes on for so long, loading its own save again each time; `only=` leaves all
-other mods of the list off, to see whether a crash is theirs. With `stream` it only flies fast over the whole city and back,
-and every pause between two pictures counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to
+other mods of the list off, to see whether a crash is theirs. With `loads` it only loads the save for those minutes, some four
+times a minute: for faults that come once in many loads. With `stream` it only flies fast over the whole city and back, and
+every pause between two pictures counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to
 `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
 import re
@@ -63,6 +64,7 @@ def main() -> int:
     given, like, first = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
     exe = next((Path(a).resolve() for a in sys.argv[4:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     streams = 'stream' in sys.argv[4:]
+    loads = 'loads' in sys.argv[4:]
     minutes = next((float(a[8:]) for a in sys.argv[4:] if a.startswith('minutes=')), 0)
     only = next((a[5:].split(',') for a in sys.argv[4:] if a.startswith('only=')), [])
     longest, rounds = LONGEST + minutes * 60, 0
@@ -79,6 +81,7 @@ def main() -> int:
     (helper / MOD).mkdir(parents=True, exist_ok=True)
     script = (Path(__file__).parent / 'savelab/cyberpunk/tour/init.lua').read_text(encoding='utf-8')
     assert 'local streams = false' in script
+    script = script.replace('local only_loads = false', f'local only_loads = {str(loads).lower()}')
     script = script.replace('local goes_on = false', f'local goes_on = {str(minutes > 0).lower()}')
     (helper / MOD / 'init.lua').write_text(script.replace('local streams = false', f'local streams = {str(streams).lower()}'), encoding='utf-8')
     keys = output / MOD.parents[1] / 'bindings.json'
@@ -185,7 +188,7 @@ def main() -> int:
     touched = {kind: files[:5] for kind, files in touched.items() if files}
     print("the game's folder is as before" if not touched else f"the game's folder CHANGED: {touched}")
     failed = [line for line in said if line.startswith('FAILED')]
-    fine = how == 'whole' and (new or streams) and not touched and not failed
+    fine = how == 'whole' and (new or streams or loads) and not touched and not failed
     print('GOOD' if fine else 'NOT GOOD')
     return 0 if fine else 1
 
