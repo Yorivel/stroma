@@ -3,6 +3,7 @@ desktop. Each step starts from a copy of that one save, so the steps don't depen
 
     python tools/live/savelab.py "The Witcher 3" --step noise1: --step noise2: --step "with:+Some Mod" --from <folder of saves>
         --step <name>:+<mod>,-<mod>        a step: its name, the mods to turn on and off for it ("noise1:": none)
+        --step <name>:+<mod>,^<mod>        Skyrim: its plugin before ours, not behind it, so that both get other numbers in the game
         --start <step>                     the steps after it start from what that one saved, not from the first save
         --give <step>                      Skyrim, Cyberpunk 2077: three of the item of the made-up mod "Stroma Lab Things"
                                            (Cyberpunk 2077 has its later versions too: "Stroma Lab Things Added", "... Renamed")
@@ -181,6 +182,12 @@ def main() -> int:
             ask('set_mod_enabled', names=mods, enabled=False)
             ask('set_mod_enabled', names=on, enabled=True)
             make_helper(name)
+            if helper == 'skyrim':
+                for plugin in (mod[1:] for mod in wanted if mod[0] in '+^'):
+                    if plugin == skyrim.THINGS:
+                        ask('move_plugins', names=[f'{skyrim.KEEPER}.esp'], above=f'{skyrim.SCRIPT.stem}.esp' if f'^{plugin}' in wanted else None)
+                ours = [entry['name'] for entry in ask('plugin_files')['plugins'] if entry['name'].startswith('Stroma')]
+                print('     plugins:', ours, flush=True)
             since = time.time()
             for _ in range(TRIES):
                 shutil.rmtree(saves)

@@ -13,8 +13,8 @@ from pathlib import Path
 import frames
 
 SCRIPT = Path(__file__).parent / 'savelab/skyrim' / 'StromaSaveLab.psc'
-#: The quest's number in the plugin, and the item's.
-QUEST, ITEM = 0x800, 0x801
+#: The quest's number in the plugin, the item's and the chest's (which is the helper's, so that it is there in every step).
+QUEST, ITEM, CHEST = 0x800, 0x801, 0x802
 #: The made-up mod, and its script, which is its plugin's name too.
 THINGS, KEEPER = 'Stroma Lab Things', 'StromaLabThings'
 #: The one that plays the game by itself, for `tour.py`.
@@ -39,7 +39,7 @@ def _record(kind: bytes, flags: int, number: int, data: bytes) -> bytes:
 
 def _header(objects: int) -> bytes:
     """A light plugin's own record: how many others it has, up to which number."""
-    data = [_field(b'HEDR', struct.pack('<fII', 1.7, objects, ITEM + 1)), _field(b'CNAM', b'Stroma tests\0')]
+    data = [_field(b'HEDR', struct.pack('<fII', 1.7, objects, CHEST + 1)), _field(b'CNAM', b'Stroma tests\0')]
     if objects:
         data += [_field(b'MAST', b'Skyrim.esm\0'), _field(b'DATA', struct.pack('<Q', 0))]
     return _record(b'TES4', 0x200, 0, b''.join(data))
@@ -49,12 +49,17 @@ def _group(kind: bytes, record: bytes) -> bytes:
     return b'GRUP' + struct.pack('<I4sIII', 24 + len(record), kind, 0, 0, 0) + record
 
 
-def plugin(name: str, item: bool) -> bytes:
-    """A light plugin with one quest that starts with the game and has the script `name`; with an `item` too, or not."""
+def plugin(name: str, item: bool, chest: bool = False) -> bytes:
+    """A light plugin with one quest that starts with the game and has the script `name`; with an `item` or a `chest` too, or not."""
     script = struct.pack('<HHH', 5, 2, 1) + _text(name) + struct.pack('<BH', 0, 0)
     quest = _record(b'QUST', 0, 0x01000000 | QUEST, b''.join([
         _field(b'EDID', name.encode() + b'\0'), _field(b'VMAD', script),
         _field(b'DNAM', struct.pack('<HBBII', 0x11, 50, 0, 0, 0)), _field(b'NEXT', b''), _field(b'ANAM', struct.pack('<I', 0))]))
+    if chest:
+        box = _record(b'CONT', 0, 0x01000000 | CHEST, b''.join([
+            _field(b'EDID', b'StromaLabChest\0'), _field(b'OBND', bytes(12)), _field(b'FULL', b'Stroma Lab Chest\0'),
+            _field(b'DATA', struct.pack('<Bf', 0, 0))]))
+        return _header(4) + _group(b'CONT', box) + _group(b'QUST', quest)
     if not item:
         return _header(2) + _group(b'QUST', quest)
     thing = _record(b'MISC', 0, 0x01000000 | ITEM, b''.join([
@@ -66,7 +71,7 @@ def plugin(name: str, item: bool) -> bytes:
 def make(game: Path, mod: Path, script: str) -> None:
     """The helper as a mod in `mod`, with `script` as its script's text."""
     _compile(game, mod, SCRIPT.stem, script)
-    (mod / 'Data' / f'{SCRIPT.stem}.esp').write_bytes(plugin(SCRIPT.stem, item=False))
+    (mod / 'Data' / f'{SCRIPT.stem}.esp').write_bytes(plugin(SCRIPT.stem, item=False, chest=True))
     (mod / 'Data' / ASKS).write_bytes(_header(0))
 
 
