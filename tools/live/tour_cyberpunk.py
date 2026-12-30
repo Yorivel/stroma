@@ -1,11 +1,12 @@
 """Plays Cyberpunk 2077 by itself on a desktop nobody sees, with a list that `listimport.py` brought in (#126, #63).
 
-    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream]
+    python tools/live/tour_cyberpunk.py <the list's name in testing/data/lists> <profile> <folder of saves> [Stroma.exe] [stream] [minutes=<how long>]
 
 A helper (`savelab/cyberpunk/tour`) loads the save, moves at several speeds, meets somebody, travels through the city, changes
 time and weather and saves. Then the frameworks' own logs say whether the list's mods came in: scripts compiled, plugins,
 tweaks and archives loaded. A profile of its own, with copies of the saves and settings and the game's cloud saves off; the
-game's folder may not change. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
+game's folder may not change. With `minutes=` it goes on for so long, loading its own save
+again each time. With `stream` it only flies fast over the whole city and back, and every pause between two pictures
 counts (timed by the helper, summed up by `frames.py`). Pictures and logs go to `testing/runs/tour-cyberpunk`. Ends with 1 when it wasn't whole.
 """
 import re
@@ -31,11 +32,13 @@ def main() -> int:
     given, like, first = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
     exe = next((Path(a).resolve() for a in sys.argv[4:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     streams = 'stream' in sys.argv[4:]
+    minutes = next((float(a[8:]) for a in sys.argv[4:] if a.startswith('minutes=')), 0)
+    longest, rounds = LONGEST + minutes * 60, 0
     where = LISTS / given
     setup = where / 'lib' / cyberpunk.NAME
     known = tomllib.loads((where / 'user/User/Games.toml').read_text(encoding='utf-8'))['games']
     install = Path(next(iter(known.values()))['install'])
-    on_hidden_desktop(LONGEST + 300, **keeping_beside(install))
+    on_hidden_desktop(round(longest) + 300, **keeping_beside(install))
     output, helper = setup / 'Game Output', setup / 'Mods' / HELPER
     shutil.rmtree(TO, ignore_errors=True)
     TO.mkdir(parents=True)
@@ -44,6 +47,7 @@ def main() -> int:
     (helper / MOD).mkdir(parents=True, exist_ok=True)
     script = (Path(__file__).parent / 'savelab/cyberpunk/tour/init.lua').read_text(encoding='utf-8')
     assert 'local streams = false' in script
+    script = script.replace('local goes_on = false', f'local goes_on = {str(minutes > 0).lower()}')
     (helper / MOD / 'init.lua').write_text(script.replace('local streams = false', f'local streams = {str(streams).lower()}'), encoding='utf-8')
     keys = output / MOD.parents[1] / 'bindings.json'
     keys.parent.mkdir(parents=True)
@@ -76,7 +80,7 @@ def main() -> int:
         if answer['kind'] != 'started':
             raise RuntimeError(f'not started: {str(answer)[:600]}')
         ran = False
-        while time.time() < since + LONGEST:
+        while time.time() < since + longest:
             time.sleep(0.4)
             process = next(iter(running(cyberpunk.EXE)), None)
             if not process:
@@ -96,7 +100,11 @@ def main() -> int:
             for line in lines[len(said):]:
                 last = time.time()
                 print(f'{last - since:6.1f} s  {line}', flush=True)
-                if line.startswith('look '):
+                if line == 'round done':
+                    rounds += 1
+                    print(f'round {rounds}: {(last - since) / 60:.1f} min, {process.memory_info().private >> 20} MB, {process.num_handles()} handles, '
+                          f'{process.num_threads()} threads', flush=True)
+                if line.startswith('look ') and rounds < 2:
                     time.sleep(1.5)
                     for window in windows(process.pid, untitled=True)[:1]:
                         picture(window, TO / f'{line[5:]}.png')
@@ -106,8 +114,8 @@ def main() -> int:
             if fault.is_file() and 'traceback' in (wrong := fault.read_text(encoding='utf-8', errors='replace')):
                 how = f'the helper failed: {wrong.strip()[:300]}'
                 break
-            if said and (said[-1] == 'done' or cyberpunk.AGREEMENT in said):
-                how = 'whole' if said[-1] == 'done' else 'waits for the user agreement'
+            if said and (said[-1] == 'done' or said[-1] == 'round done' and last - since > minutes * 60 or cyberpunk.AGREEMENT in said):
+                how = 'whole' if said[-1].endswith('done') else 'waits for the user agreement'
                 break
             if time.time() - last > (SILENT if len(said) > 1 else STARTS):
                 how = 'stuck'

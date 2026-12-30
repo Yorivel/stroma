@@ -32,10 +32,20 @@ function StromaTourStreams() : bool
 	return false;
 }
 
+// (and this one with `minutes=`: the save just made is loaded at the end, and the tour begins again)
+function StromaTourGoesOn() : bool
+{
+	return 0 > 1;
+}
+
 @addField(W3PlayerWitcher)
 var stromaTourStep : int;
 @addField(W3PlayerWitcher)
 var stromaTourFrom : Vector;
+@addField(W3PlayerWitcher)
+var stromaTourHome : Vector;
+@addField(W3PlayerWitcher)
+var stromaTourTurned : EulerAngles;
 @addField(W3PlayerWitcher)
 var stromaTourWolf : CActor;
 
@@ -206,6 +216,8 @@ timer function StromaTour(passed : float, id : int)
 				return;
 			}
 			stromaTourFrom = GetWorldPosition();
+			stromaTourHome = stromaTourFrom;
+			stromaTourTurned = GetWorldRotation();
 			ActionMoveToAsync(StromaTourAhead(30), MT_Walk);
 			break;
 		case 2:
@@ -250,6 +262,10 @@ timer function StromaTour(passed : float, id : int)
 			RequestWeatherChangeTo('WT_Clear', 1.0, false);
 			break;
 		case 9:
+			if (StromaTourGoesOn()) // (the next round begins with this save: where this one began, with the way ahead free)
+			{
+				TeleportWithRotation(stromaTourHome, stromaTourTurned);
+			}
 			// (the game doesn't save in a fight, and what waits elsewhere may start one: first the save, then the way there)
 			if (theGame.GetInGameConfigWrapper().GetVarValue('Gameplay', 'CrossProgression') != "false")
 			{
@@ -273,8 +289,14 @@ timer function StromaTour(passed : float, id : int)
 			StromaTourSay("look elsewhere");
 			break;
 		case 13:
-			StromaTourSay("done");
 			RemoveTimer('StromaTour');
+			if (StromaTourGoesOn())
+			{
+				StromaTourSay("round done");
+				theGame.LoadLastGameInit();
+				return;
+			}
+			StromaTourSay("done");
 			break;
 	}
 }

@@ -1,11 +1,12 @@
 """Plays The Witcher 3 by itself on a desktop nobody sees, on the test library's mods (#126).
 
-    python tools/live/tour_witcher.py <folder of saves> [mod,mod,... or all,-mod,...] [Stroma.exe] [stream]
+    python tools/live/tour_witcher.py <folder of saves> [mod,mod,... or all,-mod,...] [Stroma.exe] [stream] [minutes=<how long>]
 
 A helper (`savelab/witcher3_tour`) loads the last save, walks, runs, calls the horse, meets a wolf, changes time and weather, saves
 and goes elsewhere. Scripts can't write files: what it says goes through the game's settings, which are the test profile's own. The
-game's cloud saves are off there, and the game's folder may not change. Pictures go to `testing/runs/tour-witcher`. With `stream` it only
-flies fast over Novigrad and Velen and back, and counts every pause between two pictures. Ends with 1 when it wasn't whole.
+game's cloud saves are off there, and the game's folder may not change. Pictures go to `testing/runs/tour-witcher`. With `minutes=` it
+goes on for so long, loading its own save again each time. With `stream` it only flies fast over Novigrad and Velen and back, and
+counts every pause between two pictures. Ends with 1 when it wasn't whole.
 """
 import os
 import re
@@ -48,12 +49,14 @@ def told(folders: list[Path]) -> list[str]:
 
 def main() -> int:
     first = Path(sys.argv[1]).resolve()
-    mods = next((a.split(',') for a in sys.argv[2:] if not a.endswith('.exe') and a != 'stream'), [])
+    mods = next((a.split(',') for a in sys.argv[2:] if not a.endswith('.exe') and a != 'stream' and not a.startswith('minutes=')), [])
     streams = 'stream' in sys.argv[2:]
+    minutes = next((float(a[8:]) for a in sys.argv[2:] if a.startswith('minutes=')), 0)
+    longest, rounds = LONGEST + minutes * 60, 0
     exe = next((Path(a).resolve() for a in sys.argv[2:] if a.endswith('.exe')), ROOT / 'src-tauri/target/release/Stroma.exe')
     data, library = rough.SETUPS[NAME]
     install = rough.installs()[list(rough.SETUPS).index(NAME)]
-    on_hidden_desktop(LONGEST + 300, **keeping_beside(install))
+    on_hidden_desktop(round(longest) + 300, **keeping_beside(install))
     setup, documents = library / NAME, Path.home() / 'Documents' / NAME
     helper, profile = setup / 'Mods' / HELPER, setup / 'Profiles' / PROFILE
     shutil.rmtree(TO, ignore_errors=True)
@@ -61,11 +64,12 @@ def main() -> int:
     for left in (helper, profile):  # (from a run that was cut short)
         shutil.rmtree(left, ignore_errors=True)
     shutil.copytree(os.environ.get('STROMA_TOUR_HELPER') or Path(__file__).parent / 'savelab/witcher3_tour', helper)
-    if streams:
+    if streams or minutes:
         script = next(helper.rglob('stromaTour.ws'))
         text = script.read_text(encoding='utf-8')
-        assert text.count('return false;') == 1
-        script.write_text(text.replace('return false;', 'return true;'), encoding='utf-8')
+        off = 'return false;' if streams else 'return 0 > 1;'
+        assert text.count(off) == 1
+        script.write_text(text.replace(off, 'return true;'), encoding='utf-8')
     before, own = fingerprint(install), fingerprint(documents)
     mine = {str(file) for file in beside_the_game(install)}
     log = data / 'Logs/stroma.log'
@@ -97,7 +101,7 @@ def main() -> int:
         answer = ask('launch_game', said={'updated': True, 'anyway': True, 'unfit': True})
         if answer['kind'] != 'started':
             raise RuntimeError(f'not started: {str(answer)[:600]}')
-        while time.time() < since + LONGEST:
+        while time.time() < since + longest:
             time.sleep(0.4)
             process = next(iter(running(rough.EXES[NAME])), None)
             if not process:
@@ -117,7 +121,11 @@ def main() -> int:
             for line in lines[len(said):]:
                 last = time.time()
                 print(f'{last - since:6.1f} s  {line}', flush=True)
-                if line.startswith('look '):
+                if line == 'round done':
+                    rounds += 1
+                    print(f'round {rounds}: {(last - since) / 60:.1f} min, {process.memory_info().private >> 20} MB, {process.num_handles()} handles, '
+                          f'{process.num_threads()} threads', flush=True)
+                if line.startswith('look ') and rounds < 2:
                     for window in windows(process.pid, untitled=True)[:1]:
                         picture(window, TO / f'{line[5:]}.png')
             said = lines or said
@@ -139,7 +147,7 @@ def main() -> int:
             if refused and not said:
                 how = 'the game switched the helper off, its script does not compile with these mods'
                 break
-            if said and said[-1] == 'done':
+            if said and (said[-1] == 'done' or said[-1] == 'round done' and last - since > minutes * 60):
                 how = 'whole'
                 break
             if time.time() - last > (SILENT if len(said) > 1 else STARTS):

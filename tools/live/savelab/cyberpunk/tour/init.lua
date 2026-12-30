@@ -4,6 +4,8 @@
 local asked, begun, queue = false, false, {}
 local frames, longest, slow = 0, 0, 0
 local streams = false -- (tour_cyberpunk.py turns this on: only the fast flight over the city)
+local goes_on = false -- (and this one with `minutes=`: the save just made is loaded at the end, and all begins again)
+local home = nil -- where the first round began: the next ones begin there too, not where the one before ended
 local flight = nil -- the way that is flown now: from, to, metres done, what
 local pictures = nil -- when each picture of the flight came, in seconds (`frames.py`: a plugin that hooks the game's own way of showing them
 -- and one of a list's went in circles)
@@ -193,6 +195,14 @@ local function play()
 		look(3, 'start')
 	end)
 	step('dismount', 0, dismount)
+	step('home', 1, function()
+		if home then
+			Game.GetTeleportationFacility():Teleport(player(), home.at, home.turned)
+			after(8, function() end)
+		else
+			home = { at = player():GetWorldPosition(), turned = EulerAngles.new(0, 0, player():GetWorldYaw()) }
+		end
+	end)
 	if streams then
 		-- (from the harbour in the north to the coast in the south, and the same way back)
 		local north, south = Vector4.new(-1300, 3000, 90, 1), Vector4.new(-1300, -2600, 90, 1)
@@ -212,7 +222,15 @@ local function play()
 	end)
 	step('skies', 0, skies)
 	step('save', 2, function() save(1) end)
-	step('end', 0, function() say('done') end)
+	step('end', 0, function()
+		if goes_on then
+			say('round done')
+			begun = false
+			Game.GetSystemRequestsHandler():LoadLastCheckpoint(true)
+			return
+		end
+		say('done')
+	end)
 end
 
 registerForEvent('onInit', function()
