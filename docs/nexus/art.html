@@ -1,6 +1,7 @@
 <!doctype html><meta charset="utf-8" />
 <!-- The artwork of the Nexus page. Each <section> is one picture, 1200 wide on a transparent ground; tools/media/nexus_page.py copies this
-     page to its work folder, with the covers and pictures it names, and takes them one by one (?piece=name&frame=n). Letters stay at 24 px or more: the page shows the pictures smaller. -->
+     page to its work folder, with the covers and pictures it names, and takes them one by one (?piece=name&frame=n). Letters stay at 24 px or more: the page shows the pictures smaller.
+     The look is Stroma's Dark+ (src/app.css): flat, thin lines, small corners. -->
 <link rel="stylesheet" href="codicon.css" />
 <style>
   * {
@@ -30,9 +31,9 @@
     display: block;
   }
   .card {
-    background: linear-gradient(135deg, #232323, #1b1b1b);
-    border: 2px solid #3a3a3a;
-    border-radius: 22px;
+    background: #1e1e1e;
+    border: 2px solid #3c3c3c;
+    border-radius: 10px;
   }
   h2 {
     font-size: 52px;
@@ -41,7 +42,7 @@
     letter-spacing: -0.5px;
   }
   .soft {
-    color: #c4c4c4;
+    color: #b8b8b8;
   }
   .blue {
     color: #6cb8ff;
@@ -59,7 +60,7 @@
   }
   .text p {
     margin-top: 16px;
-    color: #c4c4c4;
+    color: #b8b8b8;
     font-size: 28px;
     line-height: 1.35;
   }
@@ -76,10 +77,10 @@
     left: 640px;
     top: 62px;
     width: 760px;
-    border-radius: 12px;
+    border-radius: 6px;
     box-shadow:
       0 24px 70px #000c,
-      0 0 0 2px #454545;
+      0 0 0 2px #3c3c3c;
   }
   #banner .name {
     display: flex;
@@ -108,7 +109,7 @@
     left: 52px;
     top: 334px;
     width: 530px;
-    color: #c4c4c4;
+    color: #b8b8b8;
     font-size: 28px;
   }
   /* play */
@@ -121,18 +122,18 @@
   .starts div {
     height: 78px;
     margin-bottom: 21px;
-    border-radius: 12px;
-    background: #2a2a2a;
-    border: 2px solid #454545;
+    border-radius: 6px;
+    background: #2a2d2e;
+    border: 2px solid #3c3c3c;
     display: flex;
     align-items: center;
     gap: 16px;
     padding: 0 22px;
-    color: #c4c4c4;
+    color: #b8b8b8;
   }
   .starts div.hot {
-    background: #0067b8;
-    border-color: #1f9cf0;
+    background: #0e639c;
+    border-color: #007acc;
     color: #fff;
   }
   .starts .codicon {
@@ -149,9 +150,9 @@
     top: 44px;
     width: 260px;
     height: 312px;
-    border-radius: 14px;
+    border-radius: 6px;
     overflow: hidden;
-    box-shadow: 0 0 0 3px #454545;
+    box-shadow: 0 0 0 3px #3c3c3c;
   }
   #play .game img {
     width: 100%;
@@ -193,7 +194,7 @@
     border-radius: 8px;
   }
   .list .codicon-check {
-    color: #c4c4c4;
+    color: #b8b8b8;
     font-size: 24px !important;
   }
   .list b {
@@ -210,7 +211,7 @@
     color: #fff;
   }
   .list .pick {
-    outline: 2px solid #1f9cf0;
+    outline: 2px solid #007acc;
     outline-offset: -2px;
     background: #04395e;
     color: #fff;
@@ -225,9 +226,9 @@
   .from div {
     height: 112px;
     margin-bottom: 34px;
-    border-radius: 14px;
-    background: #2a2a2a;
-    border: 2px solid #454545;
+    border-radius: 6px;
+    background: #2a2d2e;
+    border: 2px solid #3c3c3c;
     display: grid;
     place-content: center;
     text-align: center;
@@ -243,7 +244,7 @@
   .ways div {
     height: 92px;
     margin-bottom: 16px;
-    border-radius: 12px;
+    border-radius: 6px;
     padding: 12px 20px;
     background: #10314b;
     border: 2px solid #1f6fae;
@@ -275,13 +276,13 @@
   .sets > div {
     width: 190px;
     height: 312px;
-    border-radius: 14px;
+    border-radius: 6px;
     overflow: hidden;
     position: relative;
-    box-shadow: 0 0 0 2px #454545;
+    box-shadow: 0 0 0 2px #3c3c3c;
   }
   .sets > div.hot {
-    box-shadow: 0 0 0 4px #1f9cf0;
+    box-shadow: 0 0 0 4px #007acc;
   }
   .sets img {
     width: 100%;
@@ -308,20 +309,46 @@
     font-weight: 400;
     color: #d0d0d0;
   }
-  /* games */
-  #games div {
-    position: absolute;
-    top: 6px;
-    width: 186px;
-    height: 278px;
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 0 0 2px #454545;
+  /* games: a list with what Stroma knows about each */
+  #games .row {
+    display: flex;
+    gap: 28px;
+    height: 176px;
+    padding: 14px 24px;
+    border-top: 2px solid #333;
+  }
+  #games .row:first-child {
+    border-top: 0;
   }
   #games img {
-    width: 100%;
-    height: 100%;
+    width: 98px;
+    height: 146px;
     object-fit: cover;
+    border-radius: 4px;
+  }
+  #games h3 {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.2;
+    margin: 4px 0 10px;
+  }
+  #games ul {
+    display: grid;
+    grid-template-columns: 490px 490px;
+    gap: 6px 16px;
+    list-style: none;
+    color: #ccc;
+  }
+  #games li {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 25px;
+    white-space: nowrap;
+  }
+  #games li .codicon {
+    color: #73c991;
+    font-size: 24px !important;
   }
   /* numbers */
   #numbers {
@@ -329,7 +356,7 @@
   }
   #numbers .sub {
     font-size: 28px;
-    color: #c4c4c4;
+    color: #b8b8b8;
     margin: 10px 0 26px;
   }
   .bars {
@@ -359,86 +386,94 @@
     background: #5c5c5c;
   }
   .bar.us i {
-    background: #1f9cf0;
+    background: #007acc;
   }
   #numbers .foot {
     font-size: 24px;
     color: #a8a8a8;
   }
-  /* switch */
-  #switch .col {
-    position: absolute;
-    top: 0;
-    width: 386px;
-    height: 440px;
-    padding: 30px 30px;
-    border-radius: 22px;
-    background: linear-gradient(160deg, #242424, #1b1b1b);
-    border: 2px solid #3a3a3a;
+  /* hand, vortex, mo2: the same task now and in Stroma, as in the compare editor */
+  .compare > div {
+    display: grid;
+    grid-template-columns: 250px 455px 1fr;
+    border-top: 2px solid #333;
   }
-  #switch h3 {
-    font-size: 32px;
-    font-weight: 600;
-    margin-bottom: 18px;
-    padding-bottom: 14px;
-    border-bottom: 2px solid #3a3a3a;
-  }
-  #switch .q {
-    color: #b0b0b0;
+  .compare > div > * {
+    padding: 18px 22px;
     font-size: 25px;
-    line-height: 1.25;
+    line-height: 1.3;
   }
-  #switch .a {
-    font-size: 26px;
-    line-height: 1.25;
-    margin: 4px 0 20px;
-    display: flex;
-    gap: 10px;
+  .compare > div:first-child {
+    border-top: 0;
+    background: #252526;
   }
-  #switch .a .codicon {
-    color: #6cb8ff;
-    margin-top: 5px;
-    font-size: 24px !important;
-  }
-  /* tiles */
-  #tiles div {
-    position: absolute;
-    width: 285px;
-    height: 200px;
-    border-radius: 18px;
-    background: linear-gradient(150deg, #262626, #1c1c1c);
-    border: 2px solid #3a3a3a;
-    padding: 22px 22px;
-    font-size: 27px;
+  .compare > div:first-child > * {
+    padding: 12px 22px;
     font-weight: 600;
-    line-height: 1.18;
   }
-  #tiles .codicon {
-    display: block;
-    text-align: left;
-    font-size: 38px !important;
-    color: #1f9cf0;
-    margin-bottom: 14px;
+  .compare b {
+    font-weight: 600;
   }
-  #tiles small {
+  .compare span {
+    color: #ccc;
+    border-left: 2px solid #333;
+  }
+  .compare span:last-child {
+    color: #fff;
+    background: #04395e66;
+    border-left: 4px solid #007acc;
+  }
+  /* care: what looks after the player */
+  #care {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+  }
+  #care.on {
+    display: grid;
+  }
+  #care div {
+    padding: 20px 24px 0 78px;
+    position: relative;
+    height: 150px;
+    border-top: 2px solid #333;
+  }
+  #care div:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  #care div:nth-child(even) {
+    border-left: 2px solid #333;
+  }
+  #care .codicon {
+    position: absolute;
+    left: 24px;
+    top: 24px;
+    font-size: 34px !important;
+    color: #3794ff;
+  }
+  #care b {
     display: block;
-    font-size: 24px;
-    font-weight: 400;
-    color: #c4c4c4;
-    margin-top: 6px;
+    font-size: 28px;
+    font-weight: 600;
     line-height: 1.2;
+    margin-bottom: 6px;
+  }
+  #care small {
+    display: block;
+    font-size: 25px;
+    line-height: 1.28;
+    color: #b0b0b0;
   }
 </style>
 <script src="numbers.js"></script>
 
-<section id="banner" data-height="470" class="card">
+<section id="banner" data-height="470" data-bleeds class="card">
   <img class="rays" src="logo-small.svg" /><img class="shot" src="home.png" />
   <div class="name"><img src="logo-small.svg" />Stroma</div>
   <h1>All your mods.<br />None of the mess.</h1>
   <p>A free mod manager that never replaces your game's own files.</p>
 </section>
 
-<section id="play" data-height="400" class="card" data-frames="3">
+<section id="play" data-height="400" data-bleeds class="card" data-frames="3">
   <div class="text">
     <h2>Press Play.<br />Anywhere.</h2>
     <p>From Stroma, Steam or a shortcut: your mods are there.</p>
@@ -448,7 +483,7 @@
     <div><i class="codicon codicon-play"></i>Steam</div>
     <div><i class="codicon codicon-link-external"></i>Shortcut</div>
   </div>
-  <svg class="wire" width="80" height="400" fill="none" stroke="#454545" stroke-width="4">
+  <svg class="wire" width="80" height="400" fill="none" stroke="#3c3c3c" stroke-width="4">
     <path d="M0 101C50 101 30 200 80 200" />
     <path d="M0 200H80" />
     <path d="M0 299C50 299 30 200 80 200" />
@@ -502,25 +537,80 @@
   </div>
 </section>
 
-<section id="games" data-height="300"></section>
+<section id="games" data-height="1060" class="card"></section>
 
-<section id="numbers" data-height="560" class="card">
+<section id="numbers" data-height="636" class="card">
   <h2>From Play to the game's own start</h2>
   <p class="sub" id="nsub"></p>
   <div id="nbars"></div>
   <p class="foot">Shorter is faster. The game's own loading comes after this and isn't Stroma's to speed up.</p>
 </section>
 
-<section id="switch" data-height="440"></section>
-<section id="tiles" data-height="640"></section>
+<section id="hand" data-height="372" class="card compare"></section>
+<section id="vortex" data-height="372" class="card compare"></section>
+<section id="mo2" data-height="540" class="card compare"></section>
+<section id="care" data-height="604" class="card"></section>
 
 <script>
   const q = new URLSearchParams(location.search),
     frame = +(q.get('frame') || 0),
     $ = (s, e = document) => e.querySelector(s),
     all = (s, e = document) => [...e.querySelectorAll(s)];
-  $('#games').innerHTML = ['489830.jpg', '1091500.jpg', '292030.jpg', '3321460.jpg', '990080.jpg', '20900.jpg']
-    .map((n, i) => `<div style="left:${4 + i * 201}px"><img src="${n}"></div>`)
+  const icon = (name) => `<i class="codicon codicon-${name}"></i>`;
+  $('#games').innerHTML = [
+    [
+      '489830.jpg',
+      'Skyrim Special Edition',
+      'Starts through SKSE, checks its version',
+      'A plugin order for each profile',
+      "LOOT's warnings, right in the list",
+      'Sets up BodySlide, Pandora, DynDOLOD',
+    ],
+    [
+      '1091500.jpg',
+      'Cyberpunk 2077',
+      'Shows conflicts inside .archive files',
+      'A rule decides which archive wins',
+      'Builds REDmods for you',
+      'Launches past REDlauncher',
+    ],
+    [
+      '292030.jpg',
+      'The Witcher 3',
+      'Merges the scripts mods share',
+      'Brings many old script mods up to date',
+      "Adds the mods' keys and menus",
+      'Merges settings and game tables',
+    ],
+    [
+      '3321460.jpg',
+      'Crimson Desert',
+      'Takes mods made for DMM',
+      'Joins changes to the same file',
+      'Fills in what a game update added',
+      'Loads ASI plugins by itself',
+    ],
+    [
+      '990080.jpg',
+      'Hogwarts Legacy',
+      'Your order decides, not file names',
+      'Puts Engine.ini mods together',
+      'Script mods: one tick and they are on',
+      "Shows the game's own mods too",
+    ],
+    [
+      '20900.jpg',
+      'The Witcher',
+      'Loose files find their place',
+      'Two files, one name: your order decides',
+      'Takes adventures and ReShade',
+      'Saves for each profile',
+    ],
+  ]
+    .map(
+      ([cover, name, ...facts]) =>
+        `<div class="row"><img src="${cover}"><div><h3>${name}</h3><ul>${facts.map((fact) => `<li>${icon('check')}${fact}</li>`).join('')}</ul></div></div>`,
+    )
     .join('');
   // Clicked: each of three mods in turn. The lower one wins: "HD Roads" over "Better Rain" over "Wet Streets".
   const order = ['Wet Streets', 'Better Rain', 'HD Roads'];
@@ -541,7 +631,7 @@
   all('.starts div').forEach((d, i) => d.classList.toggle('hot', i === frame % 3));
   all('#play path').forEach((p, i) => {
     if (i === frame % 3) {
-      p.setAttribute('stroke', '#1f9cf0');
+      p.setAttribute('stroke', '#007acc');
       p.parentNode.append(p);
     }
   });
@@ -560,57 +650,78 @@
  <div class="bar"><span>Mod Organizer 2</span><i style="width:${w(N[k + '_mo2'])}px"></i>${r(N[k + '_mo2'])}</div></div>`,
     )
     .join('');
-  $('#switch').innerHTML = [
+  const compare = (id, now, rows) => {
+    $(id).innerHTML = [['', now, 'In Stroma'], ...rows]
+      .map(([task, before, after]) => `<div><b>${task}</b><span>${before}</span><span>${after}</span></div>`)
+      .join('');
+  };
+  compare('#hand', 'By hand', [
     [
-      'By hand',
-      [
-        ['Copying files in', 'They stay in Stroma'],
-        ['Finding out what to delete', 'Untick the mod'],
-        ['Trying another setup', 'Switch the profile'],
-      ],
+      'Install a mod',
+      "You unpack it, and its files go in among the game's.",
+      "You press Install. The mod stays in a folder of its own, outside the game's.",
     ],
     [
-      'Vortex',
-      [
-        ['Deploy and purge', 'Nothing to press'],
-        ['Rules between mods', 'The lower mod wins, rules if you want'],
-        ['Collections', 'Built in, too'],
-      ],
+      'Two mods bring the same file',
+      'The one you copy last overwrites the other.',
+      'Both stay whole. The lower one in your list is used.',
+    ],
+    ['Take a mod out', 'You look for its files and delete them one by one.', 'You untick it.'],
+  ]);
+  compare('#vortex', 'In Vortex', [
+    [
+      'Get mods into the game',
+      "Vortex deploys them: their files are linked into the game's folder.",
+      'You press Play. The game sees them while it runs, and nothing is linked.',
     ],
     [
-      'Mod Organizer 2',
-      [
-        ['The left pane', 'The same idea: the lower mod wins'],
-        ['Root files', 'Like any other mod'],
-        ['Overwrite', 'Game Output'],
-      ],
+      'Two mods bring the same file',
+      'You set a rule for which one comes after the other.',
+      'You drag one below the other, and it wins. Rules are there too.',
     ],
+    [
+      'Install a collection',
+      "It gets its author's order and choices.",
+      'The same, in a profile of its own if you like.',
+    ],
+  ]);
+  compare('#mo2', 'In Mod Organizer 2', [
+    [
+      'Start the game',
+      'From MO2, or a shortcut made with it.',
+      'From Stroma, Steam or a shortcut. Some games need one more step in Steam.',
+    ],
+    [
+      'Settle a conflict',
+      "The lower mod wins. For single files, you hide the other mod's.",
+      'The lower mod wins. For a file or a folder, you set a rule.',
+    ],
+    [
+      'Add SKSE or ReShade',
+      "Files beside the game's exe go in by hand or with Root Builder, depending on the game.",
+      'You install them like any mod.',
+    ],
+    [
+      'Run a tool',
+      'New files go to Overwrite, or to a mod you pick.',
+      'New files go to Game Output, or to a mod you pick.',
+    ],
+  ]);
+  $('#care').innerHTML = [
+    ['bug', 'Which mod breaks my game?', 'Stroma finds it with you: about 7 starts for 40 mods.'],
+    ['save', 'Saves from before', 'Playing with other mods now? Stroma copies your newest saves first.'],
+    ['shield', 'The game was updated', 'Stroma asks before you play, and marks the mods it touched.'],
+    ['edit', 'Your own changes stay', 'A mod gets an update? Stroma can make your edits to it again.'],
+    ['extensions', 'This mod needs others', 'Stroma says so, and can bring them in first.'],
+    ['history', 'The new version is worse', 'Go back to an older one in a few clicks.'],
+    ['archive', 'Backups that stay small', '800 MB of mods can become 3 MB. Nexus Mods has the rest.'],
+    ['discard', 'Oops', 'Ctrl+Z. Stroma remembers the last 50 changes to your list.'],
   ]
-    .map(
-      ([t, l], i) =>
-        `<div class="col" style="left:${i * 407}px"><h3>${t}</h3>${l.map(([a, b]) => `<div class="q">${a}</div><div class="a"><i class="codicon codicon-arrow-right"></i>${b}</div>`).join('')}</div>`,
-    )
-    .join('');
-  $('#tiles').innerHTML = [
-    ['discard', 'Undo', 'The last 50 changes'],
-    ['bug', 'Find the bad mod', 'In a few starts'],
-    ['history', 'Save copies', 'Before you play with other mods'],
-    ['shield', 'Update check', 'After a game patch'],
-    ['git-compare', 'Compare files', 'Two mods side by side'],
-    ['cloud-download', 'Pause and resume', 'Even after a crash'],
-    ['edit', 'Your edits stay', 'Updates ask first'],
-    ['tools', 'Your tools', 'They see your mods'],
-    ['archive', 'Lite backups', 'Small, the rest comes from Nexus'],
-    ['search', 'Jump anywhere', 'Ctrl+P finds any file'],
-    ['symbol-color', 'Your own theme', 'Every color'],
-    ['trash', 'Recycle Bin', 'Deleted mods go there'],
-  ]
-    .map(
-      ([i, t, s], n) =>
-        `<div style="left:${(n % 4) * 305}px;top:${((n / 4) | 0) * 220}px"><i class="codicon codicon-${i}"></i>${t}<small>${s}</small></div>`,
-    )
+    .map(([sign, title, text]) => `<div>${icon(sign)}<b>${title}</b><small>${text}</small></div>`)
     .join('');
   const piece = document.getElementById(q.get('piece'));
   piece.style.height = `${piece.dataset.height}px`;
   piece.classList.add('on');
+  // (what doesn't fit isn't cut off quietly: the picture stays empty, and the script stops there)
+  if (!('bleeds' in piece.dataset) && piece.scrollHeight > piece.clientHeight) piece.classList.remove('on');
 </script>
