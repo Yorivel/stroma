@@ -18,7 +18,7 @@ import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
 import type { Installing } from './installing.svelte';
 import type { Tools } from './tools.svelte';
-import type { Entry, GameView, MenuEntry, PickItem, QuickRequest } from '#lib/types.ts';
+import type { Entry, GameView, MenuEntry, ModConflicts, PickItem, QuickRequest } from '#lib/types.ts';
 
 const mod = (name: string, more: Partial<Entry> = {}) =>
   ({ name, isSeparator: false, enabled: true, version: null, ...more }) as Entry;
@@ -41,6 +41,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     call: async <T>(command: string) => (command === 'unused_mods' ? ['Old', 'Spare'] : null) as T,
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current,
+    conflicts: async () => [],
     ask: (request) => answer?.(request),
     downloads: {
       trackedIds: new Set(),
@@ -487,6 +488,29 @@ describe('ModListActions', () => {
       'set_mod_enabled {"names":["A","C"],"enabled":true}',
       'set_mod_enabled {"names":["A","B","C"],"enabled":true}',
     ]);
+  });
+
+  const TOGETHER = "Bring Page's Files Together";
+  it("brings a page's files together where the mod is, and asks first when that changes who wins", async () => {
+    const log: string[] = [];
+    const files = () => [{ ...mod('A'), nexusId: 9 }, mod('X'), { ...mod('B'), nexusId: 9 }];
+    const at = async (name: string, conflicts: ModConflicts[] | null = []) => {
+      const { h, list } = host(log, undefined, files());
+      const actions = new ModListActions({ ...h, conflicts: async () => conflicts });
+      const mine = list.find((e) => e.name === name)!;
+      const menu = actions.menu(mine, [mine]);
+      if (!labels(menu).includes(TOGETHER)) return 'not offered';
+      sure.said.length = 0;
+      entryAt(menu, TOGETHER).run();
+      await new Promise((done) => setTimeout(done));
+      return list.map((e) => e.name).join(' ');
+    };
+    expect([await at('X'), await at('B'), sure.said]).toEqual(['not offered', 'X A B', []]);
+    const loses = [{ path: 'a.txt', mods: ['X'] }];
+    expect(await at('B', [{ name: 'A', wins: [], loses, overridden: false }])).toBe('X A B');
+    expect(sure.said).toEqual([expect.stringContaining("'A' wins over 'X' (1 file)")]);
+    await at('B', null);
+    expect(sure.said).toEqual([expect.stringContaining("the conflicts couldn't be read")]);
   });
 
   it("has a menu for a page's files together", () => {

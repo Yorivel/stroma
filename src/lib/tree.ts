@@ -878,6 +878,26 @@ export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: 
   return next < entries.length ? (groupAt(next)?.end ?? next + 1) : null;
 }
 
+/** A mod that a move makes win files it lost before, or the other way round. */
+export interface Turned {
+  winner: string;
+  loser: string;
+  files: number;
+}
+/** Whose conflicts turn around when the list `before` becomes `after`: only those its order decides. */
+export function turnedBy(before: Entry[], after: Entry[], conflicts: ModConflicts[]): Turned[] {
+  const places = (list: Entry[]) => new Map(list.flatMap((e, i) => (e.isSeparator ? [] : [[e.name, i] as const])));
+  const [was, is] = [places(before), places(after)];
+  const isAbove = (at: Map<string, number>, a: string, b: string) => (at.get(a) ?? -1) < (at.get(b) ?? -1);
+  return conflicts.flatMap(({ name, loses }) => {
+    const lost = new Map<string, Contest[]>();
+    for (const c of loses) if (byOrder(c)) lost.set(c.mods[0], [...(lost.get(c.mods[0]) ?? []), c]);
+    return [...lost]
+      .filter(([winner]) => was.has(winner) && isAbove(was, name, winner) && !isAbove(is, name, winner))
+      .map(([winner, files]) => ({ winner: name, loser: winner, files: fileCount(files) }));
+  });
+}
+
 /** The list with `moving` together before what is at `to`, in the order they are in it, separators with their mods
  *  (load_order.rs move_entries); null: that moves nothing. */
 export function movedTogether(entries: Entry[], moving: Entry[], to: number): Entry[] | null {

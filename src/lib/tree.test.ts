@@ -33,6 +33,7 @@ import {
   TypeAhead,
   withArriving,
   losesByOrder,
+  turnedBy,
   withoutIgnored,
   type Row,
 } from './tree';
@@ -599,5 +600,27 @@ describe('what decides a lost packed file', () => {
     expect([lost('list').losesTo, lost('there').losesTo]).toEqual(['Hats', undefined]);
     expect(lost('list').title).toContain('Hats is further down the mod list');
     expect(lost('there').title).toContain("in the game's own folder");
+  });
+});
+
+describe('turnedBy', () => {
+  it('names the mods that win over others once the list is in another order', () => {
+    const [a, b, c] = ['A', 'B', 'C'].map((name) => mod(name));
+    const lost = (path: string, to: string, more: object = {}) => ({ path, mods: [to], ...more });
+    const conflicts = [
+      {
+        name: 'A',
+        wins: [],
+        loses: [lost('x', 'C'), lost('y', 'C'), lost('z', 'B'), lost('r', 'C', { decided: { by: 'there' } })],
+        overridden: false,
+      },
+      { name: 'C', wins: [lost('x', 'A')], loses: [], overridden: false },
+    ] as ModConflicts[];
+    expect(turnedBy([a, b, c], [b, c, a], conflicts)).toEqual([
+      { winner: 'A', loser: 'C', files: 2 },
+      { winner: 'A', loser: 'B', files: 1 },
+    ]);
+    expect(turnedBy([a, b, c], [b, a, c], conflicts)).toEqual([{ winner: 'A', loser: 'B', files: 1 }]);
+    expect(turnedBy([a, b, c], [a, c, b], conflicts)).toEqual([]);
   });
 });

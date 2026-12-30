@@ -1136,7 +1136,8 @@ impl<'a> Steps<'a> {
 }
 
 /// Turns the mods an install put in on in the profile, those that took another's place left as they are (with the
-/// `enable-new-mods` setting off none), and puts them all at `place` when one was given.
+/// `enable-new-mods` setting off none), and puts them all at `place` when one was given; else a further file of a page goes
+/// below the others of it, unless it came with a collection, which has an order of its own.
 fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Option<&Place>) -> Result<()> {
     for (old, new) in &changes.siblings {
         renamed_in_histories(state, game, old, new);
@@ -1156,6 +1157,15 @@ fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Opt
         order.put_at(&names, place, page)?;
     } else {
         let info_of = |name: &FolderName| game.setup.mod_info(name);
+        let collections = crate::library::collections::installed(&game.setup.profile_dir(game.profile()));
+        let expected: Vec<u64> = collections.into_iter().filter_map(|c| c.installing).flat_map(|i| i.waiting).collect();
+        for new in changes.installed.iter().filter(|m| m.new) {
+            let page = |name: &str| FolderName::new(name).ok().and_then(|name| info_of(&name).nexus_id);
+            let file = FolderName::new(&new.name).ok().and_then(|name| info_of(&name).nexus_file_id);
+            if !file.is_some_and(|file| expected.contains(&file)) {
+                order.put_below_page(&new.name, page)?;
+            }
+        }
         changes.installed.iter().filter(|m| m.new).try_for_each(|m| relations::settle(&mut order, &m.name, info_of))?;
     }
     game.save_load_order(&order)

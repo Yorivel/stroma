@@ -47,6 +47,19 @@ A list that stays easy to read:
 
 </details>
 
+## Several Files of One Page
+
+A page on Nexus Mods often has a main file and some optional ones. Each is a mod of its own in your list. When they're next to each other, they show as a group with the page's name, which you can fold.
+
+- The group's tick turns all its files off, and on again the ones that were on
+- Drag the group to move all its files, or use its right-click menu
+- Drag one file out and it leaves the group. Drag it back beside the others and it joins again
+- When you install another file of the page, it goes below the others, so it wins over them
+
+Are a page's files in different places? Right-click one and choose **Bring Page's Files Together**. If that changes which mods win, Stroma tells you before it moves anything.
+
+Groups show while the list is sorted by **Priority**.
+
 ## Change How It Looks
 
 The **View** button is at the right above the list.

@@ -445,6 +445,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   button is at the right of the breadcrumbs, where VS Code has nothing.
 - In it, the tree below. A separator runs across the columns, over their lines; a mod's checkbox sits 30px in, under
   the separator's name, its parts' checkboxes in the Name column.
+- **A page's files (#146, Stroma's own):** neighbours of one Nexus Mods page under the same separator have a row over them
+  that folds as a folder does, with a tri-state checkbox (`codicon-dash`, as the trees'), its files 10px further in. It
+  stands for its files wherever a row is selected, dragged or acted on. It isn't renamed: the name is the page's. While
+  dragging, the label says what happens to a group: joins, leaves, splits. Alt+Up and Alt+Down step over a whole group.
 - The separator whose mods are at the top stays there, pushed up by the next one (the Explorer's sticky scroll, one
   level).
 - Stroma's own: sorting (VS Code's tables don't sort), a small chevron beside the title; dragging titles; the column

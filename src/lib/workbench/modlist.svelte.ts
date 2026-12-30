@@ -17,6 +17,7 @@ import {
   type Entry,
   type GameView,
   type MenuEntry,
+  type ModConflicts,
   type ModFile,
   type ModUpdates,
   type ModWindowTab,
@@ -28,7 +29,7 @@ import {
 import type ModList from '#lib/components/ModList.svelte';
 import { rulesChanged } from '#lib/rules.ts';
 import type { PageGroup } from '#lib/pagegroups.ts';
-import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
+import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget, turnedBy } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
@@ -64,6 +65,8 @@ export interface ModListHost extends Workbench {
   openMod(mod: Entry, tab?: ModWindowTab): void;
   /** Shows a mod beside the list. */
   openLarge(mod: Entry): void;
+  /** The open profile's conflicts, once they are read (null: they couldn't be, or another profile is open by then). */
+  conflicts(target: Target): Promise<ModConflicts[] | null>;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
   /** Whether a tool made the mod with other mods than there are now. */
@@ -188,6 +191,7 @@ export class ModListActions {
         ...(one ? host.modUpdate(at.name) : []),
         turn,
         { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(selected.filter((e) => !e.isSeparator)) },
+        ...(one ? this.#togetherEntry(at) : []),
       ],
       // (what a mod needs now is never inside a submenu)
       one ? [...this.#requirementEntries(at), ...this.#noteEntries(at)] : [],
@@ -235,6 +239,7 @@ export class ModListActions {
         ...(updates.length ? [update] : []),
         { label: `Turn ${allOn ? 'Off' : 'On'} All`, run: () => this.setEnabled(files, !allOn) },
         { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(files) },
+        ...this.#togetherEntry(first),
       ],
       host.nexusDomain ? [downloads.nexusMenu(downloads.pageEntries(id, first.version))] : [],
       [
@@ -250,6 +255,50 @@ export class ModListActions {
         entryOf(this.commands.delete, files, 'Del'),
       ],
     );
+  }
+
+  /** Bring Together: a page's files that lie apart come to where `mod` is, as a group. */
+  #togetherEntry(mod: Entry): MenuEntry[] {
+    const list = this.#host.current?.entries ?? [];
+    const files = mod.nexusId == null ? [] : list.filter((e) => !e.isSeparator && e.nexusId === mod.nexusId);
+    const first = list.indexOf(files[0]);
+    if (files.length < 2 || files.every((e, i) => list[first + i] === e)) return [];
+    return [{ label: "Bring Page's Files Together", run: () => void this.#bringTogether(mod, files) }];
+  }
+  /** (asked first when mods win over others then that didn't before) */
+  async #bringTogether(mod: Entry, files: Entry[]) {
+    const target = targetOf(this.#host.current);
+    if (!target || this.#bringing) return;
+    this.#bringing = true;
+    try {
+      const conflicts = await this.#host.conflicts(target);
+      if (this.#isOpen(target)) await this.#askTogether(mod, files, conflicts, target);
+    } finally {
+      this.#bringing = false;
+    }
+  }
+  /** (reading the conflicts can take a while: the menu's entry chosen again meanwhile asks no second time) */
+  #bringing = false;
+  async #askTogether(mod: Entry, files: Entry[], conflicts: ModConflicts[] | null, target: Target) {
+    const entries = this.#host.current?.entries ?? [];
+    const place = (list: Entry[]) => indexOf(list, mod);
+    const after = movedTogether(entries, files, place(entries));
+    if (!after) return;
+    const turned = turnedBy(entries, after, conflicts ?? []);
+    const lines = turned.map((t) => `'${t.winner}' wins over '${t.loser}' (${plural(t.files, 'file')})`);
+    const others = files.filter((e) => e !== mod).map((e) => e.name);
+    const goOn =
+      (conflicts && !lines.length) ||
+      (await confirm(
+        `Do you want to bring the ${files.length} files of its page together at '${mod.name}'?`,
+        `${nameLines(others, 'file')}\n\n${
+          conflicts
+            ? `The lower mod wins, so after this:\n${nameLines(lines, 'change')}`
+            : "This may change which mods win: the conflicts couldn't be read."
+        }`,
+        '&Bring Together',
+      ));
+    if (goOn && this.#isOpen(target)) await this.#moveMods(files, place, target);
   }
 
   /** The files of a page that were on when all of them were turned off, by game, profile and page. */

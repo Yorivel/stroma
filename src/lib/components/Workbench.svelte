@@ -1653,7 +1653,18 @@
   /** They are read (again), and the user turned a conflict round (Let the Other Win): until then the old winner shows. */
   let conflictsReading = $state(false);
   let turned = $state(false);
-  async function loadConflicts(game: string, profile: string, asked: number) {
+  let conflictsLoading: Promise<void> = Promise.resolve();
+  const loadConflicts = (game: string, profile: string, asked: number) =>
+    (conflictsLoading = readConflicts(game, profile, asked));
+  /** Answers once no edit is at work and the conflicts are those of the list as it is. */
+  async function conflictsEnded() {
+    for (let last; last !== conflictsLoading;) {
+      await edits();
+      await tick();
+      await (last = conflictsLoading);
+    }
+  }
+  async function readConflicts(game: string, profile: string, asked: number) {
     const of = profileTabId(game, profile);
     conflictsReading = true;
     // (another profile's don't show meanwhile; the same one's stay until the answer)
@@ -2275,6 +2286,11 @@
 
   // --- The mod list's menu and its actions (#42): lib/workbench/modlist.svelte.ts
   const modActions: ModListActions = new ModListActions({
+    async conflicts({ game, profile }) {
+      await progress.during('Reading the conflicts', conflictsEnded());
+      if (conflictsOf !== profileTabId(game, profile)) return null;
+      return games.some((g) => g.id === game && !g.install) ? [] : valueOf(conflictsRead);
+    },
     showRestore: () => current && restores.show(current.game),
     isOutdated: (mod) => outdated.some((o) => o.mod === mod),
     async dismissOutdated(name) {

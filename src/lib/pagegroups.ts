@@ -42,15 +42,19 @@ export function pageRuns(entries: Entry[]): PageRun[] {
 export const pageFold = (id: number): string => `:page:${id}`;
 
 const DASH = ' - ';
-/** What all `names` begin with, up to a dash: Stroma names a page's files "Page - File", the first one maybe "Page". */
+/** What most of `names` begin with, up to a dash (none: no two of them do): Stroma names a page's files "Page - File", the
+ *  first one maybe "Page", and the user can rename any. */
 function commonName(names: string[]): string | undefined {
-  const parts = names[0].split(DASH);
-  for (let n = parts.length; n > 0; n--) {
-    const start = parts.slice(0, n).join(DASH);
-    const begins = (name: string) => name === start || name.startsWith(start + DASH);
-    if (names.every(begins)) return start;
+  const counts = new Map<string, number>();
+  for (const name of names) {
+    const parts = name.split(DASH);
+    for (let n = 1; n <= parts.length; n++) {
+      const start = parts.slice(0, n).join(DASH);
+      counts.set(start, (counts.get(start) ?? 0) + 1);
+    }
   }
-  return undefined;
+  const [best] = [...counts].sort(([a, m], [b, n]) => n - m || b.length - a.length);
+  return best[1] > 1 ? best[0] : undefined;
 }
 
 /** A group's name: its page's, else what its files' names have in common, else its first file's. */

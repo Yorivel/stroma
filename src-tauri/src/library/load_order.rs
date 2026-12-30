@@ -486,6 +486,19 @@ impl LoadOrder {
         self.move_entries(&moving, above.as_ref())
     }
 
+    /// Puts the mod `name` right below the last of the others from its page on Nexus Mods (`page`), when there is one: a page's
+    /// further file wins over those before it.
+    pub fn put_below_page(&mut self, name: &str, page: impl Fn(&str) -> Option<u64>) -> Result<()> {
+        let Some(own) = page(name) else { return Ok(()) };
+        let of_page = |m: &FolderName| !same_name(m, name) && page(m.as_str()) == Some(own);
+        let Some(last) = self.entries.iter().rposition(|e| e.mod_name().is_some_and(of_page)) else { return Ok(()) };
+        let above = self
+            .entries
+            .get(last + 1)
+            .map(|e| EntryRef { name: e.name().to_owned(), separator: e.separator().is_some() });
+        self.move_entries(&[EntryRef { name: name.to_owned(), separator: false }], above.as_ref())
+    }
+
     /// The separator after the group of `label` (none: it is the last, or isn't there).
     fn after(&self, label: &str) -> Option<EntryRef> {
         let at = self.position_of_separator(label)?;
@@ -837,6 +850,23 @@ mod tests {
         assert_eq!(mods(&order), "A New B C", "before the first of them");
         order.put_at(&["New"], &place(&[7]), page).unwrap();
         assert_eq!(mods(&order), "A B C New", "none is there: where it was given");
+    }
+
+    #[test]
+    fn a_pages_further_file_goes_below_the_last_one() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "D", "New"]));
+        order.add_separator("X", 3).unwrap(); // A B C [X] D New
+        let put = |pages: &'static [(&str, u64)]| {
+            let mut order = order.clone();
+            let page = |name: &str| pages.iter().find(|(n, _)| *n == name).map(|(_, id)| *id);
+            order.put_below_page("New", page).unwrap();
+            order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(put(&[("A", 1), ("B", 1), ("C", 2), ("New", 1)]), "A B New C X D");
+        assert_eq!(put(&[("C", 1), ("New", 1)]), "A B C New X D", "the last under its separator");
+        assert_eq!(put(&[("A", 2), ("New", 1)]), "A B C X D New", "the page's first");
+        assert_eq!(put(&[("A", 1)]), "A B C X D New", "its page isn't known");
     }
 
     #[test]

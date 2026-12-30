@@ -39,6 +39,8 @@ describe("a page's files as a group", () => {
     expect(pageGroups(list, () => 'The Suit')[0].name).toBe('The Suit');
     const other = pageGroups([mod('Night', 3), mod('Day', 3)], names)[0];
     expect([other.name, fileLabel('Day', other)]).toEqual(['Night', 'Day']);
+    const renamed = pageGroups([mod('Gold', 3), mod('Suit', 3), mod('Suit - Red', 3)], names)[0];
+    expect([renamed.name, fileLabel('Gold', renamed)]).toEqual(['Suit', 'Gold']);
     const label = (name: string) => fileLabel(name, pageGroups(list, () => 'The Suit')[0]);
     expect([label('Suit'), label('Suit - Black')]).toEqual(['Suit', 'Black']);
   });
