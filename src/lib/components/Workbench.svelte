@@ -3035,6 +3035,7 @@
     });
     void untrack(() => downloads.showLeft(games));
     void untrack(() => otherManagers.showLeft());
+    void untrack(() => importReports.look());
   });
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
@@ -3701,6 +3702,8 @@
     showReport: (game) => void showImportReport(game),
   });
   const importReports = new ImportReports();
+  const triedTip = (manager: string) =>
+    `These mods share their files with ${manager}, for a while only: keep them, or stop trying`;
   /** Opens the report of a game's last import. */
   async function showImportReport(id: string) {
     const game = games.find((g) => g.id === id);
@@ -3754,6 +3757,9 @@
     else if (to.to === 'back') {
       const moved = importReports.canGoBack[game.id]?.find((m) => m.at.dir === to.dir);
       if (moved) void otherManagers.moveBack(game, moved);
+    } else if (to.to === 'trial') {
+      const moved = importReports.canGoBack[game.id]?.find((m) => m.at.dir === to.dir);
+      if (moved) void otherManagers.endTrial(game, moved, to.how);
     } else if (to.to === 'keep') void archiveChecks.keep(game.id, to.names).then(refresh);
     else if (to.to === 'options') {
       if (isRunning) return notify('info', `${game.name} is running. The options can be changed once it is closed.`);
@@ -8000,6 +8006,11 @@
       profile={here?.game.profile ?? null}
       game={gameLabel}
       outside={here?.game.outside === 'on' ? outsideTip(here.game) : null}
+      trying={here && importReports.trying(here.game.id) ? triedTip(importReports.trying(here.game.id)!.manager) : null}
+      ontrying={() => {
+        const moved = here && importReports.trying(here.game.id);
+        if (moved) otherManagers.pickEnd(here!.game, moved);
+      }}
       {enabled}
       total={mods.length}
       updates={(here && updatesOf[here.game.id]) || 0}

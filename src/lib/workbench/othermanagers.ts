@@ -3,13 +3,22 @@
  * this PC, or an instance's folder picked; then its profiles, as a card to tick them on that says what is copied and how
  * much; then the copy, as any long work, and a report of it (importreport.ts). A game Stroma doesn't have yet is added first. The other manager's own files
  * are only read, unless its mods are moved (#132: other_managers/moving.rs): then each mod leaves it as soon as it is in,
- * the work can be paused and goes on after a restart, and Move Back undoes it. (VS Code's nearest: importing a profile, File > Preferences > Profiles.)
+ * the work can be paused and goes on after a restart, and Move Back undoes it. Tried out, both have the same files until the
+ * user ends that (moving/trial.rs): a sign in the status bar and the report say so. (VS Code's nearest: importing a profile, File > Preferences > Profiles.)
  */
 import { picks, type PickWay } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { bytes, plural } from '#lib/format.ts';
 import { confirm } from '#lib/tauri.ts';
-import { inShort, profilesOf, type Imported, type MovedSetup, type SetupRef } from '#lib/importreport.ts';
+import {
+  inShort,
+  profilesOf,
+  TRIAL_ENDS,
+  type Imported,
+  type MovedSetup,
+  type SetupRef,
+  type TrialEnd,
+} from '#lib/importreport.ts';
 import type { Game, GameView, NoticeAction, PickItem } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { bytesTold, modsTold, type Operations, type Tell } from './operations.svelte';
@@ -40,6 +49,23 @@ export interface ImportPlan {
   moveLargest: string | null;
   /** A move of it isn't over yet. */
   isMoving: boolean;
+  /** Why they can't be tried out; null: they can. */
+  noTrial: string | null;
+  /** They are being tried out. */
+  isTrying: boolean;
+}
+
+/** How the mods come in (core: commands::Way). */
+export type Way = 'copy' | 'move' | 'try';
+
+/** What ending a trial did (core: moving::Ended). */
+export interface TrialEnded {
+  /** The mods that left Stroma. */
+  mods: string[];
+  /** Those that stay, or that couldn't be dealt with, and why. */
+  left: [string, string][];
+  /** It isn't over yet. */
+  open: boolean;
 }
 
 /** What Move Back did (core: moving::Back). */
@@ -85,14 +111,15 @@ const alsoThere = (stay: [string, string][]) =>
 /** The running work of an import into `game`. */
 export const importTask = (game: { id: string }) => `import-setup:${game.id}`;
 const backTask = (game: { id: string }) => `move-back:${game.id}`;
+const trialTask = (game: { id: string }) => `end-trial:${game.id}`;
 
 /** Whether its mods can be moved into the game, as far as room goes too. */
 export const canMove = (plan: ImportPlan) =>
   !plan.onlyCopy && plan.mods > 0 && (plan.free === null || plan.moveBytes <= plan.free);
 
-/** Copy and Move, what each means and needs; one that isn't possible says why. */
+/** Copy, Move and Try Out, what each means and needs; one that isn't possible says why. */
 export function waysOf(plan: ImportPlan, manager: string): PickWay[] {
-  const { free, onlyCopy, moveBytes, moveLargest } = plan;
+  const { free, onlyCopy, moveBytes, moveLargest, noTrial } = plan;
   const lacks = (needs: number) => free !== null && needs > free;
   const has = `there are ${bytes(free ?? 0)} free on that drive`;
   const forOne = moveLargest ? `, for '${moveLargest}'` : '';
@@ -119,6 +146,16 @@ export function waysOf(plan: ImportPlan, manager: string): PickWay[] {
           ? `Not enough room: it needs ${bytes(moveBytes)}${forOne}, and ${has}`
           : `The mods leave ${manager}, which can't use them any more. Needs ${moveNeeds}. You can move them back later`,
       disabled: !canMove(plan),
+    },
+    {
+      id: 'try',
+      label: 'Try Out',
+      description: noTrial
+        ? `Not possible: ${noTrial}`
+        : lacks(moveBytes)
+          ? `Not enough room: it needs ${bytes(moveBytes)}, and ${has}`
+          : `For a while only: ${manager} and Stroma share the mods' files, so a program that changes one changes it in both. Needs ${moveBytes < 1 << 20 ? 'almost no room' : bytes(moveBytes)}`,
+      disabled: !!noTrial || lacks(moveBytes),
     },
   ];
 }
@@ -191,7 +228,8 @@ export class OtherManagers {
     const found = await this.plan(setup);
     if (!found) return;
     const { game, plan } = found;
-    const ways = plan.mods ? waysOf(plan, setup.manager) : undefined;
+    // (while they are tried out, what is new there comes the same way)
+    const ways = plan.mods && !plan.isTrying ? waysOf(plan, setup.manager) : undefined;
     if (ways?.every((way) => way.disabled))
       return host.notify(
         'error',
@@ -202,13 +240,17 @@ export class OtherManagers {
     const already = plan.mods && plan.already ? `. ${plan.already} are in already` : '';
     // (one that was interrupted goes on, also when only the end of its last mod is missing)
     const goesOn = plan.isMoving && !plan.onlyCopy && (!plan.mods || canMove(plan));
-    let way = goesOn || ways?.[0].disabled ? 'move' : 'copy';
+    let way: Way = plan.isTrying
+      ? 'try'
+      : goesOn
+        ? 'move'
+        : ((ways?.find((w) => !w.disabled)?.id as Way | undefined) ?? 'copy');
     const picked = await picks.many({
       title: `Import Profiles into ${game.name}`,
-      detail: `${plan.isMoving ? 'Moving them was interrupted, and goes on from there. ' : ''}From ${whose(setup)}: ${all}${already}.`,
+      detail: `${plan.isMoving ? 'Moving them was interrupted, and goes on from there. ' : plan.isTrying ? 'You are trying these mods out. What is new comes the same way. ' : ''}From ${whose(setup)}: ${all}${already}.`,
       ways,
       way,
-      onway: (id) => (way = id),
+      onway: (id) => (way = id as Way),
       rows: plan.profiles.map((p) => ({
         id: p.name,
         label: p.name,
@@ -217,9 +259,17 @@ export class OtherManagers {
         picked: true,
       })),
       accept: (n, way) =>
-        way === 'move' ? (plan.mods ? 'Move' : 'Finish') : n ? `Import ${plural(n, 'Profile')}` : 'Import',
+        way === 'move'
+          ? plan.mods
+            ? 'Move'
+            : 'Finish'
+          : way === 'try' && !plan.isTrying
+            ? 'Try Out'
+            : n
+              ? `Import ${plural(n, 'Profile')}`
+              : 'Import',
     });
-    if (picked) await this.bring(setup, game, picked, undefined, way === 'move');
+    if (picked) await this.bring(setup, game, picked, undefined, way);
   }
 
   /** How a move runs, is paused, goes on and ends. */
@@ -231,7 +281,7 @@ export class OtherManagers {
       title: `Moving ${game.name}'s mods from ${setup.manager}`,
       failed: `Not all of ${game.name}'s mods are moved yet`,
       kept: 'Nothing is lost: each mod is whole, here or there.',
-      again: () => void this.bring(setup, game, profiles, undefined, true),
+      again: () => void this.bring(setup, game, profiles, undefined, 'move'),
       pause: () => void host.call('cancel_task', { id }),
       cancel: () => void (host.operations.runs(id) ? host.call('cancel_task', { id }) : this.#stopMoving(setup, game)),
     };
@@ -284,13 +334,132 @@ export class OtherManagers {
     const host = this.#host;
     for (const moved of (await host.call<MovedSetup[]>('moved_setups')) ?? []) {
       const game = host.games.find((g) => g.id === moved.game);
-      if (!game) continue;
-      const { at, manager, name, over, mods, profiles } = moved;
-      const setup = { at, manager, name, game: game.name, appId: game.appId, mods, profiles: profiles.length };
+      if (!game || moved.state === 'trying') continue;
+      const { over, mods, profiles } = moved;
+      const setup = this.#setupOf(game, moved);
       if (moved.state === 'back') host.operations.left(this.#movingBack(game, moved), '', null);
       else
         host.operations.left(this.#moving(setup, game, profiles), `${over} of ${mods} mods`, mods ? over / mods : null);
     }
+  }
+
+  #setupOf(game: Game, { at, manager, name, mods, profiles }: MovedSetup): OtherSetup {
+    return { at, manager, name, game: game.name, appId: game.appId, mods, profiles: profiles.length };
+  }
+
+  /** The ways to end a trial, from the status bar. */
+  pickEnd(game: Game, moved: MovedSetup) {
+    this.#host.ask({
+      title: `Trying Out ${game.name}`,
+      placeholder: `Its mods share their files with ${moved.manager}. How do you want to go on?`,
+      items: [
+        ...TRIAL_ENDS.map(({ how, label }) => ({
+          id: how,
+          label,
+          description: {
+            only: `${moved.manager}'s files of them are deleted`,
+            both: 'Stroma gets files of its own',
+            stop: `They leave Stroma, and ${moved.manager} keeps them`,
+          }[how],
+        })),
+        { id: 'report', label: 'Show Import Report', separator: '' },
+      ],
+      onpick: (item) =>
+        void (item.id === 'report' ? this.#host.showReport(game.id) : this.endTrial(game, moved, item.id as TrialEnd)),
+    });
+  }
+
+  /** Ends the trial of `was` in the way the user chose, once they agreed. */
+  async endTrial(game: Game, was: MovedSetup, how: TrialEnd): Promise<void> {
+    const host = this.#host;
+    const all = await host.call<MovedSetup[]>('moved_setups', { game: game.id });
+    const moved = all?.find((m) => m.at.dir === was.at.dir && m.state === 'trying');
+    if (!moved) return void (all && host.reportChanged(game.id)); // (it ended meanwhile)
+    const { manager } = moved;
+    if (how === 'only') {
+      const agreed = await confirm(
+        `Keep these mods only in Stroma?`,
+        `${manager}'s files of them are deleted, so it can't use them any more. Stroma's stay, and nothing has to be copied. Its profiles and lists stay, and you can move the mods back later.
+
+A mod you changed in Stroma stays in ${manager} too, as it was. One you deleted in Stroma stays only there.`,
+        'Keep Only in Stroma',
+      );
+      if (agreed) await this.bring(this.#setupOf(game, moved), game, [], undefined, 'move');
+      return;
+    }
+    if (how === 'both') {
+      const { shared, free } = moved;
+      if (shared !== null && free !== null && shared > free)
+        return host.notify(
+          'error',
+          `Files of its own would take ${bytes(shared)} for ${game.name}, and there are ${bytes(free)} free on that drive.`,
+          'Free some room, or keep the mods only in Stroma, which needs none.',
+        );
+      const agreed = await confirm(
+        'Keep these mods in both?',
+        `Stroma gets files of its own, so what changes in one stays out of the other. Needs ${bytes(shared ?? 0)}. ${manager} stays as it is.`,
+        'Keep in Both',
+      );
+      if (agreed) await this.#end(game, moved, true);
+      return;
+    }
+    const agreed = await confirm(
+      `Stop trying Stroma out with ${game.name}?`,
+      `The mods leave Stroma, with what you noted on them here. ${manager} has all of their files and keeps them.
+
+A mod whose files you changed in Stroma stays here, with files of its own, and you are told. Your profiles here stay, without the mods that left.`,
+      'Stop Trying',
+    );
+    if (agreed) await this.#end(game, moved, false);
+  }
+
+  async #end(game: Game, moved: MovedSetup, keeps: boolean): Promise<void> {
+    const host = this.#host;
+    const id = trialTask(game);
+    const again = () => void this.#end(game, moved, keeps);
+    const about = {
+      id,
+      title: keeps ? `Copying ${game.name}'s mods for Stroma` : `Taking ${game.name}'s mods out of Stroma`,
+      failed: keeps
+        ? `Not all of ${game.name}'s mods have files of their own`
+        : `Not all of ${game.name}'s mods could be taken out`,
+      again,
+      cancel: () => void host.call('cancel_task', { id }),
+    };
+    const done = await host.operations.run(about, (tell: Tell) =>
+      invoke<TrialEnded>('end_trial', {
+        game: game.id,
+        at: moved.at,
+        keeps,
+        progress: keeps ? bytesTold(tell) : modsTold(tell),
+      }),
+    );
+    await host.refresh();
+    await host.reportChanged(game.id);
+    if (!done) return;
+    const { mods, left, open } = done;
+    const why = left.length ? `${left[0][0]}: ${left[0][1].replace(/\.+$/, '')}.` : '';
+    const more = left.length > 1 ? `${why} The Output has the others.` : why;
+    const goOn: NoticeAction[] = open ? [{ label: 'Go On', run: again }] : [];
+    if (keeps)
+      return host.notify(
+        left.length ? 'warning' : 'info',
+        open
+          ? `Some of ${game.name}'s mods still share their files with ${moved.manager}.`
+          : `${game.name}'s mods in Stroma have files of their own now.`,
+        more,
+        goOn,
+      );
+    const out = `${plural(mods.length, 'mod')} left Stroma`;
+    const stay = left.length ? `, ${left.length} ${left.length === 1 ? 'is' : 'are'} still here` : '';
+    host.notify(
+      left.length ? 'warning' : 'info',
+      open
+        ? `${out}${stay}. The rest is still being tried out.`
+        : `${out}${stay}. ${moved.manager} has its files as before.`,
+      more,
+      goOn,
+    );
   }
 
   #movingBack(game: Game, moved: MovedSetup) {
@@ -350,17 +519,18 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
     );
   }
 
-  /** Copies them in, or `moves` them; null: it failed, or is paused. `quiet`: whether nothing is said of one that was
+  /** Brings them in, in the `way` chosen; null: it failed, or is paused. `quiet`: whether nothing is said of one that was
    *  stopped. */
   async bring(
     setup: OtherSetup,
     game: Game,
     profiles: string[],
     quiet = () => false,
-    moves = false,
+    way: Way = 'copy',
   ): Promise<Imported | null> {
     const host = this.#host;
-    const again = () => void this.bring(setup, game, profiles);
+    const moves = way === 'move';
+    const again = () => void this.bring(setup, game, profiles, undefined, way);
     const copying = {
       id: importTask(game),
       title: `Importing ${game.name} from ${setup.manager}`,
@@ -369,7 +539,7 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
       cancel: () => void host.call('cancel_task', { id: importTask(game) }),
     };
     const done = await host.operations.run(moves ? this.#moving(setup, game, profiles) : copying, async (tell) => {
-      const args = { game: game.id, at: setup.at, profiles, moves, progress: bytesTold(tell) };
+      const args = { game: game.id, at: setup.at, profiles, way, progress: bytesTold(tell) };
       const done = await invoke<Imported>('import_setup', args);
       if (done.because) throw done.because;
       return moves && done.stopped && host.operations.find(importTask(game))?.paused ? null : done;
@@ -418,8 +588,10 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
       done.failed.length || done.deployed || done.unsorted.length ? 'warning' : 'info',
       none
         ? `${profiles} of ${setup.manager} came into ${game.name}. ${done.already ? 'The mods were in already.' : 'There were no mods to copy.'}`
-        : `${plural(done.mods.length + (done.came === 'moved' ? done.already : 0), 'mod')}${done.profiles.length ? ` and ${profiles}` : ''} of ${setup.manager} ${done.came === 'moved' ? 'were moved' : 'came'} into ${game.name}.`,
-      short,
+        : `${plural(done.mods.length + (done.came === 'moved' ? done.already : 0), 'mod')}${done.profiles.length ? ` and ${profiles}` : ''} of ${setup.manager} ${done.came === 'moved' ? 'were moved' : 'came'} into ${game.name}${done.came === 'trying' ? ' to try out' : ''}.`,
+      [done.came === 'trying' && 'Click Try Out in the status bar to keep them, or to stop.', short]
+        .filter(Boolean)
+        .join(' '),
       short ? [show, ...open] : [...open, show],
     );
   }

@@ -175,7 +175,7 @@ it('says that the mods were moved, names those that stay there too, and offers t
   const moved: Partial<Imported> = { came: 'moved', mods: ['A', 'B'], stay: [['A', 'it was copied in earlier']] };
   const setup = (name: string, over: number): MovedSetup => ({
     ...{ game: 'g', gameName: 'Skyrim', at: { manager: 'mo2', dir: `C:\\${name}`, game: 'g' } },
-    ...{ manager: 'Mod Organizer 2', name, profiles: [], over, mods: 2, state: 'done' },
+    ...{ manager: 'Mod Organizer 2', name, profiles: [], over, mods: 2, state: 'done', shared: null, free: null },
   });
   const said = page(moved, [], [setup('Main', 2)]);
   expect(said.slice(0, 4)).toEqual([
@@ -196,4 +196,24 @@ it('says that the mods were moved, names those that stay there too, and offers t
   page({ ...moved, came: 'moved-back' });
   expect(links.some((l) => l.to === 'back')).toBe(false);
   expect(inShort({ ...nothing, ...moved, came: 'moved-back' })).toBe('');
+});
+
+it('says that the mods are only tried out, with the three ways to end that', () => {
+  const trying: MovedSetup = {
+    ...{ game: 'g', gameName: 'Skyrim', at: { manager: 'mo2', dir: 'C:\\MO2', game: 'Skyrim' } },
+    ...{
+      manager: 'Mod Organizer 2',
+      name: 'Main',
+      profiles: [],
+      over: 0,
+      mods: 2,
+      state: 'trying',
+      shared: 5,
+      free: 9,
+    },
+  };
+  const said = page({ came: 'trying', mods: ['A'] }, [], [trying])[0];
+  expect(said).toContain('for a while only');
+  expect(said).toContain('Keep Only in Stroma... · Keep in Both... · Stop Trying...');
+  expect(said).not.toContain('Move Back');
 });

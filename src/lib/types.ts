@@ -388,8 +388,10 @@ export interface GameSizes {
   mods: number;
   downloads: number;
   profiles: number;
-  /** All of it: what removing it frees. */
+  /** All of it. */
   total: number;
+  /** What of it another mod manager has too, as the same files: deleting them here frees nothing. */
+  shared: number;
 }
 
 /** A profile, with how many mods it has on (core: commands::ProfileView). */

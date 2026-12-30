@@ -560,9 +560,50 @@ pub fn write_out(file: &std::fs::File) -> std::io::Result<()> {
     file.sync_all() // (ReFS doesn't know the other one)
 }
 
+/// Renames `from` to `to`, in the place of a file that is read-only: one step, as `std::fs::rename`, which refuses that one.
+#[cfg(windows)]
+pub fn replace_read_only(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        FileRenameInfoEx, SetFileInformationByHandle, DELETE, FILE_RENAME_INFO, FILE_RENAME_INFO_0,
+    };
+    // (`FILE_RENAME_FLAG_REPLACE_IF_EXISTS`, `_POSIX_SEMANTICS` and `_IGNORE_READONLY_ATTRIBUTE`)
+    const FLAGS: u32 = 0x1 | 0x2 | 0x40;
+    let name: Vec<u16> = to.as_os_str().encode_wide().collect();
+    let size = size_of::<FILE_RENAME_INFO>() + name.len() * 2;
+    let too_long = |_| std::io::Error::from(std::io::ErrorKind::InvalidFilename);
+    let (all, length) = (u32::try_from(size).map_err(too_long)?, u32::try_from(name.len() * 2).map_err(too_long)?);
+    let file = std::fs::OpenOptions::new().access_mode(DELETE.0).open(from)?;
+    // (of `u64`, for the alignment the structure needs)
+    let mut buffer = vec![0u64; size.div_ceil(8)];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: `buffer` holds the structure and the name after it, aligned for it and all zero, and outlives the call; the name
+    // is written within it (one letter is part of the structure, and there is room for all of them behind that); the handle is
+    // the open file's, with the right to rename it.
+    unsafe {
+        (*info).Anonymous = FILE_RENAME_INFO_0 { Flags: FLAGS };
+        (*info).FileNameLength = length;
+        std::ptr::copy_nonoverlapping(name.as_ptr(), (&raw mut (*info).FileName).cast::<u16>(), name.len());
+        SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileRenameInfoEx, info.cast(), all)?;
+    }
+    Ok(())
+}
+
 /// Which file `path` is (its volume and file index, as Windows numbers them), so a file put in its place later
 /// (another install's exe copied over this one's) tells apart from it. None when it can't be read.
 pub fn file_id(path: &Path) -> Option<(u32, u64)> {
+    file_facts(path).map(|(id, _)| id)
+}
+
+/// How many names (hard links) the file at `path` has. None when it can't be read.
+pub fn names_of_file(path: &Path) -> Option<u32> {
+    file_facts(path).map(|(_, names)| names)
+}
+
+fn file_facts(path: &Path) -> Option<((u32, u64), u32)> {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
@@ -572,7 +613,8 @@ pub fn file_id(path: &Path) -> Option<(u32, u64)> {
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: the handle is the open file's, alive for the call; `info` outlives it and is only written.
         unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut info) }.ok()?;
-        Some((info.dwVolumeSerialNumber, u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow)))
+        let index = u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow);
+        Some(((info.dwVolumeSerialNumber, index), info.nNumberOfLinks))
     }
     #[cfg(not(windows))]
     {

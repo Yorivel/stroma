@@ -166,6 +166,10 @@ pub enum Came {
     Moved,
     /// They were moved, and moved back since.
     MovedBack,
+    /// It has them too, and they are the same files: Stroma is being tried out.
+    Trying,
+    /// They were tried out, and taken out of Stroma since.
+    TakenOut,
 }
 
 /// What an import did: told at its end, and kept until the next one ([`Imported::at`]).
@@ -217,6 +221,25 @@ pub struct Imported {
 }
 
 impl Imported {
+    /// Adds what `before`, which this import went on with, had brought already: the report is of all of it.
+    pub fn go_on_from(&mut self, before: Self) {
+        let add = |all: &mut Vec<String>, before: Vec<String>| {
+            let new: Vec<_> = before.into_iter().filter(|name| !all.contains(name)).collect();
+            all.splice(0..0, new);
+        };
+        self.already = self.already.saturating_sub(before.mods.len());
+        add(&mut self.mods, before.mods);
+        add(&mut self.to_fix, before.to_fix);
+        add(&mut self.profiles, before.profiles);
+        add(&mut self.own_saves, before.own_saves);
+        add(&mut self.own_settings, before.own_settings);
+        add(&mut self.unsorted, before.unsorted);
+        add(&mut self.off, before.off);
+        add(&mut self.tools, before.tools);
+        add(&mut self.gone, before.gone);
+        self.main = self.main.take().or(before.main);
+    }
+
     /// Where a game's last one is kept.
     pub fn at(game: &GameSetup) -> PathBuf {
         game.generated_dir().join("Import.toml")
@@ -236,7 +259,8 @@ Safe to delete (the report is gone then; the mods and profiles stay).";
         ("gone", "Mods in the other manager's lists whose folders weren't there."),
         ("unsorted", "Profiles whose order of plugins wasn't found."),
         ("off", "Mods that are off because the game's own list had them off."),
-        ("came", "\"copied\"; \"moved\": the other manager doesn't have the mods any more; \"moved-back\": it has them again."),
+        ("came", "\"copied\"; \"moved\": the other manager doesn't have the mods any more; \"moved-back\": it has them again; \
+\"trying\": both have the same files; \"taken-out\": they were, and are out of Stroma again."),
         ("stay", "Those of them whose originals are still there, and why."),
         ("tools-left", "Programs that didn't become tools."),
     ];
@@ -305,7 +329,11 @@ fn has_room(setup: &Setup, game: &GameSetup, total: u64) -> Result<()> {
 pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dyn FnMut(u64, u64)) -> Result<Imported> {
     let game = into.game;
     let was_empty = game.mod_names()?.is_empty();
-    let Compared { copy, there: mut names } = compare(setup, game)?;
+    let Compared { mut copy, there: mut names } = compare(setup, game)?;
+    // (the end of a trial: what was deleted here meanwhile stays there)
+    if let Some(moving) = into.moving.filter(|moving| !moving.is_trial()) {
+        copy.retain(|(m, _)| !moving.was_deleted(&m.dir));
+    }
     let made = into.moving.map_or(&[][..], |moving| &moving.note.made);
     let is_made = |name: &String| made.iter().any(|(there, _)| there == name);
     let wanted = || setup.profiles.iter().filter(|p| profiles.contains(&p.name) && !is_made(&p.name));
@@ -331,7 +359,9 @@ pub fn bring_in(setup: &Setup, into: &Target, profiles: &[String], told: &mut dy
             done.main = Some(here.clone());
         }
     }
-    if let Some(moving) = into.moving {
+    if into.moving.is_some_and(moving::Moved::is_trial) {
+        done.came = Came::Trying;
+    } else if let Some(moving) = into.moving {
         done.came = Came::Moved;
         done.stay = settled(moving, setup, game, &names)?;
     }
@@ -498,7 +528,8 @@ fn bring_mods<'a>(
 ) -> bool {
     let mut before = 0;
     for &(m, size) in copy {
-        if let Some(why) = into.moving.and_then(|_| moving::busy()) {
+        // (one that is only tried out stays as it is there)
+        if let Some(why) = into.moving.filter(|moving| !moving.is_trial()).and_then(|_| moving::busy()) {
             (done.stopped, done.because) = (true, Some(why.to_owned()));
             return false;
         }
@@ -577,7 +608,12 @@ fn bring_mod(
     };
     moving.forget(&m.dir)?;
     crate::mover::has_room(&into.game.dir, files::size_of(&m.dir))?;
-    copy_mod(m, from, into, copied).map(|(name, fix)| (name, fix, why))
+    let (name, fix) = copy_mod(m, from, into, copied)?;
+    if moving.is_trial() {
+        moving.copied(&m.dir, &into.game.mods_dir().join(&name))?;
+        return Ok((name, fix, None));
+    }
+    Ok((name, fix, why))
 }
 
 /// Copies one mod in: its name in the game, and whether the game gets nothing from it.

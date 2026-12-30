@@ -42,6 +42,10 @@ pub struct ImportPlan {
     move_largest: Option<String>,
     /// A move of it isn't over yet.
     is_moving: bool,
+    /// Why they can't be tried out; none: they can.
+    no_trial: Option<String>,
+    /// They are being tried out: what is new there can come along.
+    is_trying: bool,
 }
 
 /// A setup whose mods were moved into a game, or are being moved.
@@ -58,6 +62,20 @@ pub struct MovedSetup {
     over: usize,
     mods: usize,
     state: MoveState,
+    /// What files of Stroma's own would take, while they are tried out, and the room there is: only when asked for one game.
+    shared: Option<u64>,
+    free: Option<u64>,
+}
+
+/// How a setup's mods come in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Way {
+    Copy,
+    /// They leave the other manager.
+    Move,
+    /// Both have the same files, for a while.
+    Try,
 }
 
 /// The setup `at` as an import into `game` finds it: with what was moved out of it already.
@@ -72,7 +90,7 @@ fn moved_of(game: &ManagedGame, at: &SetupRef) -> Result<Moved> {
 /// The task `kind` on the setups of `game`; refused while another one works on them: they would take each other's files and lists
 /// away.
 fn only_one(kind: &str, game: &ManagedGame) -> Result<Cancellable> {
-    let others = ["import-setup", "move-back", "stop-move"].map(|other| format!("{other}:{}", game.id));
+    let others = ["import-setup", "move-back", "stop-move", "end-trial"].map(|other| format!("{other}:{}", game.id));
     let why = "mods are being brought in from another mod manager, or moved back: let that finish first";
     Cancellable::alone(format!("{kind}:{}", game.id), &others)
         .ok_or_else(|| Error::refused("Game", game.name.as_str(), why))
@@ -159,6 +177,8 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
         let managed = ManagedGame::open(&data, &game)?;
         let setup = setup_for(&managed, &at)?;
         let others::Compared { copy, there } = others::compare(&setup, &managed.setup)?;
+        let only_copy = moving::refused(&setup, &managed.setup);
+        let state = Moved::of(&managed.setup, &at).map(|moved| moved.note.state);
         let (move_bytes, move_largest) = moving::needs(&setup, &managed.setup, &copy);
         let enabled =
             |p: &others::OtherProfile| p.lines.iter().filter(|l| matches!(l, others::Line::Mod(_, true))).count();
@@ -168,10 +188,12 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
             already: there.len(),
             free: crate::desktop::disk_space(&managed.setup.dir).map(|s| s.free),
             dir: managed.setup.dir.display().to_string(),
-            only_copy: moving::refused(&setup, &managed.setup),
+            no_trial: moving::not_tried(&setup, &managed.setup, only_copy.as_deref()),
+            only_copy,
             move_bytes,
             move_largest,
-            is_moving: Moved::of(&managed.setup, &at).is_some_and(|moved| moved.note.state == MoveState::Moving),
+            is_moving: state == Some(MoveState::Moving),
+            is_trying: state == Some(MoveState::Trying),
             profiles: setup
                 .profiles
                 .iter()
@@ -189,7 +211,7 @@ pub async fn plan_import(state: State<'_>, game: String, at: SetupRef) -> Answer
 }
 
 /// Brings the setup `at` into `game` with the profiles named (task id `import-setup:<game>`, its progress on
-/// `progress`). The other manager's files stay as they are, unless its mods are moved (`moves`); one that was cut short goes on.
+/// `progress`). The other manager's files stay as they are, unless its mods are moved; one that was cut short goes on.
 #[tauri::command]
 pub async fn import_setup(
     app: tauri::AppHandle,
@@ -197,7 +219,7 @@ pub async fn import_setup(
     game: String,
     at: SetupRef,
     profiles: Vec<String>,
-    moves: bool,
+    way: Way,
     progress: tauri::ipc::Channel<(u64, u64)>,
 ) -> Answer<Imported> {
     let data = answer(state.user_data())?.clone();
@@ -211,14 +233,26 @@ pub async fn import_setup(
         let judge = super::mod_list::judge(&apps, &managed);
         let setup = setup_for(&managed, &at)?;
         let (count, from, dir) = (setup.mods.len(), setup.at.manager.name(), setup.at.dir.display());
-        log::info!("import: {count} mods of {from} ({dir}){}", if moves { ", moved" } else { "" });
+        log::info!("import: {count} mods of {from} ({dir}), {way:?}");
+        let report = Imported::at(&managed.setup);
+        // (what it goes on with; the report says no more of it otherwise)
+        let before = Imported::read(&report).ok().flatten().filter(|before| {
+            let is_open = before.stopped || before.came == others::Came::Trying;
+            is_open && before.setup == setup.name && before.manager == from
+        });
         let _awake = crate::desktop::Awake::now();
         let mut moving = None;
-        if moves {
-            if let Some(why) = moving::refused(&setup, &managed.setup).or_else(|| moving::busy().map(str::to_owned)) {
+        if way != Way::Copy {
+            let refused = moving::refused(&setup, &managed.setup);
+            let refused = if way == Way::Try {
+                moving::not_tried(&setup, &managed.setup, refused.as_deref())
+            } else {
+                refused.or_else(|| moving::busy().map(str::to_owned))
+            };
+            if let Some(why) = refused {
                 return Err(Error::refused("Setup", setup.name, why));
             }
-            moving = Some(Moved::begin(&managed.setup, &setup, &profiles)?);
+            moving = Some(Moved::begin(&managed.setup, &setup, &profiles, way == Way::Try)?);
         }
         let id = managed.id.to_string();
         let own = judge.plugin.and_then(|p| p.plugin_files());
@@ -243,18 +277,25 @@ pub async fn import_setup(
         let open = || Moved::of(&managed.setup, &at).filter(|it| it.note.state == MoveState::Moving);
         if done.stopped {
         } else if let Some(mut moving) = moving {
-            moving.close(&managed.setup)?;
+            if moving.is_trial() {
+                moving.is_in(&managed.setup)?;
+            } else {
+                moving.close(&managed.setup)?;
+            }
         } else if let Some(mut moving) = open().filter(|_| moving::busy().is_none()) {
             // (with the other manager open, what is left to finish waits)
             done.stay.extend(moving.stop(&managed.setup)?);
         }
-        if Moved::of(&managed.setup, &at).is_some_and(|moved| moved.over(&managed.setup) > 0) {
-            done.came = others::Came::Moved;
+        if let Some(moved) = Moved::of(&managed.setup, &at).filter(|moved| moved.over(&managed.setup) > 0) {
+            done.came = if moved.is_trial() { others::Came::Trying } else { others::Came::Moved };
+        }
+        if let Some(before) = before {
+            done.go_on_from(before);
         }
         managed.keep_index_current(); // (the default profile's may be one of them)
         done.deployed = judge.game.is_some_and(others::vortex::is_deployed);
         done.when = crate::clock::now();
-        if let Err(e) = done.write(&Imported::at(&managed.setup)) {
+        if let Err(e) = done.write(&report) {
             log::warn!("the import's report isn't kept: {e}");
         }
         Ok(done)
@@ -272,8 +313,8 @@ pub async fn import_report(state: State<'_>, game: String) -> Answer<Option<Impo
     answer(Imported::read(&Imported::at(&managed.setup)))
 }
 
-fn moved_setup(game: &ManagedGame, moved: &Moved) -> MovedSetup {
-    let note = &moved.note;
+fn moved_setup(game: &ManagedGame, moved: &Moved, is_asked: bool) -> MovedSetup {
+    let (note, is_shared) = (&moved.note, is_asked && moved.is_trial());
     MovedSetup {
         game: game.id.to_string(),
         game_name: game.name.to_string(),
@@ -284,10 +325,13 @@ fn moved_setup(game: &ManagedGame, moved: &Moved) -> MovedSetup {
         over: moved.over(&game.setup),
         mods: note.mods,
         state: note.state,
+        shared: is_shared.then(|| moved.shared(&game.setup)),
+        free: crate::desktop::disk_space(&game.setup.dir).filter(|_| is_shared).map(|s| s.free),
     }
 }
 
-/// The setups whose mods were moved into `game`; none given: those of all games whose move isn't over, or whose way back isn't.
+/// The setups whose mods were moved into `game`; none given: those of all games whose move isn't over, or whose way back or
+/// trial isn't.
 #[tauri::command]
 pub async fn moved_setups(state: State<'_>, game: Option<String>) -> Answer<Vec<MovedSetup>> {
     let data = answer(state.user_data())?.clone();
@@ -295,13 +339,13 @@ pub async fn moved_setups(state: State<'_>, game: Option<String>) -> Answer<Vec<
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<MovedSetup>> {
         if let Some(game) = game {
             let game = ManagedGame::open(&data, &game)?;
-            return Ok(Moved::all(&game.setup).iter().map(|moved| moved_setup(&game, moved)).collect());
+            return Ok(Moved::all(&game.setup).iter().map(|moved| moved_setup(&game, moved, true)).collect());
         }
         let mut all = Vec::new();
         for game in crate::games::managed(&data, &apps)? {
             let Ok(game) = ManagedGame::open(&data, &game.id) else { continue };
             let open = Moved::all(&game.setup).into_iter().filter(|moved| moved.note.state != MoveState::Done);
-            all.extend(open.map(|moved| moved_setup(&game, &moved)));
+            all.extend(open.map(|moved| moved_setup(&game, &moved, false)));
         }
         Ok(all)
     })
@@ -384,6 +428,69 @@ pub async fn move_back(
             report.came = others::Came::MovedBack;
             if let Err(e) = report.write(&at) {
                 log::warn!("the import's report doesn't say that its mods are back: {e}");
+            }
+        }
+        managed.keep_index_current();
+        Ok(done)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Ends the trial of the setup `at` (task id `end-trial:<game>`): `keeps`: with files of Stroma's own (`progress`: bytes), else
+/// without its mods in Stroma (mods).
+#[tauri::command]
+pub async fn end_trial(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    at: SetupRef,
+    keeps: bool,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<moving::Ended> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let task = answer(only_one("end-trial", &managed))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<moving::Ended> {
+        let state: State = tauri::Manager::state(&app);
+        let _at_work = state.work_on(&managed)?;
+        let (id, name) = (managed.id.to_string(), managed.name.as_str());
+        let _turn = alone(&id);
+        if let Some(busy) = crate::running::busy(&id, name) {
+            return Err(Error::refused("Game", name, busy));
+        }
+        crate::games::index_is_current();
+        let moved = moved_of(&managed, &at)?;
+        if !moved.is_trial() {
+            return Err(Error::refused("Setup", moved.note.setup, "its mods aren't being tried out any more"));
+        }
+        let setup = moved.note.setup.clone();
+        let _awake = crate::desktop::Awake::now();
+        let mut told = progress_to(progress);
+        let done = if keeps {
+            moved.part(&managed.setup, &task.1, &mut told)?
+        } else {
+            moved.take_out(&managed.setup, &task.1, &mut told)?
+        };
+        let how = if keeps { "kept, with its own files" } else { "taken out" };
+        log::info!(
+            "import: the trial of {setup}, {how}: {} mods out, {} named{}",
+            done.mods.len(),
+            done.left.len(),
+            if done.open { ", not over" } else { "" }
+        );
+        for (name, why) in &done.left {
+            log::warn!("import: {name}: {why}");
+        }
+        let at = Imported::at(&managed.setup);
+        let report =
+            Imported::read(&at).ok().flatten().filter(|r| r.setup == setup && r.manager == Manager::Mo2.name());
+        if let (Some(mut report), false) = (report, done.open) {
+            report.came = if keeps { others::Came::Copied } else { others::Came::TakenOut };
+            if let Err(e) = report.write(&at) {
+                log::warn!("the import's report doesn't say how the trial ended: {e}");
             }
         }
         managed.keep_index_current();

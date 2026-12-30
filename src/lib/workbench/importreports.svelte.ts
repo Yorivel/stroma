@@ -35,6 +35,17 @@ export class ImportReports {
     void this.#readMoved(game);
   }
 
+  /** The setup whose mods are being tried out in `game`. */
+  trying(game: string): MovedSetup | undefined {
+    return this.canGoBack[game]?.find((moved) => moved.state === 'trying');
+  }
+
+  /** Looks for games that are being tried out: they say so from the start. */
+  async look() {
+    for (const { game, state } of await invoke<MovedSetup[]>('moved_setups').catch(() => []))
+      if (state === 'trying' && !this.canGoBack[game]) await this.#readMoved(game);
+  }
+
   async #readMoved(game: string) {
     try {
       const moved = await invoke<MovedSetup[]>('moved_setups', { game });
@@ -48,7 +59,7 @@ export class ImportReports {
   /** The report of `game` may be another now: read again, where it was read. */
   async changed(game: string) {
     const { [game]: report, ...rest } = this.reports;
-    if (!report) return;
+    if (!report) return void (await this.#readMoved(game));
     this.reports = rest;
     await this.read(game);
   }
@@ -73,6 +84,8 @@ export class ImportReports {
   moved(old: string, id: string) {
     const { [old]: report, ...rest } = this.reports;
     if (report) this.reports = { ...rest, [id]: report };
+    const { [old]: moved, ...others } = this.canGoBack;
+    if (moved) this.canGoBack = { ...others, [id]: moved };
     if (!(tabId(old) in this.tabs)) return;
     delete this.tabs[tabId(old)];
     this.tabs[tabId(id)] = id;

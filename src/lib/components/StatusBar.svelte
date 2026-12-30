@@ -25,12 +25,14 @@
     progress = null,
     onprogress,
     outside = null,
+    trying = null,
     hidden = $bindable([]),
     bell,
     api = null,
     onupdates,
     ongame,
     onoutside,
+    ontrying,
     onprofile,
     onenabled,
     gameColor,
@@ -56,6 +58,8 @@
     onprogress: () => void;
     /** The game plays its mods when started outside Stroma (#75): what the item after the game's says of it; null: no item. */
     outside?: string | null;
+    /** The game's mods share their files with another mod manager (#132): what the item says of it; null: no item. */
+    trying?: string | null;
     /** The items hidden from its context menu, by id (State.toml). */
     hidden?: string[];
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
@@ -69,6 +73,7 @@
     /** The other items' clicks: Home, the switch for starts outside Stroma, Open Profile..., the mod list. */
     ongame: () => void;
     onoutside: () => void;
+    ontrying: () => void;
     onprofile: () => void;
     onenabled: () => void;
     /** The bar takes the colour of the game's artwork (a setting), and its switch in the menu. */
@@ -118,6 +123,7 @@
           },
         ]
       : []),
+    ...(trying ? [{ id: 'trying', name: 'Try Out', icon: 'beaker', text: 'Try Out', tip: trying, run: ontrying }] : []),
     ...(profile === null
       ? []
       : [

@@ -352,6 +352,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::import_report,
         commands::moved_setups,
         commands::stop_move,
+        commands::end_trial,
         commands::move_back,
         commands::archive_check,
         commands::compare_archives,

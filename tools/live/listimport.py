@@ -144,7 +144,7 @@ def main() -> int:
         since = time.time()
         # (nobody listens to its progress)
         done = stroma.ask('import_setup', game=game['id'], at=at, profiles=[one['name'] for one in plan['profiles']],
-                          progress='__CHANNEL__:0')
+                          way='copy', progress='__CHANNEL__:0')
         print(f'imported in {time.time() - since:.1f} s:', flush=True)
         print(json.dumps({key: value if not isinstance(value, list) or len(value) < 9 else f'{len(value)}: {value[:4]}...'
                           for key, value in done.items()}, indent=1), flush=True)

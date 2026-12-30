@@ -398,7 +398,16 @@
                     <span role="gridcell">
                       {g.name}<span class="row-description">{g.mods} {g.mods === 1 ? 'mod' : 'mods'}</span>
                     </span>
-                    <span role="gridcell">{s ? bytes(s.mods) : '…'}</span>
+                    <span
+                      role="gridcell"
+                      {@attach hover({
+                        text: s?.shared
+                          ? `${bytes(s.shared)} of it are the same files as another mod manager's (Try Out): deleting them here frees nothing`
+                          : '',
+                      })}
+                    >
+                      {s ? bytes(s.mods) : '…'}{s?.shared ? ' (shared)' : ''}
+                    </span>
                     <span role="gridcell">{s ? bytes(s.downloads) : '…'}</span>
                     <span role="gridcell">{g.profiles}</span>
                     <span role="gridcell">{s ? bytes(s.total) : '…'}</span>

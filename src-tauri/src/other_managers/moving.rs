@@ -37,6 +37,9 @@ use crate::library::GameSetup;
 use crate::mover::{self, Checked};
 use crate::user_data::placement::{self, Placement, Places};
 
+mod trial;
+pub use trial::{not_tried, Ended};
+
 /// The folder in a game's own.
 const DIR: &str = "Moved Here";
 const NOTE: &str = "Move.toml";
@@ -63,6 +66,8 @@ pub enum State {
     Done,
     /// The mods are on their way back.
     Back,
+    /// They are in both, and share their files: they are being tried out ([`trial`]).
+    Trying,
 }
 
 /// A move as it is written down.
@@ -90,7 +95,8 @@ impl Document for Note {
 this folder.
 Safe to delete once you are sure that you want to keep the mods here.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
-        ("state", "\"moving\": not all are here yet; \"done\"; \"back\": they are on their way back."),
+        ("state", "\"moving\": not all are here yet; \"done\"; \"back\": they are on their way back; \"trying\": they are in both, \
+and share their files."),
         ("profiles", "The profiles that come along."),
         ("made", "Those that are here already: their names there and here."),
         ("mods", "How many mods it is about."),
@@ -276,7 +282,8 @@ impl Moved {
     }
 
     /// Writes down that the mods of `setup` move into `game`, with `profiles`. One that was cut short goes on.
-    pub fn begin(game: &GameSetup, setup: &Setup, profiles: &[String]) -> Result<Self> {
+    /// `tries`: the originals stay for now; moving them then is the end of the trial.
+    pub fn begin(game: &GameSetup, setup: &Setup, profiles: &[String], tries: bool) -> Result<Self> {
         let known = Self::of(game, &setup.at);
         if let Some(known) = known.as_ref().filter(|known| known.note.state == State::Back) {
             let why =
@@ -292,10 +299,11 @@ impl Moved {
             Self { dir, note: Note { state, setup, profiles: Vec::new(), made: Vec::new(), mods, at } }
         });
         it.keep_lists(&[])?;
-        if it.note.state != State::Moving {
+        if it.note.state == State::Done {
             it.note.made.clear();
         }
-        (it.note.profiles, it.note.mods, it.note.state) = (profiles.to_vec(), mods, State::Moving);
+        let state = if tries { State::Trying } else { State::Moving };
+        (it.note.profiles, it.note.mods, it.note.state) = (profiles.to_vec(), mods, state);
         it.save()?;
         Ok(it)
     }
@@ -423,6 +431,7 @@ impl Moved {
     pub fn close(&mut self, game: &GameSetup) -> Result<()> {
         self.reachable()?;
         let here = by_origin(game)?;
+        self.forget_trial(&here)?;
         for (from, dir) in self.lists()?.mods {
             if dir.join(OVER).exists() {
                 continue;
@@ -453,7 +462,7 @@ impl Moved {
 
     /// Puts the mods in their places again that were on their way when a way back was cut short.
     fn recover(&self, game: &GameSetup) -> Result<()> {
-        for dir in self.lists()?.mods.values() {
+        for dir in self.mod_dirs()? {
             for name in files::subfolders(&dir.join(HELD))? {
                 let held = dir.join(HELD).join(&name);
                 let to = game.free_mod_name(&FolderName::new(&name)?)?;
@@ -464,6 +473,12 @@ impl Moved {
             }
         }
         Ok(())
+    }
+
+    /// The folder of each mod that something is kept of.
+    fn mod_dirs(&self) -> Result<Vec<PathBuf>> {
+        let top = self.dir.join("Mods");
+        Ok(files::subfolders(&top)?.into_iter().map(|name| top.join(name)).collect())
     }
 
     /// Drops the list of the mod that was at `from`: it is copied now, and its original isn't this list's to delete.
@@ -482,12 +497,16 @@ impl Moved {
         let all_in = into.judge.plugin.and_then(stroma_game_api::GamePlugin::mods_start_in);
         let mut checked = BTreeMap::new();
         let mut origins: HashMap<(u32, u64), Vec<String>> = HashMap::new();
+        let mut is_unlinked = false;
         let staged = into.game.stage_with(&m.dir, known, all_in, into.judge, into.stop, &mut |all| {
             files::create_dirs(folders.iter().map(|dir| literal(&all.join(dir))))?;
             let is_linked = link_all(&m.dir, all, &found);
             if is_linked {
                 checked = found.iter().map(|(path, stamp)| (path.clone(), linked(*stamp))).collect();
                 copied(found.values().map(|(size, _)| size).sum());
+            } else if self.is_trial() {
+                is_unlinked = true;
+                return Ok(false);
             } else {
                 mover::has_room(all, found.values().map(|(size, _)| size).sum())?;
                 let files: Vec<_> = found.iter().map(|(path, stamp)| (path.clone(), *stamp)).collect();
@@ -506,7 +525,11 @@ impl Moved {
                 origins.entry(id.unwrap_or_default()).or_default().push(path.clone());
             }
             Ok(true)
-        })?;
+        });
+        if is_unlinked {
+            return Ok(Brought::OnlyCopied("Windows couldn't give its files a second name".into()));
+        }
+        let staged = staged?;
         let mut list = FileList { from: m.dir.clone(), folders, ..FileList::default() };
         let root = staged.root();
         for (file, _) in files::files_in(&root)? {
@@ -546,6 +569,10 @@ impl Moved {
             name
         };
         mover::cut();
+        if self.is_trial() {
+            self.tried(&m.dir)?;
+            return Ok(Brought::In(name, fix, None));
+        }
         let to = into.game.mods_dir().join(&name);
         let stays = self.free(&list, &to, false).unwrap_or_else(|e| Some(e.to_string()));
         Ok(Brought::In(name, fix, stays))
@@ -561,8 +588,11 @@ impl Moved {
                 is_over(&dir)?;
                 continue;
             }
-            let freed =
-                FileList::read(&dir.join(LIST)).and_then(|list| self.free(&list, &game.mods_dir().join(name), true));
+            let freed = FileList::read(&dir.join(LIST)).and_then(|list| {
+                let at = game.mods_dir().join(name);
+                trial::keeps_original(&list, &dir, &at)?
+                    .map_or_else(|| self.free(&list, &at, true), |why| Ok(Some(why)))
+            });
             if let Some(why) = freed.unwrap_or_else(|e| Some(e.to_string())) {
                 stays.push((name.to_string(), why));
             }
@@ -590,7 +620,7 @@ impl Moved {
     fn keep(&self, list: &FileList) -> Result<()> {
         let dir = self.place(&list.from);
         files::create_dirs([literal(&dir)])?;
-        for old in [OVER, COMING] {
+        for old in [OVER, COMING, trial::TRIED, trial::COPIED] {
             mover::remove(&dir.join(old))?;
         }
         for file in &list.taken {
@@ -644,6 +674,7 @@ impl Moved {
         if let Some(why) = busy() {
             return Err(Error::refused("Setup", self.note.setup.clone(), why));
         }
+        self.is_no_trial()?;
         if self.note.state != State::Back {
             let stays = self.settle(game)?;
             self.close(game)?;
@@ -713,6 +744,7 @@ impl Moved {
     /// The other manager's setup can't be read or its mods' folder isn't there (nothing was moved then), or a file can't be
     /// written.
     pub fn back(&mut self, game: &GameSetup, stop: &AtomicBool, told: &mut dyn FnMut(u64, u64)) -> Result<Back> {
+        self.is_no_trial()?;
         let mods_dir = mo2::read(&self.note.at.dir)?.programs.mods_dir;
         if !mods_dir.is_dir() {
             return Err(Error::not_found("Folder", mods_dir.display().to_string()));
@@ -1030,12 +1062,7 @@ fn link_all(from: &Path, to: &Path, found: &BTreeMap<String, mover::Stamp>) -> b
 /// `kept`: where those are that were taken out. What it puts there is written down first ([`COMING`]), for [`undo`].
 fn give_back(list: &FileList, kept: &Path, at: &Path, stop: &AtomicBool) -> Result<Given> {
     let (_, here) = mover::walk(at)?;
-    let picture = ModInfo::read_or_default(&at.join(mod_info::FILE)).picture;
-    let is_own = |path: &str| {
-        same_name(path, mod_info::FILE)
-            || picture.as_ref().is_some_and(|own| same_name(own, path))
-            || list.made.iter().any(|made| same_name(made, path))
-    };
+    let is_own = list.is_own(at);
     let marker = kept.join(COMING);
     let earlier = if marker.exists() { FileList::read(&marker)? } else { FileList::default() };
     let mut brought: HashMap<String, (String, String, Checked)> =
@@ -1189,6 +1216,16 @@ fn starts(path: &str, start: &str) -> bool {
 }
 
 impl FileList {
+    /// Whether a file of the mod at `at` is Stroma's own there, and never was the other manager's.
+    fn is_own(&self, at: &Path) -> impl Fn(&str) -> bool + '_ {
+        let picture = ModInfo::read_or_default(&at.join(mod_info::FILE)).picture;
+        move |path| {
+            same_name(path, mod_info::FILE)
+                || picture.as_ref().is_some_and(|own| same_name(own, path))
+                || self.made.iter().any(|made| same_name(made, path))
+        }
+    }
+
     /// The folder that all of the mod was put into (`Data\`, or none: empty); None: its files were sorted in more ways.
     fn start(&self) -> Option<String> {
         let Some((old, new, _)) = self.files.first() else { return self.into.clone() };
@@ -1271,22 +1308,22 @@ mod tests {
         pub static BUSY: Cell<Option<&'static str>> = const { Cell::new(None) };
     }
 
-    type Tree = BTreeMap<String, Vec<u8>>;
+    pub(super) type Tree = BTreeMap<String, Vec<u8>>;
 
-    fn tree(top: &Path) -> Tree {
+    pub(super) fn tree(top: &Path) -> Tree {
         let (dirs, found) = mover::walk(top).expect("read");
         let files = found.into_keys().map(|path| (path.clone(), fs::read(top.join(path)).expect("read")));
         dirs.into_iter().map(|dir| (dir + "\\", Vec::new())).chain(files).collect()
     }
 
-    struct Made {
+    pub(super) struct Made {
         tmp: tempfile::TempDir,
-        game: GameSetup,
-        at: SetupRef,
+        pub game: GameSetup,
+        pub at: SetupRef,
     }
 
     impl Made {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let tmp = tempfile::tempdir().expect("made");
             let game = GameSetup::at(tmp.path().join("Library").join("Game"));
             game.create_folders().expect("made");
@@ -1318,7 +1355,7 @@ mod tests {
             Self { tmp, game, at }
         }
 
-        fn mo2(&self) -> PathBuf {
+        pub fn mo2(&self) -> PathBuf {
             self.tmp.path().join("MO2")
         }
 
@@ -1330,18 +1367,24 @@ mod tests {
         }
 
         /// Moves them, or goes on with it.
-        fn import(&self) -> Imported {
+        pub fn import(&self) -> Imported {
+            self.bring(false)
+        }
+
+        pub fn bring(&self, tries: bool) -> Imported {
             let setup =
                 Moved::of(&self.game, &self.at).map_or_else(|| mo2::read(&self.at.dir), |it| it.setup(&self.game));
             let setup = setup.expect("made");
-            let mut moving = Moved::begin(&self.game, &setup, &["Main".to_owned()]).expect("made");
+            let mut moving = Moved::begin(&self.game, &setup, &["Main".to_owned()], tries).expect("made");
             let stop = AtomicBool::new(false);
             let done =
                 bring_in(&setup, &self.target(&stop, Some(&moving)), &["Main".to_owned()], &mut |done, total| {
                     assert!(done <= total);
                 });
             let done = done.expect("made");
-            if !done.stopped {
+            if !done.stopped && tries {
+                moving.is_in(&self.game).expect("made");
+            } else if !done.stopped {
                 moving.close(&self.game).expect("made");
             }
             done
@@ -1349,7 +1392,7 @@ mod tests {
 
         /// What Mod Organizer 2 does when it is opened: it drops the mods that are gone from its list, and puts those it
         /// doesn't know on top, off.
-        fn open_the_other(&self) {
+        pub fn open_the_other(&self) {
             let (file, mods) = (self.mo2().join("profiles\\Main\\modlist.txt"), self.mo2().join("mods"));
             let list = fs::read_to_string(&file).expect("made");
             let is_listed = |name: &String| list.lines().any(|line| line[1..] == **name);
@@ -1364,7 +1407,7 @@ mod tests {
             fs::read_to_string(self.mo2().join("profiles\\Main\\modlist.txt")).expect("made")
         }
 
-        fn list(&self) -> Vec<String> {
+        pub fn list(&self) -> Vec<String> {
             let order = self.game.saved_load_order(&FolderName::new("Main").expect("made")).expect("made");
             order
                 .entries
@@ -1379,7 +1422,7 @@ mod tests {
                 .collect()
         }
 
-        fn back(&self) -> Back {
+        pub fn back(&self) -> Back {
             let mut moved = Moved::of(&self.game, &self.at).expect("made");
             moved.back(&self.game, &AtomicBool::new(false), &mut |_, _| {}).expect("made")
         }
@@ -1701,7 +1744,7 @@ mod tests {
     #[test]
     fn a_profile_that_is_made_is_not_made_again() {
         let made = Made::new();
-        let moving = Moved::begin(&made.game, &mo2::read(&made.at.dir).unwrap(), &["Main".to_owned()]).unwrap();
+        let moving = Moved::begin(&made.game, &mo2::read(&made.at.dir).unwrap(), &["Main".to_owned()], false).unwrap();
         moving.made("Main", "Main (2)").unwrap();
         made.game.create_folders().unwrap();
         fs::create_dir_all(made.game.profile_dir(&FolderName::new("Main (2)").unwrap())).unwrap();
@@ -1900,7 +1943,7 @@ mod tests {
     fn it_stops_between_two_mods_when_told() {
         let made = Made::new();
         let setup = mo2::read(&made.at.dir).unwrap();
-        let moving = Moved::begin(&made.game, &setup, &[]).unwrap();
+        let moving = Moved::begin(&made.game, &setup, &[], false).unwrap();
         let stop = AtomicBool::new(false);
         let done =
             bring_in(&setup, &made.target(&stop, Some(&moving)), &[], &mut |_, _| stop.store(true, Ordering::Relaxed));

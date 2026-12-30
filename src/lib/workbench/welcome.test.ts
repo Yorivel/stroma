@@ -33,6 +33,8 @@ const plan: ImportPlan = {
   moveBytes: 0,
   moveLargest: null,
   isMoving: false,
+  noTrial: null,
+  isTrying: false,
 };
 
 function welcome(of: Partial<WelcomeHost> = {}) {

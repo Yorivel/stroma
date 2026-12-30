@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const core = vi.hoisted(() => ({ done: {} as object, asked: [] as unknown[] }));
+vi.mock('#lib/tauri.ts', async (real) => ({ ...(await real<object>()), confirm: async () => true }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (_command: string, args: unknown) => (core.asked.push(args), core.done),
   Channel: class {},
@@ -36,6 +37,8 @@ const plan = {
   moveBytes: 1024,
   moveLargest: 'Big',
   isMoving: false,
+  noTrial: null,
+  isTrying: false,
 };
 const done: Imported = {
   when: 0,
@@ -149,7 +152,7 @@ describe('Import from Another Mod Manager', () => {
     expect(move.description).toContain('Needs 1 KB free meanwhile');
     expect(waysOf({ ...plan, moveBytes: 0, moveLargest: null }, 'MO2')[1].description).toContain('Needs no room');
     const full = waysOf({ ...plan, free: 1500 }, 'MO2');
-    expect(full.map((w) => w.disabled)).toEqual([true, false]);
+    expect(full.map((w) => w.disabled)).toEqual([true, false, false]);
     expect(waysOf({ ...plan, free: 10 }, 'MO2')[1].description).toContain("for 'Big'");
     const vortex = waysOf({ ...plan, onlyCopy: 'Vortex shares them' }, 'Vortex');
     expect([vortex[1].disabled, vortex[1].description]).toEqual([true, 'Not possible: Vortex shares them']);
@@ -165,12 +168,12 @@ describe('Import from Another Mod Manager', () => {
     expect((picks.now!.accept as (n: number, way: string) => string)(2, 'move')).toBe('Move');
     takeAll();
     await settle();
-    expect(core.asked.at(-1)).toMatchObject({ moves: true });
+    expect(core.asked.at(-1)).toMatchObject({ way: 'move' });
     expect(told[0][1]).toBe('3 mods and 1 profile of Mod Organizer 2 were moved into Night City.');
   });
 
   it('shows a move that an earlier run did not finish, to go on or to stop there', async () => {
-    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 2, mods: 3, state: 'moving' }; // prettier-ignore
+    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 2, mods: 3, state: 'moving', shared: null, free: null }; // prettier-ignore
     const { others, left, told } = start([game], { moved_setups: [moved], stop_move: [['A', 'a file is in use']] });
     await others.showLeft();
     expect(left.map(([o, detail]) => [o.title, detail])).toEqual([
@@ -179,7 +182,7 @@ describe('Import from Another Mod Manager', () => {
     core.done = { ...done, came: 'moved' };
     left[0][0].again!();
     await settle();
-    expect(core.asked.at(-1)).toMatchObject({ profiles: ['Default'], moves: true });
+    expect(core.asked.at(-1)).toMatchObject({ profiles: ['Default'], way: 'move' });
     left[0][0].cancel!();
     await settle();
     expect(told.at(-1)![1]).toBe('Stopped: 2 mods of Mod Organizer 2 are in Night City, 1 is still there.');
@@ -188,7 +191,7 @@ describe('Import from Another Mod Manager', () => {
   });
 
   it('shows it again when it could not be stopped, and goes on when only the end of it is missing', async () => {
-    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 2, mods: 3, state: 'back' }; // prettier-ignore
+    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 2, mods: 3, state: 'back', shared: null, free: null }; // prettier-ignore
     const { others, left } = start([game], { moved_setups: [moved], stop_move: null });
     await others.showLeft();
     left[0][0].cancel!();
@@ -201,16 +204,70 @@ describe('Import from Another Mod Manager', () => {
     await settle();
     takeAll();
     await settle();
-    expect(core.asked.at(-1)).toMatchObject({ moves: true });
+    expect(core.asked.at(-1)).toMatchObject({ way: 'move' });
   });
 
   it('finishes a way back without asking again, and says whose order is kept', async () => {
-    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 1, mods: 3, state: 'back' } as const; // prettier-ignore
+    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 1, mods: 3, state: 'back', shared: null, free: null } as const; // prettier-ignore
     const { others, told } = start([game], {});
     core.done = { mods: ['A'], left: [], gone: [], stopped: false, because: null, lists: ['C:\\Lists\\Old'] } as never;
     await others.moveBack(game, { ...moved, profiles: ['Default'] });
     expect(told[0].slice(0, 2)).toEqual(['warning', '1 mod is back in Mod Organizer 2.']);
     expect(told[0][2]).toContain('the order is kept in C:\\Lists\\Old');
+  });
+
+  describe('trying out', () => {
+    const moved = { game: game.id, gameName: game.name, at: setup(7).at, manager: 'Mod Organizer 2', name: 'Main', profiles: ['Default'], over: 3, mods: 3, state: 'trying', shared: 2048, free: 1e9 } as const; // prettier-ignore
+    const trial = { ...moved, profiles: ['Default'] };
+
+    it('is offered beside the others, with why where it is not possible', () => {
+      const [, , way] = waysOf({ ...plan, moveBytes: 0 }, 'MO2');
+      expect([way.label, way.disabled]).toEqual(['Try Out', false]);
+      expect(way.description).toContain('For a while only');
+      expect(way.description).toContain('almost no room');
+      const apart = waysOf({ ...plan, noTrial: 'two drives' }, 'MO2')[2];
+      expect([apart.disabled, apart.description]).toEqual([true, 'Not possible: two drives']);
+    });
+
+    it('brings what is new there the same way, and is no move to go on with', async () => {
+      const { others, left, told } = start([game], { plan_import: { ...plan, isTrying: true }, moved_setups: [trial] });
+      await others.showLeft();
+      expect(left).toEqual([]);
+      core.done = { ...done, came: 'trying' };
+      void others.into(setup(7));
+      await settle();
+      expect(picks.now!.ways).toBeUndefined();
+      takeAll();
+      await settle();
+      expect(core.asked.at(-1)).toMatchObject({ way: 'try' });
+      expect(told[0][1]).toBe('3 mods and 1 profile of Mod Organizer 2 came into Night City to try out.');
+    });
+
+    it('ends as a move, with files of its own, or without the mods', async () => {
+      const { others, told } = start([game], { moved_setups: [trial] });
+      core.done = { ...done, came: 'moved' };
+      await others.endTrial(game, trial, 'only');
+      expect(core.asked.at(-1)).toMatchObject({ way: 'move', profiles: [] });
+      core.done = { mods: [], left: [], open: false };
+      await others.endTrial(game, trial, 'both');
+      expect(core.asked.at(-1)).toMatchObject({ keeps: true });
+      expect(told.at(-1)!.slice(0, 2)).toEqual(['info', "Night City's mods in Stroma have files of their own now."]);
+      core.done = { mods: ['A', 'B'], left: [['C', 'it stays in Stroma: its a.txt was changed']], open: false };
+      await others.endTrial(game, trial, 'stop');
+      expect(core.asked.at(-1)).toMatchObject({ keeps: false });
+      expect(told.at(-1)![1]).toBe('2 mods left Stroma, 1 is still here. Mod Organizer 2 has its files as before.');
+      expect(told.at(-1)![2]).toBe('C: it stays in Stroma: its a.txt was changed.');
+    });
+
+    it('does not start copying without the room, and does nothing once it is over', async () => {
+      const full = start([game], { moved_setups: [{ ...trial, free: 10 }] });
+      core.asked = [];
+      await full.others.endTrial(game, trial, 'both');
+      expect([full.told[0][0], core.asked]).toEqual(['error', []]);
+      const over = start([game], { moved_setups: [] });
+      await over.others.endTrial(game, trial, 'stop');
+      expect([over.told, core.asked]).toEqual([[], []]);
+    });
   });
 
   it('says that the mods were in already when it is done again', async () => {

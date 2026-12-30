@@ -470,7 +470,13 @@ pub(crate) fn copy_whole(from: &Path, to: &Path, stop: &AtomicBool) -> Result<()
         remove(&partial)?;
         return copied.and(Err(Error::Stopped));
     }
-    files::rename(&literal(&partial), &literal(to)).map_err(|e| {
+    let (whole, place) = (literal(&partial), literal(to));
+    let is_read_only = fs::symlink_metadata(&place).is_ok_and(|meta| meta.permissions().readonly());
+    #[cfg(windows)]
+    let replace = if is_read_only { crate::desktop::replace_read_only } else { files::rename };
+    #[cfg(not(windows))]
+    let replace = files::rename;
+    replace(&whole, &place).map_err(|e| {
         // (the file there is in use, say: no second one of its size stays beside it)
         let _ = remove(&partial);
         io("replace", to)(e)

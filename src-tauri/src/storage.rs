@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::files::{self, FolderName};
 use crate::games::ManagedGame;
 use crate::libraries::{self, Library};
+use crate::other_managers::moving::Moved;
 use crate::user_data::placement;
 use crate::user_data::UserData;
 
@@ -71,8 +72,10 @@ pub struct Sizes {
     pub downloads: u64,
     /// Its profiles.
     pub profiles: u64,
-    /// All of it: its folder in the library, and its downloads when they are elsewhere. What removing it frees.
+    /// All of it: its folder in the library, and its downloads when they are elsewhere.
     pub total: u64,
+    /// What of it another mod manager has too, as the same files (#132): deleting them here frees nothing.
+    pub shared: u64,
 }
 
 /// The libraries this PC knows, the ones on drives that aren't connected included, in the order they were added.
@@ -154,6 +157,7 @@ pub fn sizes(data: &UserData, game: &ManagedGame) -> Sizes {
         downloads,
         profiles: files::size_of(&game.setup.profiles_dir()),
         total: here + if elsewhere { downloads } else { 0 },
+        shared: Moved::all(&game.setup).iter().filter(|it| it.is_trial()).map(|it| it.shared(&game.setup)).sum(),
     }
 }
 

@@ -4,7 +4,7 @@ description: Bring your mods, profiles and order along
 
 # Coming from MO2 or Vortex
 
-Stroma can copy your setup from Mod Organizer 2 or Vortex. The other manager's own files stay as they are, so you can go back to it. Not enough room for a second set of mods? A setup of Mod Organizer 2 can be [moved instead](#copy-or-move).
+Stroma can copy your setup from Mod Organizer 2 or Vortex. The other manager's own files stay as they are, so you can go back to it. Not enough room for a second set of mods? A setup of Mod Organizer 2 can be [moved instead](#copy-or-move), or [tried out](#try-out) first.
 
 ## Bring Your Setup In
 
@@ -12,7 +12,7 @@ The first time you start Stroma, press **Bring My Mods Over** beside your setup,
 
 1. Choose **Import from Another Mod Manager...** in the File menu
 2. Pick the setup. Is it not in the list? Use **Choose Folder...** and show Stroma where Mod Organizer 2 or its instance is
-3. Choose **Copy** or **Move**, tick the profiles you want and confirm
+3. Choose **Copy**, **Move** or **Try Out**, tick the profiles you want and confirm
 4. Press **Show Report** in the message at the end. It names what needs a look, what didn't come along and why. **Show Import Report** in the File menu opens it again later
 
 When you add a game that one of them has mods for, its empty mod list offers this too.
@@ -40,6 +40,18 @@ When you add a game that one of them has mods for, its empty mod list offers thi
 Close Mod Organizer 2 while the mods move. If the drive with its mods is gone all at once, the move stops, and goes on when the drive is back. A mod that Stroma has to unpack first is copied, and its original stays: the import report names it.
 
 **Going back:** press **Move Back...** in the import report. The mods return to Mod Organizer 2 with what you changed in them, to their old places in its lists. What you changed in those lists meanwhile stays. If Stroma can't tell where a file you added belongs, that mod stays in Stroma and is named. This needs the folder `Moved Here` in the game's library folder, so delete that only when you are sure that you stay.
+
+## Try Out
+
+Do you only want to see your mods in Stroma first? **Try Out** takes almost no room and nearly no time: Stroma and Mod Organizer 2 share the mods' files. It works where the mods of Mod Organizer 2 and the game's Stroma library are on the same drive.
+
+What the game and its tools write while you play through Stroma doesn't touch the shared files, and neither does Stroma. But a program that you open a mod's file with, or a tool you start from Mod Organizer 2, may change a file in both. So use it for a while only. **Try Out** in the status bar stays there until you choose:
+
+| Choose                     | What happens                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Keep Only in Stroma...** | The mods leave Mod Organizer 2, as with **Move**. Nothing is copied, and **Move Back...** still works afterwards                   |
+| **Keep in Both...**        | Stroma gets files of its own. Needs as much room as a copy                                                                         |
+| **Stop Trying...**         | The mods leave Stroma. Mod Organizer 2 has them as before. A mod whose files you changed in Stroma stays, and your profiles do too |
 
 {% hint style="warning" %}
 **Still using Vortex for this game?** Vortex puts its mods into the game's folder. Before you play with Stroma, press **Take Vortex's Mods Out** in the import report, or **Purge Mods** in Vortex. Otherwise the game gets them twice. Vortex keeps its own copies either way.

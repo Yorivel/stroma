@@ -31,8 +31,8 @@ export interface Imported {
   off: string[];
   tools: string[];
   'tools-left': string[];
-  /** How the mods came: moved, the other manager doesn't have them any more. */
-  came: 'copied' | 'moved' | 'moved-back';
+  /** How the mods came: moved, the other manager doesn't have them any more; trying, both have the same files. */
+  came: 'copied' | 'moved' | 'moved-back' | 'trying' | 'taken-out';
   /** Those of them that are still where they were, and why. */
   stay: [string, string][];
   /** Why a move was stopped, when it wasn't the user. */
@@ -53,8 +53,19 @@ export interface MovedSetup {
   /** How many of its mods are in the game, and of how many. */
   over: number;
   mods: number;
-  state: 'moving' | 'done' | 'back';
+  state: 'moving' | 'done' | 'back' | 'trying';
+  /** What files of Stroma's own would take, and the room there is: while it is tried out, and one game was asked for. */
+  shared: number | null;
+  free: number | null;
 }
+
+/** How a trial can end (othermanagers.ts), by the names it has everywhere. */
+export type TrialEnd = 'only' | 'both' | 'stop';
+export const TRIAL_ENDS: { how: TrialEnd; label: string }[] = [
+  { how: 'only', label: 'Keep Only in Stroma...' },
+  { how: 'both', label: 'Keep in Both...' },
+  { how: 'stop', label: 'Stop Trying...' },
+];
 
 /** The game's imported mods against the archives they came from (core: commands::ArchiveCheck). */
 export interface ArchiveCheck {
@@ -78,6 +89,7 @@ export type ReportLink =
   | { to: 'mods'; which: 'to-fix' | 'off' }
   | { to: 'keep'; names: string[] }
   | { to: 'back'; dir: string }
+  | { to: 'trial'; dir: string; how: TrialEnd }
   | { to: 'tools' | 'again' | 'guide' | 'compare' | 'vortex' };
 
 /** The report's links as addresses (`onpage`), and back. */
@@ -350,15 +362,27 @@ export function reportBlocks(
       ? `The mods were moved back to ${r.manager} since.`
       : r.came === 'moved'
         ? `The mods were moved, so ${r.manager} can't use them any more.`
-        : `${r.manager}'s own files are as they were.`;
+        : r.came === 'trying'
+          ? `The mods share their files with ${r.manager}.`
+          : r.came === 'taken-out'
+            ? 'The mods were taken out of Stroma again since, but for those you changed.'
+            : `${r.manager}'s own files are as they were.`;
   const intro = `Into ${game}, ${new Date(r.when * 1000).toLocaleString()}. ${files}`;
   const under = (label: string, blocks: Block[]) => (blocks.length ? [heading(label), ...blocks] : []);
   return [
     says(`${intro} This is how it was then. `, link("What comes along, and what doesn't", { to: 'guide' })),
     ...moved
-      .filter((m) => m.over || m.state === 'back')
+      .filter((m) => m.over || m.state === 'back' || m.state === 'trying')
       .map((m) => {
         const whose = m.name === m.manager ? m.manager : `${m.manager} · ${m.name}`;
+        if (m.state === 'trying')
+          return says(
+            `You are trying Stroma out with the mods of ${whose}: both have the same files, so they take almost no room. That is meant for a while only, as a program that changes a mod's file changes it in both. Then: `,
+            ...TRIAL_ENDS.flatMap(({ how, label }, n) => [
+              ...(n ? [' · '] : []),
+              link(label, { to: 'trial', dir: m.at.dir, how }),
+            ]),
+          );
         const to = { to: 'back', dir: m.at.dir } as const;
         // (also with all mods back: the end of it is still missing)
         if (m.state === 'back')
