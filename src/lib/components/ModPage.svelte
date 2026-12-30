@@ -101,6 +101,7 @@
         {oninstall}
         {onget}
         onupdate={() => {}}
+        onpossible={() => {}}
         {archiveMenu}
       />
     </div>

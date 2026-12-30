@@ -9,7 +9,7 @@ const online = (name: string, version: string, fileId: number, category = 'MAIN'
 const download = (archives: DownloadArchive[], installed: Download['installed'] = []) =>
   ({ key: 'd', modId: 1, name: 'Neon', archives, installed }) as Download;
 const told = (d: Download, files?: ModFile[], update?: DownloadUpdate) =>
-  filesOf(d, files, update).map((f) => `${f.name} ${f.version}: ${f.older ? 'older' : f.state}`);
+  filesOf(d, files, update && [update]).map((f) => `${f.name} ${f.version}: ${f.older ? 'older' : f.state}`);
 const isIn = [{ name: 'Neon', version: '2.0', fileId: 20 }];
 const update = {
   installedFile: 20,
@@ -43,10 +43,26 @@ describe("A mod's files, each once (#144)", () => {
     const now = [online('Neon', '2.1', 21), online('Neon', '2.0', 20, 'OLD_VERSION')];
     const one = download([archive('Neon', '2.0', 20, ['Neon'])], isIn);
     expect(told(one, now, update)).toEqual(['Neon 2.0: installed']);
-    expect(filesOf(one, now, update)[0].newer).toEqual({ version: '2.1', date: 21 });
+    expect(filesOf(one, now, [update])[0].newer).toMatchObject({ version: '2.1', file: { date: 21 } });
     const both = download([archive('Neon', '2.1', 21), ...one.archives], isIn);
     expect(told(both, now, update)).toEqual(['Neon 2.0: installed']);
-    expect(waitingFiles(both, now, update)).toEqual([]);
+    expect(waitingFiles(both, now, [update])).toEqual([]);
+  });
+
+  it('tells each installed file its own update, and one that only could be', () => {
+    const now = [online('Neon', '2.1', 21), online('Neon', '2.0', 20, 'OLD_VERSION'), online('Signs 1', '1.0', 40)];
+    const both = download([archive('Neon', '2.0', 20, ['Neon']), archive('Signs 1', '1.0', 40, ['Signs'])]);
+    const signs = {
+      installedFile: 40,
+      update: { kind: 'possible', fileId: 41 },
+      file: online('Signs 2', '1.0', 41),
+    } as DownloadUpdate;
+    const files = filesOf(both, [...now, signs.file!], [update, signs]);
+    expect(files.map((f) => [f.name, f.newer?.version, f.possible?.file?.name])).toEqual([
+      ['Signs 1', undefined, 'Signs 2'],
+      ['Neon', '2.1', undefined],
+      ['Signs 2', undefined, undefined],
+    ]);
   });
 
   it('keeps an installed file whose download was deleted, and one that is on no page', () => {

@@ -4,19 +4,21 @@
 //!
 //! Updates follow Nexus's files, never version strings (authors re-upload under the same number, or go backwards):
 //!
-//! 1. A newer current file in the installed file's group (Nexus keeps a file's versions in one group).
-//! 2. Else the page's only current main file, when it is newer and the page no longer offers the installed file (an
-//!    add-on it still offers isn't replaced with the mod it is for).
-//! 3. Else a newer current file of the same name, but for its version.
-//! 4. Else, when the installed file isn't current any more, it was retired: no guess at a successor.
+//! 1. A newer current file in the installed file's group (Nexus keeps a file's versions in one group), or the one the user
+//!    said is its update.
+//! 2. Else a *possible* update, which the user decides (`Mod.toml` keeps the answer): a newer current file of the same
+//!    name but for its version, or, when the page no longer offers the installed file, the page's only current main file.
+//!    Three or more offered files whose names differ only by a number are variants ("Splash Screen 05"): none is offered.
+//! 3. Else, when the installed file isn't current any more, it was retired: no guess at a successor.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
 use super::client::Client;
 use crate::error::Result;
+use crate::library::mod_info::{DifferentFile, UpdateAnswers};
 
 /// How many pages one request asks for.
 const BATCH: usize = 20;
@@ -53,6 +55,11 @@ impl ModFile {
     pub fn current(&self) -> bool {
         !matches!(self.category.as_str(), "OLD_VERSION" | "ARCHIVED" | "REMOVED" | "DELETED")
     }
+
+    /// Whether it is a version of the file whose group is `group`.
+    fn grouped_with(&self, group: Option<u64>) -> bool {
+        group.is_some() && self.group_id == group
+    }
 }
 
 /// What an installed file's page says of it.
@@ -65,6 +72,13 @@ pub enum Update {
     Available {
         /// The update's file id.
         file_id: u64,
+        /// The user said earlier that it is a different file: Auto Update leaves it to them.
+        by_hand: bool,
+    },
+    /// This file could be its update: only the user can tell.
+    Possible {
+        /// The file's id.
+        file_id: u64,
     },
     /// The page no longer offers the file and nothing names its successor.
     Retired,
@@ -72,24 +86,53 @@ pub enum Update {
     Unknown,
 }
 
-/// Whether `installed` (a file id of the page whose files are `files`) has an update (see the module notes).
-pub fn update_for(files: &[ModFile], installed: u64) -> Update {
-    let Some(mine) = files.iter().find(|f| f.file_id == installed) else { return Update::Unknown };
-    let newer = |f: &&ModFile| f.current() && f.date > mine.date && f.file_id != mine.file_id;
-    let in_group = files
-        .iter()
-        .filter(newer)
-        .filter(|f| mine.group_id.is_some() && f.group_id == mine.group_id)
-        .max_by_key(|f| (f.date, f.file_id));
-    let mains: Vec<&ModFile> = files.iter().filter(|f| f.current() && f.category == "MAIN").collect();
-    let only_main = (mains.len() == 1 && !mine.current()).then(|| mains[0]).filter(newer);
-    let same_name =
-        files.iter().filter(newer).filter(|f| stem(&f.name) == stem(&mine.name)).max_by_key(|f| (f.date, f.file_id));
-    match in_group.or(only_main).or(same_name) {
-        Some(file) => Update::Available { file_id: file.file_id },
+/// Whether `installed` (a file id of the page whose files are `files`) has an update (see the module notes). `others`: the
+/// page's other files that are installed; `said`: what the user answered about it so far.
+pub fn update_for(files: &[ModFile], installed: u64, others: &[u64], said: &UpdateAnswers) -> Update {
+    let by_id = |id: u64| files.iter().find(|f| f.file_id == id);
+    let Some(mine) = by_id(installed) else { return Update::Unknown };
+    let newest = |fits: &dyn Fn(&ModFile) -> bool| {
+        let newer = files.iter().filter(|f| f.current() && f.date > mine.date && f.file_id != mine.file_id);
+        newer.filter(|f| fits(f)).max_by_key(|f| (f.date, f.file_id))
+    };
+    if let Some(file) = newest(&|f| f.grouped_with(mine.group_id)) {
+        let by_hand = said.different.iter().any(|other| is_different(file, other));
+        return Update::Available { file_id: file.file_id, by_hand };
+    }
+    if let Some(chosen) = said.update.and_then(by_id) {
+        if let Some(file) = newest(&|f| f.file_id == chosen.file_id || f.grouped_with(chosen.group_id)) {
+            return Update::Available { file_id: file.file_id, by_hand: false };
+        }
+    }
+    // (another installed file, or a later version of it, isn't this one's)
+    let taken = |f: &ModFile| {
+        others.iter().any(|&id| id == f.file_id || by_id(id).is_some_and(|other| f.grouped_with(other.group_id)))
+    };
+    // (asked about only when it came after the last file that was refused; all over again once the page drops the installed one)
+    let refused = |f: &ModFile| {
+        let counts = said.different.iter().filter(|other| mine.current() || !other.installed_offered);
+        counts.into_iter().any(|other| is_different(f, other) || f.date <= other.date)
+    };
+    let free = |f: &ModFile| !taken(f) && !refused(f);
+    let name = stem(&mine.name);
+    let offered: HashSet<String> =
+        files.iter().filter(|f| f.current() && stem(&f.name) == name).map(|f| f.name.to_lowercase()).collect();
+    let same_name = || newest(&|f| offered.len() < 3 && stem(&f.name) == name && free(f));
+    let only_main = || {
+        let mut mains = files.iter().filter(|f| f.current() && f.category == "MAIN");
+        let main = mains.next().filter(|_| mains.next().is_none() && !mine.current())?;
+        newest(&|f| f.file_id == main.file_id && free(f))
+    };
+    match same_name().or_else(only_main) {
+        Some(file) => Update::Possible { file_id: file.file_id },
         None if mine.current() => Update::Current,
         None => Update::Retired,
     }
+}
+
+/// Whether `file` is the one the user said is different, or another version of it.
+fn is_different(file: &ModFile, other: &DifferentFile) -> bool {
+    file.file_id == other.file || file.grouped_with(other.group)
 }
 
 /// A file name without its version numbers and case, to tell a file's versions apart from other files.
@@ -143,12 +186,27 @@ mod tests {
     /// The interface reads it so (lib/types.ts `DownloadUpdate`).
     #[test]
     fn an_update_names_its_file_as_the_interface_reads_it() {
-        let told = serde_json::to_value(Update::Available { file_id: 7 }).unwrap();
-        assert_eq!(told, serde_json::json!({ "kind": "available", "fileId": 7 }));
+        let told = serde_json::to_value(available(7)).unwrap();
+        assert_eq!(told, serde_json::json!({ "kind": "available", "fileId": 7, "byHand": false }));
+        let told = serde_json::to_value(possible(7)).unwrap();
+        assert_eq!(told, serde_json::json!({ "kind": "possible", "fileId": 7 }));
+    }
+
+    fn available(file_id: u64) -> Update {
+        Update::Available { file_id, by_hand: false }
+    }
+
+    fn possible(file_id: u64) -> Update {
+        Update::Possible { file_id }
+    }
+
+    /// With nothing else installed and nothing answered.
+    fn alone(files: &[ModFile], installed: u64) -> Update {
+        update_for(files, installed, &[], &UpdateAnswers::default())
     }
 
     #[test]
-    fn updates_follow_groups_then_the_only_main_file_then_names() {
+    fn a_later_file_of_the_group_is_the_update() {
         // (Smaller Crosshair's files: two groups, one per file)
         let files = [
             file(2183, "Smaller Crosshair", "OLD_VERSION", 10, 1),
@@ -156,35 +214,91 @@ mod tests {
             file(21036, "Smaller Crosshair", "MAIN", 30, 1),
             file(21037, "No Crosshair", "MAIN", 31, 2),
         ];
-        assert_eq!(update_for(&files, 2183), Update::Available { file_id: 21036 }, "its own group, not the newest");
-        assert_eq!(update_for(&files, 21036), Update::Current);
-        assert_eq!(update_for(&files, 99), Update::Unknown);
+        assert_eq!(alone(&files, 2183), available(21036), "its own group, not the newest");
+        assert_eq!(alone(&files, 21036), Update::Current);
+        assert_eq!(alone(&files, 99), Update::Unknown);
 
+        // (a re-upload under the same version is still newer; an older current file never is)
+        let files = [file(1, "Mod", "MAIN", 20, 1), file(2, "Mod", "MAIN", 10, 1)];
+        assert_eq!(alone(&files, 1), Update::Current);
+        assert_eq!(alone(&files, 2), available(1));
+    }
+
+    #[test]
+    fn what_only_its_name_or_place_says_is_asked() {
         // (a fresh upload instead of a new version: the only main file)
         let files = [file(1, "Mod 1.0", "OLD_VERSION", 10, 1), file(2, "Mod Reworked", "MAIN", 20, 2)];
-        assert_eq!(update_for(&files, 1), Update::Available { file_id: 2 });
+        assert_eq!(alone(&files, 1), possible(2));
+        // (it is installed already, or a later version of what is)
+        assert_eq!(update_for(&files, 1, &[2], &UpdateAnswers::default()), Update::Retired);
 
         // (an add-on still on the page isn't the main file's older version)
         let files = [file(1, "Mod - Props", "MISCELLANEOUS", 10, 1), file(2, "Mod", "MAIN", 20, 2)];
-        assert_eq!(update_for(&files, 1), Update::Current);
+        assert_eq!(alone(&files, 1), Update::Current);
 
-        // (several main files: the same name but for the version)
+        // (several main files: the same name but for the version, whatever the version field says)
         let files = [
             file(1, "Body v2.4.3", "OLD_VERSION", 10, 1),
             file(2, "Body v2.5.1", "MAIN", 20, 2),
             file(3, "Shading 2.5.1", "MAIN", 21, 3),
         ];
-        assert_eq!(update_for(&files, 1), Update::Available { file_id: 2 });
+        assert_eq!(alone(&files, 1), possible(2));
+
+        // (two variants with the same name)
+        let files = [file(1, "Mod", "MAIN", 10, 1), file(2, "Mod", "MAIN", 20, 2)];
+        assert_eq!(alone(&files, 1), possible(2));
 
         // (pieces merged into a new package: no guess)
         let files =
             [file(1, "Thighs", "ARCHIVED", 10, 1), file(2, "Pack A", "MAIN", 20, 2), file(3, "Pack B", "MAIN", 21, 3)];
-        assert_eq!(update_for(&files, 1), Update::Retired);
+        assert_eq!(alone(&files, 1), Update::Retired);
+    }
 
-        // (a re-upload under the same version is still newer; an older current file never is)
-        let files = [file(1, "Mod", "MAIN", 20, 1), file(2, "Mod", "MAIN", 10, 1)];
-        assert_eq!(update_for(&files, 1), Update::Current);
-        assert_eq!(update_for(&files, 2), Update::Available { file_id: 1 });
+    #[test]
+    fn files_that_differ_by_a_number_are_variants() {
+        let mut files = vec![
+            file(1, "Splash Screen 05", "MAIN", 10, 1),
+            file(2, "Splash Screen 12", "MAIN", 20, 2),
+            file(3, "Splash Screen 20", "OPTIONAL", 30, 3),
+        ];
+        assert_eq!(alone(&files, 1), Update::Current);
+        files[0].category = "OLD_VERSION".into();
+        files.push(file(4, "Splash Screen 21", "MAIN", 31, 4));
+        assert_eq!(alone(&files, 1), Update::Retired);
+        files.push(file(5, "Splash Screen 05", "MAIN", 40, 1));
+        assert_eq!(alone(&files, 1), available(5), "Nexus links those two");
+    }
+
+    #[test]
+    fn an_answer_holds_until_it_could_be_another() {
+        let mut files = vec![file(1, "Orchard 60", "MAIN", 10, 1), file(2, "Orchard 20", "MAIN", 20, 2)];
+        let ask = |files: &[ModFile], said: &UpdateAnswers| update_for(files, 1, &[], said);
+        let yes = UpdateAnswers { update: Some(2), different: Vec::new() };
+        assert_eq!(ask(&files, &yes), available(2));
+        let mut later = files.clone();
+        later[1].category = "OLD_VERSION".into();
+        later.push(file(3, "Orchard 20 fixed", "MAIN", 30, 2));
+        assert_eq!(ask(&later, &yes), available(3), "a later version of the one that is its update");
+
+        let other = DifferentFile { file: 2, group: Some(2), date: 20, installed_offered: true };
+        let no = UpdateAnswers { update: None, different: vec![other.clone()] };
+        assert_eq!(ask(&files, &no), Update::Current);
+        assert_eq!(ask(&later, &no), Update::Current, "the other file gets a newer version");
+        later.push(file(4, "Something else", "OPTIONAL", 40, 4));
+        assert_eq!(ask(&later, &no), Update::Current, "an unrelated file");
+        later[2].category = "OLD_VERSION".into();
+        later.push(file(5, "Orchard 61", "MAIN", 50, 5));
+        assert_eq!(ask(&later, &no), possible(5), "another new file could be it");
+
+        files[0].category = "OLD_VERSION".into();
+        assert_eq!(ask(&files, &no), possible(2), "the page dropped the installed file");
+        let again = UpdateAnswers {
+            different: vec![DifferentFile { installed_offered: false, ..other }],
+            ..UpdateAnswers::default()
+        };
+        assert_eq!(ask(&files, &again), Update::Retired);
+        files[1].group_id = Some(1);
+        assert_eq!(ask(&files, &again), Update::Available { file_id: 2, by_hand: true }, "Nexus links them now");
     }
 
     #[test]

@@ -356,7 +356,7 @@ pub async fn fitting_files(
     Ok(fitting(answer(nexus.files(game_id, &ids, true).await)?))
 }
 
-/// An installed download's update, by Nexus's files (`nexus/files.rs`).
+/// An installed file's update, by Nexus's files (`nexus/files.rs`): one for each of a page's files that is installed.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadUpdate {
@@ -368,8 +368,12 @@ pub struct DownloadUpdate {
     /// The installed file it was checked for.
     pub installed_file: u64,
     pub update: crate::nexus::files::Update,
-    /// The update's file, when there is one.
+    /// The update's file, or the one that could be it, when there is one.
     pub file: Option<crate::nexus::files::ModFile>,
+    /// What the page says of the installed file.
+    pub mine: Option<crate::nexus::files::ModFile>,
+    /// The user answered about its files (its menu's Ask Again).
+    pub answered: bool,
 }
 
 /// The updates of the installed downloads whose Nexus file is known (all asked of Nexus again when `fresh`).
@@ -380,7 +384,6 @@ pub async fn download_updates(
     game: String,
     fresh: bool,
 ) -> Answer<Vec<DownloadUpdate>> {
-    use crate::library::mod_info::Updates;
     use crate::nexus::files::{update_for, Update};
     if let Err(e) = identify_files(&state, &nexus, &game).await {
         log::warn!("{game}: mods' Nexus files not looked up: {e}");
@@ -391,15 +394,21 @@ pub async fn download_updates(
     let by_version = by_version.and_then(|(managed, folder)| ByVersion::of(managed.plugin(), &folder));
     let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
         answer(ManagedGame::open(&data, &game).and_then(|g| {
-            // (each mod's update choice, from its Mod.toml)
-            let choices: std::collections::HashMap<String, _> =
-                g.setup.mod_names()?.into_iter().map(|n| (n.to_string(), g.setup.mod_info(&n).updates)).collect();
+            // (each mod's update choice and answers, from its Mod.toml)
+            let choices: std::collections::HashMap<String, _> = g
+                .setup
+                .mod_names()?
+                .into_iter()
+                .map(|n| {
+                    let info = g.setup.mod_info(&n);
+                    (n.to_string(), (info.updates, info.update_answers))
+                })
+                .collect();
             Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads, choices))
         }))
     })
     .await
     .map_err(|e| e.to_string())??;
-    let updates_of = |name: &str| choices.get(name).copied().flatten();
     let Some(game_id) = game_id else { return Ok(Vec::new()) };
     // (the installed downloads with a page, and their mods with a known file)
     let checked: Vec<_> = list
@@ -411,26 +420,33 @@ pub async fn download_updates(
         .collect();
     let ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
     let files = answer(nexus.files(game_id, &ids, fresh).await)?;
-    Ok(checked
-        .into_iter()
-        .filter_map(|(key, mod_id, mods)| {
-            let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
-            let newer_than = |file| match by_version.as_ref().filter(|by| by.covers(mod_id)) {
-                Some(by_version) => by_version.update(mod_id, page, file),
-                None => update_for(page, file),
+    let mut updates = Vec::new();
+    for (key, mod_id, mods) in checked {
+        let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
+        let by_id = |id: u64| page.iter().find(|f| f.file_id == id).cloned();
+        let installed: Vec<u64> = mods.iter().map(|m| m.0).collect();
+        for (installed_file, mod_name) in mods {
+            let (choice, said) = choices.get(&mod_name).cloned().unwrap_or_default();
+            let update = match by_version.as_ref().filter(|by| by.covers(mod_id)) {
+                Some(by_version) => by_version.update(mod_id, page, installed_file),
+                None => update_for(page, installed_file, &installed, &said),
             };
-            // (one per page: a mod of it that has an update, before one that hasn't or whose updates are ignored)
-            let (update, (installed_file, mod_name)) =
-                mods.into_iter().map(|m| (newer_than(m.0), m)).min_by_key(|(update, (_, name))| {
-                    !matches!(update, Update::Available { .. }) || updates_of(name) == Some(Updates::Ignore)
-                })?;
-            let file = match &update {
-                Update::Available { file_id } => page.iter().find(|f| f.file_id == *file_id).cloned(),
-                _ => None,
-            };
-            Some(DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file })
-        })
-        .collect())
+            updates.push(DownloadUpdate {
+                key: key.clone(),
+                updates: choice,
+                file: match update {
+                    Update::Available { file_id, .. } | Update::Possible { file_id } => by_id(file_id),
+                    _ => None,
+                },
+                mine: by_id(installed_file),
+                answered: !said.is_empty(),
+                mod_name,
+                installed_file,
+                update,
+            });
+        }
+    }
+    Ok(updates)
 }
 
 /// The archives looked up by [`identify_files`] that Nexus didn't know, this run of Stroma: (path, size, changed).

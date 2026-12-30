@@ -520,7 +520,7 @@ export class NexusBrowse {
     }
     const byName = new Map([...installed].flatMap(([id, names]) => names.map((n) => [n, id] as const)));
     const updates = new Set<number>();
-    for (const u of Object.values(downloads.updates)) {
+    for (const u of downloads.updates) {
       const id = byName.get(u.modName);
       if (id !== undefined && u.update.kind === 'available') updates.add(id);
     }
@@ -656,7 +656,7 @@ export class NexusBrowse {
     switch (this.action(card)) {
       case 'update': {
         const row = downloads.view?.downloads.find((d) => d.modId === card.modId);
-        if (row) void downloads.update(row);
+        if (row) void downloads.updateRow(row);
         else this.details(card);
         return;
       }

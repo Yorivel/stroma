@@ -59,6 +59,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       if (command === 'open_link' || command === 'delete_download') log.push(`${command} ${JSON.stringify(args)}`);
       return core.answers[command] as T;
     },
+    edit: async (command, args) => void log.push(`${command} ${JSON.stringify(args)}`),
     notify: () => {},
     current: {
       game: { id: 'lib/Alba', profile: 'Default' },
@@ -332,7 +333,7 @@ describe('Downloads', () => {
   it("gives a tracked row its download's update", () => {
     const d = new Downloads(host());
     d.learn('lib/Alba', { view: { folder: '', chosen: false, downloads: [download('a', 1)] } as DownloadsView });
-    d.learn('lib/Alba', { updates: { a: { key: 'a' } as DownloadUpdate } });
+    d.learn('lib/Alba', { updates: [{ key: 'a' } as DownloadUpdate] });
     expect(Object.keys(d.rowUpdates).sort()).toEqual(['a', 'tracked:1']);
   });
 
@@ -344,7 +345,7 @@ describe('Downloads', () => {
     core.answers = {
       downloads: { folder: '', chosen: false, downloads: [download('a', 1)] },
       nexus_pages: [{ modId: 1, name: 'Alpha' }],
-      download_updates: [{ key: 'a' }],
+      download_updates: [{ key: 'a', update: { kind: 'current' } }],
       note_requirements: true,
       nexus_tracked: null,
     };
@@ -353,7 +354,7 @@ describe('Downloads', () => {
     expect(d.descriptions).toEqual({});
     expect(d.game).toBe('lib/Alba');
     expect(d.pages[1]?.name).toBe('Alpha');
-    expect(Object.keys(d.updates)).toEqual(['a']);
+    expect(d.updates.map((u) => u.key)).toEqual(['a']);
     expect(noted).toEqual(['lib/Alba']);
     expect(d.pageReads).toBe(0);
   });
@@ -413,9 +414,9 @@ describe('Downloads', () => {
     const d = new Downloads(host());
     d.learn('lib/Alba', { tracked: [{ modId: 1, installed: ['Alpha'] }] });
     d.learn('lib/Alba', {
-      updates: {
-        a: { key: 'a', modName: 'Alpha', updates: null, update: { kind: 'current' } } as unknown as DownloadUpdate,
-      },
+      updates: [
+        { key: 'a', modName: 'Alpha', updates: null, update: { kind: 'current' } } as unknown as DownloadUpdate,
+      ],
     });
     expect(labels(d.menu(download('a', 1, ['Alpha'])))).toEqual([
       'Reinstall',
@@ -447,11 +448,20 @@ describe('Downloads', () => {
     for (const premium of [false, true]) {
       const log: string[] = [];
       const d = new Downloads(host([], log, premium));
-      d.learn('lib/Alba', { view: { folder: 'D:\\dl', chosen: false, downloads: [] } as unknown as DownloadsView });
+      const shown = (archives: unknown[]) =>
+        d.learn('lib/Alba', {
+          view: {
+            folder: 'D:\\dl',
+            chosen: false,
+            downloads: [{ ...download('a', 1, ['Alpha']), archives }],
+          } as unknown as DownloadsView,
+        });
       const update = { key: 'a', modName: 'Alpha', file: { fileId: 9 } } as unknown as DownloadUpdate;
-      d.learn('lib/Alba', { updates: { a: update } });
-      await d.update({ ...download('a', 1, ['Alpha']), archives: [{ file: 'new.zip', fileId: 9 }] } as never);
-      await d.update({ ...download('a', 1, ['Alpha']), archives: [] });
+      d.learn('lib/Alba', { updates: [update] });
+      shown([{ file: 'new.zip', fileId: 9 }]);
+      await d.update(update);
+      shown([]);
+      await d.update(update);
       expect(log).toEqual([
         'install D:\\dl\\new.zip over Alpha',
         premium
@@ -468,12 +478,25 @@ describe('Downloads', () => {
     d.learn('lib/Alba', {
       view: { folder: 'D:\\dl', chosen: false, downloads: [download('a', 1, ['Alpha'])] } as DownloadsView,
     });
-    const found = { key: 'a', updates: 'auto', update: { kind: 'available', fileId: 9 }, modName: 'Alpha' };
-    const updates = { a: { ...found, file: { fileId: 9 } } as unknown as DownloadUpdate };
+    const found = {
+      key: 'a',
+      updates: 'auto',
+      update: { kind: 'available', fileId: 9 },
+      modName: 'Alpha',
+      file: { fileId: 9 },
+    };
+    const updates = [found as unknown as DownloadUpdate];
     d.learn('lib/Brin', { updates }); // (another game's: not this one's)
     d.autoUpdate([found as unknown as DownloadUpdate]);
     expect(log).toEqual([]);
     d.learn('lib/Alba', { updates });
+    // (one the user called a different file, though Nexus links it, and one that only could be an update: left)
+    const kinds = [
+      { ...found.update, byHand: true },
+      { kind: 'possible', fileId: 9 },
+    ];
+    d.autoUpdate(kinds.map((update) => ({ ...found, update }) as unknown as DownloadUpdate));
+    expect(log).toEqual([]);
     d.autoUpdate([found as unknown as DownloadUpdate]);
     d.autoUpdate([found as unknown as DownloadUpdate]);
     await vi.waitFor(() => expect(log).not.toEqual([]));
@@ -521,6 +544,38 @@ describe('Downloads', () => {
     expect(await d.whichFile('Mod', files)).toBeNull();
   });
 
+  it('asks about each possible update until one is closed, and the core keeps the answers', async () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log));
+    const possible = (name: string, fileId: number) =>
+      ({
+        key: name,
+        modName: name,
+        updates: null,
+        update: { kind: 'possible', fileId },
+        file: { fileId, groupId: 4, date: 20 },
+        mine: { fileId: 1, category: 'MAIN', date: 10 },
+      }) as unknown as DownloadUpdate;
+    d.learn('lib/Alba', { updates: [possible('Alpha', 7), possible('Beta', 8), possible('Gamma', 9)] });
+    expect([d.updatable.length, d.possible.length]).toEqual([0, 3]);
+    const asked = d.askAbout(d.possible);
+    for (const answer of [false, true, null]) {
+      const { update, answer: say } = d.asked!;
+      log.push(`asked ${update.modName}`);
+      say(answer);
+      await vi.waitFor(() => expect(d.asked?.update).not.toBe(update));
+    }
+    await asked;
+    const file = (id: number) => `{"file":${id},"group":4,"date":20,"installed-offered":true}`;
+    expect(log.filter((l) => /^(asked|answer_update)/.test(l))).toEqual([
+      'asked Alpha',
+      `answer_update {"name":"Alpha","file":${file(7)},"isUpdate":false}`,
+      'asked Beta',
+      `answer_update {"name":"Beta","file":${file(8)},"isUpdate":true}`,
+      'asked Gamma',
+    ]);
+  });
+
   it('updates several as one task, from a list to untick from, and says what came of it', async () => {
     const told: string[] = [];
     const steps: string[] = [];
@@ -555,7 +610,7 @@ describe('Downloads', () => {
         chosen: false,
         downloads: names.map((n, i) => download(n, i + 1, [n])),
       } as DownloadsView,
-      updates: { Alpha: update('Alpha', 2), Beta: update('Beta', 1), Gamma: update('Gamma', 3, 'ignore') },
+      updates: [update('Alpha', 2), update('Beta', 1), update('Gamma', 3, 'ignore')],
     });
     d.offerUpdates();
     expect(request?.rows.map((r) => [r.label, r.versions, r.warning, r.picked])).toEqual([

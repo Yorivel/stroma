@@ -1595,7 +1595,6 @@ export interface ModFile {
   size?: number | null;
 }
 
-/** An installed download's update, by Nexus's files (never by version strings). */
 /** What Stroma does with a mod's updates (Mod.toml `updates`): Auto Update, Ignore Updates. */
 export type ModUpdates = 'auto' | 'ignore';
 
@@ -1605,15 +1604,34 @@ export interface ModUpdatesChecked {
   told: number[];
 }
 
+/** A file of a mod's page that the user said isn't its update (core: mod_info.rs `DifferentFile`). */
+export interface DifferentFile {
+  file: number;
+  group?: number;
+  /** Only a later file is asked about again. */
+  date: number;
+  /** Its page still offers the installed one. */
+  'installed-offered': boolean;
+}
+
+/** An installed file's update, by Nexus's files (never by version strings): one for each installed file of a page. */
 export interface DownloadUpdate {
   key: string;
   /** The installed mod it was checked for, and what it does with its updates (null: shows them). */
   modName: string;
   updates: ModUpdates | null;
   installedFile: number;
-  update: { kind: 'current' } | { kind: 'available'; fileId: number } | { kind: 'retired' } | { kind: 'unknown' };
-  /** The update's file, when there is one. */
+  /** `byHand`: the user said earlier that it is a different file, so Auto Update leaves it. `possible`: only they can tell. */
+  update:
+    | { kind: 'available'; fileId: number; byHand: boolean }
+    | { kind: 'possible'; fileId: number }
+    | { kind: 'current' | 'retired' | 'unknown' };
+  /** The update's file, or the one that could be it, when there is one. */
   file: ModFile | null;
+  /** What the page says of the installed file. */
+  mine: ModFile | null;
+  /** The user answered about its files (Ask Again takes that back). */
+  answered: boolean;
 }
 
 /** A mod page as a card of the Nexus Mods tab (#87; core: nexus::browse::Card), with what the account did with it. */

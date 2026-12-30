@@ -728,6 +728,26 @@ pub fn set_mod_updates(
     change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
 }
 
+/// What the user said about the file `file` that could be a mod's update: that it is, or that it is something else.
+#[tauri::command(async)]
+pub fn answer_update(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    file: crate::library::mod_info::DifferentFile,
+    is_update: bool,
+) -> Answer<GameView> {
+    let said = if is_update { Ok(file.file) } else { Err(file) };
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.answer_update(&name, said))
+}
+
+/// Forgets what the user said about a mod's updates (its menu's Ask Again).
+#[tauri::command(async)]
+pub fn ask_update_again(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.ask_update_again(&name))
+}
+
 /// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
 #[tauri::command(async)]
 pub fn set_mod_tool(

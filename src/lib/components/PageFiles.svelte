@@ -12,6 +12,7 @@
   import { bytes, currentFiles, shortDate } from '#lib/format.ts';
   import { FILE_KINDS, filesOf, type PageFile } from '#lib/pagefiles.ts';
   import { requirementActions } from '#lib/types.ts';
+  import { POSSIBLE, updateLabel } from '#lib/updates.ts';
   import type {
     Download,
     DownloadArchive,
@@ -25,12 +26,13 @@
   let {
     download,
     files: read,
-    update,
+    updates,
     getLabel,
     doing,
     oninstall,
     onget,
     onupdate,
+    onpossible,
     requirements = [],
     onrequirement,
     archiveMenu,
@@ -38,8 +40,8 @@
     download: Download;
     /** Its page's files, newest first. */
     files: Loaded<ModFile[]>;
-    /** Its installed file's update, when checked: that file says Update. */
-    update?: DownloadUpdate;
+    /** Its installed files' updates, when checked: those files say Update. */
+    updates?: DownloadUpdate[];
     /** The button of a file that isn't downloaded yet. */
     getLabel: string;
     /** What runs on a mod or a file of it now, for its button. */
@@ -47,7 +49,9 @@
     /** Install (or install again) one of the archives. */
     oninstall: (archive: DownloadArchive) => void;
     onget: (file: ModFile) => void;
-    onupdate: () => void;
+    onupdate: (update: DownloadUpdate) => void;
+    /** Asks whether a newer file is an installed one's update. */
+    onpossible: (update: DownloadUpdate) => void;
     /** What its page lists as required, as it stands in the open profile (its installed mod's). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
@@ -83,7 +87,7 @@
   };
 
   /** Its files, each once (lib/pagefiles.ts); the older downloads are folded at the end. */
-  const all = $derived(filesOf(download, valueOf(read) ?? undefined, update));
+  const all = $derived(filesOf(download, valueOf(read) ?? undefined, updates));
   const current = $derived(all.filter((f) => !f.older));
   const older = $derived(all.filter((f) => f.older));
   let openedOf = $state<string | null>(null);
@@ -94,10 +98,11 @@
     downloaded: ['archive', 'Downloaded'],
     online: ['cloud', 'On Nexus Mods'],
   };
-  const about = ({ state, archive, file, newer }: PageFile) =>
+  const about = ({ state, archive, file, newer, possible }: PageFile) =>
     [
+      ...(possible?.file ? [`${possible.file.name} came out on ${shortDate(possible.file.date)}`] : []),
       ...(newer
-        ? [`${newer.version ?? 'A newer file'} is out${newer.date ? ` since ${shortDate(newer.date)}` : ''}`]
+        ? [`${newer.file?.version ?? 'A newer file'} is out${newer.file ? ` since ${shortDate(newer.file.date)}` : ''}`]
         : []),
       ...(file ? [FILE_KINDS[file.category] ?? 'File'] : read.state === 'there' ? ['Not on Nexus Mods'] : []),
       ...(archive ? [bytes(archive.size)] : file?.size ? [bytes(file.size * 1024)] : []),
@@ -109,8 +114,9 @@
             ? [shortDate(archive.modified)]
             : []),
     ].join(' · ');
-  const actionOf = ({ state, archive, file, newer }: PageFile): [label: string, run: () => void] | null => {
-    if (newer) return [`Update to ${newer.version ?? 'the newest file'}`, onupdate];
+  const actionOf = ({ state, archive, file, newer, possible }: PageFile): [label: string, run: () => void] | null => {
+    if (newer) return [updateLabel(newer.version), () => onupdate(newer)];
+    if (possible) return [POSSIBLE, () => onpossible(possible)];
     if (archive) return [state === 'installed' ? 'Reinstall' : 'Install', () => oninstall(archive)];
     if (file && currentFiles([file]).length) return [getLabel, () => onget(file)];
     return null;

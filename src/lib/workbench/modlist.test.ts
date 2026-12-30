@@ -48,6 +48,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       endorsed: null,
       load: async () => {},
       holding: () => undefined,
+      updateOf: () => undefined,
       pageEntries: () => [{ label: 'Open Its Page', run: () => {} }],
       nexusMenu: (...groups: MenuEntry[][]) => ({ label: 'Nexus Mods', run: () => {}, submenu: grouped(...groups) }),
     } as unknown as Downloads,

@@ -101,7 +101,7 @@ impl ByVersion {
         // (an extra the page still has isn't the mod)
         let is_mod = mine.category == "MAIN" || !mine.current();
         match self.file(page, files).filter(|_| is_mod) {
-            Some(file) if file.date > mine.date => Update::Available { file_id: file.file_id },
+            Some(file) if file.date > mine.date => Update::Available { file_id: file.file_id, by_hand: false },
             _ => Update::Current,
         }
     }
@@ -284,10 +284,11 @@ mod tests {
             file(5, "MAIN", "1.7.104"),
         ];
         let update = |version: &str, installed| at(version).update(30379, &files, installed);
-        assert_eq!(update("1.6.1170.0", 1), Update::Available { file_id: 3 }, "not the newest, which is for 1.7.104");
+        let available = |file_id| Update::Available { file_id, by_hand: false };
+        assert_eq!(update("1.6.1170.0", 1), available(3), "not the newest, which is for 1.7.104");
         assert_eq!(update("1.6.1170.0", 3), Update::Current);
-        assert_eq!(update("1.7.104.0", 3), Update::Available { file_id: 5 });
-        assert_eq!(update("1.7.104.0", 4), Update::Available { file_id: 5 });
+        assert_eq!(update("1.7.104.0", 3), available(5));
+        assert_eq!(update("1.7.104.0", 4), available(5));
         assert_eq!(update("1.7.105.0", 5), Update::Current, "none is out yet");
         assert_eq!(update("1.7.104.0", 9), Update::Unknown);
         assert!(at("1").covers(32444) && !at("1").covers(1));

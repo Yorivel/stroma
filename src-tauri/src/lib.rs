@@ -268,6 +268,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::dismiss_outdated,
         commands::search_fault,
         commands::set_mod_updates,
+        commands::answer_update,
+        commands::ask_update_again,
         commands::set_mod_tool,
         commands::nexus_find_game,
         commands::nexus_tracked,

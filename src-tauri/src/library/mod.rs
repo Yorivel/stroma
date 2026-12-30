@@ -231,6 +231,26 @@ impl GameSetup {
         self.edit_mod_info(name, |info| info.updates = updates)
     }
 
+    /// Notes what the user said about a file that could be a mod's update: that it is, or (`Err`) that it is something else.
+    pub fn answer_update(&self, name: &str, said: std::result::Result<u64, mod_info::DifferentFile>) -> Result<()> {
+        self.edit_mod_info(name, |info| {
+            let answers = &mut info.update_answers;
+            match said {
+                Ok(file) => answers.update = Some(file),
+                Err(other) => {
+                    answers.update = answers.update.filter(|&file| file != other.file);
+                    answers.different.retain(|one| one.file != other.file);
+                    answers.different.push(other);
+                }
+            }
+        })
+    }
+
+    /// Forgets those answers: Stroma asks again.
+    pub fn ask_update_again(&self, name: &str) -> Result<()> {
+        self.edit_mod_info(name, |info| info.update_answers = mod_info::UpdateAnswers::default())
+    }
+
     /// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
     pub fn set_mod_tool(&self, name: &str, tool: Option<mod_info::ToolFiles>) -> Result<()> {
         self.edit_mod_info(name, |info| info.tool = tool)
@@ -534,6 +554,7 @@ impl GameSetup {
             if info.nexus_id != Some(page) {
                 info.requirement.clear();
                 info.ignored_requirements.clear();
+                info.update_answers = mod_info::UpdateAnswers::default();
                 info.nexus_file_id = None;
             }
             info.nexus_id = Some(page);

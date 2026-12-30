@@ -39,6 +39,7 @@ import type {
   TrackedMod,
 } from '#lib/types.ts';
 import { pictured } from '#lib/adult.ts';
+import { byDownload, differentFile, isPossible, isWaiting, leading, newVersion, POSSIBLE } from '#lib/updates.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Installed, Installing, InstallSubject } from './installing.svelte';
 import { placeBefore, type NeededMods } from './needed';
@@ -53,9 +54,6 @@ import {
 } from './operations.svelte';
 import type { SignInReason } from './nexusaccount.svelte';
 
-/** An installed mod's update that waits: found, and not ignored. */
-export const isWaiting = (u?: DownloadUpdate): boolean => u?.update.kind === 'available' && u.updates !== 'ignore';
-
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
   /** The game's pages were read: their requirements went into its Mod.toml files (`changed`: the mod list is read
@@ -63,6 +61,8 @@ export interface DownloadsHost extends Workbench {
   pagesRead(game: string, changed: boolean): void;
   /** The account is Premium: files download from here (a free one gets them on their page). */
   readonly premium: boolean;
+  /** Changes something of a mod in `target`'s profile and shows its list again. */
+  edit(command: string, args: Record<string, unknown>, target: Target): Promise<unknown>;
   /** Asks for a sign-in where there is none; whether the download can go on. */
   signInFor(reason: SignInReason): Promise<boolean>;
   /** What the account shows of adult content. */
@@ -113,8 +113,8 @@ interface Known {
   filesFailed: Record<number, string>;
   descriptions: Record<number, string>;
   descriptionsFailed: Record<number, string>;
-  /** The installed downloads' updates, by download key; null while they are read. */
-  updates: Record<string, DownloadUpdate> | null;
+  /** The installed files' updates; null while they are read. */
+  updates: DownloadUpdate[] | null;
   /** The tracked mods, and those the account endorsed (page ids); null: no one signed in, or not read. */
   tracked: TrackedMod[] | null;
   endorsed: Set<number> | null;
@@ -171,7 +171,7 @@ interface Awaited {
   answers?: FomodAnswer[];
 }
 
-const NO_UPDATES: Record<string, DownloadUpdate> = {};
+const NO_UPDATES: DownloadUpdate[] = [];
 
 /** `failed` without the pages `ids`. */
 const without = (failed: Record<number, string>, ids: number[]): Record<number, string> =>
@@ -231,8 +231,13 @@ export class Downloads {
   endorsed = $derived(this.#open.endorsed);
   #updates = $derived(this.#open.updates);
   updates = $derived(this.#updates ?? NO_UPDATES);
-  /** The downloads whose installed mod has an update that isn't ignored. */
-  updatable = $derived((this.view?.downloads ?? []).filter((d) => isWaiting(this.updates[d.key])));
+  /** The updates that wait: of installed mods, and not ignored. */
+  updatable = $derived(this.updates.filter(isWaiting));
+  /** The files that could be an update: the user is asked about each (#145). */
+  possible = $derived(this.updates.filter(isPossible));
+  /** An installed mod's. */
+  updateOf = (name: string) => this.updates.find((u) => u.modName === name);
+  #byDownload = $derived(byDownload(this.updates));
   /** The game whose updates `updates` has; none while they are read. */
   updatesGame = $derived.by(() => this.#updates && (this.#host.current?.game.id ?? null));
 
@@ -274,11 +279,11 @@ export class Downloads {
   );
   /** The rows' updates, by key: the downloads', and the tracked rows' of the same mods. */
   rowUpdates = $derived({
-    ...this.updates,
+    ...this.#byDownload,
     ...Object.fromEntries(
       (this.view?.downloads ?? [])
-        .filter((d) => this.updates[d.key] && d.modId !== null)
-        .map((d) => [`tracked:${d.modId}`, this.updates[d.key]]),
+        .filter((d) => this.#byDownload[d.key] && d.modId !== null)
+        .map((d) => [`tracked:${d.modId}`, this.#byDownload[d.key]]),
     ),
   });
   /** A row by its key: a download, a tracked mod, or the Nexus Mods tab's last. */
@@ -312,7 +317,11 @@ export class Downloads {
     const path = ({ archive }: PageFile) => this.archive(archive!.file);
     if (this.waiting(d).length > 1 && d.modId !== null) await this.readFiles(d.modId); // (which one is the main file)
     const known = this.#of(target.game);
-    const waiting = waitingFiles(d, d.modId === null ? undefined : known.files[d.modId], known.updates?.[d.key]);
+    const waiting = waitingFiles(
+      d,
+      d.modId === null ? undefined : known.files[d.modId],
+      byDownload(known.updates ?? [])[d.key],
+    );
     let files = waiting;
     if (waiting.length > 1) {
       const first = suggested(waiting);
@@ -361,13 +370,13 @@ export class Downloads {
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
     void this.loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
     if (!ids.length) {
-      this.learn(game, { updates: {} });
+      this.learn(game, { updates: [] });
       return null;
     }
     try {
       await this.#readPages(game, ids, fresh);
       const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
-      this.learn(game, { updates: Object.fromEntries(updates.map((u) => [u.key, u])) });
+      this.learn(game, { updates });
       if (game !== host.current?.game.id) return null;
       // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
       const changed = await invoke<boolean>('note_requirements', { game });
@@ -804,25 +813,42 @@ export class Downloads {
     return picked === null ? null : Number(picked);
   }
 
-  /** The downloads being updated, by key: a second click while one is on its way does nothing. */
+  /** The installed mods being updated, by name: a second click while one is on its way does nothing. */
   #updating = new Set<string>();
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
    *  installed in the mod's place; a free account gets its file on Nexus Mods, where Mod Manager Download brings it
    *  back (Nexus gives free accounts no download without its page's key). `auto`: Auto Update's (no page to open). */
-  async update(d: Download, auto = false): Promise<void> {
-    await this.#updater(d, auto)();
+  async update(u: DownloadUpdate, auto = false): Promise<void> {
+    await this.#updater(u, auto)();
+  }
+  /** Those of a row: of a page with several installed files, all that wait. */
+  updateRow = (d: Download) => this.updateAll((this.rowUpdates[d.key] ?? []).filter(isWaiting));
+
+  /** The possible update asked about now (PossibleUpdate.svelte), and what its card answers. */
+  asked = $state.raw<{ update: DownloadUpdate; answer: (isUpdate: boolean | null) => void } | null>(null);
+  /** Asks about possible updates, one after the other, until one is closed without an answer. */
+  async askAbout(updates: DownloadUpdate[]) {
+    const target = targetOf(this.#host.current);
+    if (!target || this.asked) return;
+    let answered = false;
+    for (const update of updates) {
+      const { promise, resolve } = Promise.withResolvers<boolean | null>();
+      this.asked = { update, answer: resolve };
+      const isUpdate = await promise;
+      this.asked = null;
+      const file = differentFile(update);
+      if (isUpdate === null || !file) break;
+      await this.#host.edit('answer_update', { name: update.modName, file, isUpdate }, target);
+      answered = true;
+    }
+    if (answered) await this.changed(target.game);
   }
   /** Several updates one after the other. A free account's open a page each, so it is asked first
    *  (openerService.ts; explorer's "Are you sure you want to open {0} files?"). */
-  async updateAll(downloads: Download[]) {
-    if (this.#host.premium && downloads.length > 1) return this.#updateTogether(downloads);
-    const updates = downloads.map((d) => this.#updater(d));
-    const pages = this.#host.premium
-      ? 0
-      : downloads.filter((d) => {
-          const file = this.rowUpdates[d.key]?.file;
-          return file && !d.archives.some((a) => a.fileId === file.fileId);
-        }).length;
+  async updateAll(all: DownloadUpdate[]) {
+    if (this.#host.premium && all.length > 1) return this.#updateTogether(all);
+    const updates = all.map((u) => this.#updater(u));
+    const pages = this.#host.premium ? 0 : all.filter((u) => u.file && !this.#archiveOf(u)).length;
     const goOn =
       pages < 2 ||
       (await confirm(
@@ -838,18 +864,18 @@ export class Downloads {
     const { current } = this.#host;
     const versions = new Map(current?.entries.map((e) => [e.name, e]));
     const items = this.updatable
-      .map((d) => {
-        const { modName, file } = this.updates[d.key];
-        const mod = versions.get(modName);
-        const versionsOf: [string | null, string] = [mod?.version ?? null, file?.version ?? 'the newest file'];
+      .map((u) => {
+        const mod = versions.get(u.modName);
+        const modId = this.row(u.key)?.modId ?? null;
+        const versionsOf: [string | null, string] = [mod?.version ?? null, newVersion(u) || 'the newest file'];
         return {
-          id: d.key,
-          label: modName,
-          picture: (d.modId === null ? null : this.pages[d.modId]?.thumbnailUrl) ?? null,
+          id: u.modName,
+          label: u.modName,
+          picture: (modId === null ? null : this.pages[modId]?.thumbnailUrl) ?? null,
           versions: versionsOf,
           warning: mod?.changes ? 'You changed its files: Stroma asks what to keep' : undefined,
           picked: true,
-          more: d.modId === null ? undefined : { label: "What's New", read: () => this.#newIn(d) },
+          more: modId === null ? undefined : { label: "What's New", read: () => this.#newIn(modId, u.installedFile) },
         };
       })
       .sort((a, b) => byName(a.label, b.label));
@@ -863,13 +889,11 @@ export class Downloads {
       accept: (n) => (n ? `Update ${plural(n, 'Mod')}` : 'Update'),
     });
     if (picked && this.#host.current?.game.id === game)
-      await this.updateAll(picked.flatMap((key) => offered.find((d) => d.key === key) ?? []));
+      await this.updateAll(picked.flatMap((name) => offered.find((u) => u.modName === name) ?? []));
   }
 
-  /** What is new in `d`'s update since the file that is installed. */
-  async #newIn(d: Download): Promise<News[]> {
-    const id = d.modId!;
-    const installed = this.rowUpdates[d.key]?.installedFile;
+  /** What is new on a page since the file that is `installed`. */
+  async #newIn(id: number, installed: number): Promise<News[]> {
     await this.readFiles(id);
     const read = this.filesOf(id);
     if (read.state === 'failed') throw read.why;
@@ -889,44 +913,50 @@ export class Downloads {
         label: 'Retry',
         run: () => void this.checkForUpdates(),
       });
-    const count = this.updatable.length;
-    if (!count) return host.notify('info', `Every mod of ${current.game.name} is up to date.`);
+    const { possible } = this;
+    const [count, maybe] = [this.updatable.length, possible.length];
+    const has = (n: number, what: string) =>
+      `${plural(n, 'mod')} of ${current.game.name} ${n === 1 ? 'has' : 'have'} ${what}`;
+    if (!count && !maybe) return host.notify('info', `Every mod of ${current.game.name} is up to date.`);
     host.notify(
       'info',
-      `${plural(count, 'mod')} of ${current.game.name} ${count === 1 ? 'has' : 'have'} an update.`,
+      count
+        ? `${has(count, 'an update')}${maybe ? `, ${maybe} more possibly` : ''}.`
+        : `${has(maybe, 'a possible update')}.`,
       '',
       [
-        ...(host.premium ? [{ label: 'Update All...', run: () => this.offerUpdates() }] : []),
-        { label: 'Show Updates', run: () => host.showUpdates() },
+        ...(count && host.premium ? [{ label: 'Update All...', run: () => this.offerUpdates() }] : []),
+        ...(count ? [{ label: 'Show Updates', run: () => host.showUpdates() }] : []),
+        ...(maybe ? [{ label: POSSIBLE, run: () => void this.askAbout(possible) }] : []),
       ],
     );
   }
 
   /** Several updates of a Premium account as one task: one notification with the progress, one that says what came of
    *  it. One that fails leaves the others. */
-  async #updateTogether(downloads: Download[]) {
+  async #updateTogether(all: DownloadUpdate[]) {
     const host = this.#host;
     const target = targetOf(host.current);
     if (!target) return;
     const id = `update-mods:${target.game}`;
     const { operations } = host;
     if (operations.runs(id)) return host.notify('info', 'Mods are being updated already.');
-    const steps = downloads.map((d) => ({ d, name: this.rowUpdates[d.key]?.modName ?? d.name, run: this.#updater(d) }));
+    const steps = all.map((u) => ({ u, name: u.modName, run: this.#updater(u) }));
     const updated: string[] = [];
-    const failed: { d: Download; why: string }[] = [];
+    const failed: { u: DownloadUpdate; why: string }[] = [];
     await operations.run(
-      { id, title: `Updating ${downloads.length} mods`, failed: "Couldn't update the mods", cancel: () => {} },
+      { id, title: `Updating ${all.length} mods`, failed: "Couldn't update the mods", cancel: () => {} },
       async (tell) => {
-        for (const [i, { d, name, run }] of steps.entries()) {
+        for (const [i, { u, name, run }] of steps.entries()) {
           if (operations.stopped(id)) break;
           const show = (share: number) => tell(`${name} (${i + 1} of ${steps.length})`, (i + share) / steps.length);
           show(0);
           try {
             const done = await run({ id, tell: (_, share) => show(share ?? 0) });
             updated.push(...(done?.installed.map((m) => m.name) ?? []));
-            failed.push(...(done?.failed.map((f) => ({ d, why: `${name}: ${f.reason}` })) ?? []));
+            failed.push(...(done?.failed.map((f) => ({ u, why: `${name}: ${f.reason}` })) ?? []));
           } catch (e) {
-            failed.push({ d, why: `${name}: ${String(e)}` }); // (the others go on)
+            failed.push({ u, why: `${name}: ${String(e)}` }); // (the others go on)
           }
         }
       },
@@ -940,35 +970,37 @@ export class Downloads {
     if (failed.length > told.length) told.push(`And ${failed.length - told.length} more.`);
     host.notify('error', `Couldn't update ${plural(failed.length, 'mod')}. ${told.join(' ')}`, '', {
       label: 'Retry',
-      run: () => void this.updateAll(failed.map((f) => f.d)),
+      run: () => void this.updateAll(failed.map((f) => f.u)),
     });
   }
 
   /** The same, made now and done when its turn comes: in the profile open now, whatever is opened meanwhile. `within`:
    *  a step of the update of several. */
-  #updater(d: Download, auto = false): (within?: Within) => Promise<Installed | null> {
+  #updater(u: DownloadUpdate, auto = false): (within?: Within) => Promise<Installed | null> {
     const host = this.#host;
-    const checked = this.rowUpdates[d.key];
-    const file = checked?.file;
+    const { file, modName } = u;
     if (!file) return async () => null;
     const into = this.openPlace();
     const target = targetOf(host.current);
-    const archive = d.archives.find((a) => a.fileId === file.fileId);
+    const modId = this.row(u.key)?.modId ?? null;
+    const archive = this.#archiveOf(u);
     const path = archive && this.archive(archive.file);
     return async (within) => {
-      if (this.#updating.has(d.key)) return null;
-      this.#updating.add(d.key);
+      if (this.#updating.has(modName)) return null;
+      this.#updating.add(modName);
       try {
-        const options = { replace: checked.modName, within };
+        const options = { replace: modName, within };
         if (path) return await host.installing.install([path], { ...options, target });
-        if (d.modId !== null && (!auto || host.premium))
-          return await this.getFile(d.modId, file.fileId, { ...options, into });
+        if (modId !== null && (!auto || host.premium))
+          return await this.getFile(modId, file.fileId, { ...options, into });
         return null;
       } finally {
-        this.#updating.delete(d.key);
+        this.#updating.delete(modName);
       }
     };
   }
+  /** An update's file, where it is downloaded already. */
+  #archiveOf = ({ key, file }: DownloadUpdate) => this.row(key)?.archives.find((a) => a.fileId === file?.fileId);
 
   /** Each file Auto Update took this run. */
   #autoUpdated = new Set<string>();
@@ -977,11 +1009,10 @@ export class Downloads {
     // (the updates may still be those of the game shown before)
     if (!this.#host.premium || this.updatesGame !== this.#host.current?.game.id) return;
     for (const u of found) {
-      const key = u.update.kind === 'available' ? `${u.key}:${u.update.fileId}` : '';
+      // (one that the user called a different file, though Nexus links it: theirs to take)
+      const key = u.update.kind === 'available' && !u.update.byHand ? `${u.modName}:${u.update.fileId}` : '';
       if (u.updates !== 'auto' || !key || this.#autoUpdated.has(key)) continue;
       this.#autoUpdated.add(key);
-      const d = this.view?.downloads.find((x) => x.key === u.key);
-      if (!d) continue;
       // (its question comes when the user is there for it)
       const changed = this.#host.current?.entries.find((e) => e.name === u.modName)?.changes;
       if (changed)
@@ -989,9 +1020,9 @@ export class Downloads {
           'info',
           `There is an update for '${u.modName}'. You changed its files, so it isn't installed by itself.`,
           '',
-          { label: 'Update...', run: () => void this.update(d) },
+          { label: 'Update...', run: () => void this.update(u) },
         );
-      else void this.update(d, true);
+      else void this.update(u, true);
     }
   }
 
@@ -1118,7 +1149,7 @@ export class Downloads {
     const host = this.#host;
     const page = d.modId !== null && !!host.nexusDomain;
     const id = d.modId;
-    const checked = this.rowUpdates[d.key];
+    const checked = leading(this.rowUpdates[d.key]);
     const mod = d.installed[0]?.name;
     const onNexus = this.pageEntries(id, d.installed[0]?.version ?? null);
     const waiting = this.waiting(d);
@@ -1196,7 +1227,7 @@ export class Downloads {
     const waiting = archived.filter((d) => !d.installed.length);
     // (several rows are one action: of a mod with several files its main one)
     const paths = waiting.flatMap((d) => this.#paths(d));
-    const updates = picked.filter((d) => this.rowUpdates[d.key]?.update.kind === 'available');
+    const updates = picked.flatMap((d) => (this.rowUpdates[d.key] ?? []).filter((u) => u.update.kind === 'available'));
     return [
       ...(waiting.length
         ? [

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isWaiting } from '#lib/workbench/downloads.svelte.ts';
+  import { isWaiting } from '#lib/updates.ts';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   /*
    * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
@@ -190,7 +190,7 @@
     /** What downloads are when they are dragged into the mod list. */
     draggedDownloads?: (downloads: Download[]) => { dragged: Dragged; label: string } | null;
     /** The installed downloads' updates, by download key. */
-    updates?: Record<string, DownloadUpdate>;
+    updates?: Record<string, DownloadUpdate[]>;
     /** A download's "Update to ...". */
     onupdate?: (download: Download) => void;
     /** The container's id, for drops. */
@@ -251,7 +251,7 @@
     const weight = (d: Download) =>
       downloadsSort === 'newest' ? (d.archives[0]?.modified ?? 0) : downloadsSort === 'size' ? sizeOf(d) : 0;
     // (those with an update first, however they are sorted: extensionsViews.ts does so with outdated extensions)
-    const first = (d: Download) => Number(isWaiting(updates[d.key]));
+    const first = (d: Download) => Number((updates[d.key] ?? []).some(isWaiting));
     const rows = named
       .sort((a, b) => first(b.d) - first(a.d) || weight(b.d) - weight(a.d) || byName(a.name, b.name))
       .map((n) => n.d);

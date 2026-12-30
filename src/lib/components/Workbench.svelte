@@ -79,7 +79,9 @@
   import { Plugins } from '#lib/workbench/plugins.svelte.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { FileClip, movesOf } from '#lib/workbench/modwindow.svelte.ts';
-  import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
+  import { Downloads } from '#lib/workbench/downloads.svelte.ts';
+  import { isPossible, isWaiting, newVersion, POSSIBLE, updateLabel } from '#lib/updates.ts';
+  import PossibleUpdate from '#lib/components/PossibleUpdate.svelte';
   import { ModUpdateCheck } from '#lib/workbench/modupdates.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { bestFirst } from '#lib/filters.ts';
@@ -765,9 +767,7 @@
    *  its conflicts, and the account's marks. */
   const modFlags = $derived.by(() => {
     const updates = new Map(
-      Object.values(downloads.updates)
-        .filter(isWaiting)
-        .map((u) => [u.modName, u.file?.version ?? '']),
+      downloads.game === current?.game.id ? downloads.updates.map((u) => [u.modName, u] as const) : [],
     );
     const flags: Record<string, Flags> = {};
     const ruleTexts: Record<string, string[]> = {};
@@ -777,8 +777,11 @@
       for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
     for (const e of current?.entries ?? []) {
       if (e.isSeparator) continue;
+      const newer = updates.get(e.name);
       flags[e.name] = {
-        update: downloads.game === current?.game.id ? updates.get(e.name) : undefined,
+        update: newer && isWaiting(newer) ? newVersion(newer) : undefined,
+        possible: isPossible(newer),
+        retired: newer?.update.kind === 'retired' && newer.updates !== 'ignore',
         check: !!e.updateNote || e.missing,
         broken: !!e.trouble || !!e.brokenRecord,
         unfit: unfit[e.name],
@@ -939,10 +942,10 @@
 
   /** "Update to ..." of a mod with an update (its window, its menu, its flag in the list); empty without one. */
   function modUpdate(name: string) {
-    const newer = modFlags[name]?.update;
-    const download = downloads.holding(name);
-    if (!download || newer === undefined) return [];
-    return [{ label: `Update to ${newer || 'the Newest File'}`, run: () => void downloads.update(download) }];
+    const newer = downloads.updateOf(name);
+    if (newer && isPossible(newer)) return [{ label: POSSIBLE, run: () => void downloads.askAbout([newer]) }];
+    if (!newer || !isWaiting(newer)) return [];
+    return [{ label: updateLabel(newVersion(newer)), run: () => void downloads.update(newer) }];
   }
 
   const outputActions = () =>
@@ -955,7 +958,7 @@
     const download = downloads.holding(mod.name);
     const waiting = download ? downloads.waiting(download).length : 0;
     return [
-      ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
+      ...modUpdate(mod.name).map((update) => ({ ...update, prominent: update.label !== POSSIBLE })),
       { label: mod.enabled ? 'Turn Off' : 'Turn On', run: () => modActions.setEnabled([mod], !mod.enabled) },
       // (Reinstall is in the Manage gear's Files too)
       ...(download && waiting
@@ -2018,6 +2021,7 @@
   // lib/workbench/downloads.svelte.ts
   const downloads: Downloads = new Downloads({
     call,
+    edit: (command, args, target) => edit(command, args, target),
     notify,
     signInFor: (reason) => nexus.signInFor(reason),
     get current() {
@@ -2153,7 +2157,7 @@
   });
   // Auto Update: a mod set to it updates once its update is found (each file once a run).
   $effect(() => {
-    const found = Object.values(downloads.updates);
+    const found = downloads.updates;
     if (nexus.account?.account?.premium) untrack(() => downloads.autoUpdate(found));
   });
 
@@ -5156,7 +5160,7 @@
     const game = downloads.updatesGame;
     if (!game) return;
     updatesAsked.add(game);
-    const updates = Object.values(downloads.updates);
+    const { updates } = downloads;
     untrack(() => {
       updatesOf = { ...updatesOf, [game]: countUpdates(updates) };
       modUpdates.seen(game, updates);
@@ -6649,7 +6653,7 @@
       pageUrl="https://www.nexusmods.com/{nexusDomain}/mods/{id}"
       description={downloads.descriptionOf(id)}
       files={downloads.filesOf(id)}
-      update={downloads.rowUpdates[d.key]}
+      updates={downloads.rowUpdates[d.key]}
       followed={of.trail.length > 0}
       tops={of.tops}
       bind:subTab={of.subTab}
@@ -6663,7 +6667,8 @@
       waiting={downloads.waiting(d).length}
       oninstallmod={() => void downloads.installWaiting(d)}
       onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
-      onupdate={() => downloads.update(d)}
+      onupdate={(u) => downloads.update(u)}
+      onpossible={(u) => downloads.askAbout([u])}
       requirements={modActions.profileModOf(d)?.requirements}
       onrequirement={(r, action) => {
         const mod = modActions.profileModOf(d);
@@ -6847,6 +6852,9 @@
       />
     </div>
   </Dialog>
+{/if}
+{#if downloads.asked}
+  <PossibleUpdate {...downloads.asked} />
 {/if}
 {#if ruleAsk}
   <RuleDialog
@@ -7082,7 +7090,7 @@
         onopendownload={(d) => void showDownload(d)}
         onlookdownload={(d) => void showDownload(d, true)}
         updates={downloads.rowUpdates}
-        onupdate={(d) => downloads.update(d)}
+        onupdate={(d) => downloads.updateRow(d)}
         draggedDownloads={(d) => downloads.dragged(d)}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}

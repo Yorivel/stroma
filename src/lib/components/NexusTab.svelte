@@ -14,6 +14,7 @@
   import WorkButton from './WorkButton.svelte';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import { hover } from '#lib/hover.ts';
+  import { leading } from '#lib/updates.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { toolbar } from '#lib/keys.ts';
   import type {
@@ -34,7 +35,7 @@
     pageUrl,
     description,
     files,
-    update,
+    updates,
     followed,
     tops,
     subTab = $bindable(),
@@ -48,6 +49,7 @@
     oninstallmod,
     onget,
     onupdate,
+    onpossible,
     requirements,
     onrequirement,
     archiveMenu,
@@ -59,7 +61,7 @@
     /** Its description (BBCode). */
     description: Loaded<string>;
     files: Loaded<ModFile[]>;
-    update?: DownloadUpdate;
+    updates?: DownloadUpdate[];
     /** The page came from a link: it has its own header, with the way back. */
     followed: boolean;
     /** Where each page was scrolled to, for the way back and for the page of a mod that was just installed. */
@@ -78,7 +80,8 @@
     waiting?: number;
     oninstallmod: () => void;
     onget: (file?: ModFile) => void;
-    onupdate: () => void;
+    onupdate: (update: DownloadUpdate) => void;
+    onpossible: (update: DownloadUpdate) => void;
     /** What its page lists as required, as it stands in the open profile (PageFiles). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
@@ -152,18 +155,21 @@
       {@attach scrollbar({ smooth: 125 })}
     >
       {#if subTab === 'changelog'}
-        <div class="inset"><PageChangelog {download} {files} {update} {pageUrl} onlink={onbrowser} /></div>
+        <div class="inset">
+          <PageChangelog {download} {files} update={leading(updates)} {pageUrl} onlink={onbrowser} />
+        </div>
       {:else if subTab === 'downloads'}
         <div class="inset">
           <PageFiles
             {download}
             {files}
-            {update}
+            {updates}
             {getLabel}
             {doing}
             {oninstall}
             {onget}
             {onupdate}
+            {onpossible}
             {requirements}
             {onrequirement}
             {archiveMenu}

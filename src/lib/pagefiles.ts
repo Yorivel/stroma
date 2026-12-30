@@ -4,6 +4,7 @@
  */
 import { currentFiles } from './format.ts';
 import type { Download, DownloadArchive, DownloadUpdate, ModFile } from './types.ts';
+import { newVersion } from './updates.ts';
 
 /** Nexus's file categories, as its pages name them. */
 export const FILE_KINDS: Record<string, string> = {
@@ -23,7 +24,9 @@ export interface PageFile {
   /** What its page says of it (none: not read, or not there). */
   file?: ModFile;
   /** What takes its place, once a check found it. */
-  newer?: { version: string | null; date: number | null };
+  newer?: DownloadUpdate & { version: string };
+  /** What could take its place: only the user can tell. */
+  possible?: DownloadUpdate;
   /** A download that a later version took the place of. */
   older: boolean;
 }
@@ -33,14 +36,15 @@ const same = (a: DownloadArchive, f: ModFile) =>
 
 /** The files of `download`: installed ones, downloaded ones (main files first), those on its page, then older versions.
  *  `files`: its page's, once read. */
-export function filesOf(download: Download, files: ModFile[] = [], update?: DownloadUpdate): PageFile[] {
+export function filesOf(download: Download, files: ModFile[] = [], updates: DownloadUpdate[] = []): PageFile[] {
   const current = currentFiles(files);
-  const comes = update?.update.kind === 'available' ? update.update.fileId : null;
+  const comes = updates.filter((u) => u.update.kind === 'available');
+  const waitsFor = (fileId: number | null): Pick<PageFile, 'newer' | 'possible'> => {
+    const newer = comes.find((u) => u.installedFile === fileId);
+    if (newer) return { newer: { ...newer, version: newVersion(newer) } };
+    return { possible: updates.find((u) => u.installedFile === fileId && u.update.kind === 'possible') };
+  };
   const isIn = (fileId: number | null) => fileId !== null && download.installed.some((i) => i.fileId === fileId);
-  const newerOf = (fileId: number | null) =>
-    comes !== null && fileId === update!.installedFile
-      ? { version: update!.file?.version ?? null, date: update!.file?.date ?? null }
-      : undefined;
   const here = download.archives.map((archive, at): PageFile => {
     const file = files.find((f) => same(archive, f));
     const installed = archive.installed.length > 0 || isIn(archive.fileId);
@@ -53,7 +57,7 @@ export function filesOf(download: Download, files: ModFile[] = [], update?: Down
       state: installed ? 'installed' : 'downloaded',
       archive,
       file,
-      newer: installed ? newerOf(archive.fileId) : undefined,
+      ...(installed && waitsFor(archive.fileId)),
       older: !installed && (replaced || (!!file && !current.includes(file))),
     };
   });
@@ -64,14 +68,13 @@ export function filesOf(download: Download, files: ModFile[] = [], update?: Down
     )
     .map((i): PageFile => {
       const file = files.find((f) => f.fileId === i.fileId);
-      const newer = newerOf(i.fileId);
       return {
         key: `in:${i.fileId}`,
         name: file?.name ?? i.name,
         version: file?.version ?? i.version,
         state: 'installed',
         file,
-        newer,
+        ...waitsFor(i.fileId),
         older: false,
       };
     });
@@ -87,17 +90,17 @@ export function filesOf(download: Download, files: ModFile[] = [], update?: Down
       older: false,
     }));
   // (the update is told in the row of the file it is for)
-  const told = known.some((k) => k.newer);
+  const told = new Set(known.flatMap((k) => k.newer?.file?.fileId ?? []));
   const idOf = (f: PageFile) => f.archive?.fileId ?? f.file?.fileId ?? null;
-  const all = [...known, ...online].filter((f) => !(told && f.state !== 'installed' && idOf(f) === comes));
+  const all = [...known, ...online].filter((f) => !(f.state !== 'installed' && told.has(idOf(f) ?? -1)));
   const rank = (f: PageFile) =>
     f.older ? 9 : { installed: 0, downloaded: 3, online: 6 }[f.state] + Number(f.file?.category !== 'MAIN');
   return all.sort((a, b) => rank(a) - rank(b));
 }
 
 /** The downloaded files that Install puts in, the main one first: not older versions, nor what Update brings. */
-export function waitingFiles(download: Download, files?: ModFile[], update?: DownloadUpdate): PageFile[] {
-  const all = filesOf(download, files, update);
+export function waitingFiles(download: Download, files?: ModFile[], updates?: DownloadUpdate[]): PageFile[] {
+  const all = filesOf(download, files, updates);
   const waiting = all.filter((f) => f.state === 'downloaded' && !f.older);
   // (nothing but old versions here: the newest of them can still be installed)
   if (waiting.length || download.installed.length || !download.archives.length) return waiting;

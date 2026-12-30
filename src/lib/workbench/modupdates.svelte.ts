@@ -8,7 +8,7 @@ import { plural } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
 import type { DownloadUpdate, Game, ModUpdatesChecked } from '#lib/types.ts';
 import type { Workbench } from './context';
-import { isWaiting } from './downloads.svelte';
+import { isWaiting } from '#lib/updates.ts';
 
 /** What it needs of the workbench besides the shared context. */
 export interface ModUpdatesHost extends Workbench {

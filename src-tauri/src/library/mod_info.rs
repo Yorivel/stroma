@@ -77,6 +77,9 @@ pub struct ModInfo {
     /// What its author says about other mods.
     #[serde(skip_serializing_if = "Relations::is_empty")]
     pub relations: Relations,
+    /// What the user said about the page's other files, where Nexus doesn't say which of them is its update.
+    #[serde(skip_serializing_if = "UpdateAnswers::is_empty")]
+    pub update_answers: UpdateAnswers,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
@@ -316,6 +319,39 @@ pub enum Updates {
     Ignore,
 }
 
+/// What the user said about files that could be a mod's update (`nexus/files.rs` `update_for`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct UpdateAnswers {
+    /// The file that is its update, by its id on Nexus Mods. Goes once the mod is updated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<u64>,
+    /// The files that are something else (kept when it is updated).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub different: Vec<DifferentFile>,
+}
+
+/// A file of the mod's page that isn't its update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct DifferentFile {
+    /// Its id on Nexus Mods.
+    pub file: u64,
+    /// The group Nexus keeps its versions in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
+    /// When it was uploaded, in seconds since 1970: only a later file is asked about again.
+    pub date: u64,
+    /// The page still offered the installed file: once it doesn't, the answer could be another one.
+    pub installed_offered: bool,
+}
+
+impl UpdateAnswers {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Where a tool mod's files go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -456,6 +492,11 @@ each part's files in its own folder, and the profiles say which parts are used."
             "What its author says about other mods, by their titles: what it is called itself (titles), the mods it is an\n\
              add-on of (needs: without them, Stroma leaves it out), those it goes below (after) or above (before), and\n\
              those it doesn't work with (conflicts).",
+        ),
+        (
+            "update-answers",
+            "What you said about newer files of its page, where Nexus Mods doesn't link them: the one that is its update\n\
+             (update), and those that are a different file (different). Ask Again in its menu takes it back.",
         ),
         (
             "made-with",
@@ -615,6 +656,15 @@ mod tests {
                 titles: vec!["Bags".into()],
                 needs: vec!["Old Bags".into()],
                 ..Relations::default()
+            },
+            update_answers: UpdateAnswers {
+                update: Some(9),
+                different: vec![DifferentFile {
+                    file: 8,
+                    group: Some(3),
+                    date: 1_700_000_000,
+                    installed_offered: true,
+                }],
             },
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),

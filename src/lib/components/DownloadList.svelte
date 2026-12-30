@@ -8,6 +8,7 @@
   import { filesTold, versionTold, type PageFile } from '#lib/pagefiles.ts';
   import type { Dragged } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
+  import { isWaiting, newVersion, updateLabel } from '#lib/updates.ts';
   import ExtensionList from './ExtensionList.svelte';
   import WorkButton from './WorkButton.svelte';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
@@ -65,7 +66,7 @@
     /** The mods the account tracks, by page id. */
     tracked?: ReadonlySet<number>;
     /** The installed downloads' updates, by key. */
-    updates?: Record<string, DownloadUpdate>;
+    updates?: Record<string, DownloadUpdate[]>;
     /** "Update to ..." was clicked. */
     onupdate?: (download: Download) => void;
     /** What rows are when they are dragged out of the list. */
@@ -119,24 +120,25 @@
 >
   {#snippet actions(d: Download, active: boolean)}
     {const files = $derived(filesWaiting(d))}
-    {#if updates[d.key]?.updates === 'ignore'}
+    {const comes = $derived((updates[d.key] ?? []).filter(isWaiting))}
+    {#if !comes.length && updates[d.key]?.some((u) => u.updates === 'ignore')}
       <span
         class="ignored codicon codicon-sync-ignored"
         aria-label="Updates ignored"
         {@attach hover({ text: 'Updates ignored' })}
       ></span>
-    {:else if updates[d.key]?.update.kind === 'available'}
+    {:else if comes.length}
       <WorkButton
         work={workOn(d)}
         class="extension-action install"
         tabindex={active ? 0 : -1}
         onclick={() => onupdate?.(d)}
       >
-        Update to {updates[d.key]?.file?.version ?? 'the newest file'}
+        {comes.length > 1 ? `Update ${comes.length} Files` : updateLabel(newVersion(comes[0]))}
       </WorkButton>
     {/if}
     <!-- (with an update waiting, that comes first: Install... is in its menu) -->
-    {#if files.length && updates[d.key]?.update.kind !== 'available'}
+    {#if files.length && !comes.length}
       <WorkButton
         work={workOn(d)}
         class={['extension-action install', { secondary: d.installed.length }]}

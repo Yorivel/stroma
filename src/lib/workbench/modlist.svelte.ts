@@ -323,13 +323,19 @@ export class ModListActions {
   // free account's update needs the file's page) and Ignore Updates (the update isn't shown; the row says so).
   // Mod.toml keeps the choice, and an update keeps it.
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[] {
+    const { downloads } = this.#host;
     const set = (to: ModUpdates) => async () => {
       await this.#host.edit('set_mod_updates', { name, updates: updates === to ? null : to });
-      await this.#host.downloads.load();
+      await downloads.load();
+    };
+    const again = async () => {
+      await this.#host.edit('ask_update_again', { name });
+      await downloads.load();
     };
     return [
       ...(this.#host.premium ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }] : []),
       { label: 'Ignore Updates', checked: updates === 'ignore', run: set('ignore') },
+      ...(downloads.updateOf(name)?.answered ? [{ label: 'Ask Again', run: again }] : []),
     ];
   }
 

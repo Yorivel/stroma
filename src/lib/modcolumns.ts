@@ -112,6 +112,10 @@ export function resizeColumns(
 export interface Flags {
   /** The newer version on Nexus Mods ('' when it has no number). */
   update?: string;
+  /** A newer file that could be its update: the user is asked (#145). */
+  possible?: boolean;
+  /** Its page no longer offers its file and names no newer one. */
+  retired?: boolean;
   /** To check: the game's update touched its files, or its folder is gone. */
   check: boolean;
   /** The game gets nothing from it (#55). */
@@ -160,7 +164,10 @@ export const warns = (f: Flags): boolean =>
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
-  [f.update !== undefined, warns(f), !!f.conflicts, f.tracked, f.endorsed].reduce((sum, on) => sum * 2 + Number(on), 0);
+  [f.update !== undefined, !!f.possible, warns(f), !!f.conflicts, f.tracked, f.endorsed].reduce(
+    (sum, on) => sum * 2 + Number(on),
+    0,
+  );
 
 export interface Sort {
   by: SortKey;
@@ -210,6 +217,8 @@ export function compareMods(
 /** The filters, as the find box's menu lists them (null: a line). `not`: its opposite, which it replaces. */
 export const FILTERS = [
   { id: 'update', label: 'Update Available' },
+  { id: 'possible', label: 'Possible Update' },
+  { id: 'retired', label: 'No Longer on Its Page' },
   { id: 'check', label: 'Check After Game Update' },
   { id: 'broken', label: 'Needs Fixing' },
   { id: 'unfit', label: "Doesn't Fit the Game's Version" },
@@ -251,6 +260,8 @@ export function toggleFilter(on: FilterId[], id: FilterId): FilterId[] {
 export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
   const tests: Record<FilterId, boolean> = {
     update: flags.update !== undefined,
+    possible: !!flags.possible,
+    retired: !!flags.retired,
     check: flags.check,
     broken: flags.broken || !!flags.asks?.length,
     unfit: !!flags.unfit,

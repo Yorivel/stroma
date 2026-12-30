@@ -232,7 +232,7 @@ describe('what the Nexus Mods tab asks for', () => {
       nexusDomain: 'g',
       downloads: {
         game: 'g',
-        updates: {},
+        updates: [],
         pages: {},
         tracked: [],
         trackedIds: new Set(),

@@ -17,6 +17,19 @@ With Premium, **Update All Mods...** in the Mods menu does them together. Untick
 
 The new version takes the old one's place in your list, in every profile.
 
+## When Stroma Can't Tell
+
+Some authors upload a new version as a separate file, so Nexus Mods doesn't know that the two belong together. The newer file could also be something else, like another color. The mod then gets a **?** in the list. Click it to compare both files:
+
+| Your answer               | What happens                                                              |
+| ------------------------- | ------------------------------------------------------------------------- |
+| **It's an Update**        | The mod can be updated as usual                                           |
+| **It's a Different File** | The **?** goes, and comes back only if there's something new to ask about |
+
+Changed your mind? Right-click the mod, then **Nexus Mods** and **Ask Again**.
+
+A clock sign means that the mod's page no longer offers your file and doesn't say what replaced it. The mod keeps working as it is.
+
 ## When You Changed the Mod's Files
 
 Stroma asks first:

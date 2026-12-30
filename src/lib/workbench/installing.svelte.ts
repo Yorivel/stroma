@@ -454,7 +454,7 @@ export class Installing {
     const id = view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
     if (id == null) return undefined;
     const updates = shown
-      ? Object.values(downloads.updates)
+      ? downloads.updates
       : await this.#host.call<DownloadUpdate[]>('download_updates', { game, fresh: false });
     return updates?.find((u) => u.file?.fileId === id)?.modName;
   }

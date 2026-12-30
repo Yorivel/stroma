@@ -129,6 +129,7 @@
   import { askText, isOutside, openAsks, unmet, unmetText } from '#lib/types.ts';
   import { outdatedText } from '#lib/workbench/outdated.ts';
   import { hover } from '#lib/hover.ts';
+  import { POSSIBLE, updateLabel } from '#lib/updates.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, nameLines, nameProblem, plural } from '#lib/format.ts';
   import { partNote, ticked } from '#lib/modules.ts';
@@ -884,6 +885,8 @@
     const says = [
       entry.there && signText(entry.there),
       f.update !== undefined && (entry.there ? thereUpdate(entry.there) : updateText(f.update)),
+      f.possible && 'possible update',
+      f.retired && 'no longer on its page',
       warns(f) && checkText(entry),
       f.conflicts && `conflicts: ${plural(f.conflicts.wins, 'file')} won, ${f.conflicts.loses} lost`,
       f.rules && plural(f.rules.length, 'conflict rule'),
@@ -905,7 +908,9 @@
   }
 
   /** The update flag's hover. */
-  const updateText = (version: string) => `Update to ${version || 'the newest file'}`;
+  const updateText = updateLabel;
+  const POSSIBLE_TEXT = 'A newer file could be its update: click to say whether it is';
+  const RETIRED_TEXT = 'Its page no longer offers this file, and names no newer one. It keeps working as it is.';
   /** The locked checkbox of a mod in the game's folder. */
   const thereOn = ({ from, enabled }: GameMod) =>
     from
@@ -1332,6 +1337,10 @@
         {:else if f.update !== undefined}
           {const text = $derived(updateText(f.update))}
           {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
+        {:else if f.possible}
+          {@render flagButton('question', '', POSSIBLE, POSSIBLE_TEXT, () => onupdate(entry))}
+        {:else if f.retired}
+          {@render flag('history', '', RETIRED_TEXT)}
         {/if}
         {#if warns(f)}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}

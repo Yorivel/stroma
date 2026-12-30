@@ -31,7 +31,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
   const [calls, log] = [[] as [string, Record<string, unknown> | undefined][], [] as string[]];
   const downloads = {
     view: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
-    updates: { x: { modName: 'Old Name', file: { fileId: 7 } } },
+    updates: [{ modName: 'Old Name', file: { fileId: 7 } }],
     updatesGame: 'Alba',
     subjectOf: () => undefined,
     changed: async (game: string) => void log.push(`downloads ${game}`),
@@ -187,7 +187,7 @@ describe('Installing', () => {
       downloads: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
       download_updates: [{ modName: 'Old Name', file: { fileId: 7 } }],
     });
-    Object.assign(h.downloads, { view: null, updates: {}, updatesGame: null });
+    Object.assign(h.downloads, { view: null, updates: [], updatesGame: null });
     await new Installing(h).install(['D:\\dl\\new.zip']);
     expect(calls.find(([c]) => c === 'install_mods')?.[1]).toMatchObject({ game: 'Alba', replace: 'Old Name' });
   });

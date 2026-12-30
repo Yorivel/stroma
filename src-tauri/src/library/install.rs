@@ -29,7 +29,7 @@ use crate::library::downloaded_saves;
 use crate::library::fomod::{self, FileState, Guess, Installer};
 use crate::library::layout::Layout;
 use crate::library::mod_files::{self, FileView};
-use crate::library::mod_info::{self, ModInfo};
+use crate::library::mod_info::{self, ModInfo, UpdateAnswers};
 use crate::library::GameSetup;
 
 use stroma_game_api::{is_document, GamePlugin, KnownTool};
@@ -1051,6 +1051,11 @@ impl GameSetup {
             from_game: if staged.info.from_game.is_empty() { old.from_game } else { staged.info.from_game.clone() },
             ignored_requirements: old.ignored_requirements,
             ignored_relations: old.ignored_relations,
+            update_answers: UpdateAnswers {
+                // (the same file again: its update is still to come)
+                update: old.update_answers.update.filter(|_| old.nexus_file_id == staged.info.nexus_file_id),
+                different: old.update_answers.different,
+            },
             requirement: old.requirement,
             edited,
             moved,
@@ -1408,11 +1413,19 @@ mod tests {
         std::fs::write(lib.mods_dir().join("m").join("old.txt"), "old").unwrap();
         assert_eq!(lib.free_mod_name(&name).unwrap().as_str(), "m (2)");
         lib.set_mod_updates("m", Some(crate::library::mod_info::Updates::Ignore)).unwrap();
+        let other = mod_info::DifferentFile { file: 7, group: None, date: 5, installed_offered: true };
+        lib.edit_mod_info("m", |info| {
+            info.nexus_file_id = Some(1);
+            info.update_answers = UpdateAnswers { update: Some(2), different: vec![other.clone()] };
+        })
+        .unwrap();
         install(&lib, &archive, &name).unwrap();
         assert!(!lib.mods_dir().join("m").join("old.txt").exists());
         assert!(lib.mods_dir().join("m").join("new.txt").is_file());
         // (an update keeps what the mod does with its updates)
         assert_eq!(lib.mod_info(&name).updates, Some(crate::library::mod_info::Updates::Ignore));
+        // (and which files aren't its update; the one that is has been put in)
+        assert_eq!(lib.mod_info(&name).update_answers, UpdateAnswers { update: None, different: vec![other] });
     }
 
     #[test]
