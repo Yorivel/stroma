@@ -179,7 +179,7 @@ that is released.
 - One surface, the page's own: no boxes or grounds behind the artwork, nothing that looks like an advertisement. Words are the page's text
   wherever BBCode can set them, so they can be translated, searched and read aloud. A picture is for what it can't do.
 - The app is shown as it is, with real mods and their real file names, so that it works out itself who wins. No made-up mods, on the page, in the
-  guide or in its pictures. Whose work is in a picture is named and linked on the page.
+  guide or in its pictures. Whose mod the artwork is drawn from is named and linked on the page.
 - Short: 550 words in sight, about 5,000 px closed, 2 MB of pictures. A film shows its result first, for places that don't play it.
 - What looks clickable is a link, and is a picture of its own. Nexus Mods has no jump links, so no tabs or menus.
 - Other mod managers are treated with respect, and what is said about them comes from their own documentation.
