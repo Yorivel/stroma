@@ -168,21 +168,27 @@ acted on.
 
 ## The Nexus Mods page
 
-`docs/nexus/` is the page's only source: `page.bbcode` (text), `art.html` (artwork), `numbers.toml` (what was measured), `summary.txt`.
-`python tools/media/nexus_page.py` checks tags, guide links and length, then writes a preview and the finished text to
-`testing/nexus-page/`. The page loads its pictures from the `nexus` branch: put `media/` there first.
+`docs/nexus/` is the page's only source: `page.bbcode` (text), `art.html` (artwork, its rules on top) with the pictures it uses, `numbers.toml`
+(what was measured), `summary.txt`. `python tools/media/nexus_page.py` checks tags, guide links and length, then writes a preview and the finished
+text to `testing/nexus-page/`. The page loads its pictures from the `nexus` branch: put `media/` there first. `page-tile.png` and
+`page-banner.png` aren't on it: they are uploaded on Nexus Mods by hand.
 
-- Three zones, never mixed: cards (pictures, each with its own title and text), one block of spoilers, the small print. No loose text or
-  spoilers between the cards.
-- Short: what doesn't fit goes into a spoiler, with links to its pages of the guide. What a picture says is in the spoiler with the page as text.
-- What looks clickable is a link. Nexus Mods has no jump links, so no tabs or menus.
+- One story, told with one thing: a barrel three mods want, the list in the app that says who wins, then all 30,884 files like it. What doesn't
+  belong to it is a line with a sign, or goes into a spoiler with links to its pages of the guide.
+- One surface, the page's own: no boxes or grounds behind the artwork, nothing that looks like an advertisement. Words are the page's text
+  wherever BBCode can set them, so they can be translated, searched and read aloud. A picture is for what it can't do.
+- The app is shown as it is, with real mods and their real file names, so that it works out itself who wins. No made-up mods, on the page, in the
+  guide or in its pictures. Whose work is in a picture is named and linked on the page.
+- Short: 550 words in sight, about 5,000 px closed, 2 MB of pictures. A film shows its result first, for places that don't play it.
+- What looks clickable is a link, and is a picture of its own. Nexus Mods has no jump links, so no tabs or menus.
 - Other mod managers are treated with respect, and what is said about them comes from their own documentation.
-- One style, set once at the top of `art.html` with its rules: Inter as on Nexus Mods, four sizes, two surfaces, one line colour, and blue only
-  for what is Stroma's, picked or the main button. Something new uses what is there, or changes it for all pictures.
-- Examples are real: mods that exist, and a conflict they really have (counted in a list, noted beside the example). No made-up names, on the
-  page, in the guide or in its pictures.
 - A number names its list, PC, versions and runs, and what was the same. It is measured again before a release relies on it.
 - A feature the page names has to be in the release people download.
+
+What Nexus Mods does with a page, measured there: ground `#29292e`, text `#f1f1f1` in Inter, a column of 1020 px; `[size=2]` is 13 px, none 14, 4 is 18,
+5 is 24 and 6, the largest, 32. Larger pictures are shrunk to the column, each alone, so what stands side by side has to fit together. A picture
+stands on the line the letters stand on. Spoilers have to be nested cleanly. Animated PNGs play there (other pages have them); animated WebP hasn't
+been seen there yet.
 
 ## Releasing
 

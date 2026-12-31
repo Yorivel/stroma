@@ -82,14 +82,12 @@ or mod lists, private paths or unreleased matters of others in it.
 - **The page** has one source now, `docs/nexus/` (before: a copy here and one on the `nexus` branch): about 400 words in sight, the rest in spoilers with links into the guide,
   artwork made by `tools/media/nexus_page.py`, which refuses a picture whose text doesn't fit. The first version was seen on Nexus Mods; after that the games got a part of
   their own, the comparisons became tables, and the look flatter. TESTED: the builder's own checks, and the preview looked at. NOT tried on Nexus Mods: animated PNGs, spoilers.
-- **Third version:** the page's parts are Stroma's tabs, captions are in the pictures, the seconds against Mod Organizer 2 run in real time, each game leads to its guide, and
-  the examples are real mods (counted in Nordic Souls 3.2.3). Pictures say what a spoiler says in text as well. The guide's text examples are real too; its pictures aren't yet.
-- **Fourth version:** about a third shorter to scroll (about 4,950 px closed): headers of one line, four features in one picture, a comparison opens only for one's own manager.
-- **One style:** the artwork's sizes, colours and widths come from one short set (top of `art.html`), after four rounds of changes had spread them. Text is measured after the
-  font has loaded.
-- **Three zones:** cards, one block of spoilers, small print. The tab headers are gone (they looked clickable and weren't), and the three comparison tables are one.
+- **New idea** (the versions before it are in the history): one barrel of Skyrim that three real mods want, first as a film, then in the app itself, then all 30,884
+  files like it. Text is text, artwork stands on the page without boxes. The films are a fifth of their size, as pixels that stay the same aren't saved again.
+- **The app's pictures** show it with 22 real Skyrim mods, so it works out the conflicts itself, and what it asks after Skyrim's update from 1.6.1170 to 1.7.104.
+  TESTED: the builder's checks, every link, the preview closed and open, the films frame by frame. NOT tried on Nexus Mods: animated WebP, spoilers.
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
-  new pictures: nearly all of the guide's are older than the mod's page (#130), Home (#125) and the mod list on cards (#157). Only four are taken by a script so far.
+  new pictures for the guide: nearly all of its are older than the mod's page (#130), Home (#125) and the mod list on cards (#157), and some have made-up mods in them.
 - **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.
 
 ## 2026-12-31, mods whose file isn't known, and a new version under another name (#159)

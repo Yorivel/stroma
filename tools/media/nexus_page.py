@@ -1,12 +1,13 @@
 """Builds and checks Stroma's Nexus Mods page from docs/nexus/: the text, its artwork and a preview. Publishes nothing.
 
-    python tools/media/nexus_page.py           check the text, make the artwork and the preview
-    python tools/media/nexus_page.py --check   only check the text
+    python tools/media/nexus_page.py             check the text, make the artwork and the preview
+    python tools/media/nexus_page.py hero app    the same, but only these pictures anew: the others stay as the last run made them
+    python tools/media/nexus_page.py --check     only check the text
 
-page.bbcode is the source: {{name}} is filled from numbers.toml, [art]name[/art] is a picture made from art.html, [shot]file[/shot] one of the
-guide's. It all goes to testing/nexus-page/: preview.html to look at, description.bbcode and summary.txt for Nexus Mods, and media/ for the `nexus`
-branch, where the page loads its pictures from: they show on Nexus Mods only once they are there. The covers come from Steam's own cache, so the
-games have to be in your library.
+page.bbcode is the source: {{name}} is filled from numbers.toml, [art]name[/art] is a picture made from art.html (sign_name: one of VS Code's icons,
+to stand in front of a line), [shot]file[/shot] one of the guide's. It all goes to testing/nexus-page/: preview.html to look at, description.bbcode and
+summary.txt for Nexus Mods, and media/ for the `nexus` branch, where the page loads its pictures from: they show on Nexus Mods only once they are
+there. The covers come from Steam's own cache, so the games have to be in your library.
 """
 import html
 import json
@@ -17,9 +18,10 @@ import sys
 import tempfile
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE, OUT = ROOT / "docs" / "nexus", ROOT / "testing" / "nexus-page"
@@ -31,8 +33,10 @@ EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 MEDIA = "https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/"
 GUIDE = "https://github.com/Yorivel/stroma/blob/main/guide/"
 TAGS = {"b", "i", "center", "size", "color", "url", "img", "list", "*", "line", "spoiler"}
-VISIBLE_WORDS = 480  # outside spoilers
+VISIBLE_WORDS = 550  # outside spoilers, with the small print
 SHEET = 10  # frames of a film taken at once
+OUTSIDE = ("tile", "banner")  # uploaded on Nexus Mods by hand: the picture in its lists, and the page's banner
+PAGE = (41, 41, 46, 255)  # Nexus Mods' own ground
 
 
 def measured() -> dict:
@@ -73,8 +77,11 @@ def faults(text: str) -> list[str]:
     for page in re.findall(re.escape(GUIDE) + r"([^\]#]+)", text):
         if not (GUIDE_PAGES / page).is_file():
             found.append(f"the guide has no page {page}")
-    pieces = set(re.findall(r'<section id="(\w+)"', (SOURCE / "art.html").read_text(encoding="utf-8")))
-    found += [f"no artwork {name}" for name in re.findall(r"\[art\](\w+)\[/art\]", text) if name not in pieces]
+    known = sections()
+    signs = (ICONS / "codicon.css").read_text(encoding="utf-8")
+    for name in re.findall(r"\[art\](\w+)\[/art\]", text):
+        if name not in known and f".codicon-{sign(name)}:" not in signs:
+            found.append(f"no artwork {name}")
     found += [f"no picture {name}" for name in re.findall(r"\[shot\]([^\[]+)\[/shot\]", text) if not (SHOTS / name).is_file()]
     if "{{" in text:
         found.append("a number isn't filled in")
@@ -82,6 +89,22 @@ def faults(text: str) -> list[str]:
     print(f"{words} words in sight, {len(plain(text).split())} with the spoilers, {text.count('[spoiler]')} spoilers")
     if words > VISIBLE_WORDS:
         found.append(f"{words} words in sight, more than {VISIBLE_WORDS}")
+    return found
+
+
+def sign(name: str) -> str:
+    """The icon a piece called sign_... stands for."""
+    return name.removeprefix("sign_").replace("_", "-") if name.startswith("sign_") else "?"
+
+
+def sections() -> dict[str, dict]:
+    """The pictures art.html has, with their sizes. `times`: a film's milliseconds, frame by frame (45*5 is five of 45)."""
+    source, found = (SOURCE / "art.html").read_text(encoding="utf-8"), {}
+    for match in re.finditer(r'<section\s+id="(\w+)"[^>]*>', source):
+        piece = dict(re.findall(r'data-(\w+)="([^"]+)"', match[0]))
+        times = [part.split("*") for part in piece.get("times", "").split()]
+        found[match[1]] = {"width": int(piece.get("width", 1020)), "height": int(piece["height"]), "scale": int(piece.get("scale", 1)),
+                           "times": [int(ms) for ms, *often in times for _ in range(int(often[0]) if often else 1)]}
     return found
 
 
@@ -93,54 +116,80 @@ def work_folder(folder: Path) -> None:
     """Puts art.html and all it names into one folder."""
     source = (SOURCE / "art.html").read_text(encoding="utf-8")
     (folder / "numbers.js").write_text("window.NUMBERS=" + json.dumps(measured()), encoding="utf-8")
-    for path in (SOURCE / "art.html", ROOT / "assets" / "logo-small.svg", SOURCE / "Inter.woff2", ICONS / "codicon.css", ICONS / "codicon.ttf"):
+    for path in (ROOT / "assets" / "logo-small.svg", ICONS / "codicon.css", ICONS / "codicon.ttf", *SOURCE.iterdir()):
         shutil.copyfile(path, folder / path.name)
-    for app in set(re.findall(r"\b(\d{5,7})\.jpg", source)):
+    for app in set(re.findall(r"\b(\d{5,7})['.]", source)):
         covers = [path for part in ("library_600x900.jpg", "library_capsule.jpg") for path in (STEAM / app).rglob(part)]
         if not covers:
             raise SystemExit(f"Steam has no cover of {app} on this PC")
         shutil.copyfile(covers[0], folder / f"{app}.jpg")
 
 
-def picture(piece: str, width: int, height: int, frame: int, folder: Path, count: int = 1) -> Image.Image:
-    """One picture, or `count` frames of a film from `frame` on, below each other."""
-    to = folder / f"{piece}{frame}.png"
-    address = (folder / "art.html").as_uri() + f"?piece={piece}&frame={frame}&from={frame}&count={count}"
-    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", f"--user-data-dir={folder / f'profile-{piece}{frame}'}", "--no-first-run",
-                    "--allow-file-access-from-files", "--hide-scrollbars", "--default-background-color=00000000", "--force-device-scale-factor=1",
+def picture(piece: str, size: tuple[int, int, int], first: int, count: int, folder: Path) -> Image.Image:
+    """One picture, or `count` frames of a film from `first` on, below each other. `size`: width, height, and how much larger it is taken."""
+    width, height, scale = size
+    to = folder / f"{piece}{first}.png"
+    address = (folder / "art.html").as_uri() + f"?piece={piece}&from={first}&count={count}"
+    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", f"--user-data-dir={folder / f'profile-{piece}{first}'}", "--no-first-run",
+                    "--allow-file-access-from-files", "--hide-scrollbars", "--default-background-color=00000000", f"--force-device-scale-factor={scale}",
                     f"--window-size=1200,{height * count}", "--virtual-time-budget=4000", f"--screenshot={to}", address], check=True, capture_output=True, timeout=60)
     with Image.open(to) as image:
-        return image.convert("RGBA").crop((0, 0, width, height * count))
+        return image.convert("RGBA").crop((0, 0, width * scale, height * scale * count))
 
 
-def artwork(names: list[str]) -> None:
-    source = (SOURCE / "art.html").read_text(encoding="utf-8")
-    pieces = {match[1]: dict(re.findall(r'data-(\w+)="(\d+)"', match[0])) for match in re.finditer(r'<section\s+id="(\w+)"[^>]*>', source)}
+def steady(frames: list[Image.Image]) -> list[Image.Image]:
+    """A film's frames, each with the one before it but where something changed: the browser draws soft light with other specks every time,
+    and each of them would be saved."""
+    ground = Image.new("RGBA", frames[0].size, PAGE)
+    before = Image.alpha_composite(ground, frames[0])
+    for last, frame in pairwise(frames):
+        red, green, blue, _ = ImageChops.difference(before, Image.alpha_composite(ground, frame)).split()
+        most = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        # (with some pixels around it: the soft edge of a shadow changes too little to be told from specks. Looked for at an eighth of the
+        # size, as that is much quicker)
+        small = most.point(lambda value: 255 * (value > 8)).reduce(8).point(lambda value: 0 if value else 255)
+        frame.paste(last, mask=small.filter(ImageFilter.MinFilter(3)).resize((small.width * 8, small.height * 8)).crop((0, 0, *frame.size)))
+        before = Image.alpha_composite(ground, frame)
+    return frames
+
+
+def artwork(names: list[str]) -> dict[str, str]:
+    """Makes the pictures. Which file each one is: PNG for signs and buttons, WebP (much smaller) for what has photos in it or moves."""
+    known, files = sections(), {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, ThreadPoolExecutor(4) as pool:
         work_folder(Path(folder))
         jobs = {}
         for name in names:
-            piece = {key: int(value) for key, value in pieces[name].items()}
-            width, height, film = piece.get("width", 1016), piece["height"], piece.get("film", 0)
-            sheets = [(at, min(SHEET, film - at)) for at in range(0, film, SHEET)] or [(at, 1) for at in range(piece.get("frames", 1))]
-            jobs[name] = height, [pool.submit(picture, name, width, height, at, Path(folder), count) for at, count in sheets]
-        done = {name: [sheet.crop((0, top, sheet.width, top + height)) for sheet in (shot.result() for shot in shots) for top in range(0, sheet.height, height)]
-                for name, (height, shots) in jobs.items()}
+            piece = known.get(name) or {"width": 30, "height": 26, "scale": 1, "times": []}
+            size, frames = (piece["width"], piece["height"], piece["scale"]), len(piece["times"]) or 1
+            jobs[name] = piece, [pool.submit(picture, name, size, at, min(SHEET, frames - at), Path(folder)) for at in range(0, frames, SHEET)]
+        done = {}
+        for name, (piece, shots) in jobs.items():
+            tall = piece["height"] * piece["scale"]
+            done[name] = [sheet.crop((0, top, sheet.width, top + tall)) for sheet in (shot.result() for shot in shots) for top in range(0, sheet.height, tall)]
         empty = [name for name, images in done.items() if any(image.getextrema()[3][1] == 0 for image in images)]
         if empty:
             raise SystemExit(f"{', '.join(empty)} came out empty: something is missing, or the text needs more room than the picture has")
-        for name, images in done.items():
-            more = {}
-            if len(images) > 1:  # (an animated PNG: soft edges on any ground, where a GIF has hard ones)
-                pace = [int(pieces[name]["hold"])] + [int(pieces[name]["ms"])] * (len(images) - 1) if "film" in pieces[name] else 1800
-                more = {"save_all": True, "append_images": images[1:], "duration": pace, "loop": 0, "blend": 0, "disposal": 0}
-            to = OUT / "media" / f"page-{name}.png"
-            images[0].save(to, optimize=True, **more)
-            print(f"{to.name}: {len(images)} picture(s), {to.stat().st_size // 1024} KB")
+
+        def saved(name: str) -> str:
+            images, times = done[name], jobs[name][0]["times"]
+            small = name not in known or known[name]["height"] < 60 or name in OUTSIDE
+            to = OUT / "media" / f"page-{name}.{'png' if small else 'webp'}"
+            if small:
+                images[0].save(to, optimize=True)
+            else:
+                # (kmax 0: no whole picture again every few frames)
+                more = {"save_all": True, "append_images": steady(images)[1:], "duration": times, "loop": 0, "kmin": 0, "kmax": 0} if times else {}
+                images[0].save(to, quality=86 if times else 88, method=4 if times else 6, **more)
+            print(f"{to.name}: {f'{len(images)} frames, {sum(times) / 1000:.1f} s' if times else 'still'}, {to.stat().st_size // 1024} KB")
+            return to.name
+
+        files = dict(zip(names, pool.map(saved, names)))
+    return files
 
 
 def drawn(text: str) -> str:
-    """The page as HTML, near enough to look at. Nexus Mods' own look is only sketched."""
+    """The page as HTML, near enough to look at: text sizes, colours and width as measured on Nexus Mods, spoilers only sketched."""
     page = html.escape(text, quote=False).replace(MEDIA, "media/")
     page = re.sub(r"\[img\](.*?)\[/img\]", r'<img src="\1" alt="">', page)
     page = re.sub(r"\[url=(.*?)\]", r'<a href="\1">', page).replace("[/url]", "</a>")
@@ -161,22 +210,29 @@ def main() -> None:
         raise SystemExit("\n".join(wrong))
     if "--check" in sys.argv:
         return
-    shutil.rmtree(OUT / "media", ignore_errors=True)  # (made anew: no picture stays that the page no longer uses)
-    (OUT / "media").mkdir(parents=True)
-    artwork(sorted(set(re.findall(r"\[art\](\w+)\[/art\]", text))))
+    names = sorted(set(re.findall(r"\[art\](\w+)\[/art\]", text)))
+    there = {path.stem.removeprefix("page-"): path.name for path in (OUT / "media").glob("page-*")} if sys.argv[1:] else {}
+    files = {name: there[name] for name in names if name in there and name not in sys.argv[1:]}
+    made = [name for name in names if name not in files]
+    made += [name for name in OUTSIDE if name in sys.argv[1:] or not sys.argv[1:]]
+    for path in (OUT / "media").glob("*"):  # (no picture stays that the page no longer uses)
+        if path.name not in files.values():
+            path.unlink()
+    (OUT / "media").mkdir(parents=True, exist_ok=True)
+    files |= artwork(made)
     for name in re.findall(r"\[shot\]([^\[]+)\[/shot\]", text):
         shutil.copyfile(SHOTS / name, OUT / "media" / name)
-    text = re.sub(r"\[art\](\w+)\[/art\]", rf"[img]{MEDIA}page-\1.png[/img]", text)
+    text = re.sub(r"\[art\](\w+)\[/art\]", lambda m: f"[img]{MEDIA}{files[m[1]]}[/img]", text)
     text = re.sub(r"\[shot\]([^\[]+)\[/shot\]", rf"[img]{MEDIA}\1[/img]", text)
     (OUT / "description.bbcode").write_text(text, encoding="utf-8")
     shutil.copyfile(SOURCE / "summary.txt", OUT / "summary.txt")
     shutil.copyfile(SOURCE / "Inter.woff2", OUT / "Inter.woff2")  # (Nexus Mods' own font, for the preview)
     (OUT / "preview.html").write_text("""<!doctype html><meta charset="utf-8"><title>Stroma on Nexus Mods (preview)</title><style>
 @font-face{font-family:Inter;src:url(Inter.woff2);font-weight:100 900}
-body{background:#29292e;color:#d4d4d8;font:16px/1.55 Inter,"Segoe UI",sans-serif;margin:0}main{max-width:1020px;margin:0 auto;padding:32px 24px}
-img{max-width:100%;vertical-align:middle}.center{text-align:center}a{color:#4daafc}hr{border:0;border-top:1px solid #3f3f46;margin:26px 0}
-.s1{font-size:12px}.s2{font-size:14px}.s3{font-size:16px}.s4{font-size:19px}.s5{font-size:25px}.s6{font-size:32px}ul,ol{margin:8px 0;padding-left:26px}
-details{margin:6px 0 16px;border:1px solid #3f3f46;border-radius:6px}summary{cursor:pointer;padding:7px 14px;color:#a1a1aa}details>div{padding:4px 16px 14px}
+body{background:#29292e;color:#f1f1f1;font:14px/1.5 Inter,"Segoe UI",sans-serif;margin:0}main{max-width:1020px;margin:0 auto;padding:32px 24px}
+img{max-width:100%;vertical-align:baseline}.center{text-align:center}a{color:#8db4ff}hr{border:0;border-top:1px solid #e1e1e1;margin:26px 0}
+.s1{font-size:10px}.s2{font-size:13px}.s3{font-size:16px}.s4{font-size:18px}.s5{font-size:24px}.s6{font-size:32px}ul,ol{margin:8px 0;padding-left:26px}
+details{margin:6px 0 16px;border:1px solid #55555c}summary{cursor:pointer;padding:7px 14px;color:#cfcfd4}details>div{padding:4px 16px 14px}
 </style><main>""" + drawn(text) + "</main>", encoding="utf-8")
     print(f"{OUT / 'preview.html'} written")
 
