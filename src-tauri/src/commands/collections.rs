@@ -104,8 +104,9 @@ pub async fn installed_collections(
 }
 
 /// Keeps that the game's profile `profile` has the collection `slug` at `revision`, and what it still waits for of the
-/// revision being installed (`installing`). Answers true.
-#[tauri::command]
+/// revision being installed (`installing`); `lock`: its list is whole now, and locked from here on. Answers true.
+#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "a command's arguments are what the interface sends")]
 pub fn record_collection(
     state: State<'_>,
     game: String,
@@ -114,11 +115,17 @@ pub fn record_collection(
     name: String,
     revision: Option<u32>,
     installing: Option<crate::library::collections::Installing>,
+    lock: bool,
 ) -> Answer<bool> {
-    let managed = answer(state.game(&game))?;
-    let profile = answer(managed.setup.existing_profile(&profile))?;
+    let mut managed = answer(state.game(&game))?;
+    let _alone = alone(&game);
+    answer(managed.show_profile(&profile))?;
+    let profile = managed.profile().clone();
     let this = crate::library::collections::Installed { slug, name, revision, installing };
     answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))?;
+    if lock {
+        answer(super::mod_list::lock_list(&state, &managed, true))?;
+    }
     Ok(true)
 }
 

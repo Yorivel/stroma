@@ -46,6 +46,7 @@ pub mod found;
 pub mod from_game;
 pub mod install;
 pub mod layout;
+pub mod list_lock;
 pub mod load_order;
 pub mod made_with;
 pub mod meta_ini;
@@ -304,6 +305,7 @@ impl GameSetup {
                 Ok(())
             });
             let renamed = renamed.and(fault_search::FaultSearch::rename_mod(&self.profile_dir(profile), &old, &new));
+            let renamed = renamed.and(self.rename_in_lock(profile, &old, &new));
             if let Err(e) = renamed {
                 log::warn!("profile {profile}: {e}");
             }
@@ -467,8 +469,8 @@ impl GameSetup {
         for entry in fs::read_dir(&src).map_err(io("read", &src))? {
             let entry = entry.map_err(io("read", &src))?;
             let (path, to) = (entry.path(), part.join(entry.file_name()));
-            if entry.file_name() == saved_order::FILE {
-                continue; // (the copy starts as the list is now)
+            if entry.file_name() == saved_order::FILE || entry.file_name() == list_lock::FILE {
+                continue; // (the copy starts as the list is now, and is the user's own)
             }
             if !path.is_dir() {
                 fs::copy(&path, &to).map_err(io("copy", &path))?;

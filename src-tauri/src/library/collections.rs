@@ -34,6 +34,9 @@ pub struct Installing {
     pub mods: u32,
     /// The Nexus Mods file ids of those not in yet.
     pub waiting: Vec<u64>,
+    /// The profile was made for it: its list is locked once all of them are in (#147).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
 }
 
 /// `Collections.toml`.
@@ -58,6 +61,7 @@ a newer revision. Edit it while Stroma is closed.";
             "waiting",
             "The Nexus Mods file ids of those still to come: each is turned on and put in order as it arrives.",
         ),
+        ("lock", "true: the profile was made for this collection, and its mod list is locked once all of them are in."),
     ];
 }
 
@@ -103,7 +107,7 @@ mod tests {
             slug: "rdd5oy".into(),
             name: "Visual & QoL".into(),
             revision: None,
-            installing: Some(Installing { revision: 33, mods: 3, waiting: vec![110, 120] }),
+            installing: Some(Installing { revision: 33, mods: 3, waiting: vec![110, 120], lock: true }),
         };
         record(tmp.path(), on_its_way.clone()).unwrap();
         assert_eq!(installed(tmp.path()), std::slice::from_ref(&on_its_way));

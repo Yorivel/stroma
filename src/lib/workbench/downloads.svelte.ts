@@ -85,6 +85,8 @@ export interface DownloadsHost extends Workbench {
   cardName(game: string, modId: number): string | undefined;
   /** Moves installed mods of the open profile to a place in its list. */
   moveTo(names: string[], place: ListPlace): Promise<unknown>;
+  /** The open profile's list is locked: only its collection's next revision changes it. */
+  readonly locked: boolean;
   /** A mod's page opened in the browser for its download (a free account's way). */
   pageOpened(): void;
 }
@@ -230,7 +232,10 @@ export class Downloads {
   tracked = $derived(this.#open.tracked);
   endorsed = $derived(this.#open.endorsed);
   #updates = $derived(this.#open.updates);
-  updates = $derived(this.#updates ?? NO_UPDATES);
+  /** The game's, whichever profile is open. */
+  allUpdates = $derived(this.#updates ?? NO_UPDATES);
+  /** Those the open profile shows: none while its list is locked. */
+  updates = $derived.by(() => (this.#host.locked ? NO_UPDATES : this.allUpdates));
   /** The updates that wait: of installed mods, and not ignored. */
   updatable = $derived(this.updates.filter(isWaiting));
   /** The files that could be an update: the user is asked about each (#145). */

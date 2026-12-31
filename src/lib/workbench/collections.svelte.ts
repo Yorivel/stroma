@@ -52,6 +52,8 @@ export interface CollectionsHost extends Workbench {
   /** Says how many of a collection's mods (`of`: the run's id) are left to download from Nexus Mods; not `first`: only
    *  where that is still said. Null: none any more. */
   tellLeft(of: string, message: string | null, first: boolean): void;
+  /** Reads the target's list again when it is the open one. */
+  showAgain(target: Target): Promise<void>;
   cleanUpUnusedMods(outdated: Record<string, string>, target: Target): Promise<void>;
 }
 
@@ -316,12 +318,13 @@ export class Collections {
       details.members.filter((m) => m.optional),
     );
     if (!asked) return;
-    if (where === 'new') {
+    const lock = where === 'new';
+    if (lock) {
       const made = await this.#host.createProfile(name);
       if (made === null) return;
       into.target = { game, profile: made };
     }
-    await this.#start(into, details, [...details.members.filter((m) => !m.optional), ...asked]);
+    await this.#start(into, details, [...details.members.filter((m) => !m.optional), ...asked], lock);
   }
 
   /** What a free account is in for, before a collection starts (#125): Nexus Mods has it confirm each file. */
@@ -399,8 +402,9 @@ export class Collections {
     return picked && optional.filter((m) => picked.includes(`${m.fileId}`));
   }
 
-  /** Install's and Update's work: keeps that the profile waits for `wanted`, then gets them. */
-  async #start(into: Place, details: CollectionDetails, wanted: CollectionMember[]) {
+  /** Install's and Update's work: keeps that the profile waits for `wanted`, then gets them. `lock`: the profile was made
+   *  for it, and its list is locked once they are in. */
+  async #start(into: Place, details: CollectionDetails, wanted: CollectionMember[], lock = false) {
     const { slug, name, revision } = details;
     const { target } = into;
     const records = await this.#records(target.game);
@@ -408,7 +412,7 @@ export class Collections {
       slug,
       name,
       revision: records?.find((r) => r.slug === slug && r.profile === target.profile)?.revision ?? null,
-      installing: { revision, mods: wanted.length, waiting: wanted.map((m) => m.fileId) },
+      installing: { revision, mods: wanted.length, waiting: wanted.map((m) => m.fileId), ...(lock && { lock }) },
     });
     if (!kept) return;
     await this.#showRecords(target.game);
@@ -566,13 +570,12 @@ export class Collections {
     // (an order that can't be made is told; the mods are in all the same)
     if (pairs.length) await host.edit('put_mods_before', { pairs }, target);
     const revision = done ? installing.revision : record.revision;
-    const kept = await this.#record(target, {
-      slug,
-      name,
-      revision,
-      installing: done ? null : { ...installing, waiting },
-    });
+    // (one that ends without some of its mods isn't as it was made)
+    const lock = done && !waiting.length && !!installing.lock;
+    const next = done ? null : { ...installing, waiting };
+    const kept = await this.#record(target, { slug, name, revision, installing: next }, lock);
     if (!kept || !done) return;
+    if (lock) await host.showAgain(target);
     if (!waiting.length) host.notify('info', `All of ${name} is installed.`);
     const why = `Outdated: ${name} revision ${revision} no longer uses it`;
     // (not waited for: it asks)
@@ -592,8 +595,9 @@ export class Collections {
   #record(
     { game, profile }: Target,
     record: Pick<InstalledCollection, 'slug' | 'name' | 'revision' | 'installing'>,
+    lock = false,
   ): Promise<boolean | null> {
-    return this.#host.call<boolean>('record_collection', { game, profile, ...record });
+    return this.#host.call<boolean>('record_collection', { game, profile, ...record, lock });
   }
 
   /** The view's and the page's records after a change (the latest revisions as they were read). */

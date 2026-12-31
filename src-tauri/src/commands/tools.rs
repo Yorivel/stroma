@@ -76,6 +76,11 @@ pub fn take_tool_mod(
             .filter(|made| crate::library::mod_files::has_files(made))
             .ok_or_else(nothing)?;
         let name = FolderName::new(&name)?;
+        if g.setup.has_mod(&name) {
+            g.setup.may_change_mods(&[name.as_str()])?;
+        } else {
+            g.setup.may_change_list(g.profile())?;
+        }
         if core::take_made(&g.setup, &tool, &made, &name, judge)? {
             let (mut order, _) = g.load_order()?;
             order.set_enabled(name.as_str(), true)?;

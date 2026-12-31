@@ -20,6 +20,25 @@ A collection is a list of mods that someone put together and tested. Stroma inst
 | **Free**     | Mods you already have go in. For each of the others, press its button on the **Mods** tab, then **Mod Manager Download** on the page that opens |
 | **Premium**  | Stroma downloads and installs all of them                                                                                                       |
 
+## The List Is Locked
+
+A collection works because its mods were tested together. So once all its mods are in, the new profile gets a lock: nothing in its list changes by accident. You see it on the profile's tab.
+
+You can still play, save, change the game's settings and write notes. If you try to change the list, Stroma offers two ways:
+
+| Your answer        | What happens                                                                  |
+| ------------------ | ----------------------------------------------------------------------------- |
+| **Edit This List** | The lock comes off, and the profile says **edited** from then on              |
+| **Make a Copy...** | You get a second profile to change as you like. The collection stays as it is |
+
+New versions of single mods don't show here. They come with the collection's next revision.
+
+{% hint style="info" %}
+**Your other profiles can use the same mods.** Update one there, and the collection keeps its old version. Change or delete one there, and Stroma asks you first.
+{% endhint %}
+
+A collection that you add to a profile of your own isn't locked. To lock or unlock any profile yourself, right-click it and choose **Lock This List** or **Edit This List**.
+
 ## Not Finished Yet?
 
 The collection's page says how many mods are in. **Continue** goes on with the rest. **Finish Without the Rest** keeps what you have and leaves the others out.

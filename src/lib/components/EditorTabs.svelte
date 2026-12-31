@@ -274,7 +274,7 @@
             onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
             tabindex={t.id === active || (!active && i === 0) ? 0 : -1}
             aria-selected={t.id === active}
-            aria-label={[t.label, t.description].filter(Boolean).join(', ')}
+            aria-label={[t.label, t.description, t.locked].filter(Boolean).join(', ')}
             onmousedown={(e) => mousedown(e, t.id)}
             onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
             ondblclick={(e) =>
@@ -292,6 +292,7 @@
             {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
             <span class={['label', { preview: t.preview }]}>{t.label}</span>
             {#if t.description}<span class="label-description">{t.description}</span>{/if}
+            {#if t.locked}<span class="codicon codicon-lock-small lock" aria-hidden="true"></span>{/if}
             {#if !pane}
               <span class="tab-actions">
                 <button

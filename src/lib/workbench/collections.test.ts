@@ -62,7 +62,12 @@ function host({
       if (command === 'collection_plan') return plan as T;
       if (command === 'collection_revision') return (revisions[args!.revision as number] ?? null) as T;
       if (command !== 'record_collection') return null as T;
-      const { game: _, ...record } = structuredClone(args) as unknown as InstalledCollection & { game: string };
+      const {
+        game: _,
+        lock,
+        ...record
+      } = structuredClone(args) as unknown as InstalledCollection & { game: string; lock: boolean };
+      if (lock) log.push(`${record.profile} locked`);
       const i = records.findIndex((r) => r.slug === record.slug && r.profile === record.profile);
       records.splice(i < 0 ? records.length : i, 1, { ...record, latest: null });
       return true as T;
@@ -101,6 +106,7 @@ function host({
       return null;
     },
     tellLeft: (_, message, first) => void (first && log.push(`info: ${message}`)),
+    showAgain: async () => {},
     cleanUpUnusedMods: async (outdated, target) =>
       void log.push(`${at(target)} clean ${Object.keys(outdated).join(',')}`),
   };
@@ -179,6 +185,21 @@ describe('Collections', () => {
       'info: All of Night City is installed.',
     ]);
     expect(records).toEqual([record(2)]);
+  });
+
+  it('locks the list of a profile made for a collection once all of it is in, and no other', async () => {
+    const all = [member(1, 10), member(2, 20)];
+    const made = host({ answers: ['new'] });
+    await made.collections.install('Alba', details(2, all));
+    expect(made.log).toContain('Night City (2) locked');
+    const own = host({ answers: ['current'] });
+    await own.collections.install('Alba', details(2, all));
+    expect(own.log).not.toContain('Default locked');
+    // (ended without some of its mods)
+    const part = host({ records: [record(null, { revision: 2, mods: 2, waiting: [40], lock: true })] });
+    await part.collections.finish('Alba', 'abc');
+    expect(part.records[0].installing).toBeNull();
+    expect(part.log).not.toContain('Default locked');
   });
 
   it('says before it starts how many files a free account downloads by hand', async () => {

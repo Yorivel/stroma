@@ -415,6 +415,37 @@ impl LoadOrder {
         }
     }
 
+    /// Moves the mod `name` right below the mod `other`.
+    pub fn put_below(&mut self, name: &str, other: &str) -> Result<()> {
+        let entry = |name: &str| EntryRef { name: name.to_owned(), separator: false };
+        let next = self.position(&entry(other))? + 1;
+        let above =
+            self.entries.get(next).map(|e| EntryRef { name: e.name().to_owned(), separator: e.separator().is_some() });
+        if above.as_ref().is_some_and(|a| !a.separator && same_name(&a.name, name)) {
+            return Ok(());
+        }
+        self.move_entries(&[entry(name)], above.as_ref())
+    }
+
+    /// The mod `new` takes the place of `old`: right below it, on and with its parts and rules as that one was, which is off
+    /// from now on. Without `old` in the list nothing changes.
+    pub fn use_instead(&mut self, old: &str, new: &FolderName) {
+        let Some(Entry::Mod { enabled, choice, .. }) =
+            self.entries.iter().find(|e| e.mod_name().is_some_and(|n| same_name(n, old))).cloned()
+        else {
+            return;
+        };
+        self.entries.retain(|e| !e.mod_name().is_some_and(|n| same_name(n, new)));
+        // (what names the old one is about the new one; the old one's entry stays for itself)
+        self.rename_mod(old, new);
+        let Some(at) = self.entries.iter().position(|e| e.mod_name().is_some_and(|n| same_name(n, new))) else {
+            return;
+        };
+        let Ok(old) = FolderName::new(old) else { return };
+        self.entries[at] = Entry::Mod { name: old, enabled: false, choice: choice.clone() };
+        self.entries.insert(at + 1, Entry::Mod { name: new.clone(), enabled, choice });
+    }
+
     /// Drops a mod's entry (its mod deleted). Rules that name it stay: they count again when it comes back.
     pub fn remove_mod(&mut self, name: &str) {
         self.entries.retain(|e| !e.mod_name().is_some_and(|n| same_name(n, name)));
@@ -491,12 +522,8 @@ impl LoadOrder {
     pub fn put_below_page(&mut self, name: &str, page: impl Fn(&str) -> Option<u64>) -> Result<()> {
         let Some(own) = page(name) else { return Ok(()) };
         let of_page = |m: &FolderName| !same_name(m, name) && page(m.as_str()) == Some(own);
-        let Some(last) = self.entries.iter().rposition(|e| e.mod_name().is_some_and(of_page)) else { return Ok(()) };
-        let above = self
-            .entries
-            .get(last + 1)
-            .map(|e| EntryRef { name: e.name().to_owned(), separator: e.separator().is_some() });
-        self.move_entries(&[EntryRef { name: name.to_owned(), separator: false }], above.as_ref())
+        let last = self.entries.iter().rfind(|e| e.mod_name().is_some_and(of_page)).map(|e| e.name().to_owned());
+        last.map_or(Ok(()), |last| self.put_below(name, &last))
     }
 
     /// The separator after the group of `label` (none: it is the last, or isn't there).

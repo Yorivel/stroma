@@ -46,6 +46,7 @@ export class ModCard {
         notify: host.notify,
         ask: host.ask,
         edit: host.edit,
+        lock: host.lock,
         unsavedTab: host.unsavedTab,
         opened: host.opened,
         openText: host.openText,

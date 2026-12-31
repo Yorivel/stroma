@@ -17,6 +17,8 @@ export interface FileTabsHost extends Workbench {
   openTab(tab: Tab, preview: boolean): void;
   /** Gives open tabs other ids (`to`: a tab's new one, or its own). */
   renameTabs(to: (id: string) => string, describe: (id: string) => Partial<Tab>): void;
+  /** Whether the files of a mod of `game` may be changed (asked when a locked list uses it). */
+  mayChangeFiles(game: string, mod: string): Promise<boolean>;
   /** Reads the games again (a Game.toml saved). */
   refresh(): Promise<void>;
 }
@@ -289,6 +291,7 @@ export class FileTabs {
             stamp,
           })
         : invoke<string | null>('save_editor_file', { file, text, encoding: view.encoding, stamp });
+    if (file.kind === 'mod' && !(await this.#host.mayChangeFiles(file.game, file.mod))) return null;
     try {
       const stamp = await saveText(tab.name, view.stamp, save);
       // (a Mod.toml: what it says shows in the mod list)

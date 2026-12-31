@@ -91,6 +91,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     showInstalled: (_, names) => ({ label: 'Show Mod', run: () => void log.push(`show ${names}`) }),
     showUpdates: () => {},
     cardName: () => undefined,
+    locked: false,
     pageOpened: () => void log.push('page opened'),
   };
 }

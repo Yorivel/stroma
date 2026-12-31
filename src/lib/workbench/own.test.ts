@@ -18,6 +18,8 @@ const profile = (name: string, saves: boolean, kept = false): Profile => ({
   name,
   main: true,
   enabledCount: 0,
+  locked: false,
+  edited: false,
   own: [
     { kind: 'saves', on: saves, kept },
     { kind: 'settings', on: false, kept: false },

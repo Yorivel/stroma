@@ -182,6 +182,7 @@
     filesMenu,
     onupdatefiles,
     onmove,
+    mayedit = () => true,
     locked,
     onnudge,
     onundo,
@@ -259,6 +260,8 @@
     onmove: (entries: Entry[], above: Entry | null) => void;
     /** Why the order can't be changed now. */
     locked?: string;
+    /** Whether a name may be typed in the list: says why when it may not (the list is locked). */
+    mayedit?: () => boolean;
     /** A mod's parts chosen anew in this profile. */
     onparts: (name: string, choice: Choice) => void;
     /** The ⚙ of a mod with parts: the install dialog again. */
@@ -856,6 +859,7 @@
 
   /** Starts renaming an entry in place (F2, the menu's Rename...): its whole name selected. */
   export function rename(entry: Entry) {
+    if (!mayedit()) return;
     const key = keyOf(entry);
     if (!entry.isSeparator) unfoldGroup(entry.name);
     list.aim(key);
@@ -873,6 +877,7 @@
   /** New Mod... and New Separator...: a new row above `above` (null: at the end), its name typed in place as VS Code's
    *  New Folder does (explorerView.ts setEditable, checked live). */
   export async function newRow(kind: 'mod' | 'separator', above: Entry | null) {
+    if (!mayedit()) return;
     filters = []; // (a filter would leave it out)
     onlyMatches = false;
     const row = kind === 'mod' ? NEW_MOD : NEW_SEPARATOR;

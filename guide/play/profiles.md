@@ -28,6 +28,10 @@ Each profile opens in a tab of its own, so you can switch between them with a cl
 **One of them is the main profile.** Home's **Launch** and a start from Steam play that one. Right-click another and choose **Set as Main Profile** to change it.
 {% endhint %}
 
+## Lock One
+
+Is a setup just right? Right-click its profile and choose **Lock This List**. Its mods and their order can't change by accident then. **Edit This List** takes the lock off again. Profiles made for a collection are locked by themselves: see [Collections](../nexus/collections.md#the-list-is-locked).
+
 ## Saves of Its Own
 
 Normally all profiles use the game's saves. Right-click a profile and tick **Own Saves** to give it its own. Stroma asks how they start:

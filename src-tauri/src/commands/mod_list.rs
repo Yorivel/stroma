@@ -18,6 +18,9 @@ pub struct ProfileView {
     main: bool,
     /// How many mods it has on; `None` when its load order can't be read (that is logged).
     enabled_count: Option<usize>,
+    /// Its list is locked (#147), and whether it was changed since it was made.
+    locked: bool,
+    edited: bool,
     /// Its own saves and settings (#74), of each kind the game names where it keeps them.
     own: Vec<OwnView>,
 }
@@ -383,7 +386,9 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
                 kept: crate::profile_folders::kept(&dir, kind),
             })
             .collect();
-        ProfileView { main: p.as_str() == game.default_profile(), name: p.into(), enabled_count, own }
+        let lock = game.setup.lock_of(&p);
+        let (locked, edited) = (lock.locked, lock.is_edited());
+        ProfileView { locked, edited, main: p.as_str() == game.default_profile(), name: p.into(), enabled_count, own }
     };
     Ok(game.setup.profile_names()?.into_iter().map(view).collect())
 }
@@ -548,15 +553,34 @@ fn settle_order(
         edit(&mut order)?;
         game.save_load_order(&order)?;
         game.setup.change_saved(game.profile(), &edit)?;
-        lock(&state.histories).entry(history_of(game)).or_default().changed(before, order);
+        if game.setup.lock_of(game.profile()).locked {
+            // (a locked list's revision is whole or not at all: no step of it is undone)
+            lock(&state.histories).remove(&history_of(game));
+        } else {
+            lock(&state.histories).entry(history_of(game)).or_default().changed(before, order);
+        }
         log::info!("{}, {}: {what}", game.name, game.profile());
         Ok(())
     })
 }
 
 /// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view. It can
-/// be undone.
+/// be undone. Refused while the list is locked.
 pub(super) fn edit_order(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    what: &str,
+    edit: impl FnOnce(&ManagedGame, &mut LoadOrder) -> Result<()>,
+) -> Answer<GameView> {
+    mark_order(state, name, profile, what, |game, order| {
+        game.setup.may_change_list(game.profile())?;
+        edit(game, order)
+    })
+}
+
+/// [`edit_order`] for what changes nothing the game gets: in a locked list too.
+fn mark_order(
     state: &AppState,
     name: &str,
     profile: Option<&str>,
@@ -681,7 +705,7 @@ pub fn ignore_conflicts(
     if conflicts.len() > NAMED {
         said.push(format!("{} more", conflicts.len() - NAMED));
     }
-    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |_, o| {
+    mark_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |_, o| {
         for c in &conflicts {
             o.ignore_conflict(&c.file, &c.name, &c.others, ignore);
         }
@@ -706,6 +730,7 @@ pub fn use_tool_order(
 #[tauri::command(async)]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.may_change_list(g.profile())?;
         let _held = crate::games::hold_index();
         let renamed = g.setup.rename_mod(&old, &new)?;
         renamed_in_histories(&state, g, &old, &renamed);
@@ -760,7 +785,10 @@ pub fn set_mod_tool(
     name: String,
     tool: Option<crate::library::mod_info::ToolFiles>,
 ) -> Answer<GameView> {
-    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_tool(&name, tool))
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.may_change_mods(&[&name])?;
+        g.setup.set_mod_tool(&name, tool)
+    })
 }
 
 /// A mod's files and folders, for the mod window (none: `Game Output`'s).
@@ -788,6 +816,20 @@ pub(super) fn change_files(
             return Err(Error::Refused { what: "Game", name: g.name.to_string(), reason });
         }
         let _held = crate::games::hold_index();
+        change(g)
+    })
+}
+
+/// [`change_files`] for the files of `mods`: refused too when a locked list uses one of them.
+fn change_mods(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+    mods: &[&str],
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
+    change_files(state, game, profile, |g| {
+        g.setup.may_change_mods(mods)?;
         change(g)
     })
 }
@@ -839,7 +881,7 @@ pub fn hide_mod_files(
     paths: Vec<String>,
     hidden: bool,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.hide_mod_files(&name, &paths, hidden))
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| g.setup.hide_mod_files(&name, &paths, hidden))
 }
 
 /// Makes an empty file, or a folder, in a mod.
@@ -852,7 +894,7 @@ pub fn new_mod_file(
     path: String,
     folder: bool,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.new_mod_file(&name, &path, folder))
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| g.setup.new_mod_file(&name, &path, folder))
 }
 
 /// Renames a file or folder of a mod (`to`: its new name, in its folder).
@@ -865,7 +907,7 @@ pub fn rename_mod_file(
     path: String,
     to: String,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.rename_mod_file(&name, &path, &to))
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| g.setup.rename_mod_file(&name, &path, &to))
 }
 
 /// Files cut or copied in a mod's window, for [`paste_mod_files`].
@@ -889,7 +931,9 @@ pub fn paste_mod_files(
     files: CutOrCopied,
     replace: bool,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| {
+    // (what is only copied leaves its mod as it is)
+    let mods = if files.cut { vec![&*name, &*files.source] } else { vec![&*name] };
+    change_mods(&state, &game, profile.as_deref(), &mods, |g| {
         g.setup.paste_mod_files(&name, &into, &files.source, &files.paths, files.cut, replace)
     })
 }
@@ -920,7 +964,9 @@ pub fn add_to_mod(
     beside: bool,
     replace: bool,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.add_to_mod(&name, &into, &paths, beside, replace))
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| {
+        g.setup.add_to_mod(&name, &into, &paths, beside, replace)
+    })
 }
 
 /// The files and folders copied in Windows (its clipboard), to paste into a mod.
@@ -938,7 +984,7 @@ pub fn delete_mod_files(
     name: String,
     paths: Vec<String>,
 ) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_mod_files(&name, &paths))
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| g.setup.delete_mod_files(&name, &paths))
 }
 
 /// Keeps the user's notes on a mod.
@@ -963,6 +1009,7 @@ pub fn new_mod(
     above: Option<EntryRef>,
 ) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| {
+        g.setup.may_change_list(g.profile())?;
         let made = g.setup.new_mod(&name)?;
         let listed = || {
             let (mut order, _) = g.load_order()?;
@@ -988,12 +1035,14 @@ pub fn output_to_mod(
 ) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| {
         if new {
+            g.setup.may_change_list(g.profile())?;
             // (on, after every other mod: the game gets the files as it did from `Game Output`)
             let made = g.setup.output_as_mod(&paths, &name)?;
             let (mut order, _) = g.load_order()?;
             order.set_enabled(made.as_str(), true)?;
             g.save_load_order(&order)
         } else {
+            g.setup.may_change_mods(&[&name])?;
             g.setup.output_into_mod(&paths, &g.setup.existing_mod(&name)?)
         }
     })
@@ -1087,7 +1136,7 @@ pub fn save_mod_text(
     stamp: Option<String>,
 ) -> Answer<Option<String>> {
     let mut saved = None;
-    change_files(&state, &game, None, |g| {
+    change_mods(&state, &game, None, &[&name], |g| {
         saved = g.setup.save_mod_text(&name, &path, &text, encoding, stamp.as_deref())?;
         Ok(())
     })?;
@@ -1142,7 +1191,8 @@ pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
 /// asks first.
 #[tauri::command(async)]
 pub fn delete_mods(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<GameView> {
-    change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_mods(&names))
+    let mods: Vec<&str> = names.iter().map(String::as_str).collect();
+    change_mods(&state, &game, profile.as_deref(), &mods, |g| g.setup.delete_mods(&names))
 }
 
 /// How far mods are that move out of the game's folder or back.
@@ -1176,6 +1226,11 @@ pub async fn move_game_mods(
         let state = app.state::<AppState>();
         let (mut moved, mut failed) = (Vec::new(), Vec::new());
         let view = change_files(&state, &game, profile.as_deref(), |g| {
+            if back {
+                g.setup.may_change_mods(&names)?;
+            } else {
+                g.setup.may_change_list(g.profile())?;
+            }
             let folder = super::game_check::installed(&state, g, false)?.folder;
             // (one that can't be read stops it now, not once files have moved)
             g.setup.profile_names()?.iter().try_for_each(|profile| g.setup.load_order(profile).map(|_| ()))?;
@@ -1408,6 +1463,42 @@ pub fn remove_separators(state: State, game: String, profile: Option<String>, la
     edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |_, o| {
         labels.iter().try_for_each(|label| o.remove_separator(label))
     })
+}
+
+/// Locks the profile's mod list as it is now, or unlocks it (#147). What was changed before counts as saved, and isn't undone
+/// any more.
+#[tauri::command(async)]
+pub fn set_list_locked(state: State, game: String, profile: Option<String>, locked: bool) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| lock_list(&state, g, locked))
+}
+
+/// [`set_list_locked`] for the shown profile of `game`.
+pub(super) fn lock_list(state: &AppState, game: &ManagedGame, locked: bool) -> Result<()> {
+    if locked {
+        game.save_mod_list()?;
+    }
+    game.setup.set_locked(game.profile(), locked)?;
+    if locked {
+        lock(&state.histories).remove(&history_of(game));
+    }
+    log::info!("{}, {}: mod list {}", game.name, game.profile(), if locked { "locked" } else { "unlocked" });
+    Ok(())
+}
+
+/// The locked lists a change to the files of `names` would change, for the interface to ask first.
+#[tauri::command(async)]
+pub fn locked_lists_with(
+    state: State,
+    game: String,
+    names: Vec<String>,
+) -> Answer<Vec<crate::library::list_lock::Locked>> {
+    answer(state.game(&game).and_then(|g| g.setup.locked_lists_with(&names)))
+}
+
+/// The user agreed to change the files of `names`, though locked lists use them: those say so from now on.
+#[tauri::command(async)]
+pub fn allow_mod_changes(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.allow_changes(&names))
 }
 
 /// Makes a profile the game's main one: what Launch on Home and a start outside Stroma play.
@@ -1760,6 +1851,18 @@ pub struct Changes {
     pub(super) saves: Vec<String>,
     #[serde(rename = "savesThere")]
     pub(super) saves_there: Vec<String>,
+    /// The new versions that went in beside the old one, which a locked list keeps (#147).
+    pub(super) beside: Vec<Beside>,
+    /// The archives left out, as the profile's list is locked.
+    pub(super) locked: Vec<String>,
+}
+
+/// A new version (`name`) beside the one (`old`) that the locked lists of `profiles` keep.
+#[derive(Debug, Serialize)]
+pub struct Beside {
+    pub(super) name: String,
+    pub(super) old: String,
+    pub(super) profiles: Vec<String>,
 }
 
 /// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).

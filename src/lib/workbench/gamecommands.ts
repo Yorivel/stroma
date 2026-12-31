@@ -78,6 +78,8 @@ export interface ProfileTarget {
   main: boolean;
   /** The game has no other. */
   only: boolean;
+  /** Its mod list is locked. */
+  locked: boolean;
 }
 
 export interface ProfileCommandsHost {
@@ -85,6 +87,7 @@ export interface ProfileCommandsHost {
   duplicate(profile: ProfileTarget): void;
   rename(profile: ProfileTarget): void;
   delete(profile: ProfileTarget): void;
+  setLocked(profile: ProfileTarget, locked: boolean): void;
 }
 
 export interface ProfileCommands {
@@ -92,6 +95,8 @@ export interface ProfileCommands {
   duplicate: TargetCommand<ProfileTarget>;
   rename: TargetCommand<ProfileTarget>;
   delete: TargetCommand<ProfileTarget>;
+  lock: TargetCommand<ProfileTarget>;
+  unlock: TargetCommand<ProfileTarget>;
 }
 
 export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => ({
@@ -99,4 +104,10 @@ export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => (
   duplicate: { label: 'Duplicate Profile...', run: (p) => host.duplicate(p) },
   rename: { label: 'Rename Profile...', run: (p) => host.rename(p) },
   delete: { label: 'Delete Profile...', enabled: (p) => !p.only, run: (p) => host.delete(p) },
+  lock: { label: 'Lock This List', enabled: (p) => !p.locked, run: (p) => host.setLocked(p, true) },
+  unlock: { label: 'Edit This List', enabled: (p) => p.locked, run: (p) => host.setLocked(p, false) },
 });
+
+/** Its lock, for a menu: the one of the two that can be done. */
+export const lockEntry = (c: ProfileCommands, profile: ProfileTarget): MenuEntry =>
+  entryOf(profile.locked ? c.unlock : c.lock, profile);

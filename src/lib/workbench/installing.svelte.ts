@@ -27,6 +27,7 @@ import type { Tools } from './tools.svelte';
 import type { NeededMods } from './needed';
 import type { Came, Missed, Told } from './loads.ts';
 import { stepsTold, type Operations, type Within } from './operations.svelte';
+import { listsNamed, type ListLock } from './listlock.ts';
 import { Turns } from './turns';
 
 /** What installing needs of the workbench besides the shared context. */
@@ -55,6 +56,7 @@ export interface InstallingHost extends Workbench {
   installed(target: Target): Promise<void>;
   /** Reads the games and the shown view again (after a failure: the archives before it may be in). */
   refresh(): Promise<void>;
+  readonly lock: ListLock;
   /** An edit of the target's list (its command, with the game and profile added). */
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<GameView | null>;
 }
@@ -163,7 +165,10 @@ export class Installing {
     const subjects = options.subject ? [options.subject] : known;
     const what = names?.length === 1 ? `'${subjects[0]?.name ?? names[0]}'` : names ? `${names.length} mods` : 'mods';
     const modIds = subjects.flatMap((s) => s.modId ?? []);
-    const into = within || replace || options.asked || !modIds.length ? null : host.downloads.placeOf(target);
+    const into =
+      within || replace || options.asked || !modIds.length || host.lock.isLocked(target)
+        ? null
+        : host.downloads.placeOf(target);
     if (into && names) {
       this.#asking = [...this.#asking, ...names];
       try {
@@ -216,6 +221,8 @@ export class Installing {
     const failed = [...done.failed];
     let view = done.view;
     const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames }, tools: [...done.tools] };
+    const beside = [...done.beside];
+    const locked = [...done.locked];
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
       const placed = await this.#answer(target, pending, { place, install: id });
@@ -226,6 +233,8 @@ export class Installing {
       Object.assign(changes.unhidden, placed.unhidden);
       Object.assign(changes.renames, placed.renames);
       changes.tools.push(...placed.tools);
+      beside.push(...placed.beside);
+      locked.push(...placed.locked);
     }
     if (!within) this.#keepFailed(target, failed, { answers, place });
     // (one of several downloads and installs: said with them)
@@ -239,6 +248,12 @@ export class Installing {
       );
     if (!within && !together) this.#tellInstalled({ target, installed, view, place });
     this.#tell(target, changes);
+    this.#tellBeside(beside);
+    if (locked.length) {
+      const left =
+        locked.length === 1 ? `'${baseName(locked[0])}' wasn't installed.` : `${locked.length} mods weren't installed.`;
+      host.lock.tell(target, left);
+    }
     if (done.saves.length || done.savesThere.length) this.#tellSaves(target, done);
     if (installed.length) await host.installed(target);
     if (!within && !together)
@@ -250,6 +265,22 @@ export class Installing {
       });
     await host.downloads.changed(game);
     return { installed, failed };
+  }
+
+  /** Says under which name a new version is, where a locked list keeps the old one. */
+  #tellBeside(beside: InstallReport['beside']) {
+    if (!beside.length) return;
+    const [{ name, old, profiles }] = beside;
+    const lists = [...new Set(beside.flatMap((b) => b.profiles))].map((profile) => ({ profile, mods: [] }));
+    this.#host.notify(
+      'info',
+      beside.length === 1
+        ? `The new version is installed as '${name}', as ${listsNamed([...profiles].map((profile) => ({ profile, mods: [] })))} keeps '${old}'.`
+        : `${beside.length} new versions are installed under names of their own, as ${listsNamed(lists)} ${lists.length === 1 ? 'keeps' : 'keep'} the old ones.`,
+      '',
+      undefined,
+      beside.length === 1 ? undefined : beside.map((b) => b.name),
+    );
   }
 
   /** The archives whose mods' needs are being asked about. */
@@ -350,6 +381,7 @@ export class Installing {
     const host = this.#host;
     const target = targetOf(host.current);
     if (!target) return;
+    if (!(await host.lock.mayChangeFiles(target, [mod.name]))) return;
     const pending = await this.#unpack('change_options', target.game, { name: mod.name }, mod.name, () =>
       this.changeOptions(mod),
     );
@@ -380,6 +412,7 @@ export class Installing {
     const target = targetOf(host.current);
     if (!target) return;
     const name = 'name' in of ? of.name : baseName(of.archive);
+    if ('name' in of ? !(await host.lock.mayChangeFiles(target, [name])) : !host.lock.mayChange(target)) return;
     const pending = await this.#unpack('sort_files', target.game, of, name, () => this.sortFiles(of));
     if (!pending) return;
     const placed = await this.#answer(target, pending, { sortAsked: true });

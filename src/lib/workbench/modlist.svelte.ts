@@ -35,6 +35,7 @@ import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
 import type { Installed, Installing } from './installing.svelte';
 import { makerOf } from './outdated';
+import { listsNamed, sharedBy, type ListLock } from './listlock.ts';
 import type { Tools } from './tools.svelte';
 
 /** What the mod list's actions need of the workbench besides the shared context. */
@@ -54,6 +55,7 @@ export interface ModListHost extends Workbench {
   readonly nexusDomain: string | null;
   /** The list, once shown (renaming and new separators happen in its rows). */
   readonly modList: ModList | undefined;
+  readonly lock: ListLock;
   /** An edit of the open profile's list (its command, with the game and profile added). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<GameView | null>;
   /** Says that much changed in `target`, with Undo, until its next change. */
@@ -354,8 +356,12 @@ export class ModListActions {
     const { downloads, installing, running } = this.#host;
     const own = downloads.holding(mod.name)?.archives.find((a) => a.installed.includes(mod.name));
     if (!own) return [];
-    const run = () => void installing.install([downloads.archive(own.file)], { replace: mod.name });
-    return [{ label: 'Reinstall', disabled: running, run }];
+    const run = async () => {
+      const target = targetOf(this.#host.current);
+      if (target && (await this.#host.lock.mayChangeFiles(target, [mod.name])))
+        await installing.install([downloads.archive(own.file)], { replace: mod.name, target });
+    };
+    return [{ label: 'Reinstall', disabled: running, run: () => void run() }];
   }
 
   /** Another version of a mod in its place (VS Code's Install Specific Version..., extensionsActions.ts:1462): the way
@@ -526,15 +532,20 @@ export class ModListActions {
     const entries = list.filter((e) => !e.isSeparator);
     const mods = entries.map((e) => e.name);
     if (mods.length && this.#waitsForGame(target)) return;
-    if (
-      mods.length &&
-      !(await this.#sureToDelete(
-        mods,
-        '',
-        entries.every((e) => e.missing),
-      ))
-    )
-      return;
+    // (a mod that is off in a locked list is none of it)
+    const { lock } = this.#host;
+    if (list.some((e) => e.isSeparator || e.enabled) && !lock.mayChange(target)) return;
+    if (mods.length) {
+      const lists = await lock.listsWith(target.game, mods);
+      if (!lists) return;
+      const held = [...new Set(lists.flatMap((l) => l.mods))];
+      const said = held.map((name) => `'${name}'`).join(', ');
+      const why = held.length ? `${listsNamed(lists)} ${lists.length === 1 ? 'uses' : 'use'} ${said}. ` : '';
+      const detail = why && `${why[0].toUpperCase()}${why.slice(1)}${sharedBy(lists)}`;
+      const areGone = entries.every((e) => e.missing);
+      if (!(await this.#sureToDelete(mods, detail, areGone))) return;
+      if (held.length && !(await lock.agree(target, held))) return;
+    }
     const labels = list.filter((e) => e.isSeparator).map((e) => e.name);
     if (labels.length) await this.#host.edit('remove_separators', { labels }, target);
     if (mods.length) await this.#host.edit('delete_mods', { names: mods }, target);

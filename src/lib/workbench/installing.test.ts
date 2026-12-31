@@ -1,3 +1,4 @@
+import { ListLock } from './listlock';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class {} }));
@@ -9,7 +10,7 @@ import type { NeededMods } from './needed';
 import type { Tools } from './tools.svelte';
 import { Operations } from './operations.svelte';
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
-import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
+import type { Entry, GameView, InstallReport, PartsView, PendingInstall, Profile } from '#lib/types.ts';
 
 const view = { game: { id: 'Alba', name: 'Alba', profile: 'Default' }, entries: [] } as unknown as GameView;
 const report = (names: string[], pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
@@ -23,11 +24,13 @@ const report = (names: string[], pending: PendingInstall[] = [], unhidden = {}, 
     tools: [] as string[],
     saves: [] as string[],
     savesThere: [] as string[],
+    beside: [],
+    locked: [] as string[],
   }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
 /** Alba's Default profile open; `answers` gives each core command's answer (a function of its args, or a value). */
-function host(answers: Record<string, unknown> = {}, running = false) {
+function host(answers: Record<string, unknown> = {}, running = false, profiles: Profile[] = []) {
   const [calls, log] = [[] as [string, Record<string, unknown> | undefined][], [] as string[]];
   const downloads = {
     view: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
@@ -71,15 +74,42 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     takeView: async (v) => void log.push(`view ${v.game.id}`),
     keepProfileTab: (t) => void log.push(`keep ${t.game}|${t.profile}`),
     installed: async () => {},
+    lock: new ListLock({
+      call: core,
+      profiles: () => profiles,
+      notifications,
+      takeView: async () => {},
+      duplicate: () => {},
+    }),
     refresh: async () => void log.push('refresh'),
     edit: async (command, args, t) => (log.push(`${t.game}|${t.profile} ${command} ${JSON.stringify(args)}`), view),
   };
   return { h, calls, log, notifications };
 }
 const target = { game: 'Alba', profile: 'Default' };
+const lockedHere = [{ name: 'Default', locked: true }] as Profile[];
 const tick = () => new Promise((r) => setTimeout(r));
 
 describe('Installing', () => {
+  it("says what a locked list left out, and where a new version went that one doesn't take", async () => {
+    const out = { ...report([]), locked: ['D:\\dl\\new.zip'] };
+    const { h, notifications } = host({ install_mods: out }, false, lockedHere);
+    await new Installing(h).install(['D:\\dl\\new.zip']);
+    expect(notifications.all.map((n) => [n.message, n.actions?.map((a) => a.label)])).toEqual([
+      [
+        "'new.zip' wasn't installed. The mod list of 'Default' is locked, so that it stays as it was made.",
+        ['Edit This List', 'Make a Copy...'],
+      ],
+    ]);
+
+    const beside = [{ name: 'Lamp (2)', old: 'Lamp', profiles: ['Theirs'] }];
+    const other = host({ install_mods: { ...report([]), beside } });
+    await new Installing(other.h).install(['D:\\dl\\new.zip']);
+    expect(other.log).toContain(
+      "info: The new version is installed as 'Lamp (2)', as the locked list 'Theirs' keeps 'Lamp'.",
+    );
+  });
+
   it('installs an archive in the place of the mod it updates, and says so', async () => {
     const { h, calls, log } = host({ install_mods: report(['Mod']) });
     await new Installing(h).install(['D:\\dl\\new.zip']);

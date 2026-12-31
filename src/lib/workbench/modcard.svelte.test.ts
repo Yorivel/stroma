@@ -33,6 +33,7 @@ function card(visible = false) {
     running: false,
     edit: async () => null,
     unsavedTab: () => false,
+    lock: {} as ModCardHost['lock'],
     tools: {} as Tools,
     opened: () => {},
     openText: () => {},

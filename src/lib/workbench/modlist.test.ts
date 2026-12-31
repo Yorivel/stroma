@@ -1,3 +1,4 @@
+import type { ListLock } from './listlock';
 import { describe, expect, it, vi } from 'vitest';
 
 const sure = vi.hoisted(() => ({ answer: true, asked: [] as string[], said: [] as string[] }));
@@ -73,6 +74,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     showRestore: () => {},
     nexusDomain: 'alba',
     modList: undefined,
+    lock: { mayChange: () => true, mayChangeFiles: async () => true, listsWith: async () => [] } as unknown as ListLock,
     edit: async (command, args) => {
       log.push(`${command} ${JSON.stringify(args)}`);
       // (a move changes the list the next step reads)

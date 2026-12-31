@@ -326,6 +326,8 @@
       profiles.map((p) => p.name).filter((name) => naming?.copy || name !== naming?.of),
     ),
   );
+  /** What a profile's row says of its mod list's lock (#147). */
+  const [LOCKED, EDITED] = ['Locked mod list', 'edited'];
   let profileList = $state<HTMLElement>();
   /** The profile to focus once its row is there (the one named last). */
   let named: string | null = null;
@@ -589,6 +591,8 @@
             p.name,
             p.main && 'main',
             p.enabledCount !== null && `${p.enabledCount} of ${modCount} mods on`,
+            p.locked && LOCKED,
+            p.edited && EDITED,
             ...p.own.filter((o) => o.on).map((o) => `own ${o.kind}`),
           ]
             .filter(Boolean)
@@ -610,6 +614,19 @@
               ondblclick={() => onswitch(p.name, false)}
             >
               <span class="name" {@attach hover({ text: p.name, whenCut: true })}>{p.name}</span>
+              <!-- (VS Code's lock on a read-only file) -->
+              {#if p.locked}<span
+                  class="codicon codicon-lock-small own"
+                  role="img"
+                  aria-label={LOCKED}
+                  {@attach hover({ text: p.edited ? `${LOCKED}, ${EDITED}` : LOCKED })}
+                ></span>
+              {:else if p.edited}<span
+                  class="own"
+                  {@attach hover({ text: 'Was locked, and may not be as it was made' })}
+                >
+                  {EDITED}
+                </span>{/if}
               <!-- (its own saves and settings, #74: an icon each) -->
               {#each p.own.filter((o) => o.on) as o (o.kind)}
                 <span

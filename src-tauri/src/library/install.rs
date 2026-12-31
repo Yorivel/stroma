@@ -1086,13 +1086,25 @@ impl GameSetup {
     /// its update choice, the user's notes, whether it is a tool and ignored requirements, the files hidden from the game; with
     /// `keep_changes` what the user changed in its files too). Answers with the hidden files the new one doesn't have.
     pub fn finish(&self, staged: Staged, name: &FolderName, keep_changes: bool) -> Result<Vec<String>> {
-        let replaces = self.has_mod(name);
-        let old = if replaces { self.mod_info_to_change(name)? } else { ModInfo::default() };
+        self.finish_beside(staged, name, name, keep_changes)
+    }
+
+    /// [`GameSetup::finish`] with what the installed mod `was` has kept (its notes, the user's changes) in the mod `name`:
+    /// under another name, `was` stays as it is.
+    pub fn finish_beside(
+        &self,
+        staged: Staged,
+        was: &FolderName,
+        name: &FolderName,
+        keep_changes: bool,
+    ) -> Result<Vec<String>> {
+        let replaces = self.has_mod(was);
+        let old = if replaces { self.mod_info_to_change(was)? } else { ModInfo::default() };
         let root = staged.root();
         let (moved, edited) = if replaces && staged.is_the_mod_itself() {
-            self.keep_changes(name, &root)
+            self.keep_changes(was, &root)
         } else if replaces && keep_changes {
-            self.carry_changes(name, &root)?
+            self.carry_changes(was, &root)?
         } else {
             Default::default()
         };
@@ -1126,11 +1138,11 @@ impl GameSetup {
         };
         let info = ModInfo { installed: Some(now()), ..kept };
         info.write(&root.join(mod_info::FILE))?;
-        let target = self.mods_dir().join(name);
-        if let Some(picture) = info.picture.filter(|p| target.join(p).is_file() && !root.join(p).exists()) {
-            std::fs::copy(target.join(&picture), root.join(&picture)).map_err(io("copy", target.join(&picture)))?;
+        let (before, target) = (self.mods_dir().join(was), self.mods_dir().join(name));
+        if let Some(picture) = info.picture.filter(|p| before.join(p).is_file() && !root.join(p).exists()) {
+            std::fs::copy(before.join(&picture), root.join(&picture)).map_err(io("copy", before.join(&picture)))?;
         }
-        let gone = if target.exists() { super::mod_files::hide_again(&target, &root)? } else { Vec::new() };
+        let gone = if before.exists() { super::mod_files::hide_again(&before, &root)? } else { Vec::new() };
         let moved = files::replace_dir(&root, &target, &self.replaced_dir());
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
         moved.map(|()| gone)
@@ -1623,6 +1635,28 @@ mod tests {
         assert_eq!(looks(None, &["modFur/a.ws", "modFur/b.ws", "modFur/c.ws", "bin/x.txt"]), None, "no page");
         assert_eq!(looks(Some(39), &["modFur/a.ws", "bin/y.txt"]), None, "a patch for it");
         assert_eq!(looks(Some(39), &["modFurShort/a.ws", "bin/z.txt"]), None, "files of its own");
+    }
+
+    #[test]
+    fn a_version_beside_the_old_one_has_what_that_one_kept_and_leaves_it() {
+        let (dir, lib) = library();
+        let name = FolderName::new("Lamp").unwrap();
+        let of = |version: &str| {
+            let archive = dir.path().join(format!("Lamp {version}.zip"));
+            zip_with(&archive, &[("a.txt", version), ("b.txt", version)]);
+            archive
+        };
+        install(&lib, &of("1"), &name).unwrap();
+        lib.set_mod_notes("Lamp", "mine").unwrap();
+        lib.hide_mod_files("Lamp", &["b.txt".into()], true).unwrap();
+        let staged = lib.stage(&of("2"), Judge::default(), Unpacker::default(), None).unwrap();
+        let new = lib.free_mod_name(&name).unwrap();
+        lib.finish_beside(staged, &name, &new, true).unwrap();
+        let text = |name: &FolderName| std::fs::read_to_string(lib.mods_dir().join(name).join("a.txt")).unwrap();
+        assert_eq!((text(&name), text(&new)), ("1".into(), "2".into()));
+        assert_eq!(lib.mod_info(&new).notes.as_deref(), Some("mine"));
+        assert!(lib.mod_files("Lamp (2)").unwrap().iter().any(|f| f.hidden));
+        assert_eq!(lib.mod_info(&name).notes.as_deref(), Some("mine"));
     }
 
     #[test]

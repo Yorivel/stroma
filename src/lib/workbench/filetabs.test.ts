@@ -28,6 +28,7 @@ function host(answers: Record<string, unknown> = {}) {
     openTab: (tab) => void opened.push(tab),
     renameTabs: (to, describe) =>
       opened.splice(0, opened.length, ...opened.map((t) => ({ ...t, id: to(t.id), ...describe(to(t.id)) }))),
+    mayChangeFiles: async () => true,
     refresh: async () => void refreshed.push('games'),
   });
   return { files, opened, refreshed };

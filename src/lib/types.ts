@@ -403,6 +403,10 @@ export interface Profile {
   main: boolean;
   /** How many mods it has on; null when its load order can't be read (the core logs why). */
   enabledCount: number | null;
+  /** Its list isn't changed, so that it stays as it was made (#147). */
+  locked: boolean;
+  /** It was changed all the same. */
+  edited: boolean;
   /** Its own saves and settings (#74), of each kind its game names (none: the game names none). */
   own: { kind: OwnKind; on: boolean; kept: boolean }[];
 }
@@ -865,6 +869,10 @@ export interface InstallReport {
   /** Saved games now in the profile's own saves (#91), and those that were there already just so. */
   saves: string[];
   savesThere: string[];
+  /** The new versions that went in beside the old one, which the locked lists of `profiles` keep (#147). */
+  beside: { name: string; old: string; profiles: string[] }[];
+  /** The archives left out, as the profile's list is locked. */
+  locked: string[];
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */
@@ -1247,6 +1255,8 @@ export interface Tab {
   title?: string;
   /** A preview (VS Code's italic tab): the next preview opened takes its place; a double-click or an edit keeps it. */
   preview?: boolean;
+  /** A lock after the label, as on VS Code's read-only files: what it says. */
+  locked?: string;
   /** It has changes that aren't saved (VS Code's dirty editor): a dot where its close button is. */
   dirty?: boolean;
 }
@@ -1810,8 +1820,9 @@ export interface InstalledCollection {
   name: string;
   /** The revision all of whose mods are in; null while the first one is still being installed. */
   revision: number | null;
-  /** The revision being installed: how many mods it brings, and the file ids of those still to come. */
-  installing: { revision: number; mods: number; waiting: number[] } | null;
+  /** The revision being installed: how many mods it brings, and the file ids of those still to come;
+   *  `lock`: the profile was made for it, and its list is locked then. */
+  installing: { revision: number; mods: number; waiting: number[]; lock?: boolean } | null;
   /** Its latest revision; null when Nexus couldn't say. */
   latest: number | null;
 }

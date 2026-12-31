@@ -16,6 +16,7 @@ import type { Entry, FileView, MenuEntry, ModWindowTab } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
 import { fromBin, leaveTexts, TO_BIN, type UnsavedTexts } from './texts';
 import { targetOf, type Target, type Workbench } from './context';
+import type { ListLock } from './listlock.ts';
 
 /** What the page needs of the workbench besides the shared context. */
 export interface ModWindowHost extends Workbench {
@@ -28,6 +29,7 @@ export interface ModWindowHost extends Workbench {
   readonly running: boolean;
   /** A change to the open game, or to `target` (the core answers with the new view). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
+  readonly lock: ListLock;
   /** A mod's programs run as tools, or join them. */
   readonly tools: Tools;
   /** The page came to a mod (null: Game Output): its Nexus Mods tab starts over. */
@@ -548,6 +550,7 @@ export class ModWindowArea {
 
   #modFromOutput(paths: string[]) {
     const host = this.#host;
+    if (!host.lock.mayChange(targetOf(host.current))) return;
     const names = host.current?.entries.filter((e) => !e.isSeparator).map((e) => e.name) ?? [];
     host.ask({
       title: 'Create Mod from Files',

@@ -1,3 +1,4 @@
+import type { ListLock } from './listlock';
 import { describe, expect, it, vi } from 'vitest';
 
 const asked = vi.hoisted(() => ({
@@ -37,6 +38,7 @@ function host(entries: Entry[], edits: [string, Record<string, unknown>][] = [])
     },
     running: false,
     unsavedTab: () => false,
+    lock: { mayChange: () => true } as unknown as ListLock,
     edit: async (command, args) => void edits.push([command, args]),
     tools: { problem: () => null, modProgram: async () => {} } as unknown as Tools,
     opened: () => {},

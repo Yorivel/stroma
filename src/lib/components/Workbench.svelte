@@ -116,6 +116,7 @@
   import { versionTold } from '#lib/pagefiles.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { ListLock } from '#lib/workbench/listlock.ts';
   import { FaultSearch } from '#lib/workbench/faultsearch.svelte.ts';
   import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
@@ -228,6 +229,7 @@
   import {
     gameCommands,
     playEntries,
+    lockEntry,
     profileCommands,
     vanillaEntries,
     type ProfileTarget,
@@ -672,7 +674,11 @@
       if (!p) return t;
       const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
       const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
-      return { ...t, label, description: twin ? p.profile : undefined, title: `${label} · ${p.profile}` };
+      const locked = views[t.id]?.profiles.some((of) => of.name === p.profile && of.locked)
+        ? 'Locked mod list'
+        : undefined;
+      const title = `${label} · ${p.profile}${locked ? ` · ${locked}` : ''}`;
+      return { ...t, label, locked, description: twin ? p.profile : undefined, title };
     });
     untrack(() => {
       if (
@@ -886,6 +892,28 @@
     return open.some((id) => fileTabs.dirty[id]);
   };
   const fileClip = new FileClip();
+  // --- The lock on a profile's mod list (#147): lib/workbench/listlock.ts
+  /** Takes what the game's profiles are now into every tab of the game: a lock is asked of whichever is open. */
+  function takeProfiles(view: GameView) {
+    const taken = ([id, v]: [string, GameView]) =>
+      [id, v.game.id === view.game.id ? { ...v, profiles: view.profiles } : v] as const;
+    views = Object.fromEntries(Object.entries(views).map(taken));
+    return takeView(view);
+  }
+  const listLock: ListLock = new ListLock({
+    call,
+    profiles: (game) => Object.values(views).find((v) => v.game.id === game)?.profiles ?? [],
+    get notifications() {
+      return notifications;
+    },
+    takeView: takeProfiles,
+    duplicate: ({ game, profile }) => {
+      const view = Object.values(views).find((v) => v.game.id === game);
+      if (view) ofProfile.duplicate.run(profileTarget(view, profile));
+    },
+  });
+  /** The open profile's list is locked. */
+  const listLocked = $derived(!!current?.profiles.find((p) => p.name === current!.game.profile)?.locked);
   // --- The Mod view (#101): a mod beside the open tab (lib/workbench/modcard.svelte.ts; ModWindow.svelte draws it too)
   const modCard: ModCard = new ModCard(
     {
@@ -906,6 +934,7 @@
         return isRunning;
       },
       edit,
+      lock: listLock,
       unsavedTab,
       get tools(): Tools {
         return tools;
@@ -1878,6 +1907,10 @@
         notifications.add({ id, message, suggestion, severity: 'info' });
       }
     },
+    showAgain: async (target) => {
+      const view = await call<GameView>('game_view', { ...target });
+      if (view) await takeProfiles(view);
+    },
     cleanUpUnusedMods: (outdated, target) => modActions.cleanUpUnused(outdated, target),
   });
 
@@ -2082,6 +2115,7 @@
     },
     showTools: () => void showGameSide('tools'),
     installed: (target) => collections.settle(target),
+    lock: listLock,
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
   });
@@ -2129,6 +2163,9 @@
     showUpdates: () => void showGameSide('downloads'),
     cardName: (game, modId) => browse.cardName(game, modId),
     moveTo: (names, place) => modActions.moveTo(names, place),
+    get locked() {
+      return listLocked;
+    },
     pageOpened,
   });
 
@@ -2351,6 +2388,7 @@
     get modList() {
       return modList;
     },
+    lock: listLock,
     edit: (command, args, target) => edit(command, args, target),
     offerUndo: (message, target) => offerUndo(message, target),
     command: (id) => menuEntry(command(id), bindings),
@@ -2518,6 +2556,8 @@
    *  couldn't, said already). */
   async function edit(command: string, args: Record<string, unknown>, target: Target | null = targetOf(current)) {
     if (!target) return null;
+    const allowed = listLock.allows(command, args, target);
+    if (allowed !== true && !(await allowed)) return null;
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     notifications.clear(UNDO_NOTICE);
@@ -3335,7 +3375,10 @@
       notify('info', clashes.message, '', {
         label: 'Show Conflicts',
         run: () =>
-          void withGame({ game, name: game.profile, main: false, only: false }, () => void showConflicts(clashes.at)),
+          void withGame(
+            { game, name: game.profile, main: false, only: false, locked: false },
+            () => void showConflicts(clashes.at),
+          ),
       });
   }
 
@@ -3393,12 +3436,14 @@
     duplicate: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.newProfile(p.name))),
     rename: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.renameProfile(p.name))),
     delete: (p) => void withGame(p, () => void deleteProfile(p.name)),
+    setLocked: ({ game, name }, locked) => void listLock.set({ game: game.id, profile: name }, locked),
   });
   const openTarget = () => here && profileTarget(here);
   /** A profile of `view`'s game, for its commands. */
   function profileTarget(view: GameView, name = view.game.profile): ProfileTarget {
     const { game, profiles } = view;
-    return { game, name, main: !!profiles.find((p) => p.name === name)?.main, only: profiles.length <= 1 };
+    const { main = false, locked = false } = profiles.find((p) => p.name === name) ?? {};
+    return { game, name, main, only: profiles.length <= 1, locked };
   }
 
   // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
@@ -3725,6 +3770,7 @@
       ...storage.foundEntry(game),
       'separator',
       entryOf(ofProfile.setMain, target),
+      lockEntry(ofProfile, target),
       entryOf(ofProfile.duplicate, target),
       entryOf(ofProfile.rename, target),
       entryOf(ofProfile.delete, target),
@@ -5159,6 +5205,10 @@
       if (preview) quietTab = tab.id; // (before the effects: its editor leaves the focus alone)
     },
     renameTabs,
+    mayChangeFiles: async (game, mod) => {
+      const target = targetOf(current);
+      return listLock.mayChangeFiles(target?.game === game ? target : { game, profile: '' }, [mod]);
+    },
     refresh,
   });
 
@@ -5254,7 +5304,7 @@
     const game = downloads.updatesGame;
     if (!game) return;
     updatesAsked.add(game);
-    const { updates } = downloads;
+    const updates = downloads.allUpdates;
     untrack(() => {
       updatesOf = { ...updatesOf, [game]: countUpdates(updates) };
       modUpdates.seen(game, updates);
@@ -5775,6 +5825,8 @@
       label: 'Duplicate Profile...',
       ...onTarget(ofProfile.duplicate, openTarget),
     },
+    { id: 'lock-list', label: 'Lock This List', icon: 'lock', ...onTarget(ofProfile.lock, openTarget) },
+    { id: 'edit-list', label: 'Edit This List', icon: 'unlock', ...onTarget(ofProfile.unlock, openTarget) },
     { id: 'rename-profile', label: 'Rename Profile...', ...onTarget(ofProfile.rename, openTarget) },
     { id: 'delete-profile', label: 'Delete Profile...', ...onTarget(ofProfile.delete, openTarget) },
     {
@@ -7234,6 +7286,7 @@
             menuEntry(command('new-profile'), bindings),
             entryOf(ofProfile.duplicate, target),
             entryOf(ofProfile.setMain, target),
+            lockEntry(ofProfile, target),
             'separator',
             entryOf(ofProfile.rename, target, 'F2'),
             entryOf(ofProfile.delete, target, 'Del'),
@@ -7390,7 +7443,8 @@
             onnudge={(entries, by) => void modActions.nudge(entries, by)}
             onmove={(entries, above) => void modActions.move(entries, above)}
             onundo={(redo) => void modActions.undo(redo)}
-            locked={isRunning ? `${current.game.name} is running` : undefined}
+            locked={isRunning ? `${current.game.name} is running` : listLocked ? 'The mod list is locked' : undefined}
+            mayedit={() => listLock.mayChange(targetOf(current))}
             game={current.game.id}
             arriving={downloads.arriving}
             onparts={(name, choice) => edit('choose_parts', { name, choice })}
@@ -8243,7 +8297,7 @@
       }}
       {enabled}
       total={mods.length}
-      updates={(here && updatesOf[here.game.id]) || 0}
+      updates={(here && !listLocked && updatesOf[here.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       ongame={showHome}
       onoutside={() => void outsideOff()}
