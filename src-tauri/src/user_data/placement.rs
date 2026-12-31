@@ -42,7 +42,7 @@ pub enum Placement {
 /// Every notice "Don't Show Again" (or a dialog's "Don't ask again") can hide: the libraries' places in the order
 /// [`check`] reports them, then the dialogs'. Its id, and its title where the Settings page lists dismissed notices
 /// (Settings.toml's note lists the ids too).
-pub const NOTICES: [NoticeInfo; 14] = [
+pub const NOTICES: [NoticeInfo; 15] = [
     NoticeInfo { id: "drive-root", title: "A library that is a whole drive" },
     NoticeInfo { id: "user-folder", title: "A library that is a personal folder" },
     NoticeInfo { id: "program-files", title: "A library in Program Files" },
@@ -57,12 +57,28 @@ pub const NOTICES: [NoticeInfo; 14] = [
     // (the dialogs')
     NoticeInfo { id: MODS_OUTSIDE_NOTICE, title: "Loading mods when started outside Stroma" },
     NoticeInfo { id: "steam-options", title: "A game whose Launch Options in Steam need setting up" },
+    NoticeInfo { id: BLOCKED_DROPS_NOTICE, title: "Stroma running as administrator" },
     // (an offer: links.svelte.ts)
     NoticeInfo { id: "nexus-links", title: "Opening Nexus Mods links with Stroma" },
 ];
 
 /// The warning turning that on shows (#75): online games.
 pub const MODS_OUTSIDE_NOTICE: &str = "mods-outside-stroma";
+
+/// Windows keeps files from being dragged in (#156).
+const BLOCKED_DROPS_NOTICE: &str = "administrator";
+
+/// The notice that Windows blocks files dragged into Stroma ([`crate::desktop::drops_are_blocked`]), as it does so without a word.
+pub fn blocked_drops(blocked: bool, dismissed: &[String]) -> Option<Notice> {
+    (blocked && !dismissed.iter().any(|d| d == BLOCKED_DROPS_NOTICE)).then(|| Notice {
+        id: BLOCKED_DROPS_NOTICE,
+        message: "Stroma runs as administrator, so Windows blocks files that you drag in from File Explorer.".into(),
+        suggestion:
+            "Close Stroma and start it normally. If it always starts this way, turn off \"Run this program as an \
+                     administrator\" in the Compatibility tab of Stroma.exe's properties."
+                .into(),
+    })
+}
 
 /// A kind of notice: its stable id and a title naming it in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -313,6 +329,14 @@ pub fn drive_of(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn blocked_drops_are_told_until_the_user_has_read_it() {
+        let told = super::blocked_drops(true, &[]).unwrap();
+        assert!(super::is_id(told.id), "it can be dismissed");
+        assert_eq!(super::blocked_drops(true, &[told.id.to_owned()]), None);
+        assert_eq!(super::blocked_drops(false, &[]), None);
+    }
+
     use super::*;
 
     fn places() -> Places {

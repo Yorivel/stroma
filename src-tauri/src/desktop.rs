@@ -885,6 +885,42 @@ pub fn drive_label(path: &Path) -> Option<String> {
     }
 }
 
+/// Whether Windows keeps files from being dragged in from File Explorer: Stroma runs as administrator, and File Explorer
+/// doesn't. Where both do (User Account Control turned off) nothing is blocked.
+pub fn drops_are_blocked() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Security::{
+            GetTokenInformation, TokenElevationType, TokenElevationTypeFull, TOKEN_ELEVATION_TYPE,
+        };
+        // (this process's token, which needs no closing)
+        let token = HANDLE(-4_isize as *mut _);
+        let mut kind = TOKEN_ELEVATION_TYPE::default();
+        let mut size = 0;
+        #[allow(clippy::cast_possible_truncation)] // (four bytes)
+        // SAFETY: Windows writes at most as many bytes as `kind` has, and how many into `size`; both live through the call.
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TokenElevationType,
+                Some((&raw mut kind).cast()),
+                size_of::<TOKEN_ELEVATION_TYPE>() as u32,
+                &raw mut size,
+            )
+        };
+        match read {
+            Ok(()) => kind == TokenElevationTypeFull,
+            Err(e) => {
+                log::warn!("whether Stroma runs as administrator isn't known: {e}");
+                false
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Keeps the PC from going to sleep by itself while it is there; for the thread it is made on.
 #[derive(Debug)]
 pub struct Awake(());

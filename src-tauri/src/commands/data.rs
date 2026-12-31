@@ -115,7 +115,7 @@ pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answ
     .map_err(|e| e.to_string())?
 }
 
-/// The notices about where the libraries were put that the user hasn't dismissed.
+/// The notices about where the libraries were put, and how Stroma runs, that the user hasn't dismissed.
 #[tauri::command]
 pub fn library_notices(state: State) -> Answer<Vec<Notice>> {
     answer(state.user_data().map(|data| {
@@ -123,9 +123,10 @@ pub fn library_notices(state: State) -> Answer<Vec<Notice>> {
         let notices: Vec<Notice> = crate::libraries::available(data)
             .iter()
             .flat_map(|library| placement::notices(&library.dir, &dismissed))
+            .chain(placement::blocked_drops(crate::desktop::drops_are_blocked(), &dismissed))
             .collect();
         for n in &notices {
-            log::info!("placement notice: {}", n.id);
+            log::info!("notice: {}", n.id);
         }
         notices
     }))
