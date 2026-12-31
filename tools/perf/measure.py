@@ -1,16 +1,14 @@
-"""Stroma's performance numbers (issue #26): start-up, memory, frame times, measured on a release build.
+"""Stroma's performance numbers (docs/PERFORMANCE.md): start-up, memory and frame times of a release build.
 
-    npx tauri build --no-bundle          (once, or after changes)
-    python tools/perf/measure.py         (prints the numbers and checks them against BUDGET)
+    python tools/perf/measure.py [Stroma.exe]           prints the numbers and checks them against BUDGET
+    python tools/perf/measure.py [Stroma.exe] --show    opens the same library on the screen, to try by hand
 
-It runs src-tauri/target/release/stroma.exe with its own WebView2 data folder (so a running dev build doesn't block
-it) and a DevTools port, with user data and a library next to it set up for the run (target/release/Stroma Data,
-named with STROMA_USER_DATA, and target/release/Library): the dev library's game with a "Perf" profile of 600 entries
-(30 separators, 570 mods with empty folders). It never touches the dev library or the user's input: everything is
-driven through DevTools.
+Without a program it takes the release build here (`npx tauri build --no-bundle`). It runs on a desktop nobody sees, on a library of its
+own in `testing/runs/perf`: a made-up game and a profile of 600 entries (30 separators, 570 mods with empty folders). The user's own
+library, mouse and keyboard are never touched: everything is driven through DevTools.
 
-- Start-up: five launches; from starting the process to the window showing, and to the mod list on screen (the first
-  run is cold, the budget uses the median of the others).
+- Start-up: five launches; from starting the process to the window with the mod list in it, as the window waits until it is
+  drawn (the first run is cold, the budget uses the median of the others).
 - Memory: Stroma and its WebView2 processes after 5 s idle (private bytes, summed; WebView2's graphics process makes
   this move by tens of MB between runs), and the page's JavaScript heap and element count after each of three rounds
   of the work below: they must not grow (a leak).
@@ -26,85 +24,62 @@ import statistics
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 import psutil
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'parity'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'live'))
+from live import RUNS, made_library, made_steam, on_hidden_desktop, started  # noqa: E402
 from parity import Page  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
-EXE = ROOT / 'src-tauri' / 'target' / 'release' / 'stroma.exe'
-DATA = EXE.parent / 'Stroma Data'
-LIBRARY = EXE.parent / 'Library'
-DEV_LIBRARY = ROOT / 'src-tauri' / 'target' / 'debug' / 'Library'
-DEV_GAMES = Path(os.environ['APPDATA']) / 'Stroma Dev' / 'User' / 'Games.toml'
-PORT = 9335
-WEBVIEW_DATA = Path(os.environ['LOCALAPPDATA']) / 'stroma-perf' / 'webview'
+EXE = next((Path(a).resolve() for a in sys.argv[1:] if a.endswith('.exe')), ROOT / 'src-tauri' / 'target' / 'release' / 'stroma.exe')
+OUT, PORT, LIBRARY = RUNS / 'perf', 9335, 'fe1f00d0600e47a0b0c1d2e3f4a5b6c7'
 
-# What we keep under: the first measurements (2026-11-15, docs/PERFORMANCE.md) with headroom.
+# What we keep under: the first measurements (2026-11-15) with headroom. What was measured last is in docs/PERFORMANCE.md.
 BUDGET = {
-    'start: window shown (ms)': 100,  # (measured 23)
-    'start: mod list on screen (ms)': 800,  # (measured 540, 600 entries)
-    'memory: private (MB)': 400,  # (measured 233-316)
-    'memory: JS heap growth over three rounds (MB)': 2,  # (measured 0.1)
-    'memory: element growth over three rounds': 0,  # (measured 0)
-    'frames: slowest (ms)': 25,  # (measured 6-18: at most three frames late at 165 Hz)
+    'start: window with the mod list (ms)': 800,
+    'memory: private (MB)': 400,
+    'memory: JS heap growth over three rounds (MB)': 2,
+    'memory: element growth over three rounds': 0,
+    'frames: slowest (ms)': 25,
 }
-# (Long frames are counted, not budgeted: each letter typed in find costs one while the list keeps all its rows in the
-#  page; a virtual list, as VS Code's, takes that to none: issue #31.)
 
 
-def set_up_library(library=LIBRARY, use=True):
-    """The release build's own library: the dev library's game, with a 600-entry "Perf" profile (in use when `use`).
-    Only ever this library: its mod folders show up in every profile of the game they are in."""
-    if not library.exists():
-        shutil.copytree(DEV_LIBRARY, library)
-        user = DATA / 'User'
-        user.mkdir(parents=True, exist_ok=True)
-        marker = (library / 'Library.stromalibrary').read_text(encoding='utf-8')
-        lib_id = next(l.split('"')[1] for l in marker.splitlines() if l.startswith('id ='))
-        (user / 'Libraries.toml').write_text(f"[[library]]\nid = \"{lib_id}\"\nlast-found = '{library}'\n",
-                                             encoding='utf-8')
-        shutil.copy2(DEV_GAMES, user / 'Games.toml')
-    game = next(g for g in library.iterdir() if 'Crimson' in g.name)
-    mods = game / 'Mods'
-    lines = ['# Performance profile (tools/perf/measure.py): 600 entries.', '']
-    for group in range(30):
-        lines += ['[[entry]]', f'separator = "Group {group + 1:02}"', '']
-        for i in range(19):
-            name = f'Perf Mod {group * 19 + i + 1:03}'
-            (mods / name).mkdir(parents=True, exist_ok=True)
-            lines += ['[[entry]]', f'mod = "{name}"', f'enabled = {"true" if i % 3 else "false"}', '']
-    (game / 'Profiles' / 'Perf').mkdir(parents=True, exist_ok=True)
-    (game / 'Profiles' / 'Perf' / 'Load order.toml').write_text('\n'.join(lines), encoding='utf-8')
-    state = DATA / 'User' / 'State.toml'
-    if not state.exists():  # (a first start looks for libraries on every drive, and so finds the user's own)
-        state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_text('last-version = "0.0.0"\n', encoding='utf-8')
-    toml = game / 'Game.toml'
-    text = toml.read_text(encoding='utf-8')
-    if 'mods-outside-stroma =' not in text:  # (else Stroma's DLL goes into the real game's folder, without a question)
-        text = 'mods-outside-stroma = false\n' + text
-        toml.write_text(text, encoding='utf-8')
-    if not use:
-        return
-    toml.write_text('\n'.join('profile = "Perf"' if l.startswith('profile =') else l for l in text.splitlines()) + '\n',
-                    encoding='utf-8')
+def set_up_library() -> None:
+    """The library and the user data, made anew: a game without files, and its profile of 600 entries."""
+    shutil.rmtree(OUT, ignore_errors=True)
+    game = made_steam(OUT / 'steam', 'Skyrim Special Edition', 489830, 'SkyrimSE.exe')
+    (game / 'Data').mkdir()
+    setup = made_library(OUT, 'Skyrim Special Edition', 489830, game, LIBRARY)
+    entries = []
+    for number in range(570):
+        if number % 19 == 0:
+            entries.append(f'[[entry]]\nseparator = "Group {number // 19 + 1:02}"\n')
+        name = f'Perf Mod {number + 1:03}'
+        (setup / 'Mods' / name).mkdir()
+        entries.append(f'[[entry]]\nmod = "{name}"\nenabled = {"true" if number % 3 else "false"}\n')
+    (setup / 'Profiles/Default/Load order.toml').write_text('\n'.join(entries), encoding='utf-8')
+
+
+def environment(**more: str) -> dict[str, str]:
+    """This library and the made-up Steam for the Stroma started, so it can't find the user's own."""
+    return os.environ | {'STROMA_USER_DATA': str(OUT / 'user'), 'STROMA_STEAM': str(OUT / 'steam'),
+                         'WEBVIEW2_USER_DATA_FOLDER': str(OUT / 'webview')} | more
 
 
 def launch():
-    env = dict(os.environ, STROMA_USER_DATA=str(DATA), WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA),
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} '
-               '--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding '
-               '--disable-background-timer-throttling')
+    env = environment(WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} '
+                      '--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding '
+                      '--disable-background-timer-throttling')
     t0 = time.perf_counter()
-    proc = subprocess.Popen([str(EXE)], cwd=EXE.parent, env=env)
+    # (the hidden desktop's programs run below normal priority, which a user's Stroma doesn't)
+    proc = subprocess.Popen([str(EXE)], cwd=EXE.parent, env=env, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
+    started(proc.pid)
     return proc, t0
 
 
-def wait_until(test, limit=30.0, step=0.01):
+def wait_until(test, limit=15.0, step=0.01):
     end = time.perf_counter() + limit
     while time.perf_counter() < end:
         try:
@@ -146,10 +121,10 @@ def stop(proc):
 
 def start_once():
     proc, t0 = launch()
-    shown = wait_until(lambda: window_shown(proc.pid))
+    wait_until(lambda: window_shown(proc.pid))
     page = Page(PORT)
-    listed = wait_until(lambda: page.js("document.querySelectorAll('.area .monaco-list-row').length > 0"))
-    return proc, page, round((shown - t0) * 1000), round((listed - t0) * 1000)
+    listed = wait_until(lambda: page.js("document.querySelectorAll('main .monaco-list-row').length > 0"))
+    return proc, page, round((listed - t0) * 1000)
 
 
 def memory(proc):
@@ -181,7 +156,7 @@ def frames(page, work):
 
 
 def scroll(page):
-    x, y = page.centre('.area .monaco-list')
+    x, y = page.centre('main .monaco-list')
     page.move(x, y, 0.1)
     for i in range(120):
         page.send('Input.dispatchMouseEvent', type='mouseWheel', x=x, y=y, deltaX=0, deltaY=100 if i < 60 else -100)
@@ -203,7 +178,7 @@ def menus(page):
 
 
 def find(page):
-    page.click(*page.centre('.area .monaco-list-row', 1), settle=0.2)
+    page.click(*page.centre('main .monaco-list-row', 1), settle=0.2)
     page.keys('Ctrl+F', settle=0.4)
     for ch in 'perf mod 1':
         page.send('Input.insertText', text=ch)
@@ -224,19 +199,21 @@ def drag_palette(page):
 def main():
     if not EXE.exists():
         sys.exit(f'no release build at {EXE}: npx tauri build --no-bundle')
-    set_up_library()
+    if '--show' in sys.argv:
+        set_up_library()
+        subprocess.Popen([str(EXE)], cwd=EXE.parent, env=environment())
+        return
+    on_hidden_desktop(240, before=set_up_library)
     results = {}
     starts = []
     for _ in range(5):
-        proc, page, shown, listed = start_once()
-        starts.append((shown, listed))
+        proc, _, took = start_once()
+        starts.append(took)
         stop(proc)
-    warm = starts[1:]
     results['start: cold run (ms)'] = starts[0]
-    results['start: window shown (ms)'] = statistics.median(s[0] for s in warm)
-    results['start: mod list on screen (ms)'] = statistics.median(s[1] for s in warm)
+    results['start: window with the mod list (ms)'] = statistics.median(starts[1:])
 
-    proc, page, _, _ = start_once()
+    proc, page, _ = start_once()
     try:
         time.sleep(5)
         results['memory: private (MB)'] = memory(proc)
@@ -270,16 +247,5 @@ def main():
     print('within budget')
 
 
-def show():
-    """Opens the release build on its 600-entry workspace, to look at it by hand (`--show`)."""
-    if not EXE.exists():
-        sys.exit(f'no release build at {EXE}: npx tauri build --no-bundle')
-    set_up_library()
-    subprocess.Popen([str(EXE)], cwd=EXE.parent, env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA)))
-
-
 if __name__ == '__main__':
-    if '--show' in sys.argv:
-        show()
-    else:
-        main()
+    main()

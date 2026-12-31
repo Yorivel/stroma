@@ -265,15 +265,25 @@ def made_library(where: Path, name: str, app: int, install: Path, number: str) -
         f"[[library]]\nid = \"{number}\"\nvolume = '{volume_of(library)}'\npath = '{library.relative_to(library.anchor)}'\n"
         f"last-found = '{library}'\n",
         encoding='utf-8')
-    for file in (DATA / 'w3nlib').iterdir():  # (what says that a folder is a library)
-        if file.is_file():
-            text = file.read_text(encoding='utf-8')
-            (library / file.name).write_text(text.replace('0123456789abcdef0123456789abcdef', number), encoding='utf-8')
+    (library / 'Library.stromalibrary').write_text(f'id = "{number}"\nformat = 1\n', encoding='utf-8')
     (user / 'Games.toml').write_text(f"[games.\"{number}/{name}\"]\ninstall = '{install}'\n", encoding='utf-8')
+    # (no number for the last version: with an older one the release notes open in front of the profile)
     (user / 'State.toml').write_text(
         f'explained = ["launch"]\ntabs = ["home", "profile:{number}/{name}|Default"]\n'
-        f'active-tab = "profile:{number}/{name}|Default"\nlast-version = "0.65.0"\n', encoding='utf-8')
+        f'active-tab = "profile:{number}/{name}|Default"\nlast-version = "test"\n', encoding='utf-8')
     return setup
+
+
+def made_steam(steam: Path, name: str, app: int, exe: str) -> Path:
+    """A made-up Steam folder with one game, whose exe is empty; the game's folder. Name `steam` as `STROMA_STEAM` to Stroma."""
+    game = steam / 'steamapps/common' / name
+    (game / exe).parent.mkdir(parents=True)
+    (game / exe).touch()
+    path = str(steam).replace('\\', '\\\\')
+    (steam / 'steamapps/libraryfolders.vdf').write_text(f'"libraryfolders" {{ "0" {{ "path" "{path}" "apps" {{ "{app}" "1" }} }} }}', encoding='utf-8')
+    (steam / f'steamapps/appmanifest_{app}.acf').write_text(
+        f'"AppState" {{ "appid" "{app}" "name" "{name}" "installdir" "{name}" "buildid" "1" }}', encoding='utf-8')
+    return game
 
 
 def ran_before(data: Path) -> None:
