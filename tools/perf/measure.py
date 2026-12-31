@@ -4,8 +4,11 @@
     python tools/perf/measure.py [Stroma.exe] --show    opens the same library on the screen, to try by hand
 
 Without a program it takes the release build here (`npx tauri build --no-bundle`). It runs on a desktop nobody sees, on a library of its
-own in `testing/runs/perf`: a made-up game and a profile of 600 entries (30 separators, 570 mods with empty folders). The user's own
-library, mouse and keyboard are never touched: everything is driven through DevTools.
+own in the user's temporary folder: a made-up game and a profile of 600 entries (30 separators, 570 mods with empty folders). The
+user's own library, mouse and keyboard are never touched: everything is driven through DevTools.
+
+Not in `testing/`, as other tests: a real Stroma has its data on Windows' own drive. The page waits for WebView2 to open its storage
+there, and with the repo on a hard disk a start took twice as long (#163).
 
 - Start-up: five launches; from starting the process to the window with the mod list in it, as the window waits until it is
   drawn (the first run is cold, the budget uses the median of the others).
@@ -23,6 +26,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -30,11 +34,11 @@ import psutil
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'live'))
-from live import RUNS, made_library, made_steam, on_hidden_desktop, started  # noqa: E402
+from live import made_library, made_steam, on_hidden_desktop, started  # noqa: E402
 from parity import Page  # noqa: E402
 
 EXE = next((Path(a).resolve() for a in sys.argv[1:] if a.endswith('.exe')), ROOT / 'src-tauri' / 'target' / 'release' / 'stroma.exe')
-OUT, PORT, LIBRARY = RUNS / 'perf', 9335, 'fe1f00d0600e47a0b0c1d2e3f4a5b6c7'
+OUT, PORT, LIBRARY = Path(tempfile.gettempdir()) / 'stroma-perf', 9335, 'fe1f00d0600e47a0b0c1d2e3f4a5b6c7'
 
 # What we keep under: the first measurements (2026-11-15) with headroom. What was measured last is in docs/PERFORMANCE.md.
 BUDGET = {
@@ -238,6 +242,7 @@ def main():
         results['memory: element growth over three rounds'] = nodes[-1] - nodes[0]
     finally:
         stop(proc)
+        shutil.rmtree(OUT, ignore_errors=True)
 
     print(json.dumps(results, indent=1))
     over = [k for k, limit in BUDGET.items() if limit is not None and results[k] > limit]

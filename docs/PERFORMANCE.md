@@ -26,18 +26,19 @@ In the game itself both ran as smoothly, tried with a smaller list. What the fil
 
 What a release build stays under. `tools/perf/measure.py` checks it with a profile of 600 entries, and fails when a number is over.
 
-|                                                       | Limit  | 0.66.0, December 31, 2026 |
-| ----------------------------------------------------- | ------ | ------------------------- |
-| Start, until the window shows with the mod list in it | 800 ms | **840 to 1,070 ms**       |
-| Memory after 5 seconds, WebView2 included             | 400 MB | 273 MB                    |
-| More memory in the page after three rounds of work    | 2 MB   | 0.3 to 1.5 MB             |
-| More elements in the page after three rounds of work  | 0      | 0                         |
-| The slowest frame while it works                      | 25 ms  | 12 ms                     |
+|                                                       | Limit  | December 31, 2026 |
+| ----------------------------------------------------- | ------ | ----------------- |
+| Start, until the window shows with the mod list in it | 800 ms | 380 to 420 ms     |
+| Memory after 5 seconds, WebView2 included             | 400 MB | 286 MB            |
+| More memory in the page after three rounds of work    | 2 MB   | 0.2 MB            |
+| More elements in the page after three rounds of work  | 0      | 0                 |
+| The slowest frame while it works                      | 25 ms  | 9 ms              |
 
-**The start is over its limit.** A list with a single mod takes as long, so it isn't the list ([#163](https://github.com/Yorivel/stroma/issues/163)). A start
-with new WebView2 data, like the first one after an install, takes about 6 seconds.
+**The start depends on the drive that Stroma's own data is on**, which is Windows' own. Those numbers are from an SSD. With that data on a hard disk the same
+start took 840 to 1,070 ms, as the page waits there for WebView2 to open its storage. A start with new WebView2 data, like the first one after an install, took
+530 ms on the SSD and about 6 seconds on the hard disk.
 
-At 165 Hz a frame lasts 6.1 ms, so the slowest comes one frame late. Scrolling the list misses none, ten letters in the find box miss two.
+At 165 Hz a frame lasts 6.1 ms. In three rounds of scrolling, menus, finding and dragging none came late enough to be seen.
 
 ## Measure it again
 
@@ -48,7 +49,7 @@ npx tauri build --no-bundle
 python tools/perf/measure.py
 ```
 
-It needs Python with `psutil`, `pillow` and `websocket-client`. It takes about a minute, on a desktop nobody sees, with a library of its own. The PC stays usable, but a busy one is slower: run it twice before you trust a bad
+It needs Python with `psutil`, `pillow` and `websocket-client`. It takes about a minute, on a desktop nobody sees, with a library of its own on Windows' drive. The PC stays usable, but a busy one is slower: run it twice before you trust a bad
 number. `python tools/perf/measure.py <Stroma.exe>` measures another build, and `--show` opens the same library on your screen.
 
 - Every number is the middle one of several, so a single hitch doesn't count. The first start is only printed.
