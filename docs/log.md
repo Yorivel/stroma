@@ -34,7 +34,9 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Seen:** with a long mod list the game crashed about once in fifteen to twenty-five minutes of nothing but loading a save. The question was whether that is Stroma's doing.
 - **TESTED** hidden, on a copy of the game as Steam installs it, with the same save, loaded again and again, and a debugger that catches the crash. With Stroma and three small mods: 3 crashes in 218 loads.
   Without Stroma, the same mods lying in the game's folder, and older settings: none in 357. **Without Stroma and with the very same settings: a crash after 41 loads,** in the same part of the
-  game's code as with the long list. So it isn't Stroma, and the first comparison misled because the settings weren't the same. What in them does it isn't known yet.
+  game's code as with the long list. So it isn't Stroma, and the first comparison misled because the settings weren't the same. What in them does it isn't known:
+  without the eight lines about ray tracing and drawing that mods' menus had added there were no crashes in 350 loads, but with only either half of them gone it crashed again, after 176 and 191
+  loads. It is too rare to follow further; the crash is the game's own.
 - **Found on the way and fixed:** The Witcher 3 comes with old copies of `Wldap32.dll` and `normaliz.dll`, which Windows never takes from there. Stroma loaded them as if they were a mod's
   (`Proxies::find` in `vfs-hook/src/asi.rs`). They stay unused now. It had nothing to do with the crash.
 - The tests of the hook left the output of each child program in the Temp folder, thousands of small files by now: gone.
@@ -59,7 +61,8 @@ or mod lists, private paths or unreleased matters of others in it.
   start asks once, with **Check Game Files** beside it (`games/taken_places.rs`; `stroma_vfs::image` reads a program's import table without loading it). When the game came with that DLL itself, there
   is only the word that its own is used. All games whose mods reach them through the virtual folder have it, not only those whose plugin judges versions.
 - **TESTED:** hidden, with a real list and a game's folder that still has two old DLLs: both warnings, the question, and the way to the files found. All tests of the core and the interface.
-  NOT tried: the question by keyboard alone beyond its first focus, a DLL the game came with (tested in the code only), the message while the game runs (#160's first part) in a real game.
+  In the real game with a long list the session's log says of both that the folder's own were used
+  (#160's first part). NOT tried: the question by keyboard alone beyond its first focus, a DLL the game came with (tested in the code only), that message's window on the screen.
 
 ## 2026-12-31, a collection's list is locked (#147, steps 1 and 2)
 
