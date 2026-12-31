@@ -3906,7 +3906,11 @@
         "You can install and organise mods for it here. The game's folder stays as it is.",
         { label: 'Ask for Support', run: () => openGuide('games/add-a-game.md') },
       );
-    const report = await call<VanillaReport | null>('check_game_files', { game: game.id, full: false });
+    // (nobody asked for it: a check that can't be made, as after Steam's cache was cleared, is told where it is asked for)
+    const report = await core<VanillaReport | null>('check_game_files', { game: game.id, full: false }).catch((e) => {
+      if (!(e instanceof Declined)) log.warn(`${game.name}'s folder wasn't checked: ${e}`);
+      return null;
+    });
     const found = report ? report.extra.length + report.changed.length + report.missing.length : 0;
     if (!found) return;
     notify('warning', `${game.name}'s folder isn't as Steam installed it: ${plural(found, 'file')}.`, '', {

@@ -946,6 +946,12 @@ export class Downloads {
     const { current, notify } = this.#host;
     const unchecked = this.#unchecked;
     if (unchecked) notify('info', `No updates found for ${current?.game.name}.`, unchecked);
+    else if (!this.updates.length)
+      notify(
+        'info',
+        `${current?.game.name} has no mods to check.`,
+        'Only mods from Nexus Mods can be checked for updates.',
+      );
     else notify('info', `Every mod of ${current?.game.name} is up to date.`);
   }
 

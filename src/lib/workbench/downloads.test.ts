@@ -611,6 +611,8 @@ describe('Downloads', () => {
     expect(await check(mod('Alpha', 'current'), mod('Beta', 'unknown', 'ignore'))).toBe(
       'Every mod of Alba is up to date.',
     );
+    // (no mods, or none with a page)
+    expect(await check()).toBe('Alba has no mods to check. Only mods from Nexus Mods can be checked for updates.');
     expect(await check(mod('Alpha', 'current'), mod('Beta', 'unknown'))).toMatch(
       /^No updates found for Alba\. 1 mod can't be checked.* its page is installed: 'Beta'\./,
     );

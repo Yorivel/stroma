@@ -29,6 +29,14 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10, #162, #165, #166); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, the first start without internet (#125)
+
+- **TESTED** hidden, in the real program, with its requests sent to a proxy that isn't there and a made-up Steam: a game is added by its cover, its list opens, and the Nexus Mods page and the Collections view say
+  that they couldn't connect, with Try Again. What is downloaded in the background (7-Zip, Cyberpunk 2077's file names) only goes into the log and is tried again when it is needed.
+- **Found and fixed, tried again after it:** Check for Mod Updates said "Every mod is up to date" where there was nothing to check; and the look at a new game's folder, which nobody asked for, showed an error when
+  Steam has no list of its files.
+- Not tried: checking mods for updates while offline (its message is in a unit test), signing in while offline.
+
 ## 2026-12-31, bringing mods over from Vortex at the first start (#125)
 
 - **TESTED** hidden, in the real program, with a made-up Vortex setup (4 mods, 2 profiles, one rule for the order, its mods still in the game's folder) through the first start's card: mods, what is on in each

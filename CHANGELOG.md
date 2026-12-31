@@ -36,6 +36,8 @@ All notable changes to Stroma are recorded here. The format follows
 - **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help
 - A side bar or panel that you close by dragging opens at its earlier size again, not at its smallest
 - **Bringing your mods over from another mod manager makes the profile you used there the main one** (#125), also when that setup has a profile named Default too. Before, a start from Steam could load the other profile's mods
+- **Check for Mod Updates** says so when a game has no mods it can check, where it said that every mod is up to date
+- Adding a game no longer shows an error when Steam's list of the game's files is missing, as after its download cache was cleared (#125). Check Game Files and the first start still tell you
 - After an import from Vortex, the message says it when Vortex's mods are still in the game's folder (#125). Before, only the report did
 - **Shutting down Windows no longer loses a text you haven't saved** (#154). If a file you changed in Stroma isn't saved, Windows says so and lets you go back or shut down anyway
 - With mods on, The Witcher 3 used old copies of two Windows DLLs (`Wldap32.dll`, `normaliz.dll`) that lie in its folder and that it doesn't use without mods. Such files of the game's own stay unused now
