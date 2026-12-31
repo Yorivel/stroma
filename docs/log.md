@@ -29,6 +29,13 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10, #162, #165, #166); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, two games in one Lite backup (#133)
+
+- **TESTED** hidden, in the real program, with copies of real archives: Cyberpunk 2077 and The Witcher 3 backed up together as Lite (3.1 MB as 19 KB, a zip each), then both restored into another library from the archives on
+  the PC. All 52 files are the same. Both games had an own mod of the same name, and each kept its own.
+- **Found and fixed:** the game was on Home twice then, with nothing to tell the two apart. The card names its library in that case, in all three views (seen), and so does the search for a game (not seen).
+- Left of #133: a real download from Nexus Mods into a restore, which needs the user.
+
 ## 2026-12-31, a notice when Stroma runs as administrator (#156)
 
 - Windows then blocks files dragged in from File Explorer. Stroma says so at its start, with how to turn it off, until Don't Show Again. Not where User Account Control is off, as nothing is blocked there.

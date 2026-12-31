@@ -196,7 +196,7 @@
   import Menu from '#lib/components/Menu.svelte';
   import { contextMenu, textBoxMenus } from '#lib/contextmenu.svelte.ts';
   import Home from '#lib/components/Home.svelte';
-  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered, outsideTip } from '#lib/home.ts';
+  import { HOME_ORDERS, HOME_VIEWS, launchProblem, libraryIfTwo, ordered, outsideTip } from '#lib/home.ts';
   import {
     BY_PRIORITY,
     inLoadOrder,
@@ -4313,7 +4313,7 @@
     const items = (homeList?.map((g) => g.game) ?? games).map((g): PickItem => ({
       id: g.id,
       label: g.name,
-      description: g.profile,
+      description: [g.profile, libraryIfTwo(g, games)].filter(Boolean).join(' · '),
       icon: 'layers',
     }));
     return {

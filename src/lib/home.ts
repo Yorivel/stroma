@@ -100,3 +100,8 @@ export function gameArt(appId: number, art: Art): Promise<string | null> {
   }
   return picture;
 }
+
+/** The library `game` is in, when another of `games` has its name (one game in two libraries): nothing else tells them
+ *  apart. */
+export const libraryIfTwo = (game: Pick<Game, 'id' | 'name' | 'library'>, games: Pick<Game, 'id' | 'name'>[]) =>
+  games.some((g) => g.id !== game.id && g.name === game.name) ? game.library : undefined;

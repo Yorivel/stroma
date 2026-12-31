@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launchProblem, movedTo, ordered, playedText, stepView } from './home';
+import { launchProblem, libraryIfTwo, movedTo, ordered, playedText, stepView } from './home';
 import type { HomeGame } from './types';
 
 const game = (name: string, lastPlayed: number | null) =>
@@ -49,4 +49,10 @@ describe('the Home page', () => {
     expect(stepView('banners', -1)).toBe('banners');
     expect(stepView('covers', 5)).toBe('list');
   });
+});
+
+it('names the library of a game that is in two', () => {
+  const game = (id: string, name: string, library: string) => ({ id, name, library });
+  const games = [game('a/Alba', 'Alba', 'C:\\A'), game('b/Alba', 'Alba', 'D:\\B'), game('a/Cole', 'Cole', 'C:\\A')];
+  expect(games.map((g) => libraryIfTwo(g, games))).toEqual(['C:\\A', 'D:\\B', undefined]);
 });

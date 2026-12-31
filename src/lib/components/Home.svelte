@@ -23,6 +23,7 @@
     HOME_ORDERS,
     HOME_VIEWS,
     launchProblem,
+    libraryIfTwo,
     movedTo,
     OUTSIDE,
     outsideTip,
@@ -119,6 +120,8 @@
     const on = g.profiles.find((p) => p.name === g.game.profile)?.enabledCount;
     return on == null ? `${g.mods} mods` : `${on} of ${plural(g.mods, 'mod')} on`;
   };
+  /** The library of a game that stands here twice. */
+  const twin = (g: HomeGame) => libraryIfTwo(g.game, games?.map((other) => other.game) ?? []);
   const isRunning = (g: HomeGame) => running.includes(g.game.id);
 
   // --- The drop-downs (View, a game's profile, Launch's arrow): one open at a time
@@ -378,6 +381,9 @@
 {/snippet}
 
 {#snippet title(g: HomeGame)}<span class="title">{g.game.name}</span>{/snippet}
+{#snippet place(g: HomeGame)}{#if twin(g)}<span class="detail place" {@attach hover({ text: twin(g)! })}>
+      In {twin(g)}
+    </span>{/if}{/snippet}
 
 <div
   class="home"
@@ -434,7 +440,7 @@
             role="option"
             tabindex="-1"
             aria-selected={g.game.id === model.focused}
-            aria-label={g.game.name}
+            aria-label={[g.game.name, twin(g)].filter(Boolean).join(', ')}
             data-game={g.game.id}
             data-index={i}
             onpointerdown={(e) => press(e, g.game.id)}
@@ -447,12 +453,14 @@
               </div>
               {@render title(g)}
               <span class="detail">{modsText(g)}</span>
+              {@render place(g)}
               <div class="chips">{@render profile(g)}{@render status(g)}</div>
             {:else}
               <div class="art">{@render picture(g)}</div>
               <div class="text">
                 {@render title(g)}
                 <span class="detail">{modsText(g)} · {playedText(g.lastPlayed)}</span>
+                {@render place(g)}
                 <div class="chips">{@render profile(g)}{@render status(g)}</div>
               </div>
               {@render launch(g)}
@@ -565,6 +573,12 @@
   }
   .detail {
     color: var(--fg-description);
+  }
+  .place {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* A game */
