@@ -34,6 +34,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help
+- A side bar or panel that you close by dragging opens at its earlier size again, not at its smallest
 - **Shutting down Windows no longer loses a text you haven't saved** (#154). If a file you changed in Stroma isn't saved, Windows says so and lets you go back or shut down anyway
 - With mods on, The Witcher 3 used old copies of two Windows DLLs (`Wldap32.dll`, `normaliz.dll`) that lie in its folder and that it doesn't use without mods. Such files of the game's own stay unused now
 - **"DSOUND.dll didn't load" says why now** (#160). When the game's own folder has another version of a mod's DLL, the game uses that one, and Stroma says so, instead of calling the mod's broken. When Windows refuses a DLL, its reason is shown. A mod whose DLL can't be used for that reason has a warning in the mod list, and Stroma asks once before the game starts, with **Check Game Files** to take the other one out

@@ -47,6 +47,13 @@ def run(name, page, sel):
     page.js('document.activeElement.blur()')
 
     # a section header: toggle, motion
+    # (in a view that has two of them)
+    count = f"document.querySelectorAll({json.dumps(sel['header'])}).length"
+    for i in range(page.js(f"document.querySelectorAll({json.dumps(sel['items'])}).length")):
+        if page.js(count) > 1:
+            break
+        page.js(f"document.querySelectorAll({json.dumps(sel['items'])})[{i}].click()")
+        time.sleep(0.6)
     h = page.box(sel['header'], 1)
     exp = lambda: page.js(f"document.querySelectorAll({json.dumps(sel['header'])})[1].getAttribute('aria-expanded')")  # noqa: E731
     before = exp()

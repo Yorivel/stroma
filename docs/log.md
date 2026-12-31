@@ -41,6 +41,11 @@ or mod lists, private paths or unreleased matters of others in it.
   (`Proxies::find` in `vfs-hook/src/asi.rs`). They stay unused now. It had nothing to do with the crash.
 - The tests of the hook left the output of each child program in the Temp folder, thousands of small files by now: gone.
 
+## 2026-12-31, parity checks after the mod list's new look
+
+- `drag`, `checkboxes`, `layout`, `notifications`, `settings`, `statusbar`, `scrollbars` and `sidebar_keys` ran against VS Code: no new differences but one, fixed: a side bar or panel closed by dragging came back at its smallest size.
+- `scrollbars_bg` and `sidebar_keys_bg` had stopped working (a library's old place, a view with two sections): repaired. The first one writes into a test library only and refuses any other.
+
 ## 2026-12-31, a web view that ends (#156)
 
 - Seen first, with the test's own processes ended: without its page Stroma showed Edge's error page; without the whole web view a gray window that couldn't be closed, as the page is asked first.

@@ -64,6 +64,8 @@
   const growing = $derived(part === 'left' || part === 'above' ? 1 : -1);
 
   let startSize = 0;
+  /** Its size before the drag, which it opens at again once it was dragged closed (splitview.ts setVisible). */
+  let sizeBefore = 0;
 
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(max, v)));
   // (closed, it can only grow: e-resize for the side bar, as VS Code's)
@@ -80,12 +82,14 @@
 
   function begin() {
     startSize = collapsed ? 0 : size;
+    sizeBefore = size;
   }
 
   function move(dx: number, dy: number) {
     const wanted = startSize + growing * (horizontal ? dy : dx);
     if (oncollapse && wanted < min / 2) {
       if (!collapsed) oncollapse(true);
+      size = sizeBefore;
     } else {
       if (collapsed) oncollapse?.(false);
       size = clamp(wanted);

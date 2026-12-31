@@ -10,6 +10,7 @@ the slider (where the slider lands). Writes captures to out/scrollbars_<app>.png
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
-ROWS = 120  # (files in the sandbox's folder, and test mods in a temporary Stroma profile, see below)
+ROWS = 120  # (files in the sandbox's folder, and test mods in Stroma's test library, see below)
 
 APPS = {
     'stroma': dict(area='.mod-table .body', bar='.mod-table .body .overlay-scrollbar.vertical', slider='.mod-table .body .overlay-scrollbar.vertical > .slider',
@@ -125,39 +126,39 @@ time.sleep(2.5)
 code = sandbox.page
 code.keys('Ctrl+Shift+E', settle=0.8)
 
-# Stroma: a temporary "Scroll" profile with ROWS empty test mods, made so the profiles in use never see them: the
-# profile first (the active one is read while no test mod exists), then the mods; afterwards the mods go before the
-# profile in use comes back, and the temporary profile is deleted.
+# Stroma: ROWS empty test mods in the library of the game it shows, which has to be a test's own (they are in its list for
+# as long as this runs); afterwards they go, and the lists are as they were.
 stroma = Page(DEVTOOLS_PORT)
-LIBRARY = Path(__file__).resolve().parents[3] / 'src-tauri/target/debug/Library'
-MODS = LIBRARY / 'Crimson Desert' / 'Mods'
-# (a game is known by its library's id and its folder)
-GAME = next(l.split('"')[1] for l in (LIBRARY / 'Library.stromalibrary').read_text(encoding='utf-8').splitlines()
-            if l.startswith('id =')) + '/Crimson Desert'
-invoke = lambda cmd, **args: stroma.js(  # noqa: E731
-    f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args)}).then(v => v?.game?.profile ?? true)", )
-was = stroma.js(f"window.__TAURI_INTERNALS__.invoke('game_view', {json.dumps({'game': GAME})}).then(v => v.game.profile)")
-test_mods = [MODS / f'Scroll test {i:03}' for i in range(ROWS)]
+game = stroma.js("window.__TAURI_INTERNALS__.invoke('games').then(v => v[0])")
+HOME = Path(game['library']) / game['id'].split('/', 1)[1]
+if not {'testing', 'target'} & set(HOME.parts):
+    sys.exit(f'{HOME} is not a test library: nothing done')
+test_mods = [HOME / 'Mods' / f'Scroll test {i:03}' for i in range(ROWS)]
+lists = {f: f.read_bytes() for f in (HOME / 'Profiles').glob('*/Load order.toml')}
 
 
 def refresh():
-    stroma.js("document.querySelector('[aria-label=Refresh]').click()")
+    button = "document.querySelector('.sidebar [aria-label=Refresh]')"
+    items = "document.querySelectorAll('.activity .items:not(.global) button')"
+    for i in range(stroma.js(f'{items}.length')):  # (not every view has it)
+        if stroma.js(f'!!{button}'):
+            break
+        stroma.js(f'{items}[{i}].click()')
+        time.sleep(0.6)
+    stroma.js(f'{button}.click()')
     time.sleep(1.2)
 
 
 def clean_up():
-    import shutil
     for m in test_mods:
         shutil.rmtree(m, ignore_errors=True)
-    invoke('switch_profile', game=GAME, profile=was)
-    invoke('delete_profile', game=GAME, profile='Scroll')
+    for f, was in lists.items():
+        f.write_bytes(was)
     refresh()
 
 
-invoke('create_profile', game=GAME, name='Scroll', copy_of=None)
 for m in test_mods:
     m.mkdir(parents=True, exist_ok=True)
-invoke('game_view', game=GAME)
 refresh()
 rows = stroma.js("document.querySelectorAll('.mod-table .body .monaco-list-row').length")
 overflow = stroma.js("(() => { const b = document.querySelector('.mod-table .body .overlay-scrollbar.vertical'); return !!b && !b.hidden; })()")

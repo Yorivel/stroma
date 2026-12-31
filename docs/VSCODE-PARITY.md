@@ -227,7 +227,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the pane is hovered or focused, 20×20 radius 4, 4 apart; mouse focus has no ring, keyboard ring offset -2
   (`paneview.css:25-84`, `paneHeaders.css:37-119`). Enter/Space toggle, Left/Right collapse/expand, Up/Down move;
   open/close animates 0.15s on CSS `ease-out` (cubic-bezier(0, 0, .58, 1); `lib/easing.ts`, not Svelte's `cubicOut`).
-- Default width 300, minimum 170; dragging below it snaps the side bar closed; double-click resets to 300.
+- Default width 300, minimum 170; dragging below it snaps the side bar closed, and it opens again at the width from before the drag; double-click resets to 300.
 - Checked in the background (`tools/parity/checks/sidebar_bg.py`, 2026-11-15): activity bar items, indicator and
   icon colours (rest, hover, checked), pointers; side bar title, label and actions; section headers (box, separator,
   chevron, title, actions, no hover tint); the sash (place, pointer, highlight colour and delay).
