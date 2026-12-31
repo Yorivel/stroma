@@ -27,8 +27,6 @@ updates. All are built. Of M7, games from outside Stroma, only the first step is
 
 In no fixed order:
 
-- **What a session changed, in one place** ([#45](https://github.com/Yorivel/stroma/issues/45)): what the game and its tools wrote or deleted, to
-  keep, move into a mod or undo.
 - **Lists stay as their author made them** ([#147](https://github.com/Yorivel/stroma/issues/147)) until you edit or copy them: collections, and lists
   that Wabbajack installed ([#63](https://github.com/Yorivel/stroma/issues/63)).
 - **Offline Mode** ([#68](https://github.com/Yorivel/stroma/issues/68)) for single-player games with an online part.

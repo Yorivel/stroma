@@ -25,11 +25,11 @@ or mod lists, private paths or unreleased matters of others in it.
 - **#116, Skyrim:** parts 1, 2 and 4 are done. Hard links in the import: only as a way to try Stroma out, said to be temporary (decided by the user on 12-29, plan in #132). Part 3: LOOT, Pandora, BodySlide, TexGen, DynDOLOD, SSEEdit's cleaning, Wrye Bash and Nemesis run whole through Stroma. NOT tried: Synthesis with patchers (its window stays black hidden), ENB (running it accepts its licence, which is the user's to do) and xLODGen (not on Nexus Mods), Skyrim 1.6.1170 (Steam no longer gives out its program), a long session with the tools' output, a long-used real setup, a free Nexus Mods account. Left of parts 5 and 6: Skyrim's part of the troubleshooting pack (#69), groups in the Plugins view. **Decided by the user:** Stroma doesn't show conflicts per record, that is for xEdit (#140).
 - **Decided by the user:** mods made for DMM have to work, but Stroma goes its own way in how; DMM is no model to follow. #63 (Wabbajack): Wabbajack installs a list, Stroma imports it; nothing to ask first.
 - Of the gaps against DMM (#111, `docs/CRIMSON-DESERT-FORMATS.md`) only changes to single fields of `.paac`, `.paatt` and `.pamhc` are open.
-- #44's rest needs the real screen, #45 and #10 the user's decision.
+- #44's rest needs the real screen; #10 waits for Nexus Mods. #45 is closed: no view of a session's changes (the user, 12-31).
 - **#44, still to be seen on the real screen:** what Stroma shows while the game loads, the notice at a start from Steam, Play Vanilla, the question after a game update.
 - **Decided by the user:** Stroma leaves Steam's overlay alone: #82 and #105 are closed.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
-- **Waits for the user:** the issues with `needs-user` (#44, #45, #10, #162, #165, #166); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
+- **Waits for the user:** the issues with `needs-user` (#44, #10, #120, #134, #153, #156, #162, #165); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
 ## 2026-12-31, the PC sleeps and wakes with a modded game open (#126)

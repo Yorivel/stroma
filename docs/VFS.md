@@ -1,7 +1,7 @@
 # Stroma's virtual file system
 
 How Stroma puts mods over a game without changing the game's own files. **It is built and runs every supported game** (`src-tauri/vfs/`,
-`src-tauri/vfs-hook/`); still open are the review after a session (#45) and what "Open questions" and "Milestones" name. The first
+`src-tauri/vfs-hook/`); still open is what "Open questions" and "Milestones" name. The first
 discussion is in issue #14 (closed); the decision behind it is in ROADMAP.md ("The game folder is never written"). Decisions here are
 never final: review them before each step.
 
@@ -57,8 +57,9 @@ start.
 6. **Child processes** (launchers, tools the game starts) inside the game's folder are started paused and injected the
    same way, from the same index; a program elsewhere (Steam, a browser) runs as it is. What a tool starts gets it too when
    it lies in the tool's folder or is a console program: that is where its helpers are.
-7. **After exit:** no mod has to be undone. The session log says which mods' files were opened and what was deleted. The review
-   of that (keep, move into a mod, or throw away / undo) isn't built yet (#45).
+7. **After exit:** no mod has to be undone. The session log says which mods' files were opened and what was deleted. What
+   was written is in Game Output, to keep, move into a mod or delete; what was deleted is there again at the next start. A view
+   of one session's changes was planned and dropped (#45, the user, 2026-12-31).
 8. **A crash or power cut leaves nothing behind:** no file of the game's has to be repaired. A folder DLL that should
    have come out is taken out at Stroma's next start.
 
@@ -105,7 +106,7 @@ CRASH               half-modded folder     nothing left           nothing left
   `Game Output\` and writes the copy; mod and vanilla stay untouched.
 - **The game deletes it:** USVFS deletes the mod's file and drops its mapping, so the path falls through to the real
   folder and **the vanilla `sky.dds` reappears**: the delete undid the mod and damaged it. Stroma puts the path on the
-  deleted list: the game sees no `sky.dds`, both files stay, and the planned review (#45) is to offer Keep (hide it next time too) or Undo.
+  deleted list: the game sees no `sky.dds`, both files stay, and the next start has it again.
 
 ```
                     USVFS                                  STROMA
@@ -194,7 +195,7 @@ folder untouched, even with the manager writing nothing.
    asking for a file's or module's name are hooked in kernelbase as well.
 3. The compiled, read-only index: no reallocation dance; listings merged before and batched; reused by starts outside Stroma.
 4. Short names resolved; no clean-up at exit.
-5. The access log; the review after a session is to come (#45).
+5. The access log.
 
 **Harder (where it could end up worse if done carelessly):**
 
@@ -407,7 +408,6 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 
 ## Open questions
 
-- The review after a session: what it shows and where (#45).
 - Renaming a folder that a mod or the game has: refused until now (milestone 5).
 - Unwind information for the hooks, so debuggers and profilers keep working (USVFS #89).
 - Answering "what path is this handle" without breaking under Wine (USVFS #102).
@@ -454,9 +454,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    too. Tested by `short_names_reach_the_mods_files`. Tested by `vfs-probe` (`FindFirstFileW`, `std::fs::read_dir`).
 4. The access log. **Done 2026-12-14** (`stroma_vfs::access`): the DLL appends `<layer>\t<path>` to
    `STROMA_VFS_LOG` the first time each mod's file is opened, written to disk at once so a crash keeps it; the app
-   reads it back for the review (to come with milestone 5's review). Opens of the game's own files aren't logged
+   reads it back for the Game Log. Opens of the game's own files aren't logged
    (the review asks which mods were used, not what the game read).
-5. Copy-on-write, the deleted list, and the per-session review. **First part done 2026-12-14** (`vfs-hook`'s
+5. Copy-on-write and the deleted list. **First part done 2026-12-14** (`vfs-hook`'s
    `output.rs`): what the game makes goes to `Game Output\` (`STROMA_VFS_OUTPUT`): a new file or folder, and a file
    replaced whole (`CREATE_ALWAYS`, `TRUNCATE_EXISTING`, supersede: its content is thrown away, so nothing is copied).
    What this session made comes before the index in every lookup and is merged into listings; a create in a folder
