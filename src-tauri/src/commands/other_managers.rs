@@ -257,7 +257,6 @@ pub async fn import_setup(
             let is_open = before.stopped || before.came == others::Came::Trying;
             is_open && before.setup == setup.name && before.manager == from
         });
-        let _awake = crate::desktop::Awake::now();
         let mut moving = None;
         if way != Way::Copy {
             let refused = moving::refused(&setup, &managed.setup);
@@ -430,7 +429,6 @@ pub async fn move_back(
         crate::games::index_is_current();
         let mut moved = moved_of(&managed, &at)?;
         let name = moved.note.setup.clone();
-        let _awake = crate::desktop::Awake::now();
         let done = moved.back(&managed.setup, &task.1, &mut progress_to(progress))?;
         log::info!("import: {} mods are back in {}, {} aren't", done.mods.len(), Manager::Mo2.name(), done.left.len());
         for (name, why) in &done.left {
@@ -495,7 +493,6 @@ pub async fn end_trial(
             return Err(Error::refused("Setup", moved.note.setup, "its mods aren't being tried out any more"));
         }
         let setup = moved.note.setup.clone();
-        let _awake = crate::desktop::Awake::now();
         let mut told = progress_to(progress);
         let done = match how {
             TrialEnd::Only => moved.keep_only(&managed.setup, &task.1, &mut told)?,

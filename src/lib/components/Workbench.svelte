@@ -157,6 +157,7 @@
   import { ModLists } from '#lib/workbench/modlists.ts';
   import { PutRight } from '#lib/workbench/putright.ts';
   import { askForGood, joined, leaveTexts } from '#lib/workbench/texts.ts';
+  import { atWork } from '#lib/workbench/atwork.ts';
   import { leaveRunning, stillRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
@@ -241,7 +242,7 @@
   import { log } from '#lib/log.ts';
   import { LEVELS, OutputState, type Level, STROMA } from '#lib/output.svelte.ts';
   import { filesTold, Operations } from '#lib/workbench/operations.svelte.ts';
-  import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
+  import { PROGRESS_DELAY, WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { picks } from '#lib/picks.svelte.ts';
   import { questions } from '#lib/questions.svelte.ts';
   import { comeForward, confirm, unlisten, windowReady } from '#lib/tauri.ts';
@@ -5250,6 +5251,23 @@
       return !its || listLock.mayChangeFiles(its, [mod]);
     },
     refresh,
+  });
+
+  // --- What Windows is told of the work: the PC stays awake, the taskbar button, a shutdown (lib/workbench/atwork.ts)
+  const workNow = $derived(
+    JSON.stringify(atWork(operations.all, progress.showing.length > 0, fileTabs.unsavedTexts().names)),
+  );
+  let workTold = '';
+  let tellsWork = 0;
+  // (at most every 150 ms, what is so by then: work that ends at once never shows, as in the status bar)
+  $effect(() => {
+    if (workNow === workTold || tellsWork) return;
+    tellsWork = window.setTimeout(() => {
+      tellsWork = 0;
+      if (workNow === workTold) return;
+      workTold = workNow;
+      invoke('tell_work', { now: JSON.parse(workNow) }).catch((e) => log.warn(`tell_work: ${e}`));
+    }, PROGRESS_DELAY);
   });
 
   // (the open tab's file is selected and in view in the Explorer, whatever has the focus: explorer.autoReveal,

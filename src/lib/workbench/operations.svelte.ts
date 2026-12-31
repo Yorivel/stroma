@@ -66,6 +66,8 @@ export interface Operation {
   /** Paused: it stopped and what is there stays, until it is resumed or cancelled. */
   paused: boolean;
   about?: About;
+  /** It has a question of its own first, which is open: nothing is done yet. */
+  asking?: boolean;
   /** A step of other work, which is in the list itself. */
   step?: boolean;
 }
@@ -212,7 +214,10 @@ export class Operations {
     this.#drop(o.id); // (a paused one goes on)
     if (o.about) this.failures.begun(o.about);
     this.all = [
-      { id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about, step: !!o.within },
+      {
+        ...{ id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about },
+        ...{ step: !!o.within, asking: !!o.asksFirst },
+      },
       ...this.all,
     ];
     let ended = false; // (a channel's last messages can come after the command's answer)
@@ -226,7 +231,7 @@ export class Operations {
     const tell: Tell = (detail, progress = null, size) => {
       if (ended || this.#stopping.has(o.id)) return;
       if (load ? !shown : !notifications.all.some((n) => n.id === notice)) shows();
-      this.#change(o.id, { detail, progress, size }, true);
+      this.#change(o.id, { detail, progress, size, asking: false }, true);
       o.within?.tell(detail, progress);
     };
     if (!o.asksFirst) shows();

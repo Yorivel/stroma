@@ -18,6 +18,7 @@ All notable changes to Stroma are recorded here. The format follows
 - **Move your mods over from Mod Organizer 2 instead of copying them** (#132): the import now asks **Copy** or **Move**. Moving needs no second set of your mods: no room at all on the same drive, else as much as the largest mod meanwhile. Each original is deleted only once its mod is in Stroma. You can pause it, it goes on after a restart or a power cut, and **Move Back...** in the import report takes the mods back to Mod Organizer 2, to their old places in its lists. Copy stays the default
 - **Try Stroma out with the mods you have in Mod Organizer 2** (#132): the import's third choice, **Try Out**, takes almost no room, as both managers share the mods' files. It's meant for a while only: a program that changes a mod's file changes it in both. **Try Out** in the status bar shows it as long as it lasts, and ends it: keep the mods only in Stroma, keep them in both with files of their own, or stop and have them out of Stroma again. It needs Mod Organizer 2's mods and the game's Stroma library on the same drive
 - **Take Vortex's Mods Out** (#149): after bringing your mods over from Vortex, Stroma can take them out of the game's folder itself, so the game doesn't get them twice. It's in the import report and in **Check Game Files**. It removes only what Vortex still has a copy of and brings the game's own files back. Anything else goes to **Found Files**. Before, you had to go back into Vortex and press **Purge Mods**. A mod whose files Vortex moved there instead of copying them is named in the report, and comes in with **Import Again...** after that. Before, it came in without its files
+- **The PC stays awake while Stroma works** (#154): downloads, installs, backups and moves no longer stop because the PC went to sleep by itself. The taskbar button shows how far they are
 
 ### Changed
 
@@ -32,6 +33,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- **Shutting down Windows no longer loses a text you haven't saved** (#154). If a file you changed in Stroma isn't saved, Windows says so and lets you go back or shut down anyway
 - **"DSOUND.dll didn't load" says why now** (#160). When the game's own folder has another version of a mod's DLL, the game uses that one, and Stroma says so, instead of calling the mod's broken. When Windows refuses a DLL, its reason is shown. A mod whose DLL can't be used for that reason has a warning in the mod list, and Stroma asks once before the game starts, with **Check Game Files** to take the other one out
 - **Check for Mod Updates no longer calls mods up to date that it couldn't check** (#159). Stroma left out mods whose file on Nexus Mods it doesn't know, as many are that came from another mod manager. Now it goes by their version, and names those it still can't check
 - **A new version that its author gave another name no longer ends up as a second mod beside the old one** (#159). When it comes from the same page and has mostly the same files, Stroma asks whether to replace the old version. The same file downloaded a second time asks too, and its button says **Reinstall**

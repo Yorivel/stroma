@@ -4,6 +4,7 @@
 //! Which module does what: `docs/ARCHITECTURE.md`.
 
 mod anticheat;
+mod at_work;
 mod backup;
 mod clash_news;
 mod clock;
@@ -128,6 +129,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
+        .manage(at_work::KeptAwake::default())
         .manage(question::Questions::default())
         .manage(commands::PendingInstalls::default())
         .manage(virtual_folder::Folders::default())
@@ -405,6 +407,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::restart_to_update,
         commands::window_ready,
         commands::place_maximize_button,
+        at_work::tell_work,
     ]
 }
 
