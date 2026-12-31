@@ -212,6 +212,23 @@ describe('dropping', () => {
     expect(moved([loose, a], 1)).toBe('Loose A Core B Extras C');
   });
 
+  it('go past mods that are hidden, to the next one that shows', () => {
+    // Sep, A, h (hidden), B, i (hidden)
+    const separator = (name: string): Entry => ({ ...mod(name), isSeparator: true });
+    const list = [separator('Sep'), mod('A'), mod('h'), mod('B'), mod('i')];
+    const hides = (e: Entry) => e.name === e.name.toLowerCase();
+    const to = (at: number, by: -1 | 1) => nudgeTarget(list, [at], by, new Set(), hides);
+    expect([to(3, -1), to(1, 1), to(3, 1), to(1, -1)]).toEqual([1, 4, null, 0]);
+    const rows = buildRows(list, {}, null, {}, null, hides);
+    expect(rows.map((r) => [r.entry.name, r.index])).toEqual([
+      ['Sep', 0],
+      ['A', 1],
+      ['B', 3],
+    ]);
+    expect(rows[0].hidden).toBe(2);
+    // (a separator with only hidden ones stays: mods can be dropped there)
+    expect(buildRows([separator('Off'), mod('h')], {}, null, {}, null, hides)).toHaveLength(1);
+  });
   it('moves by key one row on as the list shows it: a separator over whole groups, a mod over folded ones', () => {
     const to = (at: number[], by: -1 | 1, ...folded: string[]) => nudgeTarget(entries, at, by, new Set(folded));
     expect([to([2], 1), to([3], 1), to([5], 1)]).toEqual([4, 5, null]); // (A below B, B into Extras, C is last)

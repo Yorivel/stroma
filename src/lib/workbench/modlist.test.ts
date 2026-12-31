@@ -151,6 +151,21 @@ describe('ModListActions', () => {
       'Delete',
     ]);
   });
+  it('leaves the mods the list hides alone, unless only those are there', () => {
+    const log: string[] = [];
+    const { h } = host(log);
+    const group = h.current!.entries[1];
+    const [beta, gamma] = h.current!.entries.slice(2);
+    const hidden = new Set([beta]);
+    const modList = { isHidden: (e: Entry) => hidden.has(e) } as unknown as ModListHost['modList'];
+    const actions = new ModListActions({ ...h, modList } as ModListHost);
+    // (Gamma is on, and all that shows: Beta isn't turned on with it)
+    expect(labels(actions.menu(group, [group]))[0]).toBe('Turn Off All');
+    actions.turn([group]);
+    expect(log).toEqual(['set_mod_enabled {"names":["Gamma"],"enabled":false}']);
+    hidden.add(gamma);
+    expect(labels(actions.menu(group, [group]))[0]).toBe('Turn On 2 Hidden Mods');
+  });
   it("gives the empty area the list's own entries, and a mod its own", () => {
     const actions = new ModListActions(host().h);
     expect(labels(actions.menu(null, []))).toEqual([
@@ -286,6 +301,7 @@ describe('ModListActions', () => {
     Object.assign(h, {
       modList: {
         isFolded: () => false,
+        isHidden: () => false,
         showMoved: async (moved: Entry[]) => void shown.push(moved.map((e) => e.name)),
       },
     });

@@ -225,6 +225,8 @@
     onsort,
     collapsed,
     oncollapsed,
+    hideoff,
+    onhideoff,
     sizes,
     available,
     availableMenu,
@@ -330,6 +332,9 @@
     /** The folded separators of this profile, by name. */
     collapsed: Record<string, boolean>;
     oncollapsed: (collapsed: Record<string, boolean>) => void;
+    /** Whether the mods that are off are hidden (#167). */
+    hideoff: boolean;
+    onhideoff: (hides: boolean) => void;
     /** The mods' sizes in bytes, by name (read while the Size column shows). */
     sizes: Record<string, number>;
     /** The tracked mods that aren't installed (null: no one is signed in), as entries without a priority. */
@@ -401,6 +406,9 @@
   $effect(() => keepFind(place, $state.snapshot({ open: findOpen, query, options, onlyMatches, filters })));
   let filterMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   const filterEntries = $derived<MenuEntry[]>([
+    // (how the list looks, not a search: Clear Filters leaves it)
+    { label: 'Hide Mods That Are Off', checked: hideoff, run: () => onhideoff(!hideoff) },
+    'separator',
     ...FILTERS.map((f) =>
       f
         ? { label: f.label, checked: filters.includes(f.id), run: () => (filters = toggleFilter(filters, f.id)) }
@@ -410,17 +418,46 @@
   ]);
   /** "Tracked, Not Installed": other mods than the list's show. */
   const showsAvailable = $derived(filters.includes('not-installed'));
+
+  // --- Mods that are off, hidden (#167)
+  /** Those that stay though they are off: turned off or new since the list opened, or gone to. */
+  let staying = $state.raw<ReadonlySet<string>>(new Set());
+  /** The one a search is at. */
+  let visited = $state.raw<string | null>(null);
+  /** The mods as they were, to tell what was turned off or is new since. */
+  let known: { of: string; on: Map<string, boolean> } | null = null;
+  $effect.pre(() => {
+    const on = new Map([...there, ...entries].filter((e) => !e.isSeparator).map((e) => [e.name, e.enabled]));
+    const of = `${hideoff}|${place}`; // (hidden anew: all of them)
+    const was = known?.of === of ? known.on : null;
+    known = { of, on };
+    if (!was) return void (staying = new Set());
+    const went = [...on].filter(([name, enabled]) => !enabled && was.get(name) !== false).map(([name]) => name);
+    if (went.length) untrack(() => stay(went));
+  });
+  const stay = (names: string[]) => (staying = new Set([...staying, ...names]));
+  /** Filters that ask for mods that are off, and a search of which only the matches show, show them all the same. */
+  const hides = $derived(
+    hideoff && !showsAvailable && !filters.includes('disabled') && !(onlyMatches && findOpen && !!query),
+  );
+  export const isHidden = (e: Entry): boolean =>
+    hides && !e.isSeparator && !e.enabled && !staying.has(e.name) && e.name !== visited;
+  /** How many mods the list hides as they are off. */
+  export const hiddenCount = (): number => (hides ? [...there, ...entries].filter(isHidden).length : 0);
+
   const listed = $derived(showsAvailable ? (available ?? []) : [...there, ...entries]);
   const passing = $derived(
     new Set(listed.filter((e) => !e.isSeparator && (showsAvailable || passes(e, flagsOf(e), filters)))),
   );
   /** What an empty list says. */
   const noneText = $derived(
-    !showsAvailable || available?.length
-      ? 'No mods match.'
-      : available
-        ? 'Every mod you track is installed.'
-        : 'Connect your Nexus Mods account to see the mods you track.',
+    !filters.length && hiddenCount()
+      ? `${hiddenCount() === 1 ? 'The only mod is' : `All ${hiddenCount()} mods are`} off, and hidden.`
+      : !showsAvailable || available?.length
+        ? 'No mods match.'
+        : available
+          ? 'Every mod you track is installed.'
+          : 'Connect your Nexus Mods account to see the mods you track.',
   );
 
   const search: Matcher = $derived(findOpen ? matcher(query, options) : { kind: 'empty' });
@@ -444,7 +481,7 @@
     const empty = hitKey === '';
     untrack(() => {
       if (isBack) return void (isBack = false);
-      if (empty) current = -1;
+      if (empty) [current, visited] = [-1, null];
       else go(0);
     });
   });
@@ -455,6 +492,7 @@
     if (n === 0) return;
     current = ((index % n) + n) % n;
     lastMatch = current;
+    visited = hitNames[current];
     await show(hitNames[current], false);
   }
 
@@ -468,6 +506,7 @@
   }
   /** The Conflicts view's Show in Mod List: the mod shows whatever was filtered. */
   export async function reveal(name: string) {
+    stay([name]);
     if (!rows.some((r) => r.key === 'm:' + name)) {
       filters = [];
       onlyMatches = false;
@@ -476,6 +515,7 @@
   }
   /** Mods that were installed: selected, the first that shows active and in view; the keyboard stays where it is. */
   export async function showNew(names: string[]) {
+    stay(names);
     for (const name of names) unfoldGroup(name);
     await tick();
     const keys = names.map((name) => 'm:' + name).filter((key) => rowOf(key));
@@ -487,7 +527,7 @@
   export const shownMods = (): Entry[] =>
     showsAvailable ? [] : rows.flatMap((r) => (r.part || r.entry.isSeparator || !isListed(r) ? [] : [r.entry]));
   /** Makes mod `name` the active row; the keyboard stays where it is. */
-  export const activate = (name: string) => show(name, false);
+  export const activate = (name: string) => (stay([name]), show(name, false));
   /** The active row's mod. */
   export const activeMod = (): Entry | undefined => {
     const row = rowOf(list.focused);
@@ -499,6 +539,7 @@
   /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). `said`: what a
    *  screen reader is told happened to them. */
   export async function showMoved(moved: Entry[], said = '') {
+    stay(moved.filter((e) => !e.isSeparator).map((e) => e.name));
     await tick();
     const keys = moved.map(keyOf);
     // (a page's group moved whole, or folded: its row)
@@ -560,6 +601,8 @@
   }
 
   function closeFind() {
+    if (visited !== null) stay([visited]);
+    visited = null;
     findOpen = false;
     filters = [];
     tree?.focus(); // (back to the list, as VS Code returns the focus to the editor)
@@ -588,7 +631,15 @@
   const filtering = $derived(filters.length > 0 || searching);
   const ordered = $derived(inLoadOrder(sort));
   /** The files of one page next to each other, as a group. */
-  const pages = $derived(sort.by === 'priority' && !showsAvailable ? pageGroups(shownEntries, pageNames) : []);
+  const pages = $derived.by(() => {
+    if (sort.by !== 'priority' || showsAvailable) return [];
+    // (one that is left alone of a page's files needs no heading)
+    const groups = pageGroups(shownEntries, pageNames).map((g) => ({
+      ...g,
+      files: g.files.filter((e) => !isHidden(e)),
+    }));
+    return groups.filter((g) => g.files.length > 1);
+  });
   const isPageFolded = (id: number) => !filtering && !!collapsed[pageFold(id)];
   const rows = $derived.by(() => {
     const matches = (e: Entry) => passing.has(e) && (!searching || hits.has(e.name));
@@ -601,14 +652,21 @@
       return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
     }
     const built = withPages(
-      buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, grid ? {} : openParts, compare),
+      buildRows(
+        shownEntries,
+        filtering ? {} : collapsed,
+        filtering ? matches : null,
+        grid ? {} : openParts,
+        compare,
+        isHidden,
+      ),
       pages,
       isPageFolded,
     );
     const list = ordered && !filtering && !adding ? withArriving(built, entries, collapsed, arriving) : built;
     if (output && !filtering) list.push({ entry: OUTPUT, key: OUTPUT_KEY, index: -1, depth: 0, group: [] });
     const isFolded = !filtering && !!collapsed[IN_GAME_FOLD];
-    return [...thereRows(there, isFolded, filtering ? matches : null, compare), ...list];
+    return [...thereRows(there, isFolded, filtering ? matches : null, compare, isHidden), ...list];
   });
 
   /** Which row is active, which are selected (lib/list.svelte.ts). Those a folded group or a filter hides stay selected
@@ -619,7 +677,11 @@
     hidden: () =>
       showsAvailable
         ? []
-        : [...there.map(keyOf), ...entries.map(keyOf), ...pages.map((g) => g.key), ...(output ? [OUTPUT_KEY] : [])],
+        : [
+            ...[...there, ...entries].filter((e) => !isHidden(e)).map(keyOf),
+            ...pages.map((g) => g.key),
+            ...(output ? [OUTPUT_KEY] : []),
+          ],
     // (a hidden part passes the focus to its mod, a hidden file to its page's group, a hidden mod to its separator)
     heir(gone) {
       const mod = gone.startsWith('p:') ? entries.find((e) => gone.startsWith(`p:${e.name}/`))?.name : undefined;
@@ -628,7 +690,8 @@
       const name = mod ?? ofPage ?? (gone.startsWith('m:') ? gone.slice(2) : undefined);
       if (collapsed[IN_GAME_FOLD] && there.some((e) => e.name === name)) return IN_GAME_KEY;
       const group = name === undefined ? null : groupOf(entries, name);
-      if (group && collapsed[group]) return `s:${group}`;
+      const isOff = !!name && entries.some((e) => e.name === name && isHidden(e));
+      if (group && (collapsed[group] || isOff)) return `s:${group}`;
       return pages.find((g) => isPageFolded(g.id) && g.files.some((e) => e.name === name))?.key ?? null;
     },
     multiple: () => true,
@@ -1042,7 +1105,7 @@
     if (part) return part.folder;
     if (row.arriving) return `${entry.name}, ${row.arriving.detail}`;
     if (entry === OUTPUT) return entry.name;
-    if (entry.isSeparator) return `${entry.name} ${groupCount(row.group)}`;
+    if (entry.isSeparator) return `${entry.name} ${groupCount(row)}`;
     if (row.page) return `${row.page.name}, ${filesCount(row.page.files)}`;
     const f = flagsOf(entry);
     const says = [
@@ -1117,9 +1180,10 @@
     }
   }
   /** A separator's count: its mods, and how many of them are on when some aren't. */
-  function groupCount(group: Entry[]): string {
+  function groupCount({ group, hidden = 0 }: Row): string {
     const on = group.filter((e) => e.enabled).length;
-    return on === group.length ? `${on}` : `${on} of ${group.length} on`;
+    const all = group.length + hidden;
+    return on === all ? `${on}` : `${on} of ${all} on`;
   }
 
   /** A page's group's: "3 files", "2 of 3 files on". */
@@ -1448,7 +1512,7 @@
     {@render renameBox(row.entry)}
   {:else}
     {@render label(row.entry, undefined)}
-    <span class="label-description">{groupCount(row.group)}</span>
+    <span class="label-description">{groupCount(row)}</span>
     <span class="spacer"></span>
     {#if folded(row)}
       {#each STANDINGS as [as, text] (as)}

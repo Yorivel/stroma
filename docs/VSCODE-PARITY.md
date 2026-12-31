@@ -437,6 +437,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   column lines fading in (0.2s ease-out, `tree.tableColumnsBorder`) while the pointer is over the table; rows 24px,
   square, edge to edge, cells 10px in; 4px sashes in the header that trade width between two neighbours. No striped
   rows (the user's word; the Keyboard Shortcuts editor has them).
+- **Mods that are off, hidden (#167; VS Code's list has nothing of the kind, its Explorer's `files.exclude` is nearest):** per profile, in the View menu and the filters; not a filter, so Clear Filters leaves it. The count
+  beside the View button is the sign and the way back. What was turned off, is new or was gone to stays until the list opens again. Moves by line or key go past the hidden ones.
+- **A locked list (#147):** the codicon `lock-small` behind the name, in the tab and the profile's row, as VS Code marks a read-only file in both.
 - **With icons (#157):** a mod's picture, 32 x 22 px, stands before its name in rows of 30 px (VS Code's rows have a 16 px file icon and keep 22 px,
   too small to know a picture by). Separators, a mod's parts and the files of a page's group stay at 24 px without one.
 - **Grid (#157, Stroma's own; VS Code has no such list):** a row's cells laid out as a tile of at least 156px: the 16:9 picture, the name,
@@ -1297,6 +1300,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   the explorer's row: New Profile... | Rename... F2, Delete. Left out: the activity bar's menus (one view, no position
   or size settings), the empty tab strip's (none of its entries applies), Activity Bar Position and Move Primary Side
   Bar Right.
+- **Several rows (#164):** an entry acts on all of them and says so ("Turn Off All", "Copy Names", "Open 3 Pages"); one that can only take one isn't there (Rename, Open, a page of its own to choose). Track,
+  Endorse, Auto Update and Ignore Updates act on those that aren't yet, and are ticked or turned round once all are. Reveal in File Explorer shows all of them, as VS Code's does, but in one window for each folder, and
+  not for more than ten folders. The keys do the same (Space, Del, Ctrl+C, Shift+Alt+R, Alt+Up and Alt+Down). Left out for several: Reinstall and Choose Where Files Go (each asks its own question), a new separator
+  over the selected ones (it would take over the mods below them).
 - Hidden sections, status bar items and the status bar itself are kept in State.toml, as VS Code keeps them in its
   storage.
 - A view's empty space has a menu too (`blankMenu` in Workbench.svelte; the Explorer's root menu there,

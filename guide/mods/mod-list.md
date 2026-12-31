@@ -27,6 +27,10 @@ Drag a mod to where you want it. A line shows where it lands. Pick several first
 **Can't drag?** Sort the list by **Priority** first. In any other order, "between these two mods" has no meaning.
 {% endhint %}
 
+## Several at Once
+
+Pick mods with `Ctrl` or `Shift` and a click, then right-click one of them. What you choose is done to all: turn them on or off, move, update, track, endorse or delete them. `Space` turns them all on or off.
+
 ## A Mod of Your Own
 
 Right-click the list and choose **New Mod...**, or a mod and **New Mod Above...**. Type its name in the new row. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
@@ -76,6 +80,15 @@ The **View** button is at the right above the list.
 | **Reset View**              | Go back to how it was at first                                                                                                            |
 
 It looks the same for all your games.
+
+## Hide Mods That Are Off
+
+Is your list full of mods you don't use now? Press **View** and choose **Hide Mods That Are Off**. You find it in the find box's filters too. It counts for this profile only.
+
+- Above the list, Stroma says how many are hidden. Click there to show them again
+- A mod you turn off stays in sight until you open the list again, in case it was a slip
+- Hidden mods keep their place, also when you move others around them
+- Searching for a hidden mod shows it
 
 ## Save
 

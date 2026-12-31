@@ -86,7 +86,9 @@ export function fileLabel(name: string, group: PageGroup): string {
  *  the load order, or in it backwards: a group's stay together in both. */
 export function withPages(rows: Row[], groups: PageGroup[], isFolded: (id: number) => boolean): Row[] {
   if (!groups.length) return rows;
-  const byPlace = new Map(groups.flatMap((group) => group.files.map((_, n) => [group.first + n, group] as const)));
+  // (`files` can be without those that are hidden)
+  const places = ({ first, end }: PageRun) => Array.from({ length: end - first }, (_, n) => first + n);
+  const byPlace = new Map(groups.flatMap((group) => places(group).map((place) => [place, group] as const)));
   const out: Row[] = [];
   let last: PageGroup | undefined;
   for (const row of rows) {

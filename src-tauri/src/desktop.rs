@@ -1863,6 +1863,14 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "opens a window of File Explorer"]
+    fn several_files_are_selected_in_one_window() {
+        let dir = std::path::Path::new(&std::env::var("REVEAL_IN").unwrap()).to_owned();
+        let files = ["a.txt", "c.txt", "gone.txt"].map(|name| dir.join(name));
+        super::reveal(Some(&dir), &files.each_ref().map(std::path::PathBuf::as_path)).unwrap();
+    }
+
+    #[test]
     fn an_exe_runs_until_its_process_ends() {
         // (a copy of ping.exe stands in for a game: it runs about two seconds)
         let tmp = tempfile::tempdir().unwrap();

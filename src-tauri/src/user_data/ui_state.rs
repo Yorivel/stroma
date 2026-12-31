@@ -201,6 +201,8 @@ pub struct ModListState {
     pub groups_on_cards: bool,
     /// The titles over the columns.
     pub column_headers: bool,
+    /// The profiles that hide the mods that are off (#167), by tab id.
+    pub hide_off: Vec<String>,
 }
 
 impl Default for ModListState {
@@ -213,6 +215,7 @@ impl Default for ModListState {
             view: "list".into(),
             groups_on_cards: true,
             column_headers: true,
+            hide_off: Vec::new(),
         }
     }
 }
@@ -749,6 +752,7 @@ mod tests {
                 view: "icons".into(),
                 groups_on_cards: false,
                 column_headers: false,
+                hide_off: vec!["profile:a".into()],
             },
             nexus_browse: BTreeMap::from([(
                 "dev/Game".to_owned(),

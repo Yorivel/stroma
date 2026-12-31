@@ -698,6 +698,7 @@
     ...DEFAULT_LOOK,
     folded: {},
     'show-ignored-conflicts': false,
+    'hide-off': [],
   });
   /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; a failure
    *  (the game isn't installed) shows in the Conflicts view only: the mod list works without them. */
@@ -776,8 +777,15 @@
     return nexusId ? { game, page: nexusId, adult } : null;
   }
   const toggleLook = (what: 'groups-on-cards' | 'column-headers') => (listState[what] = !listState[what]);
+  /** The open profile's list without the mods that are off (#167). */
+  const hidesOff = $derived(listState['hide-off'].includes(profileTab));
+  function setHidesOff(hides: boolean) {
+    const others = listState['hide-off'].filter((id) => id !== profileTab);
+    listState['hide-off'] = hides ? [...others, profileTab] : others;
+  }
   function resetListView() {
     listState = { ...listState, ...DEFAULT_COLUMNS, ...DEFAULT_LOOK };
+    setHidesOff(false);
     delete sorts[profileTab];
   }
   /** How the mod list looks (#157): the headings' right-click menu, View > Mod List View and, with the columns and the
@@ -799,6 +807,13 @@
       checked: listState['column-headers'] && listView !== 'grid',
       disabled: listView === 'grid', // (tiles have no columns to be over)
       run: () => toggleLook('column-headers'),
+    },
+    'separator',
+    {
+      label: 'Hide Mods That Are Off',
+      checked: hidesOff,
+      disabled: !current,
+      run: () => setHidesOff(!hidesOff),
     },
   ];
   const listViewMenu = (): MenuEntry[] => [
@@ -4143,6 +4158,7 @@
     views = keys(views);
     sorts = keys(sorts);
     listState.folded = keys(listState.folded);
+    listState['hide-off'] = listState['hide-off'].map(to);
     recentProfiles = recentProfiles.map(to);
     renamePlaces(to);
     tabs = tabs.map((t) => {
@@ -4206,6 +4222,7 @@
       recentProfiles = recentProfiles.filter((r) => r !== before);
       const { [before]: _, ...others } = listState.folded;
       listState.folded = others;
+      listState['hide-off'] = listState['hide-off'].filter((id) => id !== before);
     }
     // (the game's other tabs: read again when they show; the shown one's stays until its answer is in)
     views = Object.fromEntries(
@@ -5866,6 +5883,12 @@
     })),
     { id: 'mod-list-cards', label: 'Mod List: Toggle Groups on Cards', run: () => toggleLook('groups-on-cards') },
     { id: 'mod-list-headers', label: 'Mod List: Toggle Column Headers', run: () => toggleLook('column-headers') },
+    {
+      id: 'mod-list-hide-off',
+      label: 'Mod List: Toggle Hiding Mods That Are Off',
+      enabled: () => !!current,
+      run: () => setHidesOff(!hidesOff),
+    },
     { id: 'mod-list-reset-view', label: 'Mod List: Reset View', run: resetListView },
     ...HOME_ORDERS.map(([id, label]) => ({
       id: `home-order-${id}`,
@@ -7424,6 +7447,19 @@
               />
             {/snippet}
             {#snippet actions()}
+              {const hidden = $derived(modList?.hiddenCount() ?? 0)}
+              {#if hidden}
+                <button
+                  class="hidden-mods"
+                  aria-label="{plural(hidden, 'mod')} that {hidden === 1 ? 'is' : 'are'} off hidden. Show"
+                  {@attach hover({
+                    text: `${plural(hidden, 'mod')} ${hidden === 1 ? 'is' : 'are'} off, and hidden. Click to show ${hidden === 1 ? 'it' : 'them'}`,
+                  })}
+                  onclick={() => setHidesOff(false)}
+                >
+                  {hidden} hidden
+                </button>
+              {/if}
               <button
                 class="icon-button list-view-button"
                 aria-label="View"
@@ -7505,6 +7541,8 @@
             onsort={(sort) => (sorts[profileTab] = sort)}
             collapsed={listFolded}
             oncollapsed={setFolded}
+            hideoff={hidesOff}
+            onhideoff={setHidesOff}
             sizes={modSizes}
             available={downloads.availableMods}
             availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
@@ -8486,5 +8524,19 @@
   }
   .explorer-sash:global(.hover) {
     background: var(--focus);
+  }
+  /* (the mod list's count of hidden mods, beside its View button) */
+  .hidden-mods {
+    padding: 0 6px;
+    margin-right: 2px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--fg-description);
+    cursor: pointer;
+  }
+  .hidden-mods:hover {
+    background: var(--toolbar-hover);
+    color: inherit;
   }
 </style>

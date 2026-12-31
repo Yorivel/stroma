@@ -170,12 +170,17 @@ export class ModListActions {
           run: () => void host.call('reveal_mods', { game: host.current?.game.id, names: [] }),
         },
       ];
-    const mods = this.#modsOf(selected);
+    const shown = this.#modsOf(selected);
+    // (a separator with nothing but hidden mods: said so)
+    const hidden = shown.length ? [] : selected.flatMap((e) => (e.isSeparator ? this.#group(e.name) : []));
+    const mods = shown.length ? shown : hidden;
     const allOn = mods.length > 0 && mods.every((m) => m.enabled);
     const one = selected.length === 1;
     const several = !one || at.isSeparator;
     const turn = {
-      label: `Turn ${allOn ? 'Off' : 'On'}${several ? ' All' : ''}`,
+      label: hidden.length
+        ? `Turn On ${plural(hidden.length, 'Hidden Mod')}`
+        : `Turn ${allOn ? 'Off' : 'On'}${several ? ' All' : ''}`,
       keybinding: at.isSeparator ? undefined : 'Space',
       disabled: !mods.length,
       run: () => this.setEnabled(mods, !allOn),
@@ -513,10 +518,12 @@ export class ModListActions {
     return this.#host.current?.entries.find((e) => !e.isSeparator && d.installed.some((i) => i.name === e.name));
   }
 
-  /** The mods among `entries`, those under a separator counted in, each once. */
+  /** The mods among `entries`, those that show under a separator counted in, each once. */
   #modsOf = (entries: Entry[]) => [
-    ...new Set(entries.flatMap((e) => (e.isSeparator ? this.#group(e.name) : [e])).filter((e) => !e.isSeparator)),
+    ...new Set(entries.flatMap((e) => (e.isSeparator ? this.#shownUnder(e) : [e])).filter((e) => !e.isSeparator)),
   ];
+  /** (what the list hides isn't changed with the rest: nobody would see it) */
+  #shownUnder = (separator: Entry) => this.#group(separator.name).filter((e) => !this.#host.modList?.isHidden(e));
   /** Turns all of them on, or off when they all are on. */
   turn(entries: Entry[]) {
     const mods = this.#modsOf(entries);
@@ -796,7 +803,7 @@ export class ModListActions {
     );
     const place = (list: Entry[]) => {
       const at = entries.map((e) => indexOf(list, e)).filter((i) => i >= 0);
-      return at.length ? nudgeTarget(list, at, by, folded) : null;
+      return at.length ? nudgeTarget(list, at, by, folded, (e) => !!modList?.isHidden(e)) : null;
     };
     // (its turn may come with another profile open: it goes on in its own, from what the move before it left)
     this.#nudges = this.#nudges.then((before) => {

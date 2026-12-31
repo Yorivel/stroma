@@ -658,6 +658,8 @@ export interface Row {
   depth: number;
   /** For a separator: the mods under it that show (folded or not). */
   group: Entry[];
+  /** For a separator: how many more are under it, hidden as they are off. */
+  hidden?: number;
   /** For a mod's module or variant (a row under the mod; `entry` is the mod's): which part. */
   part?: Part;
   /** For the row over a page's files next to each other (lib/pagegroups.ts): the group; `entry` has only its name. */
@@ -698,9 +700,10 @@ export function thereRows(
   isFolded: boolean,
   matches: ((entry: Entry) => boolean) | null,
   compare: ((a: Entry, b: Entry) => number) | null,
+  hides?: (entry: Entry) => boolean,
 ): Row[] {
   if (!there.length) return [];
-  const rows = buildRows([IN_GAME, ...there], { [IN_GAME.name]: isFolded }, matches, {}, compare);
+  const rows = buildRows([IN_GAME, ...there], { [IN_GAME.name]: isFolded }, matches, {}, compare, hides);
   return rows.map((row) => ({ ...row, index: -1, key: row.entry === IN_GAME ? IN_GAME_KEY : row.key }));
 }
 
@@ -724,7 +727,7 @@ export function groupOf(entries: Entry[], name: string): string | null {
  * The rows to show. Separators carry their group's (visible) mods; mods in a folded group are left out; with
  * `matches` (a filter: "show only matches"), so are mods it doesn't take and groups it leaves empty. A mod with parts
  * that is `open` has its modules or variants under it. With `compare`, the mods of each group are sorted by it (the
- * separators stay in their order).
+ * separators stay in their order). The mods it `hides` are only counted, and their separator stays.
  */
 export function buildRows(
   entries: Entry[],
@@ -732,6 +735,7 @@ export function buildRows(
   matches: ((entry: Entry) => boolean) | null,
   open: Record<string, boolean> = {},
   compare: ((a: Entry, b: Entry) => number) | null = null,
+  hides: (entry: Entry) => boolean = () => false,
 ): Row[] {
   const groups: { head: Row | null; mods: Row[] }[] = [{ head: null, mods: [] }];
   entries.forEach((entry, index) => {
@@ -739,6 +743,7 @@ export function buildRows(
     if (entry.isSeparator) return void groups.push({ head: row, mods: [] });
     if (matches && !matches(entry)) return;
     const { head, mods } = groups[groups.length - 1];
+    if (hides(entry)) return void (head && (head.hidden = (head.hidden ?? 0) + 1));
     if (head) {
       row.depth = 1;
       head.group.push(entry);
@@ -933,9 +938,16 @@ export const movedEnd = (entries: Entry[], from: number): number =>
 /**
  * Where Alt+Up (`by` -1) and Alt+Down (1) put the entries at `at`: before which one, one row on as the list shows it;
  * null: they are at its end. A separator takes its mods along, so it steps over whole groups; to a mod a folded group is
- * one row (in it, the mod would be out of sight), and so is a page's group, which it would split.
+ * one row (in it, the mod would be out of sight), and so is a page's group, which it would split. Mods that are hidden
+ * (`hides`) are no rows: it goes past them, to the next one that shows.
  */
-export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: Set<string>): number | null {
+export function nudgeTarget(
+  entries: Entry[],
+  at: number[],
+  by: -1 | 1,
+  folded: Set<string>,
+  hides: (entry: Entry) => boolean = () => false,
+): number | null {
   const [first, last] = [Math.min(...at), Math.max(...at)];
   const separatorAbove = (i: number) => entries.findLastIndex((e, n) => n < i && e.isSeparator);
   const separatorBelow = (i: number) => entries.findIndex((e, n) => n > i && e.isSeparator);
@@ -948,13 +960,15 @@ export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: 
     return next < 0 ? null : by < 0 ? next : movedEnd(entries, next);
   }
   if (by < 0) {
-    if (first === 0) return null;
     let to = first - 1;
+    while (to >= 0 && hides(entries[to])) to--;
+    if (to < 0) return null;
     if (entries[to].isSeparator) for (let group; isFolded((group = separatorAbove(to)));) to = group;
     return groupAt(to)?.first ?? to;
   }
   let next = last + 1;
-  while (entries[next]?.isSeparator && isFolded(next)) next = movedEnd(entries, next);
+  while (next < entries.length && (hides(entries[next]) || (entries[next].isSeparator && isFolded(next))))
+    next = movedEnd(entries, next);
   return next < entries.length ? (groupAt(next)?.end ?? next + 1) : null;
 }
 

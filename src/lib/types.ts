@@ -1075,6 +1075,8 @@ export interface ModListState {
   'groups-on-cards': boolean;
   /** The titles over the columns. */
   'column-headers': boolean;
+  /** The profiles that hide the mods that are off (#167), by tab id. */
+  'hide-off': string[];
 }
 
 /** What the Downloads view is sorted by (its "..." menu). */
