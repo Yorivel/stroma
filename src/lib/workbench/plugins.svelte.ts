@@ -92,14 +92,13 @@ export class Plugins {
     if (owner && this.#host.isMod(owner)) this.#host.showMod(owner);
   };
 
-  #reveal(plugin: PluginFile) {
+  /** Those that are a mod's, in File Explorer. */
+  #reveal(rows: PluginRow[]) {
     const of = targetOf(this.#host.current);
-    if (of && plugin.owner)
-      void this.#host.call('reveal_conflict', {
-        ...of,
-        name: plugin.owner,
-        path: `${this.list?.folder}\\${plugin.name}`,
-      });
+    const files = rows.flatMap(({ plugin }) =>
+      plugin?.owner ? [{ name: plugin.owner, path: `${this.list?.folder}\\${plugin.name}` }] : [],
+    );
+    if (of && files.length) void this.#host.call('reveal_conflicts', { ...of, files });
   }
 
   key = (e: KeyboardEvent, row: PluginRow, picked: PluginRow[]): boolean => {
@@ -110,7 +109,7 @@ export class Plugins {
       return true;
     }
     if (!plugin) return false;
-    if (press === 'shift+alt+r') this.#reveal(plugin);
+    if (press === 'shift+alt+r') this.#reveal(picked);
     else if (press === 'alt+up' || press === 'alt+down') {
       if (!this.#host.locked) this.#step(mine(picked), press === 'alt+up' ? -1 : 1)?.();
     } else return false;
@@ -190,8 +189,8 @@ export class Plugins {
       { label: 'Move to Bottom', disabled: !!locked || !down, run: () => this.move(names, null) },
       'separator',
       ...(!all && owner && this.#host.isMod(owner) ? this.#host.showEntries(owner, 'Enter') : []),
-      ...(!all && owner
-        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.#reveal(plugin) }]
+      ...(picked.some((r) => r.plugin?.owner)
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.#reveal(picked) }]
         : []),
       ...said,
       copy,

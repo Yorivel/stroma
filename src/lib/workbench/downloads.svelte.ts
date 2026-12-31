@@ -54,6 +54,12 @@ import {
 } from './operations.svelte';
 import type { SignInReason } from './nexusaccount.svelte';
 
+/** A mod's page on Nexus Mods, and the version of it the user has. */
+interface ModPageRef {
+  id: number;
+  version: string | null;
+}
+
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
   /** The game's pages were read: their requirements went into its Mod.toml files (`changed`: the mod list is read
@@ -74,7 +80,7 @@ export interface DownloadsHost extends Workbench {
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   readonly operations: Operations;
   /** A mod's Auto Update and Ignore Updates (#46). */
-  updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
+  updateEntries(mods: { name: string; updates?: ModUpdates | null }[]): MenuEntry[];
   /** The menu entries that show a mod: beside the open tab, and in the mod list. */
   showEntries(name: string): MenuEntry[];
   /** The button that shows the mods just installed in `target`. */
@@ -531,15 +537,34 @@ export class Downloads {
 
   /** Endorses a mod page on Nexus Mods (or abstains), then reads the endorsements again. Nexus says why it refuses
    *  (a mod never downloaded from it). */
-  async setEndorsed(modId: number, version: string | null, endorse: boolean) {
+  async setEndorsed(pages: ModPageRef[], endorse: boolean) {
     const game = this.#host.current?.game.id;
     if (!game) return;
-    try {
-      await invoke('nexus_endorse', { game, modId, version, endorse });
-    } catch (e) {
-      return void this.#host.notify('error', `Couldn't ${endorse ? 'endorse' : 'abstain from'} the mod: ${e}`);
-    }
-    await this.loadEndorsed(game);
+    const ask = ({ id, version }: ModPageRef) => invoke('nexus_endorse', { game, modId: id, version, endorse });
+    if (await this.#askEach(pages, endorse ? 'endorse' : 'abstain from', ask)) await this.loadEndorsed(game);
+  }
+
+  /** Asks Nexus Mods something about each page (`what`: "endorse"), and names those it refused. Whether any was done. */
+  async #askEach(pages: ModPageRef[], what: string, ask: (page: ModPageRef) => Promise<unknown>): Promise<boolean> {
+    const host = this.#host;
+    const names = new Map(host.current?.entries.flatMap((e) => (e.nexusId ? [[e.nexusId, e.name] as const] : [])));
+    const refused: { name: string; why: string }[] = [];
+    for (const page of pages)
+      try {
+        await ask(page);
+      } catch (e) {
+        refused.push({ name: names.get(page.id) ?? this.pages[page.id]?.name ?? `Mod ${page.id}`, why: String(e) });
+      }
+    if (refused.length && pages.length === 1) host.notify('error', `Couldn't ${what} the mod: ${refused[0].why}`);
+    else if (refused.length)
+      host.notify(
+        'error',
+        `Couldn't ${what} ${refused.length} of ${pages.length} mods.`,
+        '',
+        undefined,
+        refused.map(({ name, why }) => `${name}: ${why}`),
+      );
+    return refused.length < pages.length;
   }
 
   /** Someone signed out: the account's lists go. */
@@ -1060,15 +1085,11 @@ export class Downloads {
   }
 
   /** Tracks or untracks a mod page on Nexus Mods; the list kept this run follows (no request to read it again). */
-  async setTracked(modId: number, track: boolean) {
+  async setTracked(pages: ModPageRef[], track: boolean) {
     const game = this.#host.current?.game.id;
     if (!game) return;
-    try {
-      await invoke('nexus_track', { game, modId, track });
-    } catch (e) {
-      return void this.#host.notify('error', `Couldn't ${track ? 'track' : 'untrack'} the mod: ${e}`);
-    }
-    await this.loadTracked(game, false);
+    const ask = ({ id }: ModPageRef) => invoke('nexus_track', { game, modId: id, track });
+    if (await this.#askEach(pages, track ? 'track' : 'untrack', ask)) await this.loadTracked(game, false);
   }
 
   /** Tracks every installed mod's Nexus page the account doesn't track yet, asked first with the count: each is a
@@ -1136,28 +1157,44 @@ export class Downloads {
     return domain && modId !== null ? `https://www.nexusmods.com/${domain}/mods/${modId}` : null;
   }
 
-  /** A mod page's entries, wherever the mod shows (#47, #87): open it or copy its address; track and endorse it
-   *  while someone is signed in (`version`: the version endorsed). */
-  pageEntries(modId: number | null, version: string | null): MenuEntry[] {
-    const url = this.pageUrl(modId);
-    if (!url || modId === null) return [];
-    const isTracked = this.trackedIds.has(modId);
-    const isEndorsed = !!this.endorsed?.has(modId);
+  /** Mod pages' entries, wherever the mods show (#47, #87): open them or copy their addresses; track and endorse them
+   *  while someone is signed in. Of several, those that aren't yet follow. */
+  pageEntries(of: ModPageRef[]): MenuEntry[] {
+    const pages = [...new Map(of.map((page) => [page.id, page])).values()];
+    const urls = pages.flatMap(({ id }) => this.pageUrl(id) ?? []);
+    if (!urls.length) return [];
+    const { endorsed } = this;
+    const untracked = pages.filter(({ id }) => !this.trackedIds.has(id));
+    const unendorsed = pages.filter(({ id }) => !endorsed?.has(id));
+    const several = pages.length > 1;
+    const all = several ? ' All' : '';
     return [
-      { label: 'Open Its Page', run: () => this.openPage(modId) },
-      { label: 'Copy Link', run: () => void copyText(url) },
+      { label: several ? `Open ${pages.length} Pages` : 'Open Its Page', run: () => void this.#openPages(pages) },
+      { label: several ? 'Copy Links' : 'Copy Link', run: () => void copyText(urls.join('\r\n')) },
       ...(this.tracked
-        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void this.setTracked(modId, !isTracked) }]
-        : []),
-      ...(this.endorsed
         ? [
-            {
-              label: isEndorsed ? 'Abstain from Endorsing' : 'Endorse',
-              run: () => void this.setEndorsed(modId, version, !isEndorsed),
-            },
+            untracked.length
+              ? { label: `Track${all}`, run: () => void this.setTracked(untracked, true) }
+              : { label: `Untrack${all}`, run: () => void this.setTracked(pages, false) },
+          ]
+        : []),
+      ...(endorsed
+        ? [
+            unendorsed.length
+              ? { label: `Endorse${all}`, run: () => void this.setEndorsed(unendorsed, true) }
+              : { label: `Abstain from Endorsing${all}`, run: () => void this.setEndorsed(pages, false) },
           ]
         : []),
     ];
+  }
+
+  /** (so many tabs at once are asked about) */
+  async #openPages(pages: ModPageRef[]) {
+    const MANY = 10;
+    const question = `Do you want to open ${pages.length} pages on Nexus Mods?`;
+    if (pages.length > MANY && !(await confirm(question, 'Each opens in a tab of your browser.', '&Open Pages')))
+      return;
+    for (const { id } of pages) this.openPage(id);
   }
 
   /** The Nexus Mods submenu of whatever has a page there, in every menu; empty groups are left out. */
@@ -1175,11 +1212,11 @@ export class Downloads {
     const id = d.modId;
     const checked = leading(this.rowUpdates[d.key]);
     const mod = d.installed[0]?.name;
-    const onNexus = this.pageEntries(id, d.installed[0]?.version ?? null);
+    const onNexus = id === null ? [] : this.pageEntries([{ id, version: d.installed[0]?.version ?? null }]);
     const waiting = this.waiting(d);
     const again = filesOf(d, this.#filesKnown(d)).filter((f) => f.state === 'installed' && f.archive);
     const only = d.archives.length === 1 ? d.archives[0] : null;
-    const updates = checked ? host.updateEntries(checked.modName, checked.updates) : [];
+    const updates = checked ? host.updateEntries([{ name: checked.modName, updates: checked.updates }]) : [];
     return grouped(
       d.archives.length
         ? [
@@ -1210,7 +1247,7 @@ export class Downloads {
       ],
       d.archives.length
         ? [
-            { label: 'Reveal in File Explorer', run: () => this.#reveal(d.archives[0].file) },
+            { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.#reveal([d]) },
             { label: 'Delete', keybinding: 'Del', run: () => void this.remove([d]) },
           ]
         : [],
@@ -1228,12 +1265,14 @@ export class Downloads {
         },
       ],
       [
-        { label: 'Reveal in File Explorer', run: () => this.#reveal(archive.file) },
+        { label: 'Reveal in File Explorer', run: () => this.#revealFiles([archive.file]) },
         { label: 'Delete', run: () => void this.#removeArchive(archive) },
       ],
     );
 
-  #reveal = (file: string) => void this.#host.call('reveal_download', { game: this.#host.current?.game.id, file });
+  #revealFiles = (files: string[]) =>
+    void this.#host.call('reveal_downloads', { game: this.#host.current?.game.id, files });
+  #reveal = (picked: Download[]) => this.#revealFiles(picked.flatMap((d) => d.archives.map((a) => a.file)));
 
   /** Deletes one archive, asked first; the mod installed from it stays. */
   async #removeArchive({ file, installed }: DownloadArchive) {
@@ -1251,33 +1290,40 @@ export class Downloads {
     const waiting = archived.filter((d) => !d.installed.length);
     // (several rows are one action: of a mod with several files its main one)
     const paths = waiting.flatMap((d) => this.#paths(d));
-    const updates = picked.flatMap((d) => (this.rowUpdates[d.key] ?? []).filter((u) => u.update.kind === 'available'));
-    return [
-      ...(waiting.length
+    const checked = picked.flatMap((d) => this.rowUpdates[d.key] ?? []);
+    const updates = checked.filter((u) => u.update.kind === 'available');
+    const pages = this.pageEntries(
+      picked.flatMap((d) => (d.modId === null ? [] : [{ id: d.modId, version: d.installed[0]?.version ?? null }])),
+    );
+    const choices = checked.length
+      ? this.#host.updateEntries(checked.map((u) => ({ name: u.modName, updates: u.updates })))
+      : [];
+    return grouped(
+      [
+        ...(waiting.length ? [{ label: 'Install', run: () => void this.#host.installing.install(paths) }] : []),
+        ...(updates.length ? [{ label: 'Update', run: () => void this.updateAll(updates) }] : []),
+      ],
+      pages.length || choices.length ? [this.nexusMenu(pages, choices)] : [],
+      archived.length
         ? [
             {
-              label: 'Install',
-              run: () => void this.#host.installing.install(paths),
+              label: 'Reveal in File Explorer',
+              keybinding: 'Shift+Alt+R',
+              run: () => this.#reveal(archived),
             },
+            { label: 'Delete', keybinding: 'Del', run: () => void this.remove(archived) },
           ]
-        : []),
-      ...(updates.length
-        ? [
-            {
-              label: 'Update',
-              run: () => void this.updateAll(updates),
-            },
-          ]
-        : []),
-      ...(waiting.length || updates.length ? ['separator' as const] : []),
-      { label: 'Delete', keybinding: 'Del', disabled: !archived.length, run: () => void this.remove(archived) },
-    ];
+        : [],
+    );
   }
 
-  /** The list's own key: Del deletes the rows' archives. Whether it was used. */
+  /** The list's own keys: Del deletes the rows' archives, Shift+Alt+R shows them in File Explorer. Whether it was one. */
   key = (e: KeyboardEvent, _: Download, picked: Download[]): boolean => {
-    if (pressOf(e) !== 'delete') return false;
-    void this.remove(picked);
+    const press = pressOf(e);
+    if (press === 'delete') void this.remove(picked);
+    else if (press === 'shift+alt+r') {
+      if (picked.some((d) => d.archives.length)) this.#reveal(picked);
+    } else return false;
     return true;
   };
 

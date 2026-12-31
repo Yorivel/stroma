@@ -183,15 +183,18 @@ export class Found {
   /** Enter, a double click: a text to read here, else the file in File Explorer. */
   open = (game: Game, row: FoundRow) => {
     if (row.path !== undefined && isTextFile(row.path)) this.#host.readText(game.id, row.folder, row.path);
-    else this.reveal(game, row);
+    else this.reveal(game, [row]);
   };
 
-  reveal = (game: Game, row: FoundRow) =>
-    void this.#host.call('reveal_found', { game: game.id, folder: row.folder, path: row.path });
+  reveal = (game: Game, rows: FoundRow[]) =>
+    void this.#host.call('reveal_found', {
+      game: game.id,
+      files: rows.map(({ folder, path }) => ({ folder, path })),
+    });
 
   menu(game: Game, row: FoundRow, picked: FoundRow[]): MenuEntry[] {
     return [
-      ...(row.path !== undefined && isTextFile(row.path)
+      ...(picked.length === 1 && row.path !== undefined && isTextFile(row.path)
         ? [{ label: 'Open', keybinding: 'Enter', run: () => this.open(game, row) }, 'separator' as const]
         : []),
       { label: 'Put Back', run: () => void this.putBack(game, picked) },
@@ -199,17 +202,17 @@ export class Found {
         ? [{ label: 'Make a Mod', run: () => void this.#makeMod(game, row.folder) }]
         : []),
       'separator',
-      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.reveal(game, row) },
+      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.reveal(game, picked) },
       'separator',
       { label: 'Delete', keybinding: 'Delete', run: () => void this.delete(game, picked) },
     ];
   }
 
   /** The menu's keys on a row: whether it was one. */
-  key(game: Game, e: KeyboardEvent, row: FoundRow, picked: FoundRow[]): boolean {
+  key(game: Game, e: KeyboardEvent, picked: FoundRow[]): boolean {
     const press = pressOf(e);
     if (press === 'delete') void this.delete(game, picked);
-    else if (press === 'shift+alt+r') this.reveal(game, row);
+    else if (press === 'shift+alt+r') this.reveal(game, picked);
     else return false;
     return true;
   }

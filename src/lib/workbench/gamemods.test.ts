@@ -56,7 +56,12 @@ describe("the mods in the game's folder", () => {
       'Reveal in File Explorer',
     ]);
     expect(labels(mods.menu([hat]))[0]).toBe('Move to Stroma...');
-    expect(labels(mods.menu([broom, hat]))).toEqual(['Move 2 Mods to Stroma...', '-', 'Copy Names']);
+    expect(labels(mods.menu([broom, hat]))).toEqual([
+      'Move 2 Mods to Stroma...',
+      '-',
+      'Copy Names',
+      'Reveal in File Explorer',
+    ]);
     expect(labels(mods.menu([broom, hat], true))[0]).toBe('Move All to Stroma...');
     expect(labels(setUp({ running: true }).mods.menu([hat]))[0]).toBe('Move to Stroma... (off)');
   });
@@ -65,7 +70,10 @@ describe("the mods in the game's folder", () => {
     const { mods, log } = setUp();
     mods.open(broom);
     mods.open(hat);
-    expect(log).toEqual([`open_link {"url":"${PAGE}"}`, 'reveal_game_mod {"game":"Alba","path":"mods\\\\Hat.pak"}']);
+    expect(log).toEqual([
+      `open_link {"url":"${PAGE}"}`,
+      'reveal_game_mods {"game":"Alba","paths":["mods\\\\Hat.pak"]}',
+    ]);
   });
 
   it('move to a place in the list once that is sure, and back again', async () => {

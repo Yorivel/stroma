@@ -589,14 +589,14 @@ pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_
     open_in_windows(window, dir).await
 }
 
-/// Shows one of a game's downloads (`file`, in its downloads folder) in Explorer, selected.
+/// Shows some of a game's downloads (`files`, in its downloads folder) in Explorer, selected.
 #[tauri::command]
-pub async fn reveal_download(state: State<'_>, game: String, file: String) -> Answer<()> {
-    let path = answer(state.user_data().and_then(|data| {
+pub async fn reveal_downloads(state: State<'_>, game: String, files: Vec<String>) -> Answer<()> {
+    let paths = answer(state.user_data().and_then(|data| {
         let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
-        Ok(dir.join(FolderName::new(&file)?))
+        files.iter().map(|file| Ok(dir.join(FolderName::new(file)?))).collect::<Result<_>>()
     }))?;
-    reveal_in_windows(path).await
+    reveal_all(paths).await
 }
 
 /// Deletes one download's archives (to the Recycle Bin, with their notes). The interface asks first.

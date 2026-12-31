@@ -73,6 +73,7 @@
     withoutIgnored,
     losesByOrder,
     type ConflictRow,
+    type FileRow,
   } from '#lib/tree.ts';
   import { pageFold, pageRuns } from '#lib/pagegroups.ts';
   import Notifications from '#lib/components/Notifications.svelte';
@@ -251,7 +252,7 @@
     openSave,
     ownEntries,
     ownText,
-    revealSave,
+    revealSaves,
     saveMenu,
     type OwnHost,
     type SaveRow,
@@ -1021,7 +1022,7 @@
     ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
     {
       label: 'Reveal in File Explorer',
-      run: () => void call('reveal_mod_file', { game: current?.game.id, name: null, path: '' }),
+      run: () => void call('reveal_mod_files', { game: current?.game.id, name: null, paths: [] }),
     },
     'separator',
     ...modCard.area.outputEntries([]),
@@ -1074,7 +1075,7 @@
         ...gameMods.pageEntries(mod),
       ],
       [
-        entryOf(modActions.commands.reveal, mod),
+        entryOf(modActions.commands.reveal, [mod]),
         {
           ...entryOf(modActions.commands.rename, mod, 'F2'),
           run: () => renameBeside(mod),
@@ -1268,7 +1269,7 @@
    *  mod's folder) in Explorer, and a file in the Explorer view; a file's path in the game's folder to copy (VS Code's
    *  Copy Relative Path). */
   function conflictMenu(row: ConflictRow, picked: ConflictRow[] = [row]): MenuEntry[] | null {
-    if (picked.length > 1) return conflictsMenu(row, picked);
+    if (picked.length > 1) return conflictsMenu(picked);
     const output = row.mod === OUTPUT;
     const path = row.path;
     const places = [
@@ -1288,7 +1289,7 @@
           )),
       ...ignoreEntries(row),
       ...(path || !output
-        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflicts([row]) }]
         : []),
       ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(row.shownAt ?? path) }] : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
@@ -1337,13 +1338,13 @@
     ];
   }
 
-  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
-  function conflictsMenu(row: ConflictRow, picked: ConflictRow[]): MenuEntry[] | null {
+  /** The menu of several rows: what can be done to all of them. */
+  function conflictsMenu(picked: ConflictRow[]): MenuEntry[] | null {
     const paths = picked.flatMap((r) => r.path ?? []);
     const entries: MenuEntry[] = [
       ...ignoreEntries(...picked),
-      ...(row.path || row.mod !== OUTPUT
-        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
+      ...(picked.some(hasPlace)
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflicts(picked) }]
         : []),
       ...(paths.length
         ? ['separator' as const, { label: 'Copy Relative Paths', run: () => void copyText(paths.join('\r\n')) }]
@@ -1496,7 +1497,7 @@
     const files = picked.flatMap((r) => (r.rule ? [] : (r.files?.() ?? [r])));
     const each = [...new Map(files.map((f) => [`${f.others?.[0]}|${f.mod}|${f.path}|${f.label}`, f])).values()];
     const { pair } = row;
-    if (picked.length > 1) return conflictsMenu(row, each);
+    if (picked.length > 1) return conflictsMenu(each);
     if (!pair) return row.rule || !row.path ? null : conflictMenu(row);
     const { winner, loser, folder } = pair;
     const there = [winner, loser].some(gameMods.has); // (the mod list and rules don't decide there)
@@ -1558,7 +1559,14 @@
     const rules = picked.flatMap((r) => r.rule ?? []);
     if (pressOf(e) === 'delete' && rules.length) return (void removeRules(rules, targetOf(current)), true);
     // (a rule and the rules' heading are no file to reveal)
-    return (!!row.others || !!pressOf(e)?.startsWith('ctrl+')) && conflictKey(e, row);
+    return (
+      (!!row.others || !!pressOf(e)?.startsWith('ctrl+')) &&
+      conflictKey(
+        e,
+        row,
+        picked.filter((r) => r.others && !r.rule),
+      )
+    );
   }
 
   // --- Conflict rules (#89, lib/rules.ts): which mod wins, whatever the list's order is
@@ -1666,23 +1674,33 @@
     return [{ label: found.length > 1 ? 'Ignore Conflicts' : 'Ignore Conflict', checked: ignored, run }, 'separator'];
   }
 
-  /** A Conflicts row in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
-  function revealConflict(row: ConflictRow) {
+  /** Rows of a mod's page in Explorer: its files, or its conflicts. */
+  function revealInWindow(area: Pick<typeof modCard.area, 'reveal'>, rows: (FileRow | ConflictRow)[]) {
+    const files = rows.flatMap((r) => ('file' in r ? [r.file.path] : []));
+    if (files.length) area.reveal(files);
+    else revealConflicts(rows.filter((r): r is ConflictRow => !('file' in r)));
+  }
+  /** Whether there is something of a Conflicts row in Explorer. */
+  const hasPlace = (row: ConflictRow) => !!row.path || row.mod !== OUTPUT;
+  /** Conflicts rows in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
+  function revealConflicts(rows: ConflictRow[]) {
     if (!current) return;
-    const game = current.game;
-    if (gameMods.has(row.mod)) gameMods.reveal(row.mod);
-    else if (row.path)
-      void call('reveal_conflict', { game: game.id, profile: game.profile, name: row.mod, path: row.path });
-    else if (row.mod !== OUTPUT) void call('reveal_mod', { game: game.id, name: row.mod });
+    const { id: game, profile } = current.game;
+    const there = rows.filter((r) => gameMods.has(r.mod)).map((r) => r.mod);
+    if (there.length) gameMods.reveal(there);
+    const files = rows
+      .filter((r) => hasPlace(r) && !gameMods.has(r.mod))
+      .map(({ mod, path }) => ({ name: mod, path: path || null }));
+    if (files.length) void call('reveal_conflicts', { game, profile, files });
   }
 
   /** Keys on a Conflicts row, the Explorer's: Shift+Alt+R reveals it. */
-  function conflictKey(e: KeyboardEvent, row: ConflictRow): boolean {
+  function conflictKey(e: KeyboardEvent, row: ConflictRow, picked: ConflictRow[] = [row]): boolean {
     const press = pressOf(e);
     if (press === 'ctrl+z' || press === 'ctrl+y' || press === 'ctrl+shift+z') {
       const redo = press !== 'ctrl+z';
       if (modActions.canUndo(redo)) void modActions.undo(redo);
-    } else if (press === 'shift+alt+r') revealConflict(row);
+    } else if (press === 'shift+alt+r') revealConflicts(picked);
     else return false;
     return true;
   }
@@ -2157,7 +2175,7 @@
       return needed;
     },
     operations,
-    updateEntries: (name, updates) => modActions.updateEntries(name, updates),
+    updateEntries: (mods) => modActions.updateEntries(mods),
     showEntries,
     showInstalled,
     showUpdates: () => void showGameSide('downloads'),
@@ -2395,12 +2413,10 @@
     foldEntries: () => foldEntries(),
     openMod: (mod, tab) => void openMod(mod, tab),
     openLarge: (mod) => void openLarge(mod),
-    conflictEntries: (mod, one) => [
+    conflictEntries: (mod) => [
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
-      ...(one && plugins.ofMod(mod.name).length
-        ? [{ label: 'Show Plugins', run: () => void showPlugins(mod.name) }]
-        : []),
-      ...(one ? ruleEntries(mod.name, rivalsOf(mod.name, allConflicts, OUTPUT)) : []),
+      ...(plugins.ofMod(mod.name).length ? [{ label: 'Show Plugins', run: () => void showPlugins(mod.name) }] : []),
+      ...ruleEntries(mod.name, rivalsOf(mod.name, allConflicts, OUTPUT)),
     ],
     logEntries: (mod) => {
       const game = current?.game.id;
@@ -4048,7 +4064,7 @@
     const press = pressOf(e);
     if (!row.item || (press !== 'delete' && press !== 'shift+alt+r')) return false;
     if (press === 'delete') void deleteSaves(ownHost, picked);
-    else revealSave(ownHost, row);
+    else revealSaves(ownHost, picked);
     return true;
   }
   /** The profile `name`'s own-folder entries, after a separator (`separated`) where they follow others. */
@@ -5910,7 +5926,7 @@
       label: 'Mods: Open Mods Folder',
       menuLabel: 'Open Mods Folder',
       enabled: () => !!here,
-      run: () => void call('reveal_mod', { game: here?.game.id, name: null }),
+      run: () => void call('reveal_mods', { game: here?.game.id, names: [] }),
     },
     {
       id: 'resume-downloads',
@@ -7102,7 +7118,7 @@
       refuses={storage.refuses}
       backups={storage.backups}
       backupMenu={storage.backupMenu}
-      onrevealbackup={storage.revealBackup}
+      onrevealbackups={storage.revealBackups}
       onforgetbackups={(picked) => void storage.forgetBackups(picked)}
       onopen={({ id }) => {
         const game = games.find((g) => g.id === id);
@@ -7427,7 +7443,7 @@
             entries={current.entries}
             there={thereMods}
             onopenthere={(mod) => gameMods.open(mod)}
-            onrevealthere={(mod) => gameMods.reveal(mod.name)}
+            onrevealthere={(mods) => gameMods.reveal(mods.map((m) => m.name))}
             onmovein={(mods, at) =>
               void gameMods.moveIn(
                 mods.map((m) => m.name),
@@ -7455,7 +7471,8 @@
             onnewmod={modActions.makeMod}
             onnewseparator={(label, above) => void edit('add_separator', { label, above: above && entryRef(above) })}
             ondelete={(list) => void modActions.delete(list)}
-            onreveal={(entry) => modActions.reveal(entry)}
+            onreveal={(mods) => modActions.reveal(mods)}
+            onturn={(mods) => modActions.turn(mods)}
             onconflicts={(e) => void showConflicts(e.name)}
             onrules={(e) => openConflicts('all', e.name)}
             onupdate={(e) => modUpdate(e.name)[0]?.run()}
@@ -8185,7 +8202,7 @@
         onnamed={area.endNaming}
         isCut={area.isCut}
         {conflictMenu}
-        onreveal={(row) => ('file' in row ? area.revealFile(row.file.path) : revealConflict(row))}
+        onreveal={(rows) => revealInWindow(area, rows)}
         ontext={area.openText}
       />
     </div>
@@ -8225,7 +8242,7 @@
         onnamed={area.endNaming}
         isCut={area.isCut}
         {conflictMenu}
-        onreveal={(row) => ('file' in row ? area.revealFile(row.file.path) : revealConflict(row))}
+        onreveal={(rows) => revealInWindow(area, rows)}
         nexus={cardNexus.download && nexusDomain ? cardNexusPage : undefined}
         ontext={area.openText}
         place={cardPlace}

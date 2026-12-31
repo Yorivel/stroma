@@ -38,7 +38,7 @@
     onopen,
     backups,
     backupMenu,
-    onrevealbackup,
+    onrevealbackups,
     onforgetbackups,
   }: {
     /** How the reading of the libraries stands. */
@@ -70,7 +70,7 @@
     /** The right-click menu of the backups selected. */
     backupMenu: (picked: BackupView[]) => MenuEntry[];
     /** Enter or a double click on a backup: show it in File Explorer. */
-    onrevealbackup: (backup: BackupView) => void;
+    onrevealbackups: (backups: BackupView[]) => void;
     /** Delete on the backups selected: off the list. */
     onforgetbackups: (picked: BackupView[]) => void;
   } = $props();
@@ -136,7 +136,7 @@
   };
   function openBackup(file: string) {
     const backup = shownBackups.find((b) => b.file === file);
-    if (backup && backup.size !== null) onrevealbackup(backup);
+    if (backup && backup.size !== null) onrevealbackups([backup]);
   }
   function backupKeydown(e: KeyboardEvent) {
     if (kept.focused !== null && pressOf(e) === 'delete') {

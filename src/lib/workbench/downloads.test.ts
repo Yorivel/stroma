@@ -6,13 +6,16 @@ const core = vi.hoisted(() => ({
   asked: [] as string[],
   log: [] as string[],
   fails: '',
+  /** A mod page whose requests are refused. */
+  refused: 0,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   Channel: class {},
-  invoke: async (command: string, args?: { link?: string }) => {
+  invoke: async (command: string, args?: { link?: string; modId?: number }) => {
     core.asked.push(command);
     if (command === 'download_nxm') return (core.log.push(`download ${args?.link}`), 'D:\\dl\\got.zip');
     if (core.fails) throw core.fails;
+    if (core.refused && args?.modId === core.refused) throw 'refused';
     return core.answers[command];
   },
 }));
@@ -96,6 +99,8 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
   };
 }
 const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
+const entryNamed = (entries: MenuEntry[], label: string) =>
+  entries.find((e) => typeof e === 'object' && e.label === label);
 
 describe('Downloads', () => {
   it('takes up what an earlier run left unfinished, for the game it is of', async () => {
@@ -525,9 +530,38 @@ describe('Downloads', () => {
     core.answers = { downloads: null };
     sure.answer = true;
     const picked = [download('a', 1), download('b', 2, ['Beta']), { ...download('c', 3), archives: [] }];
-    expect(labels(d.menu(picked[0], picked))).toEqual(['Install', '-', 'Delete']);
+    expect(labels(d.menu(picked[0], picked))).toEqual([
+      'Install',
+      '-',
+      'Nexus Mods',
+      '-',
+      'Reveal in File Explorer',
+      'Delete',
+    ]);
+    expect(labels((entryNamed(d.menu(picked[0], picked), 'Nexus Mods') as { submenu: MenuEntry[] }).submenu)).toEqual([
+      'Open 3 Pages',
+      'Copy Links',
+    ]);
     await d.remove(picked);
     expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip","b.zip"]}']);
+  });
+
+  it('tracks and endorses several at once: those that are not yet, and names the refused', async () => {
+    const log: string[] = [];
+    const said: unknown[][] = [];
+    const d = new Downloads({ ...host([], log), notify: (...of: unknown[]) => void said.push(of) } as DownloadsHost);
+    d.learn('lib/Alba', { tracked: [{ modId: 1 }] as never, endorsed: new Set([2]) });
+    const pages = [1, 2, 3].map((id) => ({ id, version: null }));
+    const all = labels(d.pageEntries(pages));
+    expect(all).toEqual(['Open 3 Pages', 'Copy Links', 'Track All', 'Endorse All']);
+    expect(labels(d.pageEntries([pages[0]]))).toEqual(['Open Its Page', 'Copy Link', 'Untrack', 'Endorse']);
+    core.answers = { nexus_tracked: [] };
+    core.refused = 3;
+    (entryNamed(d.pageEntries(pages), 'Track All') as { run: () => void }).run();
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    expect(said[0][1]).toBe("Couldn't track 1 of 2 mods.");
+    expect(said[0][4]).toEqual(['Mod 3: refused']);
+    core.refused = 0;
   });
 
   it("asks which of a page's files should come, and what each is", async () => {

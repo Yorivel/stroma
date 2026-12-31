@@ -115,6 +115,42 @@ describe('ModListActions', () => {
       'Reveal in File Explorer (off)',
     );
   });
+  it('does with several mods what it says, to all of them and only those left', async () => {
+    const log: string[] = [];
+    const paged = [mod('A', { nexusId: 5 }), mod('B', { nexusId: 6, updates: 'ignore' })];
+    const [group, inside] = [{ ...mod('Group'), isSeparator: true }, mod('Inside', { enabled: false })];
+    const { h } = host(log, undefined, [...paged, group, inside]);
+    const call = async (command: string, args?: unknown) => (log.push(`${command} ${JSON.stringify(args)}`), null);
+    const actions = new ModListActions({ ...h, call } as ModListHost);
+    const entry = (picked: Entry[], label: string) => entryAt(actions.menu(picked[0], picked), label);
+    const all = entry(paged, 'Nexus Mods').submenu!;
+    expect(labels(all)).toEqual(['Open Its Page', '-', 'Ignore Updates']);
+    await entryAt(all, 'Ignore Updates').run!();
+    entry(paged, 'Reveal in File Explorer').run!();
+    // (a separator among them stands for its mods; it moves between groups only)
+    entry([paged[0], group], 'Turn On All').run!();
+    actions.turn(paged);
+    expect(log).toEqual([
+      'set_mod_updates {"names":["A"],"updates":"ignore"}',
+      'reveal_mods {"game":"Alba","names":["A","B"]}',
+      'set_mod_enabled {"names":["Inside"],"enabled":true}',
+      'set_mod_enabled {"names":["A","B"],"enabled":false}',
+    ]);
+    expect(labels(entry([paged[0], group], 'Move To').submenu!)).toContain('Separator...');
+    expect(labels(actions.menu(group, [group]))).toEqual([
+      'Turn On All',
+      'Move To',
+      '-',
+      'New Mod...',
+      'New Separator Above...',
+      '-',
+      'Fold All',
+      '-',
+      'Copy Name',
+      'Rename...',
+      'Delete',
+    ]);
+  });
   it("gives the empty area the list's own entries, and a mod its own", () => {
     const actions = new ModListActions(host().h);
     expect(labels(actions.menu(null, []))).toEqual([
@@ -174,18 +210,19 @@ describe('ModListActions', () => {
       '-',
       'Copy Names',
       'Reveal in File Explorer',
-      'Rename...',
       'Delete',
     ]);
     const heading = { ...mod('Group'), isSeparator: true };
     expect(labels(actions.menu(heading, [heading]))).toEqual([
       'Turn On All',
+      'Move To',
       '-',
       'New Mod...',
       'New Separator Above...',
       '-',
       'Fold All',
       '-',
+      'Copy Name',
       'Rename...',
       'Delete',
     ]);
@@ -582,7 +619,7 @@ describe('ModListActions', () => {
       ['9', false, undefined],
     ]);
     expect(log[0]).toBe('install D:\\dl\\a1.zip over Alpha');
-    expect(log[1]).toBe('set_mod_updates {"name":"Alpha","updates":null}');
+    expect(log[1]).toBe('set_mod_updates {"names":["Alpha"],"updates":null}');
   });
 });
 

@@ -105,17 +105,18 @@ export class Storage {
   /** A listed backup's right-click menu, with those selected with it. */
   backupMenu = (picked: BackupView[]): MenuEntry[] => {
     const [one, more] = picked;
-    const cannot = !!more || one.size === null;
+    const there = picked.filter((b) => b.size !== null);
     return [
-      { label: 'Import...', disabled: cannot, run: () => void this.importListed(one) },
-      { label: 'Reveal in File Explorer', disabled: cannot, run: () => this.revealBackup(one) },
-      { label: 'Copy Path', run: () => void copyText(picked.map((b) => b.file).join('\n')) },
+      ...(more ? [] : [{ label: 'Import...', disabled: !there.length, run: () => void this.importListed(one) }]),
+      { label: 'Reveal in File Explorer', disabled: !there.length, run: () => this.revealBackups(there) },
+      { label: `Copy Path${more ? 's' : ''}`, run: () => void copyText(picked.map((b) => b.file).join('\n')) },
       'separator',
       { label: 'Remove from List', keybinding: 'Delete', run: () => void this.forgetBackups(picked) },
     ];
   };
 
-  revealBackup = (backup: BackupView) => void this.#host.call('reveal_backup', { file: backup.file });
+  revealBackups = (backups: BackupView[]) =>
+    void this.#host.call('reveal_backups', { files: backups.map((b) => b.file) });
 
   /** Import Backup... for one of the list. */
   async importListed({ file }: BackupView) {
@@ -418,8 +419,11 @@ export class Storage {
     const plays = one && target ? [...playEntries(host.gameCommands, target), 'separator' as const] : [];
     return [
       ...plays,
-      { label: 'Reveal in File Explorer', disabled: !one, run: () => this.revealFolder(library.id, picked[0].name) },
-      { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
+      ...(one ? [{ label: 'Reveal in File Explorer', run: () => this.revealFolder(library.id, picked[0].name) }] : []),
+      {
+        label: `Copy Path${one ? '' : 's'}`,
+        run: () => void copyText(picked.map((g) => `${library.dir}\\${g.name}`).join('\r\n')),
+      },
       ...(one ? [this.openFolderEntry(picked[0].id)] : []),
       'separator',
       ...(one && target ? [entryOf(checkFiles, target), entryOf(findFaulty, target)] : []),
@@ -428,8 +432,12 @@ export class Storage {
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
-      { label: 'Move to Library...', disabled: !one || runs, run: () => this.move(picked[0], library) },
-      { ...entryOf(this.removal, picked[0], 'Del'), disabled: !one || runs },
+      ...(one
+        ? [
+            { label: 'Move to Library...', disabled: runs, run: () => this.move(picked[0], library) },
+            { ...entryOf(this.removal, picked[0], 'Del'), disabled: runs },
+          ]
+        : []),
     ];
   };
 

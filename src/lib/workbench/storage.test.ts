@@ -120,7 +120,7 @@ describe('Storage', () => {
     ]);
   });
 
-  it("keeps a running game's launch off, and one-game actions off for several", () => {
+  it("keeps a running game's launch off, and leaves one-game actions out for several", () => {
     const games = [{ id: 'l/A', profile: 'Default', install: 'C:\\A', outside: 'unsupported', found: [] }];
     const storage = new Storage({ ...host([], ['l/A']), games: games as unknown as Game[] });
     const lib = library('l', []);
@@ -129,7 +129,11 @@ describe('Storage', () => {
       ['Play Without Mods', true],
     ]);
     const two = labels(storage.gameMenu(lib, [game('l/B'), game('l/C')]));
-    expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual(['Recount Sizes', 'Back Up...']);
+    expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual([
+      'Copy Paths',
+      'Recount Sizes',
+      'Back Up...',
+    ]);
   });
 
   it("doesn't offer to start a game that isn't installed", () => {

@@ -179,6 +179,7 @@
     ontoggle,
     pageNames,
     ontogglefiles,
+    onturn,
     filesMenu,
     onupdatefiles,
     onmove,
@@ -238,7 +239,7 @@
     there: Entry[];
     /** Enter or a double click on one of them, and Shift+Alt+R. */
     onopenthere: (mod: Entry) => void;
-    onrevealthere: (mod: Entry) => void;
+    onrevealthere: (mods: Entry[]) => void;
     /** Some of them dropped at a place in the list. */
     onmovein: (mods: Entry[], place: ListPlace) => void;
     /** The right-click menu of those selected, or of their heading (`all`). */
@@ -248,6 +249,8 @@
     pageNames: PageNames;
     /** The checkbox of a page's group, its right-click menu, and a click on its update flag. */
     ontogglefiles: (files: Entry[]) => void;
+    /** Several rows turned on, or off when all of them are on. */
+    onturn: (entries: Entry[]) => void;
     filesMenu: (group: PageGroup) => MenuEntry[];
     onupdatefiles: (files: Entry[]) => void;
     /** Move entries one row up (-1) or down (1). */
@@ -282,7 +285,7 @@
     /** Delete on the active row, or on the selection it is in. */
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
-    onreveal: (entry: Entry) => void;
+    onreveal: (mods: Entry[]) => void;
     /** A click on a mod's conflicts flag: the mod in the Conflicts view. */
     onconflicts: (entry: Entry) => void;
     /** A click on a mod's rules flag: its conflict rules in the Conflicts tab. */
@@ -1169,14 +1172,15 @@
     // (whole names, also of a page's files, and all of a group's)
     else if (press === 'ctrl+c' && picked) void copyText(picked.map((e) => e.name).join('\r\n'));
     else if (press === 'delete' && isOutput) ondeleteoutput();
-    else if (press === 'shift+alt+r' && row.entry.there) onrevealthere(row.entry);
+    else if (press === 'shift+alt+r' && row.entry.there)
+      onrevealthere(list.selection.has(row.key) ? selectedThere() : [row.entry]);
+    else if (press === 'space' && picked && list.selection.has(row.key) && list.selection.size > 1) onturn(picked);
     else if (press === 'space' && row.entry === IN_GAME) fold(row);
     else if (press === 'space' && row.page) ontogglefiles(row.page.files);
-    else if (press === 'shift+alt+r' && row.page) onreveal(row.page.files[0]);
     else if (press === 'ctrl+enter' && row.page) onlarge(row.page.files[0]);
     else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
     else if (press === 'ctrl+enter' && own && !own.isSeparator && !isOutput) onlarge(own);
-    else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
+    else if (press === 'shift+alt+r' && picked) onreveal(picked);
     else if ((press === 'alt+up' || press === 'alt+down') && picked) {
       if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);
     } else if (press === 'space' && isListed(row)) {

@@ -144,7 +144,7 @@
   }
 
   /** What a tab's tooltip says; a pane's says only what has more to say than its label. */
-  const tabTip = (t: Tab) => t.title ?? (pane ? '' : [t.label, t.description].filter(Boolean).join(' · '));
+  const tabTip = (t: Tab) => t.title ?? (pane ? '' : [t.label, t.description, t.locked].filter(Boolean).join(' · '));
   const closeTip = $derived.by(() => {
     const key = keyOf('close-editor');
     return key ? `Close (${key})` : 'Close';
@@ -517,7 +517,8 @@
   }
   .icon,
   .label,
-  .label-description {
+  .label-description,
+  .lock {
     position: relative;
     z-index: 2; /* (above the fill: the active tab's covers what isn't) */
   }
@@ -525,6 +526,10 @@
      live 1.150) */
   .tab.pane > .label {
     margin-top: 1px;
+  }
+  .lock {
+    flex: none;
+    margin-left: 4px;
   }
   .label.preview {
     font-style: italic;

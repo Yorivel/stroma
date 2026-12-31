@@ -263,19 +263,21 @@ export class GameFolder {
     }
   }
 
-  #reveal = (entry: FolderEntry) => {
+  #reveal = (rows: FolderRow[]) => {
     const game = this.#host.current?.game.id;
-    if (game && entry.real) void this.#host.call('reveal_game_file', { game, path: entry.path });
+    const paths = rows.flatMap(({ entry }) => (entry.real ? [entry.path] : []));
+    if (game && paths.length) void this.#host.call('reveal_game_files', { game, paths });
   };
 
   /** Whether the entry opens in the editor: a text file (a mod's to edit, the game's own to read). */
   #editable = (entry: FolderEntry) => !entry.dir && !!entry.real && isTextFile(entry.path);
 
   /** Enter or a double click on a file: a text file in the editor, else the file in File Explorer. */
-  open = ({ entry }: FolderRow) => {
+  open = (row: FolderRow) => {
+    const { entry } = row;
     if (entry.dir) return;
     if (this.#editable(entry)) this.#edit(entry);
-    else this.#reveal(entry);
+    else this.#reveal([row]);
   };
 
   /** The selection went to a row (a click, the arrows): what is open follows (#130), a file's text while the open tab is one,
@@ -294,7 +296,7 @@ export class GameFolder {
   /** A row's right-click menu: VS Code's Explorer's Reveal and Copy Path entries, with the file's mod's. */
   menu = (row: FolderRow, picked: FolderRow[] = [row]): MenuEntry[] => {
     const { entry } = row;
-    if (picked.length > 1) return this.#menuOfSeveral(row, picked);
+    if (picked.length > 1) return this.#menuOfSeveral(picked);
     const mod = entry.mod;
     const modEntries: MenuEntry[] = mod
       ? [
@@ -318,7 +320,7 @@ export class GameFolder {
         label: 'Reveal in File Explorer',
         keybinding: 'Shift+Alt+R',
         disabled: !entry.real,
-        run: () => this.#reveal(entry),
+        run: () => this.#reveal([row]),
       },
       'separator',
       {
@@ -331,8 +333,8 @@ export class GameFolder {
     ];
   };
 
-  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
-  #menuOfSeveral({ entry }: FolderRow, picked: FolderRow[]): MenuEntry[] {
+  /** The menu of several rows: what can be done to all of them. */
+  #menuOfSeveral(picked: FolderRow[]): MenuEntry[] {
     const hideable = picked.map((r) => r.entry).filter((e) => e.mod !== null && e.inMod !== null && e.mod !== OUTPUT);
     return [
       ...(hideable.length
@@ -341,8 +343,8 @@ export class GameFolder {
       {
         label: 'Reveal in File Explorer',
         keybinding: 'Shift+Alt+R',
-        disabled: !entry.real,
-        run: () => this.#reveal(entry),
+        disabled: !picked.some((r) => r.entry.real),
+        run: () => this.#reveal(picked),
       },
       'separator',
       {
@@ -370,9 +372,9 @@ export class GameFolder {
 
   /** Keys on a row, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C and Ctrl+C copy its path (Ctrl+Shift+
    *  Alt+C: the path in the game's folder). */
-  key = (e: KeyboardEvent, { entry }: FolderRow, picked: FolderRow[]): boolean => {
+  key = (e: KeyboardEvent, _: FolderRow, picked: FolderRow[]): boolean => {
     const press = pressOf(e);
-    if (press === 'shift+alt+r') this.#reveal(entry);
+    if (press === 'shift+alt+r') this.#reveal(picked);
     else if ((press === 'shift+alt+c' || press === 'ctrl+c') && picked.some((r) => r.entry.real))
       void this.#copy(picked, 'real');
     else if (press === 'ctrl+shift+alt+c') void this.#copy(picked, 'path');

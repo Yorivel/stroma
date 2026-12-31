@@ -377,12 +377,14 @@ const isText = ({ kind, item }: SaveRow) => kind === 'settings' && !!item && !it
 export function openSave(host: OwnHost, row: SaveRow) {
   if (!row.item) return;
   if (isText(row)) host.openText(host.target, row.item.name);
-  else revealSave(host, row);
+  else revealSaves(host, [row]);
 }
 
-/** Shows a row's file in File Explorer. */
-export const revealSave = (host: OwnHost, { kind, item }: SaveRow) =>
-  item && void host.act(host.target, [{ kind, path: item.path }], 'reveal');
+/** Shows rows' files in File Explorer. */
+export function revealSaves(host: OwnHost, rows: SaveRow[]) {
+  const files = rows.flatMap(({ kind, item }) => (item ? [{ kind, path: item.path }] : []));
+  if (files.length) void host.act(host.target, files, 'reveal');
+}
 
 /** A Saves view row's right-click menu: a group's own-folder entries, a file's Reveal, Copy To (a save) and Delete. */
 export function saveMenu(
@@ -402,14 +404,14 @@ export function saveMenu(
     ];
   const from = saves.length && files.every((r) => r.copy) ? null : profile;
   return [
-    ...(isText(row)
+    ...(picked.length === 1 && isText(row)
       ? [{ label: 'Open', keybinding: 'Enter', run: () => openSave(host, row) }, 'separator' as const]
       : []),
     ...needsEntries(host, saves.length === files.length ? files : []),
     {
       label: 'Reveal in File Explorer',
       keybinding: 'Shift+Alt+R',
-      run: () => revealSave(host, row),
+      run: () => revealSaves(host, files),
     },
     ...(saves.length === files.length
       ? [copyTo(host, from, 'Copy To', (to) => void copySome(host, profile.name, saves, to))]

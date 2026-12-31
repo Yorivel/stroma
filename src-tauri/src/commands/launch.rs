@@ -1,5 +1,7 @@
 //! Launching a game (M3, session.rs).
 
+use std::path::{Path, PathBuf};
+
 use super::*;
 use crate::folder_dll::ModsLoader;
 use crate::games::fits::{self, Misfits};
@@ -783,14 +785,45 @@ pub(super) async fn open_in_windows(window: tauri::WebviewWindow, path: std::pat
 }
 
 /// Shows `path` in Explorer, selected ([`crate::desktop::reveal`]).
-pub(super) async fn reveal_in_windows(path: std::path::PathBuf) -> Answer<()> {
-    let shown = tauri::async_runtime::spawn_blocking({
-        let path = path.clone();
-        move || crate::desktop::reveal(&path)
-    })
-    .await
-    .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
-    answer(shown.map_err(crate::error::io("show", path)))
+pub(super) async fn reveal_in_windows(path: PathBuf) -> Answer<()> {
+    reveal_all(vec![path]).await
+}
+
+/// Shows `paths` in Explorer, selected: a window for each folder they are in.
+pub(super) async fn reveal_all(paths: Vec<PathBuf>) -> Answer<()> {
+    let folders = by_folder(paths);
+    if folders.len() > MOST_WINDOWS {
+        return Err(format!(
+            "They are in {} folders, and each would open a window of its own. Select files of at most {MOST_WINDOWS} folders.",
+            folders.len()
+        ));
+    }
+    let shown = tauri::async_runtime::spawn_blocking(move || {
+        folders.into_iter().try_for_each(|(dir, paths)| {
+            let each: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+            // (one alone goes by itself: a drive has no folder it is in)
+            let dir = dir.as_deref().filter(|_| each.len() > 1);
+            crate::desktop::reveal(dir, &each).map_err(crate::error::io("show", &paths[0]))
+        })
+    });
+    answer(shown.await.map_err(|e| e.to_string())?)
+}
+
+/// More windows than this at once aren't what anybody wants.
+const MOST_WINDOWS: usize = 10;
+
+/// The paths by the folder they are in, each once, as they come.
+fn by_folder(paths: Vec<PathBuf>) -> Vec<(Option<PathBuf>, Vec<PathBuf>)> {
+    let mut folders: Vec<(Option<PathBuf>, Vec<PathBuf>)> = Vec::new();
+    for path in paths {
+        let dir = path.parent().map(Path::to_path_buf);
+        match folders.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, of)) if of.contains(&path) => {}
+            Some((_, of)) => of.push(path),
+            None => folders.push((dir, vec![path])),
+        }
+    }
+    folders
 }
 
 #[cfg(test)]
@@ -847,5 +880,13 @@ mod tests {
         assert!(!done.repairing, "Steam would overwrite the changed file that was kept");
         assert!(folder.join("saves\\1.sav").is_file() && folder.join("0.paz").is_file());
         assert_eq!(setup.found_folders(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn files_to_show_open_one_window_for_each_folder() {
+        let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let folders = by_folder(paths(&["m\\A", "m\\B\\x", "m\\C", "m\\A"]));
+        let shown: Vec<_> = folders.into_iter().map(|(dir, of)| (dir.unwrap(), of)).collect();
+        assert_eq!(shown, [("m".into(), paths(&["m\\A", "m\\C"])), ("m\\B".into(), paths(&["m\\B\\x"]))]);
     }
 }

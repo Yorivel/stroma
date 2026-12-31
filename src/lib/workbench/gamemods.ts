@@ -59,14 +59,14 @@ export class GameMods {
   /** Enter or a double click on one: its page, or its files. */
   open(mod: Entry) {
     if (mod.there?.page) void this.#host.call('open_link', { url: mod.there.page });
-    else this.reveal(mod.name);
+    else this.reveal([mod.name]);
   }
 
-  /** One of the open game's in File Explorer, by its name. */
-  reveal(name: string) {
+  /** Some of the open game's in File Explorer, by their names. */
+  reveal(names: string[]) {
     const { current, call } = this.#host;
-    const mod = current?.there?.find((m) => m.name === name);
-    if (current && mod) void call('reveal_game_mod', { game: current.game.id, path: mod.paths[0] });
+    const paths = current?.there?.flatMap((m) => (names.includes(m.name) ? [m.paths[0]] : [])) ?? [];
+    if (current && paths.length) void call('reveal_game_mods', { game: current.game.id, paths });
   }
 
   /** Whether `name` is one of the open game's. */
@@ -81,7 +81,12 @@ export class GameMods {
       keybinding: 'Ctrl+C',
       run: () => void copyText(mods.map((m) => m.name).join('\r\n')),
     };
-    if (mods.length > 1) return [this.#moveEntry(mods), 'separator', copy];
+    const reveal = (keybinding: string) => ({
+      label: 'Reveal in File Explorer',
+      keybinding,
+      run: () => this.reveal(mods.map((m) => m.name)),
+    });
+    if (mods.length > 1) return [this.#moveEntry(mods), 'separator', copy, reveal('Shift+Alt+R')];
     const page = this.pageEntries(one.there!, 'Enter');
     return [
       ...page,
@@ -90,11 +95,7 @@ export class GameMods {
       'separator',
       ...this.#host.conflictEntries(one),
       copy,
-      {
-        label: 'Reveal in File Explorer',
-        keybinding: page.length ? 'Shift+Alt+R' : 'Enter',
-        run: () => this.reveal(one.name),
-      },
+      reveal(page.length ? 'Shift+Alt+R' : 'Enter'),
     ];
   }
 

@@ -29,7 +29,7 @@ import {
 import type ModList from '#lib/components/ModList.svelte';
 import { rulesChanged } from '#lib/rules.ts';
 import type { PageGroup } from '#lib/pagegroups.ts';
-import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget, turnedBy } from '#lib/tree.ts';
+import { changedBetween, entryRef, indexAt, keyOf, movedEnd, movedTogether, nudgeTarget, turnedBy } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { GameMods } from './gamemods.ts';
@@ -39,6 +39,9 @@ import { listsNamed, sharedBy, type ListLock } from './listlock.ts';
 import type { Tools } from './tools.svelte';
 
 /** What the mod list's actions need of the workbench besides the shared context. */
+/** Whether it is a mod with a folder to show: not a separator, nor one whose folder is gone. */
+const hasFolder = (e: Entry) => !e.isSeparator && !e.missing;
+
 export interface ModListHost extends Workbench {
   readonly downloads: Downloads;
   readonly installing: Installing;
@@ -70,7 +73,7 @@ export interface ModListHost extends Workbench {
   /** The open profile's conflicts, once they are read (null: they couldn't be, or another profile is open by then). */
   conflicts(target: Target): Promise<ModConflicts[] | null>;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
-  conflictEntries(mod: Entry, one: boolean): MenuEntry[];
+  conflictEntries(mod: Entry): MenuEntry[];
   /** Whether a tool made the mod with other mods than there are now. */
   isOutdated(mod: string): boolean;
   /** Its note goes: what the tool made still does. */
@@ -126,8 +129,8 @@ export class ModListActions {
     // (off for one whose folder is gone)
     reveal: {
       label: 'Reveal in File Explorer',
-      enabled: (mod: Entry) => !mod.missing,
-      run: (mod: Entry) => this.reveal(mod),
+      enabled: (mods: Entry[]) => mods.some(hasFolder),
+      run: (mods: Entry[]) => this.reveal(mods),
     },
     // (mods stay while the game reads them; a separator has no files)
     delete: {
@@ -164,61 +167,69 @@ export class ModListActions {
         'separator',
         {
           label: 'Reveal in File Explorer',
-          run: () => void host.call('reveal_mod', { game: host.current?.game.id, name: null }),
+          run: () => void host.call('reveal_mods', { game: host.current?.game.id, names: [] }),
         },
       ];
-    // (the mods acted on: the selection's, a separator's own mods counted in)
-    const mods = selected.flatMap((e) => (e.isSeparator ? this.#group(e.name) : [e])).filter((e) => !e.isSeparator);
+    const mods = this.#modsOf(selected);
     const allOn = mods.length > 0 && mods.every((m) => m.enabled);
-    const several = selected.length > 1 || at.isSeparator;
     const one = selected.length === 1;
+    const several = !one || at.isSeparator;
     const turn = {
       label: `Turn ${allOn ? 'Off' : 'On'}${several ? ' All' : ''}`,
-      keybinding: several ? undefined : 'Space',
+      keybinding: at.isSeparator ? undefined : 'Space',
       disabled: !mods.length,
       run: () => this.setEnabled(mods, !allOn),
     };
-    const renaming = [entryOf(this.commands.rename, at, 'F2'), ...(one ? host.installing.renameEntries(at) : [])];
+    const moveTo = { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(selected) };
+    const copyNames = {
+      label: `Copy Name${one ? '' : 's'}`,
+      keybinding: 'Ctrl+C',
+      run: () => void copyText(selected.map((e) => e.name).join('\r\n')),
+    };
+    const renaming = [entryOf(this.commands.rename, at, 'F2'), ...host.installing.renameEntries(at)];
     const deleting = entryOf(this.commands.delete, selected, 'Del');
-    if (at.isSeparator) return grouped([turn], [newMod, addSeparator], host.foldEntries(), [...renaming, deleting]);
+    if (!one) {
+      const updates = this.#updatesOf(mods);
+      const update = { label: `Update ${plural(updates.length, 'Mod')}`, run: () => this.updateFiles(mods) };
+      const picked = selected.filter((e) => !e.isSeparator);
+      return grouped(
+        [...(updates.length ? [update] : []), turn, moveTo],
+        mods.length ? this.#nexusOfSeveral(mods) : [],
+        [newMod, addSeparator],
+        at.isSeparator ? host.foldEntries() : [],
+        [
+          copyNames,
+          ...(picked.length ? [entryOf(this.commands.reveal, picked, 'Shift+Alt+R')] : []),
+          ...(picked.length === selected.length ? host.gameMods.backEntries(selected) : []),
+          deleting,
+        ],
+      );
+    }
+    if (at.isSeparator)
+      return grouped([turn, moveTo], [newMod, addSeparator], host.foldEntries(), [copyNames, ...renaming, deleting]);
     return grouped(
-      several
-        ? []
-        : [
-            { label: 'Open', keybinding: 'Enter', run: () => host.openMod(at) },
-            { label: 'Open Large', keybinding: 'Ctrl+Enter', run: () => host.openLarge(at) },
-            ...(at.brokenRecord ? [{ label: 'Open Mod.toml', run: () => host.openRecord(at) }] : []),
-          ],
       [
-        ...(one ? host.modUpdate(at.name) : []),
-        turn,
-        { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(selected.filter((e) => !e.isSeparator)) },
-        ...(one ? this.#togetherEntry(at) : []),
+        { label: 'Open', keybinding: 'Enter', run: () => host.openMod(at) },
+        { label: 'Open Large', keybinding: 'Ctrl+Enter', run: () => host.openLarge(at) },
+        ...(at.brokenRecord ? [{ label: 'Open Mod.toml', run: () => host.openRecord(at) }] : []),
       ],
+      [...host.modUpdate(at.name), turn, moveTo, ...this.#togetherEntry(at)],
       // (what a mod needs now is never inside a submenu)
-      one ? [...this.#requirementEntries(at), ...this.#noteEntries(at)] : [],
+      [...this.#requirementEntries(at), ...this.#noteEntries(at)],
       [
-        ...host.conflictEntries(at, one),
-        ...(one
-          ? [
-              ...host.logEntries(at),
-              { label: 'Edit Notes', run: () => host.openMod(at, 'notes') },
-              ...this.filesEntry(at),
-              ...this.nexusEntry(at),
-              ...host.gameMods.pageEntries(at),
-            ]
-          : []),
+        ...host.conflictEntries(at),
+        ...host.logEntries(at),
+        { label: 'Edit Notes', run: () => host.openMod(at, 'notes') },
+        ...this.filesEntry(at),
+        ...this.nexusEntry(at),
+        ...host.gameMods.pageEntries(at),
       ],
       [newMod, addSeparator],
       [
-        {
-          label: `Copy Name${several ? 's' : ''}`,
-          keybinding: 'Ctrl+C',
-          run: () => void copyText(selected.map((e) => e.name).join('\r\n')),
-        },
-        entryOf(this.commands.reveal, at, 'Shift+Alt+R'),
+        copyNames,
+        entryOf(this.commands.reveal, selected, 'Shift+Alt+R'),
         ...renaming,
-        ...(selected.some((e) => e.isSeparator) ? [] : host.gameMods.backEntries(selected)),
+        ...host.gameMods.backEntries(selected),
         deleting,
       ],
     );
@@ -243,7 +254,7 @@ export class ModListActions {
         { label: 'Move To', run: () => {}, submenu: this.#moveToEntries(files) },
         ...this.#togetherEntry(first),
       ],
-      host.nexusDomain ? [downloads.nexusMenu(downloads.pageEntries(id, first.version))] : [],
+      host.nexusDomain ? [downloads.nexusMenu(downloads.pageEntries([{ id, version: first.version }]))] : [],
       [
         { label: 'New Mod Above...', disabled: host.running, run: () => this.newMod(first) },
         { label: 'New Separator Above...', run: () => this.#newSeparator(first) },
@@ -254,6 +265,7 @@ export class ModListActions {
           keybinding: 'Ctrl+C',
           run: () => void copyText(files.map((e) => e.name).join('\r\n')),
         },
+        entryOf(this.commands.reveal, files, 'Shift+Alt+R'),
         entryOf(this.commands.delete, files, 'Del'),
       ],
     );
@@ -322,7 +334,7 @@ export class ModListActions {
 
   #updatesOf = (files: Entry[]) =>
     this.#host.downloads.updatable.filter((u) => files.some((e) => e.name === u.modName));
-  /** Updates those of a page's files that have an update. */
+  /** Updates those of these mods that have an update. */
   updateFiles = (files: Entry[]) => void this.#host.downloads.updateAll(this.#updatesOf(files));
 
   /** The Files submenu: what is done with a mod's own files, wherever a mod has a menu. */
@@ -427,27 +439,34 @@ export class ModListActions {
   async #installVersion(mod: Entry, target: Target, version: Version) {
     const done = await version.install();
     if (!done?.installed.length || mod.updates !== 'auto' || version.checked) return;
-    await this.#host.edit('set_mod_updates', { name: mod.name, updates: null }, target);
+    await this.#host.edit('set_mod_updates', { names: [mod.name], updates: null }, target);
     this.#host.notify('info', `Auto Update is off for '${mod.name}', so that this version stays.`);
   }
 
   // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a
   // free account's update needs the file's page) and Ignore Updates (the update isn't shown; the row says so).
   // Mod.toml keeps the choice, and an update keeps it.
-  updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[] {
+  updateEntries(mods: { name: string; updates?: ModUpdates | null }[]): MenuEntry[] {
     const { downloads } = this.#host;
-    const set = (to: ModUpdates) => async () => {
-      await this.#host.edit('set_mod_updates', { name, updates: updates === to ? null : to });
-      await downloads.load();
+    /** Ticked when it is so for all of them; those that aren't yet follow. */
+    const choice = (label: string, to: ModUpdates) => {
+      const checked = mods.every((m) => m.updates === to);
+      const names = mods.filter((m) => checked || m.updates !== to).map((m) => m.name);
+      const run = async () => {
+        await this.#host.edit('set_mod_updates', { names, updates: checked ? null : to });
+        await downloads.load();
+      };
+      return { label, checked, run };
     };
+    const [{ name }] = mods;
     const again = async () => {
       await this.#host.edit('ask_update_again', { name });
       await downloads.load();
     };
     return [
-      ...(this.#host.premium ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }] : []),
-      { label: 'Ignore Updates', checked: updates === 'ignore', run: set('ignore') },
-      ...(downloads.updateOf(name)?.answered ? [{ label: 'Ask Again', run: again }] : []),
+      ...(this.#host.premium ? [choice('Auto Update', 'auto')] : []),
+      choice('Ignore Updates', 'ignore'),
+      ...(mods.length === 1 && downloads.updateOf(name)?.answered ? [{ label: 'Ask Again', run: again }] : []),
     ];
   }
 
@@ -463,8 +482,16 @@ export class ModListActions {
     };
     if (id === null) return [downloads.nexusMenu([choose])];
     return [
-      downloads.nexusMenu(downloads.pageEntries(id, mod.version), this.updateEntries(mod.name, mod.updates), [choose]),
+      downloads.nexusMenu(downloads.pageEntries([{ id, version: mod.version }]), this.updateEntries([mod]), [choose]),
     ];
+  }
+  /** The same of several mods: those that have a page. */
+  #nexusOfSeveral(mods: Entry[]): MenuEntry[] {
+    const { downloads, nexusDomain } = this.#host;
+    const there = mods.filter((m) => m.nexusId != null);
+    if (!nexusDomain || !there.length) return [];
+    const pages = there.map((m) => ({ id: m.nexusId!, version: m.version }));
+    return [downloads.nexusMenu(downloads.pageEntries(pages), this.updateEntries(there))];
   }
 
   /** Does something about a requirement of mod `name`'s (the mod page's buttons, the mod list's menu). */
@@ -484,6 +511,16 @@ export class ModListActions {
   /** A download's installed mod in the open profile (its page's requirements stand as they do for it). */
   profileModOf(d: Download): Entry | undefined {
     return this.#host.current?.entries.find((e) => !e.isSeparator && d.installed.some((i) => i.name === e.name));
+  }
+
+  /** The mods among `entries`, those under a separator counted in, each once. */
+  #modsOf = (entries: Entry[]) => [
+    ...new Set(entries.flatMap((e) => (e.isSeparator ? this.#group(e.name) : [e])).filter((e) => !e.isSeparator)),
+  ];
+  /** Turns all of them on, or off when they all are on. */
+  turn(entries: Entry[]) {
+    const mods = this.#modsOf(entries);
+    if (mods.length) this.setEnabled(mods, !mods.every((m) => m.enabled));
   }
 
   setEnabled(mods: Entry[], enabled: boolean) {
@@ -515,9 +552,9 @@ export class ModListActions {
     if (changed.length) await this.#host.modList?.showMoved(changed, redo ? 'Redone' : 'Undone');
   }
 
-  reveal(entry: Entry) {
-    if (entry.missing) return; // (its folder is gone)
-    void this.#host.call('reveal_mod', { game: this.#host.current?.game.id, name: entry.name });
+  reveal(mods: Entry[]) {
+    const names = mods.filter(hasFolder).map((m) => m.name);
+    if (names.length) void this.#host.call('reveal_mods', { game: this.#host.current?.game.id, names });
   }
 
   rename(entry: Entry, name: string) {
@@ -819,27 +856,31 @@ export class ModListActions {
     return { target, entries: now };
   }
 
-  /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. */
+  /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. A separator
+   *  takes its mods along, so it goes between groups only. */
   #moveToEntries(mods: Entry[]): MenuEntry[] {
+    const groups = mods.some((m) => m.isSeparator);
+    const top = (list: Entry[]) => (groups ? list.findIndex((e) => e.isSeparator) : list[0]?.isSeparator ? 1 : 0);
     return [
       { label: 'Up', keybinding: 'Alt+UpArrow', run: () => void this.nudge(mods, -1) },
       { label: 'Down', keybinding: 'Alt+DownArrow', run: () => void this.nudge(mods, 1) },
       'separator',
-      { label: 'Top', run: () => void this.#moveMods(mods, (list) => (list[0]?.isSeparator ? 1 : 0)) },
+      { label: 'Top', run: () => void this.#moveMods(mods, top) },
       { label: 'Bottom', run: () => void this.#moveMods(mods, (list) => list.length) },
       'separator',
-      { label: 'Mod or Separator...', run: () => this.#moveAfter(mods) },
+      { label: groups ? 'Separator...' : 'Mod or Separator...', run: () => this.#moveAfter(mods, groups) },
     ];
   }
 
-  /** Move To > Mod or Separator...: the mods go right after the one picked (first in a separator's group). */
-  #moveAfter(mods: Entry[]) {
+  /** Move To > Mod or Separator...: the mods go right after the one picked (first in a separator's group; `groups`: after that
+   *  group). */
+  #moveAfter(mods: Entry[], groups: boolean) {
     const list = this.#host.current?.entries ?? [];
-    const moving = new Set(mods.map((m) => m.name));
+    const moving = new Set(mods.map(keyOf));
     let group = '';
     const items = list.flatMap((e) => {
       if (e.isSeparator) group = e.name;
-      if (!e.isSeparator && moving.has(e.name)) return [];
+      if (moving.has(keyOf(e)) || (groups && !e.isSeparator)) return [];
       return [
         e.isSeparator
           ? { id: `s:${e.name}`, label: e.name, icon: 'symbol-namespace' }
@@ -847,12 +888,15 @@ export class ModListActions {
       ];
     });
     this.#host.ask({
-      placeholder: `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} after which mod or separator?`,
+      placeholder: groups
+        ? `Move ${mods.length === 1 ? mods[0].name : `these ${mods.length} rows`} after which separator's mods?`
+        : `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} after which mod or separator?`,
       items,
       onpick: (item) =>
         this.#moveMods(mods, (now) => {
           const separator = item.id.startsWith('s:');
-          return now.findIndex((e) => e.isSeparator === separator && e.name === item.id.slice(2)) + 1;
+          const at = now.findIndex((e) => e.isSeparator === separator && e.name === item.id.slice(2));
+          return groups && at >= 0 ? movedEnd(now, at) : at + 1;
         }),
     });
   }

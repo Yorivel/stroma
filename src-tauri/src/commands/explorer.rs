@@ -94,17 +94,17 @@ async fn compiled<T: Send + 'static>(
     answer(answered)
 }
 
-/// Shows the real file behind `path` of the game's folder (one [`game_folder`] listed for the profile last listed)
+/// Shows the real files behind `paths` of the game's folder (ones [`game_folder`] listed for the profile last listed)
 /// in File Explorer: the winning mod's copy, or the game's own.
 #[tauri::command]
-pub async fn reveal_game_file(
+pub async fn reveal_game_files(
     folders: tauri::State<'_, crate::virtual_folder::Folders>,
     game: String,
-    path: String,
+    paths: Vec<String>,
 ) -> Answer<()> {
-    let real = answer(folders.listed(&game, &path))?.real;
-    let real = answer(real.ok_or_else(|| Error::not_found("file", path.as_str())))?;
-    super::launch::reveal_in_windows(real).await
+    let real = |path: &String| folders.listed(&game, path)?.real.ok_or_else(|| Error::not_found("file", path.as_str()));
+    let files = answer(paths.iter().map(real).collect::<Result<_>>())?;
+    super::launch::reveal_all(files).await
 }
 
 /// A file Stroma's editor opens that isn't a mod's text: Settings.toml, Keybindings.toml, a game's Game.toml (as VS

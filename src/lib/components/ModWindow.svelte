@@ -121,7 +121,7 @@
     isCut: (path: string) => boolean;
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
     /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
-    onreveal: (row: FileRow | ConflictRow) => void;
+    onreveal: (rows: (FileRow | ConflictRow)[]) => void;
   } = $props();
 
   const files = $derived(valueOf(read));
@@ -233,9 +233,9 @@
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
-  const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
+  const revealKey = (e: KeyboardEvent, rows: (FileRow | ConflictRow)[]) => {
     if (!(e.shiftKey && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'r')) return false;
-    onreveal(row);
+    onreveal(rows);
     return true;
   };
 
@@ -256,7 +256,7 @@
   }
 
   const rowKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[]) => {
-    return fileKey(e, row, selected, show) || revealKey(e, row);
+    return fileKey(e, row, selected, show) || revealKey(e, selected);
   };
 </script>
 
@@ -357,8 +357,8 @@
           onfold={(next) => (foldedConflicts = next)}
           label="Conflicts"
           menu={(row) => conflictMenu(row)}
-          onopen={(row) => row.path && onreveal(row)}
-          onkey={revealKey}
+          onopen={(row) => row.path && onreveal([row])}
+          onkey={(e, row) => revealKey(e, [row])}
         />
       {:else if conflictsRead.state !== 'there' && mod?.enabled !== false}
         <!-- (said above) -->
@@ -387,7 +387,7 @@
         onopen={(row) => {
           if (row.foldable) return;
           if (isTextFile(shownPath(row.file.path))) ontext(row.file.path);
-          else onreveal(row);
+          else onreveal([row]);
         }}
         onkey={rowKey}
         drop={mod && !running ? { moves: (row) => row.key !== NEW, land, put } : undefined}

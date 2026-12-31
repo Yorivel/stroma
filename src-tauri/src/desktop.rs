@@ -209,15 +209,16 @@ pub fn open_file<R: Runtime>(window: &WebviewWindow<R>, path: &Path) -> std::io:
 }
 
 /// Shows `path` in Explorer: its folder opens with it selected (VS Code's "Reveal in File Explorer",
-/// `shell.showItemInFolder`). Blocks until Explorer has it: call it off the main thread.
-pub fn reveal(path: &Path) -> std::io::Result<()> {
+/// `shell.showItemInFolder`). Several of one folder (`dir`, else `paths` is the one) are selected in one window. Blocks until
+/// Explorer has it: call it off the main thread.
+pub fn reveal(dir: Option<&Path>, paths: &[&Path]) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        win32::reveal(path)
+        win32::reveal(dir, paths)
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
+        let _ = (dir, paths);
         Err(std::io::Error::other("not supported"))
     }
 }
@@ -1384,25 +1385,32 @@ mod win32 {
     }
 
     /// See [`super::reveal`].
-    pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+    pub fn reveal(dir: Option<&std::path::Path>, paths: &[&std::path::Path]) -> std::io::Result<()> {
         use windows::Win32::System::Com::{
             CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
         };
-        use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+        use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+        use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFindLastID, ILFree, SHOpenFolderAndSelectItems};
 
-        let file = wide(path.as_os_str());
-        // SAFETY: COM is set up for this thread and torn down after; `file` is NUL-terminated and outlives the call;
-        // the item list ILCreateFromPathW gives is checked for null and freed with ILFree after use.
+        // SAFETY: the path is NUL-terminated and outlives the call.
+        let item = |path: &std::path::Path| unsafe { ILCreateFromPathW(PCWSTR(wide(path.as_os_str()).as_ptr())) };
+        // SAFETY: COM is set up for this thread and torn down after; the item lists ILCreateFromPathW gives are checked for
+        // null and freed with ILFree after use, `within` pointing into those of `items`.
         unsafe {
             let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
-            let item = ILCreateFromPathW(PCWSTR(file.as_ptr()));
-            let result = if item.is_null() {
-                Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-            } else {
-                let shown = SHOpenFolderAndSelectItems(item, None, 0).map_err(std::io::Error::other);
-                ILFree(Some(item));
-                shown
+            let folder = dir.map(item);
+            // (one that has gone meanwhile leaves the others)
+            let items: Vec<_> = paths.iter().map(|path| item(path)).filter(|item| !item.is_null()).collect();
+            let result = match (folder, &items[..]) {
+                (_, []) => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                (Some(folder), _) if !folder.is_null() => {
+                    let within: Vec<*const ITEMIDLIST> =
+                        items.iter().map(|&item| ILFindLastID(item).cast_const()).collect();
+                    SHOpenFolderAndSelectItems(folder, Some(&within), 0).map_err(std::io::Error::other)
+                }
+                (_, [first, ..]) => SHOpenFolderAndSelectItems(*first, None, 0).map_err(std::io::Error::other),
             };
+            items.into_iter().chain(folder).filter(|item| !item.is_null()).for_each(|item| ILFree(Some(item)));
             if com {
                 CoUninitialize();
             }

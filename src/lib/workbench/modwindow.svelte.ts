@@ -205,8 +205,9 @@ export class ModWindowArea {
   hideFiles = (files: FileView[], hidden: boolean) =>
     void this.#host.edit('hide_mod_files', { name: this.open.name, paths: files.map((f) => f.path), hidden });
 
-  revealFile = (path: string) =>
-    void this.#host.call('reveal_mod_file', { game: this.#host.current?.game.id, name: this.open.name, path });
+  /** Shows some of its files in File Explorer (none: its folder). */
+  reveal = (paths: string[]) =>
+    void this.#host.call('reveal_mod_files', { game: this.#host.current?.game.id, name: this.open.name, paths });
 
   // --- A mod's files made, renamed, moved and deleted, as in VS Code's Explorer (fileActions.contribution.ts)
 
@@ -450,7 +451,7 @@ export class ModWindowArea {
       ? []
       : [
           ...this.#newEntries(''),
-          { label: 'Reveal in File Explorer', run: () => this.revealFile('') },
+          { label: 'Reveal in File Explorer', run: () => this.reveal([]) },
           'separator',
           this.#pasteEntry(null, show),
         ];
@@ -483,19 +484,23 @@ export class ModWindowArea {
     // (what works on one file is left out for several: the row under the pointer alone would be a guess)
     const one = selected.length === 1;
     const relative = {
-      label: 'Copy Relative Path',
+      label: `Copy Relative Path${one ? '' : 's'}`,
       run: () => void copyText(files.map((f) => shownPath(f.path)).join('\r\n')),
     };
     const edits: MenuEntry[] =
       open.name === null || !show
         ? []
         : [
-            ...(one ? ['separator' as const] : []), // (Reveal is one file's)
+            'separator',
             { label: 'Cut', keybinding: 'Ctrl+X', disabled: running, run: () => this.take(files, true) },
             { label: 'Copy', keybinding: 'Ctrl+C', run: () => this.take(files, false) },
             ...(dir && one ? [this.#pasteEntry(row, show)] : []),
             'separator',
-            { label: 'Copy Path', keybinding: 'Shift+Alt+C', run: () => void this.copyPaths(files) },
+            {
+              label: `Copy Path${one ? '' : 's'}`,
+              keybinding: 'Shift+Alt+C',
+              run: () => void this.copyPaths(files),
+            },
             relative,
             'separator',
             ...(one
@@ -525,9 +530,11 @@ export class ModWindowArea {
             },
           ]),
       'separator',
-      ...(one
-        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.revealFile(path) }]
-        : []),
+      {
+        label: 'Reveal in File Explorer',
+        keybinding: 'Shift+Alt+R',
+        run: () => this.reveal(files.map((f) => f.path)),
+      },
       ...(edits.length ? edits : [relative]),
     ];
   };

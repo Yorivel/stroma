@@ -744,16 +744,20 @@ pub fn dismiss_update_note(state: State, game: String, profile: Option<String>, 
     change_game(&state, &game, profile.as_deref(), |g| crate::games::update::dismiss(&g.setup, &name))
 }
 
-/// Sets what Stroma does with a mod's updates (its menu's Auto Update and Ignore Updates; none: shows them).
+/// Sets what Stroma does with mods' updates (their menu's Auto Update and Ignore Updates; none: shows them).
 #[tauri::command(async)]
 pub fn set_mod_updates(
     state: State,
     game: String,
     profile: Option<String>,
-    name: String,
+    names: Vec<String>,
     updates: Option<crate::library::mod_info::Updates>,
 ) -> Answer<GameView> {
-    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
+    change_game(&state, &game, profile.as_deref(), |g| {
+        // (one that can't be written doesn't keep the others from it)
+        let set: Vec<_> = names.iter().map(|name| g.setup.set_mod_updates(name, updates)).collect();
+        set.into_iter().collect()
+    })
 }
 
 /// What the user said about the file `file` that could be a mod's update: that it is, or that it is something else.
@@ -1149,18 +1153,21 @@ pub fn delete_output(state: State, game: String, profile: Option<String>, paths:
     change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_output(&paths))
 }
 
-/// Shows a file of a mod (none: of `Game Output`) in Explorer, selected; no path: the folder itself.
+/// Shows files of a mod (none: of `Game Output`) in Explorer, selected; no paths: the folder itself.
 #[tauri::command]
-pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String>, path: String) -> Answer<()> {
-    let file = answer(state.user_data().and_then(|data| {
+pub async fn reveal_mod_files(state: State<'_>, game: String, name: Option<String>, paths: Vec<String>) -> Answer<()> {
+    let files = answer(state.user_data().and_then(|data| {
         let setup = ManagedGame::open(data, &game)?.setup;
         let dir = match name {
             Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
             None => setup.output_dir(),
         };
-        Ok(if path.is_empty() { dir } else { dir.join(crate::library::mod_files::inside(&path)?) })
+        if paths.is_empty() {
+            return Ok(vec![dir]);
+        }
+        paths.iter().map(|path| Ok(dir.join(crate::library::mod_files::inside(path)?))).collect()
     }))?;
-    reveal_in_windows(file).await
+    reveal_all(files).await
 }
 
 /// A mod's own picture, the file its `Mod.toml` names (empty: it has none, or it can't be read).
@@ -1322,47 +1329,59 @@ fn take_in(game: &ManagedGame, new: &[(&str, bool)], place: Option<&Place>) -> R
     Ok(failed)
 }
 
-/// Shows a mod of the game's own folder in Explorer, selected.
+/// Shows mods of the game's own folder in Explorer, selected.
 #[tauri::command]
-pub async fn reveal_game_mod(state: State<'_>, game: String, path: String) -> Answer<()> {
+pub async fn reveal_game_mods(state: State<'_>, game: String, paths: Vec<String>) -> Answer<()> {
     let folder = answer(state.game(&game).and_then(|g| super::game_check::installed(&state, &g, false)))?.folder;
-    let path = folder.join(path);
-    // (only what is in the game's folder: the path is the interface's)
-    if path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(&folder) {
+    let paths: Vec<_> = paths.into_iter().map(|path| folder.join(path)).collect();
+    // (only what is in the game's folder: the paths are the interface's)
+    let outside = |path: &std::path::PathBuf| {
+        path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(&folder)
+    };
+    if paths.iter().any(outside) {
         return Err("That isn't in the game's folder.".to_owned());
     }
-    reveal_in_windows(path).await
+    reveal_all(paths).await
 }
 
-/// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).
+/// Shows mods' folders in Explorer, selected (no mods: the `Mods` folder itself).
 #[tauri::command]
-pub async fn reveal_mod(state: State<'_>, game: String, name: Option<String>) -> Answer<()> {
-    let dir = answer(state.user_data().and_then(|data| {
+pub async fn reveal_mods(state: State<'_>, game: String, names: Vec<String>) -> Answer<()> {
+    let dirs = answer(state.user_data().and_then(|data| {
         let setup = ManagedGame::open(data, &game)?.setup;
-        Ok(match name {
-            Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
-            None => setup.mods_dir(),
-        })
+        if names.is_empty() {
+            return Ok(vec![setup.mods_dir()]);
+        }
+        names.iter().map(|name| Ok(setup.mods_dir().join(setup.existing_mod(name)?))).collect()
     }))?;
-    reveal_in_windows(dir).await
+    reveal_all(dirs).await
 }
 
-/// Shows a conflict's file in Explorer: mod `name`'s copy of the game's file `path` (the Conflicts view's Reveal in
-/// File Explorer).
+/// Mod `name`'s copy of the game's file `path`; no path: the mod's folder.
+#[derive(Debug, serde::Deserialize)]
+pub struct ModsFile {
+    name: String,
+    path: Option<String>,
+}
+
+/// Shows conflicts' files in Explorer (the Conflicts view's Reveal in File Explorer).
 #[tauri::command]
-pub async fn reveal_conflict(
+pub async fn reveal_conflicts(
     state: State<'_>,
     game: String,
     profile: Option<String>,
-    name: String,
-    path: String,
+    files: Vec<ModsFile>,
 ) -> Answer<()> {
-    let file = answer((|| {
+    let files = answer((|| {
         let (setup, order) = order_of(&state, &game, profile.as_deref())?;
-        crate::conflicts::source(&setup, &order, &name, &path)
-            .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
+        let real = |ModsFile { name, path }: &ModsFile| {
+            let Some(path) = path else { return Ok(setup.mods_dir().join(setup.existing_mod(name)?)) };
+            crate::conflicts::source(&setup, &order, name, path)
+                .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
+        };
+        files.iter().map(real).collect::<Result<_>>()
     })())?;
-    reveal_in_windows(file).await
+    reveal_all(files).await
 }
 
 /// Where the game's file `path` is in the folder of each of the mods `names` (Compare with).
@@ -1745,10 +1764,7 @@ pub async fn save_action(
         listed_saves(&g, plugin, &dir, &files)
     })())?;
     if action == SaveAction::Reveal {
-        for (_, item) in items {
-            super::launch::reveal_in_windows(item.path).await?;
-        }
-        return Ok(());
+        return reveal_all(items.into_iter().map(|(_, item)| item.path).collect()).await;
     }
     answer(state.hold(&data, &g))?;
     answer(

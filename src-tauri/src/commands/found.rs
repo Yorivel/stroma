@@ -138,13 +138,21 @@ pub fn delete_found(state: State, game: String, folder: String, paths: Vec<Strin
     answer(managed.setup.delete_found(&folder, &paths))
 }
 
-/// Shows a file of the clean-up `folder` in Explorer, selected; no path: the folder itself.
+/// A file of the clean-up `folder`; no path: the folder itself.
+#[derive(Debug, serde::Deserialize)]
+pub struct FoundFile {
+    folder: String,
+    path: Option<String>,
+}
+
+/// Shows files of clean-ups in Explorer, selected.
 #[tauri::command]
-pub async fn reveal_found(state: State<'_>, game: String, folder: String, path: Option<String>) -> Answer<()> {
-    let file = answer(
-        state.user_data().and_then(|data| ManagedGame::open(data, &game)?.setup.found_file(&folder, path.as_deref())),
-    )?;
-    launch::reveal_in_windows(file).await
+pub async fn reveal_found(state: State<'_>, game: String, files: Vec<FoundFile>) -> Answer<()> {
+    let files = answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        files.iter().map(|f| setup.found_file(&f.folder, f.path.as_deref())).collect::<Result<_>>()
+    }))?;
+    launch::reveal_all(files).await
 }
 
 // --- The backups made (user_data/backups.rs), for the Storage page
@@ -178,14 +186,17 @@ pub fn forget_backup(state: State, file: String) -> Answer<()> {
     answer(state.user_data().and_then(|data| crate::user_data::backups::Backups::forget(&data.backups_file(), &file)))
 }
 
-/// Shows a backup of the list in Explorer, selected.
+/// Shows backups of the list in Explorer, selected.
 #[tauri::command]
-pub async fn reveal_backup(state: State<'_>, file: String) -> Answer<()> {
+pub async fn reveal_backups(state: State<'_>, files: Vec<String>) -> Answer<()> {
     use crate::files::Document;
     let list = crate::user_data::backups::Backups::read_or_default(&answer(state.user_data())?.backups_file());
-    let known = list.backup.into_iter().find(|b| same_name(&b.file, &file));
-    let known = answer(known.ok_or_else(|| Error::not_found("backup", file)))?;
-    launch::reveal_in_windows(known.file.into()).await
+    let known = |file: &String| {
+        let found = list.backup.iter().find(|b| same_name(&b.file, file));
+        found.map(|b| b.file.clone().into()).ok_or_else(|| Error::not_found("backup", file.as_str()))
+    };
+    let known = answer(files.iter().map(known).collect::<Result<_>>())?;
+    launch::reveal_all(known).await
 }
 
 /// The game a backup holds (its folder name), read from the file: Import from the list.
