@@ -29,6 +29,14 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10, #162, #165, #166); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, a mod's DLL whose place is taken is told before the start (#160)
+
+- **Done:** the second part. When a mod that is on brings a DLL that the game's exe loads by itself, and the game's own folder has another build of it, the mod has a warning in the list and the
+  start asks once, with **Check Game Files** beside it (`games/taken_places.rs`; `stroma_vfs::image` reads a program's import table without loading it). When the game came with that DLL itself, there
+  is only the word that its own is used. All games whose mods reach them through the virtual folder have it, not only those whose plugin judges versions.
+- **TESTED:** hidden, with a real list and a game's folder that still has two old DLLs: both warnings, the question, and the way to the files found. All tests of the core and the interface.
+  NOT tried: the question by keyboard alone beyond its first focus, a DLL the game came with (tested in the code only), the message while the game runs (#160's first part) in a real game.
+
 ## 2026-12-31, a collection's list is locked (#147, steps 1 and 2)
 
 - **The lock** is a file of the profile (`Lock.toml`, `library/list_lock.rs`): locked, edited, and the mods the user agreed to change. A new profile made for a collection gets it once all its mods
