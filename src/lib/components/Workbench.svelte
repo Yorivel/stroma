@@ -3046,7 +3046,7 @@
     gameCheck = report ? { ...gameCheck, phase: 'result', report } : null;
   }
 
-  /** The card's Clean Up: the files ticked, taken out as `how` says (the core checks again, and asks before it deletes);
+  /** The card's Clean Up: the files ticked, taken out as `how` says (its button asked; the core checks again);
    *  not done after all, the card shows the result again. */
   async function cleanUpGameFiles(paths: string[], how: CleanUpKind) {
     const check = gameCheck;
@@ -3100,6 +3100,14 @@
     await importReports.changed(game.id);
     await refresh(); // (Found Files)
     return true;
+  }
+
+  /** The import report's Take Vortex's Mods Out: asked about first, as in the check's card. */
+  async function askOutVortex(game: Game) {
+    const detail =
+      "They leave the folder and the game's own files come back, so the setup you play with now stops working. Vortex keeps its own copies: Deploy Mods there puts them back.";
+    if (await confirm(`Take Vortex's mods out of ${game.name}'s folder?`, detail, 'Take Them Out'))
+      await takeOutVortex(game);
   }
 
   /** The check's card: Vortex's mods out, then the folder checked again. */
@@ -3798,8 +3806,16 @@
     if (there || (await addFound(appId))) welcome.close();
   }
 
-  /** A new game's folder is looked at by itself (#125): only what Steam didn't put there is told, before the first launch. */
+  /** A new game's folder is looked at by itself (#125): only what Steam didn't put there is told, before the first launch.
+   *  A game Stroma doesn't support yet keeps its folder as it is, and that is said (#161). */
   async function lookAtFolder(game: Game) {
+    if (!game.supported)
+      return notify(
+        'info',
+        `Stroma doesn't support ${game.name} yet, so it can't start it with your mods.`,
+        "You can install and organise mods for it here. The game's folder stays as it is.",
+        { label: 'Ask for Support', run: () => openGuide('games/add-a-game.md') },
+      );
     const report = await call<VanillaReport | null>('check_game_files', { game: game.id, full: false });
     const found = report ? report.extra.length + report.changed.length + report.missing.length : 0;
     if (!found) return;
@@ -3896,7 +3912,7 @@
     } else if (to.to === 'tools') void showGameSide('tools');
     else if (to.to === 'again') void otherManagers.start(game);
     else if (to.to === 'compare') void archiveChecks.compare(game);
-    else if (to.to === 'vortex') void takeOutVortex(game);
+    else if (to.to === 'vortex') void askOutVortex(game);
     else if (to.to === 'back') {
       const moved = importReports.canGoBack[game.id]?.find((m) => m.at.dir === to.dir);
       if (moved) void otherManagers.moveBack(game, moved);
@@ -7566,6 +7582,7 @@
               comparing={archiveChecks.runs(game.id)}
               moved={importReports.canGoBack[game.id] ?? []}
               game={game.name}
+              supported={game.supported}
               has={(name) => current?.game.id === game.id && !!modOf(name)}
               hasProfile={(name) => current?.game.id === game.id && current.profiles.some((p) => p.name === name)}
               onopen={(to) => openReportLink(game, value, to)}

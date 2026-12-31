@@ -176,6 +176,13 @@ it("offers to take Vortex's mods out while they are in the game's folder", () =>
   expect(page({}).join()).not.toContain('Vortex');
 });
 
+it("leaves Vortex's mods where they are for a game Stroma can't start yet", () => {
+  const all = () => true;
+  const said = lines(reportBlocks({ ...nothing, deployed: true }, 'Skyrim', all, all, null, false, [], false)).join();
+  expect(said).toContain('They stay there');
+  expect(said).not.toContain("Take Vortex's Mods Out");
+});
+
 it('says that the mods were moved, names those that stay there too, and offers the way back while there is one', () => {
   const moved: Partial<Imported> = { came: 'moved', mods: ['A', 'B'], stay: [['A', 'it was copied in earlier']] };
   const setup = (name: string, over: number): MovedSetup => ({

@@ -408,6 +408,19 @@ impl ManagedGame {
         self.file.plugin()
     }
 
+    /// Whether files may be taken out of the game's folder: not where Stroma can't bring mods to the game itself yet,
+    /// as the player would be left without any (#161).
+    pub fn may_clean_folder(&self) -> Result<()> {
+        match self.plugin() {
+            Some(_) => Ok(()),
+            None => Err(Error::refused(
+                "Game",
+                self.name.as_str(),
+                "Stroma doesn't support it yet, so its folder stays as it is",
+            )),
+        }
+    }
+
     /// The Nexus page of the mod `name`: its own, or that of a mod the plugin knows by a file (SKSE from its own site).
     pub fn page_of(&self, name: &str, info: &crate::library::mod_info::ModInfo) -> Option<u64> {
         let known = || {
@@ -1200,6 +1213,18 @@ pub(crate) mod tests {
             build_id: Some("7".into()),
             depots: Vec::new(),
             last_played: None,
+        }
+    }
+
+    /// A game Stroma can't start with mods keeps what is in its folder (#161).
+    #[test]
+    fn only_a_supported_games_folder_is_cleaned() {
+        let (tmp, data, library) = setup();
+        for (app_id, may) in [(20_900, true), (7, false)] {
+            let app = steam_app(&tmp, app_id, &format!("Game {app_id}"));
+            let added = add_steam_game_to(&data, &library, &[app], app_id).unwrap();
+            let game = ManagedGame::open(&data, &added.id).unwrap();
+            assert_eq!((game.may_clean_folder().is_ok(), added.supported), (may, may), "{app_id}");
         }
     }
 

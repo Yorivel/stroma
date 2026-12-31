@@ -10,6 +10,10 @@ You can check it yourself at any time: right-click the game and choose **Check G
 
 ## If Stroma Finds Something
 
+{% hint style="warning" %}
+**Your current setup may not work the same again.** Clean Up takes the ticked files out of the game's folder. You can put them back, but once the game is updated, old mods and changed game files may no longer fit. If you edited game files yourself, Steam puts its own version back, and your edits are only in Stroma's copy.
+{% endhint %}
+
 You see a list of the files: extra ones, changed ones, missing ones. Tick the ones to take out, then pick what happens to them.
 
 | Your choice             | What happens                                                                                                                 | Good for                           |
@@ -18,11 +22,17 @@ You see a list of the files: extra ones, changed ones, missing ones. Tick the on
 | **Move to Game Output** | The game still gets them, but from Stroma. A copy stays in Found Files. The game's own files that were changed only go there | A setup you want to keep playing   |
 | **Delete for Good**     | They are gone, without a copy                                                                                                | A fresh start                      |
 
-Then press **Clean Up** (for Delete for Good, it says **Delete...**). If the game's own files were changed or are missing, Steam restores them. Wait until it's done, then press **Check Again**.
+Then press **Clean Up**. The button now says what it will do, such as **Move 12 Files?**. Press it again to go ahead, or **Escape** to go back.
+
+If the game's own files are missing, or you ticked all the changed ones, Steam restores them. Wait until it's done, then press **Check Again**. As long as a changed file stays, Steam isn't asked, as it would replace that one too.
 
 {% hint style="warning" %}
 **Delete for Good can't be undone,** not even from the Recycle Bin. Files that look like saves always stay.
 {% endhint %}
+
+## If Stroma Doesn't Support Your Game Yet
+
+Then Stroma only shows you what it found, and doesn't take anything out. It can't start the game with your mods yet, so what you play with now has to keep working. [Add Your Game](../games/add-a-game.md) says how to ask for it.
 
 ## Or Play Anyway
 
@@ -42,7 +52,7 @@ What was moved out is in **Found Files**, at the bottom of the **Explorer** view
 - **Delete** moves it to the Recycle Bin
 
 {% hint style="info" %}
-**Coming from Vortex?** Its files aren't ticked. Press **Take Vortex's Mods Out** under the list instead: it removes only what Vortex still has a copy of, brings the game's own files back, and moves the rest to **Found Files**. Close Vortex first. **Deploy Mods** in Vortex puts its mods back.
+**Coming from Vortex?** Its files aren't ticked. Press **Take Vortex's Mods Out** under the list instead, twice: it removes only what Vortex still has a copy of, brings the game's own files back, and moves the rest to **Found Files**. Close Vortex first. **Deploy Mods** in Vortex puts its mods back.
 {% endhint %}
 
 <details>

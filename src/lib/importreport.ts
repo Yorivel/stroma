@@ -228,7 +228,8 @@ function archiveBlocks(check: ArchiveCheck, running: boolean, has: (mod: string)
 }
 
 /** The page for `r`; `has`: whether the game still has the mod, `hasProfile`: whether it still has the profile. `check`: its
- *  mods against their archives, once known, and whether that runs now. `moved`: the setups that can have their mods back. */
+ *  mods against their archives, once known, and whether that runs now. `moved`: the setups that can have their mods back.
+ *  `supported`: Stroma can start the game with mods; else what is in its folder stays. */
 export function reportBlocks(
   r: Imported,
   game: string,
@@ -237,6 +238,7 @@ export function reportBlocks(
   check: ArchiveCheck | null = null,
   comparing = false,
   moved: MovedSetup[] = [],
+  supported = true,
 ): Block[] {
   const mod = (name: string): Inline[] => [has(name) ? link(name, { to: 'mod', name }) : text(name)];
   const one = (names: unknown[], alone: string, many: string) => (names.length === 1 ? alone : many);
@@ -244,7 +246,13 @@ export function reportBlocks(
   const left = r['tools-left'];
 
   const look: Block[] = [];
-  if (r.deployed)
+  if (r.deployed && !supported)
+    look.push(
+      says(
+        `Vortex's mods are still in ${game}'s folder. They stay there, as Stroma can't start ${game} with mods yet.`,
+      ),
+    );
+  else if (r.deployed)
     look.push(
       says(
         `Vortex's mods are still in ${game}'s folder, so the game would get them twice. `,

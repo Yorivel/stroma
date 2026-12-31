@@ -598,20 +598,19 @@ pub struct CleanedUp {
 }
 
 /// The vanilla check's clean-up: the files at `paths` (of those a new check finds) taken out of the game's folder, as
-/// `how` says, then Steam's own repair restores the changed and missing ones. Only deleting asks first: the rest can be
-/// put back. What the user left there is played as it is from then on. None: not done after all.
+/// `how` says, then Steam's own repair restores the changed and missing ones. The card asked already, naming what goes
+/// (#161); not for a game Stroma doesn't support yet. What the user left there is played as it is from then on. None: not done after all.
 #[tauri::command]
 pub async fn clean_up_game_files(
-    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     paths: Vec<String>,
     how: CleanUp,
 ) -> Answer<Option<CleanedUp>> {
     let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    answer(managed.may_clean_folder())?;
     answer(state.hold(&data, &managed))?;
-    let user = Asker::of(&window);
-    let app = tauri::Manager::app_handle(&window).clone();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<Option<CleanedUp>> {
         let state: State = tauri::Manager::state(&app);
         let _at_work = state.work_on(&managed)?;
@@ -623,9 +622,6 @@ pub async fn clean_up_game_files(
         let paths = to_take(&report, &paths, how);
         if paths.is_empty() && report.missing.is_empty() {
             return Ok(Some(CleanedUp::default()));
-        }
-        if how == CleanUp::Delete && !paths.is_empty() && !may_delete(&user, name, &paths) {
-            return Ok(None);
         }
         let _turn = alone(&managed.id.to_string());
         if let Some(busy) = crate::running::busy(&managed.id.to_string(), name) {
@@ -653,14 +649,6 @@ fn to_take(report: &crate::games::vanilla::Report, picked: &[String], how: Clean
     let found = report.extra.iter().chain(&report.changed);
     let picked = |path: &&String| picked.iter().any(|p| crate::files::same_name(p, path));
     found.filter(picked).filter(|p| how != CleanUp::Delete || !crate::games::vanilla::is_save(p)).cloned().collect()
-}
-
-/// Asks before files are deleted for good, naming the first of them (VS Code's question, fileActions.ts).
-fn may_delete(user: &Asker, name: &str, paths: &[String]) -> bool {
-    let count = if paths.len() == 1 { "this file".to_owned() } else { format!("these {} files", paths.len()) };
-    let detail = format!("{}\n\nNo copy is kept. This action is irreversible!", first_named(paths));
-    let message = format!("Are you sure you want to permanently delete {count} from {name}'s folder?");
-    user.ask(DialogKind::Warning, &message, &detail, &["&Delete"], None).is_some()
 }
 
 /// The first of `paths`, a line each, and how many more there are (dialogs.ts `getFileNamesMessage`).

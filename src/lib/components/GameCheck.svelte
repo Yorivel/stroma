@@ -7,7 +7,9 @@
    * turns into the account. The status bar shows the check too.
    *
    * The files found have ticks (FoundFiles.svelte), and under them is what Clean Up does with the ticked ones: move them to
-   * Found Files (FoundTree.svelte), into Game Output with a copy there, or delete them. It says why the folder should be clean.
+   * Found Files (FoundTree.svelte), into Game Output with a copy there, or delete them. It says why the folder should be clean,
+   * and that the setup in it may not work the same again (cleanup.ts). What takes files out takes two presses (SureButton).
+   * A game Stroma doesn't support yet keeps its folder: what was found is only listed (the core refuses it too, #161).
    *
    * At a launch it asks about a changed folder once: Play Anyway starts the game, and from then on the launch only says
    * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
@@ -15,6 +17,7 @@
    * game in the same question; a click on one shows it. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
+  import { beforeCleanUp, sureLabel } from '#lib/cleanup.ts';
   import { bytes, plural } from '#lib/format.ts';
   import { isPutRight } from '#lib/workbench/misfits.ts';
   import type { CleanUpKind, GameCheckState, Misfit, Misfits } from '#lib/types.ts';
@@ -23,6 +26,7 @@
   import CardProgress from './CardProgress.svelte';
   import FoundFiles from './FoundFiles.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
+  import SureButton from './SureButton.svelte';
   import WorkButton from './WorkButton.svelte';
 
   let {
@@ -130,6 +134,10 @@
   const picked = $derived(how === 'delete' ? ticked.filter((path) => !saves.has(path)) : ticked);
   /** Clean Up has something to do: files ticked, or Steam's own to bring back. */
   const canClean = $derived(picked.length > 0 || !!check.report?.missing.length);
+  const before = $derived(report && canClean ? beforeCleanUp(report, picked, how) : null);
+  /** An unsupported game's list shows this many; the log has them all. */
+  const LISTED = 200;
+  const listed = $derived(found.flatMap(([kind, paths]) => paths.map((path) => ({ kind, path }))));
   const cleaned = $derived(check.cleaned);
   const fixing = $derived(!!check.unfit?.files.some((f) => f.outcome === 'working'));
   /** Something was put right: the launch looks again, so what is left is asked about. */
@@ -195,6 +203,52 @@
   </ul>
 {/snippet}
 
+<!-- The files found, what to do with the ticked ones, and what that means for the setup in the folder. -->
+{#snippet cleanUp()}
+  {#if before}
+    <p class="before">
+      <span class="codicon codicon-warning" aria-hidden="true"></span>
+      <span><strong>{before.lead}</strong> {before.text}</span>
+    </p>
+  {/if}
+  <FoundFiles report={check.report!} bind:ticked keepsaves={how === 'delete'} />
+  {#if check.report?.vortex.length}
+    {const count = $derived(check.report.vortex.length)}
+    <p class="hint">
+      {files(count)} came from Vortex, which keeps its own copies. Without {count === 1 ? 'it' : 'them'} the game's own files
+      are back, and the setup you play with now stops working, until Deploy Mods in Vortex.
+      <SureButton
+        class="link"
+        label="Take Vortex's Mods Out"
+        sure={count === 1 ? 'Take 1 File Out?' : `Take ${count} Files Out?`}
+        onsure={onvortex}
+      />
+    </p>
+  {/if}
+  <!-- svelte-ignore a11y_interactive_supports_focus (its radio buttons have the focus; the arrows go among them) -->
+  <div
+    class="choices"
+    role="radiogroup"
+    aria-label="What to do with the files"
+    onkeydown={(e) => choiceKeys(e, e.currentTarget, true)}
+  >
+    {#each HOW as h (h.id)}
+      <button
+        class="choice"
+        type="button"
+        role="radio"
+        tabindex={how === h.id ? 0 : -1}
+        aria-checked={how === h.id}
+        onclick={() => (how = h.id)}
+      >
+        <span class={['monaco-checkbox radio', { checked: how === h.id }]}></span>
+        <span class="choice-title">{h.label}</span>
+        <span class="choice-description">{h.about}</span>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <OnboardingCard
   label={check.phase === 'updated'
     ? `${name} was updated`
@@ -216,6 +270,8 @@
           <span class="big codicon codicon-verified" aria-hidden="true"></span>
         {:else if clean || check.phase === 'cleaned'}
           <span class="big codicon codicon-pass" aria-hidden="true"></span>
+        {:else if check.phase === 'result' && !check.game.supported}
+          <span class="big codicon codicon-info" aria-hidden="true"></span>
         {:else}
           <span class="big codicon codicon-warning" aria-hidden="true"></span>
         {/if}
@@ -339,9 +395,14 @@
           <p class="onboarding-a-signin-subtitle wrap">
             {check.launch ? 'Its folder has ' : 'It has '}{found
               .map(([kind, paths]) => `${files(paths.length)} ${kind}`)
-              .join(', ')}. Stroma needs a clean folder to work properly: it adds your mods while the game runs, and
-            mods already in the folder load beside it. Two that hook the same part of the game can conflict, crash it,
-            or keep your mods from loading.
+              .join(', ')}.
+            {#if check.game.supported}
+              Mods already in the folder load beside the ones Stroma adds while the game runs. Two that change the same
+              part of the game can conflict, crash it, or keep your mods from loading.
+            {:else}
+              Stroma doesn't support {name} yet: it can't start it with your mods. So it leaves the folder as it is, and what
+              you play with now keeps working.
+            {/if}
             {#if check.launch}You can play anyway, but clean up first if something doesn't work.{/if}
           </p>
           {#if check.launch && check.inTheWay}
@@ -352,36 +413,19 @@
           {#if check.launch && check.report?.missing.length}
             <p class="onboarding-a-signin-subtitle wrap">With files missing, the game may not start.</p>
           {/if}
-          <FoundFiles report={check.report!} bind:ticked keepsaves={how === 'delete'} />
-          {#if check.report?.vortex.length}
-            <p class="hint">
-              {files(check.report.vortex.length)} came from Vortex, which keeps its own copies.
-              <button class="link" type="button" onclick={onvortex}>Take Vortex's Mods Out</button> removes them and brings
-              the game's own files back. Deploy Mods in Vortex would undo it.
-            </p>
+          {#if !check.game.supported}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (the keyboard scrolls it) -->
+            <ul class="found" aria-label="Files found" tabindex="0">
+              {#each listed.slice(0, LISTED) as { kind, path } (path)}
+                <li><span class="path" title={path}>{path}</span><span class="why">{kind}</span></li>
+              {/each}
+              {#if listed.length > LISTED}
+                <li><span class="why">and {listed.length - LISTED} more, which the log lists</span></li>
+              {/if}
+            </ul>
+          {:else}
+            {@render cleanUp()}
           {/if}
-          <!-- svelte-ignore a11y_interactive_supports_focus (its radio buttons have the focus; the arrows go among them) -->
-          <div
-            class="choices"
-            role="radiogroup"
-            aria-label="What to do with the files"
-            onkeydown={(e) => choiceKeys(e, e.currentTarget, true)}
-          >
-            {#each HOW as h (h.id)}
-              <button
-                class="choice"
-                type="button"
-                role="radio"
-                tabindex={how === h.id ? 0 : -1}
-                aria-checked={how === h.id}
-                onclick={() => (how = h.id)}
-              >
-                <span class={['monaco-checkbox radio', { checked: how === h.id }]}></span>
-                <span class="choice-title">{h.label}</span>
-                <span class="choice-description">{h.about}</span>
-              </button>
-            {/each}
-          </div>
         {/if}
       </div>
     </div>
@@ -420,20 +464,28 @@
       {#if clean}
         <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Continue</button>
       {:else}
-        <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
+        <button
+          class={['onboarding-a-btn', check.game.supported ? 'onboarding-a-btn-secondary' : 'onboarding-a-btn-primary']}
+          type="button"
+          onclick={dismiss}
+        >
+          {check.game.supported ? 'Not Now' : 'Close'}
+        </button>
         {#if check.launch}
           <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onanyway}>
             Play Anyway
           </button>
         {/if}
-        <button
-          class="onboarding-a-btn onboarding-a-btn-primary"
-          type="button"
-          disabled={!canClean}
-          onclick={() => oncleanup(picked, how)}
-        >
-          {how === 'delete' && picked.length ? 'Delete...' : 'Clean Up'}
-        </button>
+        {#if check.game.supported && check.report}
+          <SureButton
+            class="onboarding-a-btn onboarding-a-btn-primary"
+            disabled={!canClean}
+            label="Clean Up"
+            sure={sureLabel(check.report, picked, how)}
+            about={[picked, how]}
+            onsure={() => oncleanup(picked, how)}
+          />
+        {/if}
       {/if}
     {/if}
   {/snippet}
@@ -543,12 +595,12 @@
     align-items: center;
     gap: 4px;
   }
-  .hint .link,
+  .hint :global(.link),
   .misfits .link {
     color: var(--fg-link);
     text-align: left;
   }
-  .hint .link:hover,
+  .hint :global(.link:hover),
   .misfits .link:hover {
     text-decoration: underline;
   }
@@ -561,6 +613,16 @@
   }
   .hint {
     margin: 0;
+  }
+  .before {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    font-size: 13px;
+  }
+  .before .codicon {
+    line-height: inherit;
+    color: var(--warning);
   }
   .choices {
     padding: 0;

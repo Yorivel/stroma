@@ -22,6 +22,7 @@
     comparing,
     moved,
     game,
+    supported,
     has,
     hasProfile,
     onopen,
@@ -34,13 +35,15 @@
     moved: MovedSetup[];
     /** The game's name. */
     game: string;
+    /** Whether Stroma can start it with mods. */
+    supported: boolean;
     /** Whether the game still has the mod, and the profile. */
     has: (mod: string) => boolean;
     hasProfile: (profile: string) => boolean;
     onopen: (link: ReportLink) => void;
   } = $props();
 
-  const blocks = $derived(reportBlocks(report, game, has, hasProfile, check, comparing, moved));
+  const blocks = $derived(reportBlocks(report, game, has, hasProfile, check, comparing, moved, supported));
   const from = $derived(report.setup === report.manager ? report.manager : `${report.manager}: ${report.setup}`);
 </script>
 

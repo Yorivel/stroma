@@ -1507,7 +1507,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
   check) or the files found with Clean Up and Not Now, where the sign-in step turns into the account. The files have
   ticks by folder with one for all on top (as the cards' lists have it), and under them a choice of three: move
-  to Found Files, to Game Output (a copy stays in Found Files), or delete. Only deleting asks again, in VS Code's words for a permanent delete.
+  to Found Files, to Game Output (a copy stays in Found Files), or delete. Clean Up takes two
+  presses (`SureButton.svelte`, the user's request 2026-12-31, #161; VS Code asks in a dialog): the first turns its label into the
+  question, Escape, leaving it or other ticks turn it back. A game Stroma doesn't support yet only gets the list.
 - The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
   thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:

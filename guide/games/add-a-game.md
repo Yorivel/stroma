@@ -6,6 +6,8 @@ description: Your game isn't in Stroma yet? Ask for it, or add it
 
 Stroma can install, sort and update mods for any Steam game. To start a game **with** its mods, it has to know a few things about it: where its exe is, and which folders its mods go into.
 
+Until then, Stroma leaves the game's folder as it is. Mods you put there yourself, or with another mod manager, keep working.
+
 ## Ask for it
 
 [Send a game request](https://github.com/Yorivel/stroma/issues/new?template=game.yml) on GitHub. It helps to say how people mod the game today, and which mods you want to use. Is there a request already? Give it a thumbs up.

@@ -554,6 +554,7 @@ pub async fn take_out_vortex(
 ) -> Answer<others::vortex_out::Out> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(managed.may_clean_folder())?;
     let steam_app = answer(super::game_check::installed(&state, &managed, true))?;
     let folder = steam_app.folder.clone();
     answer(state.hold(&data, &managed))?;

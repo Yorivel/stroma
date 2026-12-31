@@ -58,12 +58,12 @@ That's it! Stroma locks itself while the game runs, so nothing changes under it,
 <details>
 <summary>Something isn't right</summary>
 
-| What you see                              | What to do                                                                                                                                |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Your game isn't in the list               | Stroma finds games installed through Steam. Install it there first                                                                        |
-| "Wasn't Started", with a list of files    | Press **Clean Up**, let Steam restore its own files, then **Check Again**. Or press **Play Anyway**: your mods go on top of what is there |
-| The game runs without a mod               | Look for its tick, then at the flags beside its name: they show conflicts and missing requirements                                        |
-| "Open a game to install the archive into" | Open the game in Stroma, then choose **Install with Stroma** again                                                                        |
+| What you see                              | What to do                                                                                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your game isn't in the list               | Stroma finds games installed through Steam. Install it there first                                                                              |
+| "Wasn't Started", with a list of files    | Press **Clean Up** twice, let Steam restore its own files, then **Check Again**. Or press **Play Anyway**: your mods go on top of what is there |
+| The game runs without a mod               | Look for its tick, then at the flags beside its name: they show conflicts and missing requirements                                              |
+| "Open a game to install the archive into" | Open the game in Stroma, then choose **Install with Stroma** again                                                                              |
 
 </details>
 
