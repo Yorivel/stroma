@@ -70,6 +70,22 @@ pub async fn nexus_pages(
     answer(nexus.pages(domain, &ids, fresh).await)
 }
 
+/// The small picture of a mod's Nexus Mods page, kept once it was loaded (empty: it has none, or an adult one, which show
+/// only with `adult`).
+#[tauri::command]
+pub async fn page_picture(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    id: u64,
+    adult: bool,
+) -> Answer<tauri::ipc::Response> {
+    let managed = answer(state.game(&game))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(tauri::ipc::Response::new(Vec::new())) };
+    let folder = answer(state.user_data())?.cache().join("Nexus Mods").join("Pictures").join(domain);
+    answer(nexus.page_picture(&folder, domain, id, adult).await).map(tauri::ipc::Response::new)
+}
+
 /// Copies what each installed mod's Nexus page lists as required into its `Mod.toml` (the pages read this run, else
 /// asked of Nexus), for the mod list's warnings. Answers whether any changed (the mod list is then read again); a
 /// page Nexus doesn't answer leaves what the mod had.

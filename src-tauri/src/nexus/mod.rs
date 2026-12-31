@@ -38,6 +38,7 @@ pub mod loopback;
 pub mod nxm;
 pub mod oauth;
 pub mod pages;
+pub mod pictures;
 pub mod pkce;
 pub mod tokens;
 pub mod tracked;
@@ -74,6 +75,8 @@ pub struct Nexus {
     lists: Mutex<Lists>,
     /// Whoever wants a list that is being read waits for that read instead of asking for it too.
     reading: Reading,
+    /// The pages' small pictures on their way.
+    pictures: pictures::Loading,
 }
 
 /// One read of each of the account's lists at a time.
@@ -132,6 +135,7 @@ impl Nexus {
             files: Mutex::new(HashMap::new()),
             lists: Mutex::new(Lists::default()),
             reading: Reading::default(),
+            pictures: pictures::Loading::default(),
         })
     }
 

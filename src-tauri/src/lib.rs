@@ -261,6 +261,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::replaced_saves,
         commands::delete_output,
         commands::mod_picture,
+        commands::page_picture,
         commands::reveal_mod_file,
         commands::reveal_mod,
         commands::reveal_conflict,

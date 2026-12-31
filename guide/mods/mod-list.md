@@ -67,7 +67,7 @@ The **View** button is at the right above the list.
 | Choose                      | To                                                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **View as List**            | One mod per row                                                                                                                           |
-| **View as List with Icons** | The same, with each mod's picture in front. A mod without one shows a small package                                                       |
+| **View as List with Icons** | The same, with each mod's picture in front. It comes from Nexus Mods. A mod that isn't from there shows a small package                   |
 | **View as Grid**            | The pictures as tiles, in order from left to right. The number on a tile is its place, and the lower one still wins, so the higher number |
 | **Groups on Cards**         | Show each separator and its mods on a card, or as a plain table                                                                           |
 | **Column Headers**          | Show or hide the titles over the columns. Without them, the version is behind the mod's name                                              |

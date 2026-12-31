@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 import { modPicture, readPicture } from './modpictures.ts';
 
 const of = (mod: string, installed: string | null = '2026') => ({
@@ -39,6 +40,19 @@ it('has none for a mod whose picture is missing or broken', async () => {
   expect(await modPicture(of('Empty'))).toBeNull();
   vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('not a picture')));
   expect(await modPicture(of('Broken'))).toBeNull();
+});
+
+it("loads a page's picture, and asks again a minute after it failed", async () => {
+  vi.useFakeTimers();
+  const page = { game: 'Alba', page: 7, adult: false };
+  invoke.mockRejectedValueOnce('offline');
+  expect([await modPicture(page), await modPicture(page)]).toEqual([null, null]);
+  expect(invoke.mock.calls).toEqual([['page_picture', { game: 'Alba', id: 7, adult: false }]]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await modPicture(page)).toMatch(/^blob:/);
+  await modPicture({ ...page, adult: true });
+  expect(invoke).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
 });
 
 it('lets the oldest go once there are many', async () => {

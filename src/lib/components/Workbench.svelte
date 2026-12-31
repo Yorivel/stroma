@@ -761,10 +761,12 @@
     { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
   ];
   const listView = $derived(LIST_VIEWS.some(([id]) => id === listState.view) ? listState.view : 'list');
-  /** An installed mod's picture; an adult page's only as the account shows them. */
+  /** An installed mod's picture, its own or its Nexus Mods page's; an adult page's only as the account shows them. */
   function pictureOf(game: string, { name, picture, nexusId, installed = null }: Entry): ModPictureOf | null {
-    if (!picture || (nexusId && downloads.pages[nexusId]?.adult && !adultPictures(nexus.adult))) return null;
-    return { game, mod: name, file: picture, installed };
+    const adult = adultPictures(nexus.adult);
+    if (nexusId && downloads.pages[nexusId]?.adult && !adult) return null;
+    if (picture) return { game, mod: name, file: picture, installed };
+    return nexusId ? { game, page: nexusId, adult } : null;
   }
   const toggleLook = (what: 'groups-on-cards' | 'column-headers') => (listState[what] = !listState[what]);
   function resetListView() {

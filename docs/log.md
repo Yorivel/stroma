@@ -26,6 +26,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, missing pictures from Nexus Mods (#157, the user's OK)
+
+- **Done:** in List with Icons and Grid a mod without a picture of its own shows its Nexus Mods page's small one. It is loaded when the mod stays in sight, six at a time, and kept in
+  `Cache/Nexus Mods/Pictures` by game and page (`nexus/pictures.rs`). Pages not read this run are asked for together, 50 in a request. An adult page's picture is neither loaded nor shown
+  unless the account shows them; its file's name says that it is adult, so that holds offline too. The mods themselves aren't changed.
+- **TESTED** with 141 real mods, hidden: a full window of tiles in 0.3 s, about 20 KB each; after a restart all from the kept copies without a connection. Offline (Stroma alone cut off):
+  the kept ones show, the others keep the sign, nothing waits. Two adult pages, with an account that shows them, were kept as such.
+- **NOT tried:** an account that hides adult content (in the code only), an import of over a thousand real mods. **Known:** a page's new picture isn't fetched again once one is kept.
+
 ## 2026-12-31, Grid (step 4 of #157)
 
 - **Done:** **View as Grid**. A tile is the same markup as a row, laid out by CSS, so renaming, checkboxes, flags, parts and menus are the same code. `layOutTiles` in `lib/tree.ts` says where tiles
