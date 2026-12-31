@@ -1,19 +1,22 @@
-//! A game session (M3, docs/ROADMAP.md "How Stroma runs Crimson Desert"): what happens around a launch.
+//! A profile's mods, made ready for the game (docs/ARCHITECTURE.md, "What happens at a launch").
 //!
-//! 1. [`build`]: the active profile's enabled mods (load order, then `Game Output\` on top) compiled into the
-//!    virtual file system's index (`stroma-vfs`), which wins each path; written to `Generated\Index.bin` for the
-//!    loaders that read it. Every path must have a way into the game: put into the game's folder for the session
-//!    (the plugin's [`deploys`](stroma_game_api::GamePlugin::deploys)) or served by the plugin's loader
-//!    ([`serves`](stroma_game_api::GamePlugin::serves)); the virtual file system serves the rest once it exists.
-//!    What the plugin makes from the mods' files ([`make`](stroma_game_api::GamePlugin::make)) lies over them
-//!    ([`prepare`]).
-//! 2. [`deploy`]: those files copied into the game's folder, a game file in the way set aside, and the folder's
-//!    file list taken; all of it recorded in `Generated\Session.toml` before anything is written, so a session cut
-//!    short (a crash, a power cut) is undone by the next [`end`].
-//! 3. The game runs (`commands::launch_game`).
-//! 4. [`end`]: the deployed files taken out (one the game changed goes to `Game Output\`), the files set aside put
-//!    back, and every file that is new in the game's folder moved to `Game Output\` (paths kept), as MO2's
-//!    overwrite folder collects them. The game's folder is as it was.
+//! 1. [`read`]: the profile's enabled mods (load order, then `Game Output\` on top) compiled into the virtual file system's
+//!    index (`stroma-vfs`), which wins each path. The Conflicts view and the Explorer show the same one ([`compile`]).
+//! 2. [`prepare`]: what the plugin makes from the mods' files ([`make`](stroma_game_api::GamePlugin::make)) lies over them, and all
+//!    of it is written into `Generated\`, where `StromaVFS.dll` reads it in the game. The game's folder isn't touched.
+//!
+//! **A session** is how mods reached Crimson Desert before the virtual file system did, and is still there for a game with neither
+//! a folder DLL nor an exe that Stroma starts itself. No supported game is one. Every path then needs another way into the
+//! game: the plugin's loader serves it ([`serves`](stroma_game_api::GamePlugin::serves)), or it is put there
+//! ([`deploys`](stroma_game_api::GamePlugin::deploys)).
+//!
+//! - [`build`] sorts the paths by that.
+//! - [`deploy`]: those files copied into the game's folder, a game file in the way set aside, and the folder's file list
+//!   taken; all of it recorded in `Generated\Session.toml` before anything is written, so a session cut short (a crash,
+//!   a power cut) is undone by the next [`end`].
+//! - [`end`]: the deployed files taken out (one the game changed goes to `Game Output\`), the files set aside put back, and
+//!   every file that is new in the game's folder moved to `Game Output\` (paths kept), as MO2's overwrite folder
+//!   collects them. The game's folder is as it was.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

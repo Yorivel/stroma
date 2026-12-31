@@ -7,7 +7,7 @@
 //!   Profiles\<Profile>\   Load order.toml (load_order)
 //!   Downloads\            archives (the default; the user may choose another folder)
 //!   Game Output\          what the game or its ASIs write while running
-//!   Generated\            merges and the serve list; rebuilt any time
+//!   Generated\            what launches need (the index, files made from several mods); made again at any time
 //!   Update notes.toml     the game updates' notes on mods (games::update)
 //!   Save Notes.toml       which mods each save was made with (save_notes)
 //!   Save Copies\          copies of saves whose mods are no longer the same (save_copies)

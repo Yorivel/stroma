@@ -323,7 +323,7 @@ fn get_ready(
     Ok(Ok(Ready { notes, told, once, clashes, loader, arguments: ready.arguments, folder: checked }))
 }
 
-/// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
+/// Runs a game modded (docs/ARCHITECTURE.md, "What happens at a launch"): a session left by a crash is ended first,
 /// then the game's folder is compared with what Steam installed (the quick vanilla check, [`check_folder`]: `anyway`
 /// is the user's word to play it as it is) and the mods are compiled. A game
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what

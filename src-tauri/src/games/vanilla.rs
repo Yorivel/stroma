@@ -1,5 +1,5 @@
 //! The vanilla check (#41): whether a Steam game's folder holds exactly what Steam installed, before Stroma runs it
-//! modded (docs/ROADMAP.md, "Vanilla check, refusing").
+//! modded (docs/ROADMAP.md, "A changed game folder is asked about, not refused").
 //!
 //! Steam keeps a record of every file of the installed build: the appmanifest names each installed depot's manifest
 //! (`SteamApp::depots`), and `<Steam>\depotcache\<depot>_<manifest>.manifest` lists the files with their size and

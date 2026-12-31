@@ -38,6 +38,19 @@ it does, in a few words for the user:
 `loader\` is the in-game loader, a DLL of its own which the plugin carries (`build.rs`). Most games need none: Stroma's
 virtual file system gives them mods' files as files.
 
+## After a game update
+
+The plugin takes the layouts of the tables from the game's exe, and the loader finds the game's functions by their code. Whether both still work, the
+ignored tests say, with the new exe named by its full path in `STROMA_GAME_EXE`. Run the loader's one at a time:
+
+```
+cargo test -p stroma-crimson-desert -- --ignored
+cargo test -p stroma-crimson-desert-loader -- --ignored
+```
+
+The one for the tables reads every record of every table. In game 2.07 it knew 209 of 212: not `gameplaytrigger.dlc_01`, `aieventtableinfo` and
+`aimemoryinfo`, which no mod changes. The examples `unpack` and `record` show a record of the game with its fields.
+
 ## Where it comes from
 
 This plugin is Stroma's own code, and what it knows of the game comes from reverse engineering and investigating the game itself:

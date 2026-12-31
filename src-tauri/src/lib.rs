@@ -1,21 +1,7 @@
 //! Stroma's core: everything that touches the disk, the game or the network lives here, behind Tauri commands that
 //! the interface calls. The interface only displays state and sends requests.
 //!
-//! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
-//! - [`user_data`]: this PC's own data (`%APPDATA%\Stroma`): settings, keybindings, UI state, logs, tools.
-//! - [`libraries`]: the folders holding the games' mod setups (`X:\StromaLibrary`, `Library.stromalibrary`), and this PC's
-//!   list of them.
-//! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
-//! - [`plugins`]: the game plugins, what Stroma knows of each game it supports (the core knows no game itself).
-//! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
-//! - [`files`], [`error`]: safe, readable files and the core's error type.
-//! - [`logging`]: the log setup shared by the core and the interface.
-//! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
-//! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
-//! - [`setup`]: the WebView2 check before start-up.
-//! - [`shell`]: Stroma in Windows' shell: Nexus Mods' links, "Install with Stroma" on archives.
-//! - [`handoff`]: one Stroma's window handing over to the next (Restart to Update) without a gap.
-//! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
+//! Which module does what: `docs/ARCHITECTURE.md`.
 
 mod anticheat;
 mod backup;

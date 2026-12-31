@@ -1,4 +1,4 @@
-//! What Stroma remembers of how it was left (docs/ROADMAP.md, "UI state"), as VS Code restores it:
+//! What Stroma remembers of how it was left, as VS Code restores it:
 //!
 //! - `User\State.toml` ([`UiState`]): what happens inside the app (side bar, sections, tabs, the command palette's
 //!   place, find history). It is this PC's own. The interface owns its meaning; the core keeps it.
