@@ -188,8 +188,8 @@ that is released.
 
 What Nexus Mods does with a page, measured there: ground `#29292e`, text `#f1f1f1` in Inter, a column of 1020 px; `[size=2]` is 13 px, none 14, 4 is 18,
 5 is 24 and 6, the largest, 32. Larger pictures are shrunk to the column, each alone, so what stands side by side has to fit together. A picture
-stands on the line the letters stand on. Spoilers have to be nested cleanly. Animated PNGs play there (other pages have them); animated WebP hasn't
-been seen there yet.
+stands on the line the letters stand on. Spoilers have to be nested cleanly. Animated PNGs and animated WebP
+play there (seen on 2026-12-31).
 
 ## Releasing
 

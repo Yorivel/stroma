@@ -85,7 +85,7 @@ or mod lists, private paths or unreleased matters of others in it.
 - **New idea** (the versions before it are in the history): one barrel of Skyrim that three real mods want, first as a film, then in the app itself, then all 30,884
   files like it. Text is text, artwork stands on the page without boxes. The films are a fifth of their size, as pixels that stay the same aren't saved again.
 - **The app's pictures** show it with 22 real Skyrim mods, so it works out the conflicts itself, and what it asks after Skyrim's update from 1.6.1170 to 1.7.104.
-  TESTED: the builder's checks, every link, the preview closed and open, the films frame by frame. NOT tried on Nexus Mods: animated WebP, spoilers.
+  TESTED: the builder's checks, every link, the preview closed and open, the films frame by frame. The film plays on Nexus Mods too (seen by the user).
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
   new pictures for the guide: nearly all of its are older than the mod's page (#130), Home (#125) and the mod list on cards (#157), and some have made-up mods in them.
 - **`docs/VFS.md`** says what is built.
@@ -93,7 +93,11 @@ or mod lists, private paths or unreleased matters of others in it.
   of the core is missing there or a file it names is gone (TESTED with four such faults). The details are on top of each file, where they were already.
 - **`docs/ROADMAP.md`** says where Stroma stands, what is planned and the decisions as they hold today; how Crimson Desert was to be run before the file system could is
   gone, what to check after its updates is in its plugin's README. Other stores than Steam had no issue: #162, for the user.
-- **Next in the pass:** README (once the page is settled), the guide in batches, PERFORMANCE, ADD-A-GAME, CONTRIBUTING, CRIMSON-DESERT-FORMATS.
+- **`docs/PERFORMANCE.md`** has the starts of Skyrim's large list, and the program itself measured again: smoother than in November, but the start takes 0.8 to 1.1 s, over its
+  limit (#163). `measure.py` still looked for the mod list as it was in November; it makes a library of its own now and runs on a hidden desktop. TESTED: three whole runs.
+- **`docs/CRIMSON-DESERT-FORMATS.md`** is for people who make mods now, a third as long and without the handover from 12-27. **`docs/ADD-A-GAME.md`:** its steps were done once with a
+  made-up game, with a typing mistake too; the line for a game's number on Nexus Mods didn't work in a browser and is one for PowerShell now.
+- **The page's look is settled** (the user, 12-31). **Next in the pass:** README, the guide in batches with real mods in its pictures, `docs/SAVES.md`, `tools/live/README.md`.
 
 ## 2026-12-31, mods whose file isn't known, and a new version under another name (#159)
 

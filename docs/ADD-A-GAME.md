@@ -32,8 +32,12 @@ folders = ["Data"]
 ```
 
 - Paths are in single quotes, so a `\` is just a `\`.
-- The number on Nexus Mods: open `https://api.nexusmods.com/v2/graphql` with the query `{ game(domainName: "mygame") { id } }`, or leave it to us in
-  the pull request.
+- The number on Nexus Mods: this line in PowerShell shows it, with your game's name from the address. Or leave it to us in the pull request.
+
+  ```powershell
+  (irm https://api.nexusmods.com/v2/graphql -Method Post -ContentType application/json -Body '{"query":"{ game(domainName: \"mygame\") { id } }"}').data.game.id
+  ```
+
 - Everything else a file can say (a script extender, saves for each profile, packed files, tools) is listed with an example at the top of
   [described.rs](../src-tauri/game-api/src/described.rs). [witcher.toml](../src-tauri/plugins/witcher.toml) is a short real one,
   [skyrimse.toml](../src-tauri/plugins/skyrimse.toml) a long one.
@@ -60,9 +64,9 @@ A name Stroma doesn't know, or a missing one, fails here and says which.
 
 ## 4. Try it
 
-`npm run tauri dev`, then **Add Game...** and your game. Go through this once:
+`npm run tauri dev`, then **Add a Game...** and your game. Go through this once:
 
-- [ ] A mod with a folder in its archive, and one with loose files: does the mod's window show the files where the game needs them?
+- [ ] A mod with a folder in its archive, and one with loose files: does the mod's page show them where the game needs them?
 - [ ] **Launch**: are the mods in the game?
 - [ ] Turn one off and launch again: is it gone?
 - [ ] After the game closed: is the game's own folder as it was?
