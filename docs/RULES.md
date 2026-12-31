@@ -171,7 +171,8 @@ acted on.
 `docs/nexus/` is the page's only source: `page.bbcode` (text), `art.html` (artwork, its rules on top) with the pictures it uses, `numbers.toml`
 (what was measured), `summary.txt`. `python tools/media/nexus_page.py` checks tags, guide links and length, then writes a preview and the finished
 text to `testing/nexus-page/`. The page loads its pictures from the `nexus` branch: put `media/` there first. `page-tile.png` and
-`page-banner.png` aren't on it: they are uploaded on Nexus Mods by hand.
+`page-banner.png` aren't on it: they are uploaded on Nexus Mods by hand. `tools/media/page_pictures.py` takes the pictures of the app, with the build
+that is released.
 
 - One story, told with one thing: a barrel three mods want, the list in the app that says who wins, then all 30,884 files like it. What doesn't
   belong to it is a line with a sign, or goes into a spoiler with links to its pages of the guide.
