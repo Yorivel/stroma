@@ -55,6 +55,7 @@ mod uninstall;
 mod update;
 mod user_data;
 mod virtual_folder;
+mod web_view;
 
 use tauri::Manager;
 
@@ -130,6 +131,7 @@ pub fn run() {
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
         .manage(at_work::KeptAwake::default())
+        .manage(web_view::Page::default())
         .manage(question::Questions::default())
         .manage(commands::PendingInstalls::default())
         .manage(virtual_folder::Folders::default())
@@ -434,6 +436,7 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
     let window =
         setup::open_window(|| desktop::open_main_window(app.handle(), window_file.clone(), found.is_empty(), from));
     desktop::make_app_like(&window);
+    web_view::watch(&window);
     handoff::show_by_then(app.handle(), &window);
     logging::log_startup(app);
     {

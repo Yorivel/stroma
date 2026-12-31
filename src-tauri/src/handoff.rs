@@ -63,6 +63,22 @@ pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str],
     take_over(app, window, hwnd, exe, args, takes_over)
 }
 
+/// Starts this Stroma again, for a window whose page is gone: it can't be asked to close, so this one just ends.
+pub fn start_again(window: &WebviewWindow) -> Result<()> {
+    let app = window.app_handle();
+    let exe = std::env::current_exe().map_err(io("find", Path::new("Stroma.exe")))?;
+    // (the games' locks go first, as in [`start`]; with [`ARG`] the next one starts beside this one for the moment)
+    if let Some(state) = app.try_state::<crate::commands::AppState>() {
+        state.hand_over(true);
+    }
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let child = std::process::Command::new(&exe).arg(format!("{ARG}={hwnd}")).spawn().map_err(io("start", &exe))?;
+    desktop::allow_foreground(child.id());
+    log::info!("starting again");
+    app.exit(0);
+    Ok(())
+}
+
 /// [`start`], the new Stroma taking over from the window `from`.
 fn take_over(
     app: &AppHandle,

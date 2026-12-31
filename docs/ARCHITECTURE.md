@@ -66,6 +66,7 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
 - `setup.rs`: before the window opens, whether WebView2 is there.
 - `desktop.rs`: a desktop window instead of a web page: no browser shortcuts or menus, Windows' own dialogs.
 - `maximize_button.rs`: Windows 11's window layouts at the Maximize button.
+- `web_view.rs`: the page is loaded again when its process ends, and Stroma starts again when the whole web view is gone.
 - `at_work.rs`: what Windows is told of running work: the PC stays awake, the taskbar button shows progress, a shutdown waits for texts that aren't saved.
 - `notice.rs`: the small notice on the screen for a game started outside Stroma.
 - `shell.rs`: Nexus Mods' links and "Install with Stroma" in Windows.

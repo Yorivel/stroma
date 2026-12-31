@@ -2689,6 +2689,13 @@
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
+  const loadedAgain = () =>
+    notify(
+      'warning',
+      "Stroma's window stopped working and was loaded again.",
+      "Changes to files that weren't saved are lost. Work that was running may have stopped halfway.",
+      { label: 'Show Output', run: () => void openView('output') },
+    );
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
   // A library's marker opened from Explorer while Stroma runs (core: commands::open_paths): its games show.
   $effect(() => unlisten(listen<string>('library-added', (e) => libraryAdded(e.payload))));
@@ -2720,7 +2727,7 @@
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
     Promise.all([call<[string, string][]>('moved_games').then(restoreUiState), refresh()])
-      .finally(windowReady)
+      .finally(() => windowReady(loadedAgain))
       .then(welcomed)
       .then(settleOutside)
       .then(() => links.offerAtStart());
