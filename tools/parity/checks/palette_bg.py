@@ -79,9 +79,9 @@ def run(name, page, sel):
         page.keys(key, settle=0.2)
         seq.append(f'{key} -> {js(ACTIVE)}')
     out['keys'] = seq
-    # (VS Code's palette is its quick open in command mode: its text starts with '>', Stroma's has no modes)
+    # (the palette is the quick open in command mode, in both: its text starts with '>')
     page.keys('Ctrl+A', settle=0.1)
-    page.send('Input.insertText', text='>tog' if name == 'code' else 'tog')
+    page.send('Input.insertText', text='>tog')
     import time as _t
     _t.sleep(0.5)
     after = js(SNAPSHOT)

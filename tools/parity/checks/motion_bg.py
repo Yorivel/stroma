@@ -50,7 +50,7 @@ TAKE = r"""(() => { const out = (window.__motion || []).splice(0);
 SEL = {
     'stroma': dict(menu='nav.menubar .menu', section='aside.sidebar .pane-header', activity='nav.activity .items button',
                    tab='.tabs-container .tab', status='.status[data-part] .item', sash='.sash',
-                   title_button='header.titlebar .icon-button[aria-label="Hide the side bar"]'),
+                   title_button='header.titlebar .icon-button[data-toggle$="Primary Side Bar"]'),
     'code': dict(menu='.menubar-menu-button', section='.part.sidebar .pane-header', activity='.part.activitybar .action-item',
                  tab='.tabs-container .tab', status='.part.statusbar .statusbar-item',
                  sash='.monaco-sash.vertical:not(.disabled)',
@@ -100,7 +100,8 @@ def run(name, page, sel):
     step('palette closes', lambda: page.keys('Escape', settle=0))
     step('toasts appear', lambda: palette_run(page, name, TOASTS[name]), 1.2)
     step('toasts close', lambda: [page.keys('Escape', settle=0.1) for _ in range(3)], 1.0)
-    p = at(page, sel['section'], 0.3, text=sel.get('section_text', ''))
+    # (with a folder open, as another check may have left it, "Outline" has a section below it)
+    p = at(page, sel['section'], 0.3, text=sel.get('section_text', '')) or at(page, sel['section'], 0.3, text='Outline')
     step('section folds', lambda: page.click(*p, settle=0), 0.5)
     step('section opens', lambda: page.click(*p, settle=0), 0.5)
     page.move(5, 5, 0.3)
