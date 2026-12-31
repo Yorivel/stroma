@@ -88,7 +88,12 @@ or mod lists, private paths or unreleased matters of others in it.
   TESTED: the builder's checks, every link, the preview closed and open, the films frame by frame. NOT tried on Nexus Mods: animated WebP, spoilers.
 - **Before it is public:** a release with Move, Try Out and the Theme Designer, which it names; the numbers measured again with that release; the sign-in (#32); the AI tag;
   new pictures for the guide: nearly all of its are older than the mod's page (#130), Home (#125) and the mod list on cards (#157), and some have made-up mods in them.
-- **`docs/VFS.md`** says what is built. **Next in the pass:** README, the guide in batches, ROADMAP, ARCHITECTURE and the comment on top of `session.rs`.
+- **`docs/VFS.md`** says what is built.
+- **`docs/ARCHITECTURE.md`** was one table with cells of up to 3,600 letters (239 KB). It is a map now, with a line for each part; `src/lib/architecture.test.ts` fails when a part
+  of the core is missing there or a file it names is gone (TESTED with four such faults). The details are on top of each file, where they were already.
+- **`docs/ROADMAP.md`** says where Stroma stands, what is planned and the decisions as they hold today; how Crimson Desert was to be run before the file system could is
+  gone, what to check after its updates is in its plugin's README. Other stores than Steam had no issue: #162, for the user.
+- **Next in the pass:** README (once the page is settled), the guide in batches, PERFORMANCE, ADD-A-GAME, CONTRIBUTING, CRIMSON-DESERT-FORMATS.
 
 ## 2026-12-31, mods whose file isn't known, and a new version under another name (#159)
 

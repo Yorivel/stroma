@@ -21,7 +21,7 @@ updates. All are built. Of M7, games from outside Stroma, only the first step is
   Personal API Key stands in, which is only meant for test versions and goes with the sign-in.
 - **Every game, every way to start it, for hours** ([#126](https://github.com/Yorivel/stroma/issues/126)), and Skyrim with very large lists
   ([#116](https://github.com/Yorivel/stroma/issues/116)).
-- **Other stores than Steam.** Nothing is built for them yet.
+- **Other stores than Steam,** or after it: not decided ([#162](https://github.com/Yorivel/stroma/issues/162)). Nothing is built for them yet.
 
 ## Planned
 
