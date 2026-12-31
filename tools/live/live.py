@@ -14,6 +14,7 @@ import msvcrt
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -31,7 +32,24 @@ TESTING = ROOT / 'testing'
 DATA, RUNS, BACKUPS = TESTING / 'data', TESTING / 'runs', TESTING / 'backups'
 INSTALLED = Path(os.path.expandvars(r'%LOCALAPPDATA%\Programs\Stroma\Stroma.exe'))
 USER_DATA = Path(os.path.expandvars(r'%APPDATA%\Stroma'))
-PORT = 9377
+
+
+def _port() -> int:
+    """The DevTools port of the tests: the first whose place, with the next one, Windows hasn't reserved for itself (`netsh interface ipv4
+    show excludedportrange tcp`: other ones after each start of it). One that a program has counts: the run waits for it."""
+    def reserved(port: int) -> bool:
+        with socket.socket() as one:
+            try:
+                one.bind(('127.0.0.1', port))
+            except OSError as error:
+                return error.winerror == 10013
+        return False
+
+    ports = (9377, 9777, 10377, 12377, 14377)
+    return next((port for port in ports if not reserved(port) and not reserved(port + 1)), ports[0])
+
+
+PORT = _port()
 HIDDEN, STARTED = 'STROMA_LIVE_HIDDEN', RUNS / 'started.txt'
 
 
