@@ -199,6 +199,7 @@ fn run_child(way: &str, out: &str, folder: &str, target: &str, lines: &mut Strin
     for line in std::fs::read_to_string(&child_out).unwrap_or_default().lines() {
         let _ = writeln!(lines, "{way}.{line}");
     }
+    let _ = std::fs::remove_file(&child_out);
     ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
 }
 
