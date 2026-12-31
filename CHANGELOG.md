@@ -33,7 +33,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help
+- **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help. Work that was running then, such as an import, is stopped as with Cancel, and downloads are paused, so nothing goes on unseen
 - A side bar or panel that you close by dragging opens at its earlier size again, not at its smallest
 - **Bringing your mods over from another mod manager makes the profile you used there the main one** (#125), also when that setup has a profile named Default too. Before, a start from Steam could load the other profile's mods
 - **Check for Mod Updates** says so when a game has no mods it can check, where it said that every mod is up to date

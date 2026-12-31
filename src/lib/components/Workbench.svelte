@@ -2689,11 +2689,11 @@
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
-  const loadedAgain = () =>
+  const loadedAgain = (stopped: boolean) =>
     notify(
       'warning',
       "Stroma's window stopped working and was loaded again.",
-      "Changes to files that weren't saved are lost. Work that was running may have stopped halfway.",
+      `Changes to files that weren't saved are lost.${stopped ? ' Work that was running was stopped, and downloads are paused.' : ''}`,
       { label: 'Show Output', run: () => void openView('output') },
     );
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));

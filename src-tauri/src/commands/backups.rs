@@ -49,6 +49,22 @@ impl Drop for Cancellable {
     }
 }
 
+/// Tells every task to stop, downloads to be paused: the page that showed them and could cancel them is gone. How many
+/// there were.
+pub fn stop_all() -> usize {
+    let running = lock(&CANCELS);
+    for (id, flag) in running.iter() {
+        lock(&KEEP).push(id.clone());
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    running.len()
+}
+
+/// Whether a task runs that can be stopped.
+pub fn any_runs() -> bool {
+    !lock(&CANCELS).is_empty()
+}
+
 /// The downloads that were paused, by task id: what came of each file, to go on from or to let go of.
 static PAUSED: Mutex<Vec<(String, std::path::PathBuf)>> = Mutex::new(Vec::new());
 

@@ -61,14 +61,14 @@ pub async fn restart_to_update(
     answer(crate::handoff::start(&app, &window, &exe, &[], true))
 }
 
-/// The page has drawn: the window shows now, and a window taken over from closes (`handoff.rs`). Answers whether the page
-/// was loaded again because its process ended (`web_view.rs`).
+/// The page has drawn: the window shows now, and a window taken over from closes (`handoff.rs`). Answers a page that
+/// was loaded again because its process ended (`web_view.rs`) whether work was stopped for that.
 #[tauri::command]
 pub fn window_ready(
     window: tauri::WebviewWindow,
     incoming: tauri::State<crate::handoff::Incoming>,
     page: tauri::State<crate::web_view::Page>,
-) -> bool {
+) -> Option<bool> {
     crate::handoff::finish(&window, &incoming);
     page.has_drawn()
 }

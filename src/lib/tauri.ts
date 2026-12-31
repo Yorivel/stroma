@@ -76,12 +76,12 @@ export function unlisten(listening: Promise<UnlistenFn>): () => void {
 /**
  * The page has drawn its content: the window, built hidden, shows now (handoff.rs), and a window taken over from
  * (setup, updates) closes. After the next frame, so what shows is drawn: never the page half-built. `again`: the page
- * had stopped working and was loaded again (web_view.rs).
+ * had stopped working and was loaded again (web_view.rs); whether work that was running was stopped for that.
  */
-export function windowReady(again: () => void): void {
+export function windowReady(again: (stopped: boolean) => void): void {
   const ready = () =>
-    invoke<boolean>('window_ready').then(
-      (loadedAgain) => loadedAgain && again(),
+    invoke<boolean | null>('window_ready').then(
+      (stopped) => stopped !== null && again(stopped),
       (e) => log.warn(`window ready: ${e}`),
     );
   requestAnimationFrame(() => requestAnimationFrame(() => void ready()));
