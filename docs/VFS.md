@@ -228,7 +228,8 @@ imports.
   (the exe and the DLLs in the game's folder) in place of the system's. Loading alone isn't enough: ReShade as
   `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
   the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
-  A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so.
+  A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so, unless the two
+  are the same build. The start asks about it once before (`games/taken_places.rs`, #160).
 - **A start that is put off** (2026-12-28): UE4SS (`dwmapi.dll`) queues its start for the main thread (`QueueUserAPC`), which Windows
   runs as the last thing before the exe's code. A mod's copy is loaded a moment later, so `deliver_queued` runs what is queued
   after them. Before that UE4SS was loaded and never did anything. Proven in Hogwarts Legacy, with UE4SS only as a mod.
