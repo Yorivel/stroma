@@ -112,8 +112,8 @@ class Window:
     def __init__(self, page):
         self.page = page
         page.js(STATE)
-        # (the mod list's tab has the game's name)
-        self.list = page.js("[...document.querySelectorAll('main .tab[data-id]')].find(t => t.innerText.trim() === 'The Witcher 3').dataset.id")
+        # (the mod list's tab has the game's name, with the profile's after it while two of them are open: then the one shown)
+        self.list = page.js("(tabs => (tabs.find(t => t.classList.contains('active')) ?? tabs[0]).dataset.id)([...document.querySelectorAll('main .tab[data-id]')].filter(t => t.innerText.trim().startsWith('The Witcher 3')))")
 
     def state(self) -> dict:
         return self.page.js('__state()')

@@ -17,7 +17,7 @@ const [broom, hat] = thereEntries(there);
 const labels = (entries: MenuEntry[]) =>
   entries.map((e) => (typeof e === 'object' ? `${e.label}${e.disabled ? ' (off)' : ''}` : '-'));
 
-function setUp({ sure = true, running = false, moved = {} as Partial<GameModsMoved> } = {}) {
+function setUp({ sure = true, running = false, locked = false, moved = {} as Partial<GameModsMoved> } = {}) {
   const log: string[] = [];
   const undo: (() => void)[] = [];
   const host = {
@@ -33,6 +33,10 @@ function setUp({ sure = true, running = false, moved = {} as Partial<GameModsMov
       return { view: {}, moved: args.names, failed: [], ...moved };
     },
     confirm: async (message: string) => (log.push(`? ${message}`), sure),
+    lock: {
+      mayChange: () => !locked,
+      mayChangeFiles: async (_: unknown, mods: string[]) => (log.push(`lock? ${mods}`), !locked),
+    },
     operations: { runs: () => false, run: (_: unknown, work: (tell: () => void) => unknown) => work(() => {}) },
     running,
     runs: () => (running ? 'Alba' : undefined),
@@ -45,6 +49,14 @@ function setUp({ sure = true, running = false, moved = {} as Partial<GameModsMov
 }
 
 describe("the mods in the game's folder", () => {
+  it('ask the lists that are locked before they move', async () => {
+    const { mods, log } = setUp({ locked: true });
+    await mods.moveIn(['Broom']);
+    expect(log).toEqual([]);
+    await mods.moveBack(['Alpha']);
+    expect(log.filter((l) => l.startsWith('move_game_mods'))).toEqual([]);
+    expect(log.at(-1)).toBe('lock? Alpha');
+  });
   it('have a menu with what can be done to them', () => {
     const { mods } = setUp();
     expect(labels(mods.menu([broom]))).toEqual([
@@ -86,10 +98,11 @@ describe("the mods in the game's folder", () => {
     ]);
     log.length = 0;
     undo[0]();
-    await vi.waitFor(() => expect(log).toHaveLength(4));
+    await vi.waitFor(() => expect(log).toHaveLength(5));
     expect(log[0]).toBe("? Move 'Hat' back into the game's folder?");
-    expect(log[1]).toContain('"back":true');
-    expect(log[2]).toBe('gone: Hat');
+    expect(log[1]).toBe('lock? Hat');
+    expect(log[2]).toContain('"back":true');
+    expect(log[3]).toBe('gone: Hat');
   });
 
   it("stay where they are when it isn't sure, while the game runs, or when they are no longer there", async () => {

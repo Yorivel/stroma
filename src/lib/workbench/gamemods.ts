@@ -8,12 +8,14 @@ import { copyText } from '#lib/dom.ts';
 import { nameLines, plural } from '#lib/format.ts';
 import type { Entry, GameModsMoved, ListPlace, MenuEntry, MoveStep, NoticeAction } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
+import type { ListLock } from './listlock.ts';
 import type { Operations, Tell } from './operations.svelte.ts';
 
 export interface GameModsHost extends Pick<Workbench, 'call' | 'notify' | 'current'> {
   /** Calls the core, a failure being the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   confirm(message: string, detail: string, button: string): Promise<boolean>;
+  readonly lock: Pick<ListLock, 'mayChange' | 'mayChangeFiles'>;
   readonly operations: Operations;
   /** The open game runs: its files stay where they are. */
   readonly running: boolean;
@@ -123,7 +125,7 @@ export class GameMods {
     const host = this.#host;
     const target = targetOf(host.current);
     const mods = host.current?.there?.filter((m) => names.includes(m.name)) ?? [];
-    if (!target || !mods.length || host.running) return;
+    if (!target || !mods.length || host.running || !host.lock.mayChange(target)) return;
     const several = mods.length > 1;
     const [its, it] = several ? ['Their', 'them'] : ['Its', 'it'];
     const sources = [...new Set(mods.flatMap((m) => m.from ?? []))];
@@ -157,8 +159,8 @@ export class GameMods {
       unsaved.length && `Your changes to ${unsaved.join(', ')} aren't saved and will be lost.`,
     ];
     const question = `Move ${several ? `these ${names.length} mods` : `'${names[0]}'`} back into the game's folder?`;
-    if (await host.confirm(question, detail.filter(Boolean).join('\n\n'), '&Move Back'))
-      await this.#move(target, names, true, null);
+    if (!(await host.confirm(question, detail.filter(Boolean).join('\n\n'), '&Move Back'))) return;
+    if (await host.lock.mayChangeFiles(target, names)) await this.#move(target, names, true, null);
   }
 
   async #move(target: Target, names: string[], back: boolean, place: ListPlace | null): Promise<void> {

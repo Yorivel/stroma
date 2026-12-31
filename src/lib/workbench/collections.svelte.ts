@@ -46,6 +46,8 @@ export interface CollectionsHost extends Workbench {
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<GameView | null>;
   /** Makes a profile of the open game and opens it; its name, or null when it couldn't be made. */
   createProfile(name: string): Promise<string | null>;
+  /** The target's list is locked (#147): only its own collection's next revision goes in. */
+  isLocked(target: Target): boolean;
   readonly operations: Operations;
   installMods(files: string[], options: InstallOptions): Promise<Installed | null>;
   getFile(modId: number, fileId: number, options: GetOptions): Promise<Installed | null>;
@@ -299,16 +301,25 @@ export class Collections {
     let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `${details.name} (${n})`;
     const recommended = plan?.newProfile ?? true;
+    const isLocked = this.#host.isLocked(into.target);
     const where = await picks.one({
       title: `Install ${details.name}`,
-      detail: `Where should its mods go?${this.#byHand(details)}`,
+      detail: `${isLocked ? `The mod list of '${current.game.profile}' is locked, so they go into a profile of their own.` : 'Where should its mods go?'}${this.#byHand(details)}`,
       rows: [
         {
           id: 'new',
           label: `A new profile, '${name}'`,
           description: `${recommended ? 'Recommended. ' : ''}Your other profiles stay as they are.`,
         },
-        { id: 'current', label: `The open profile, '${current.game.profile}'`, description: 'Beside the mods it has.' },
+        ...(isLocked
+          ? []
+          : [
+              {
+                id: 'current',
+                label: `The open profile, '${current.game.profile}'`,
+                description: 'Beside the mods it has.',
+              },
+            ]),
       ],
       accept: details.members.some((m) => m.optional) ? 'Continue' : 'Install',
     });
@@ -550,6 +561,7 @@ export class Collections {
     const named = (ids: Iterable<number>) => [...ids].flatMap((id) => names.get(id) ?? []);
     // (what the revision changes is needed to turn the old files off: unknown now, the next try does all of it)
     let [replaced, removed]: [string[], string[]] = [[], []];
+    let instead: string[][] = [];
     if (record.revision !== null) {
       const old = await this.#members(target.game, slug, record.revision);
       const members = await this.#members(target.game, slug, installing.revision);
@@ -557,10 +569,13 @@ export class Collections {
       const changes = collectionChanges(old, members);
       const now = [...changes.changed].filter(([id]) => (done ? names.has(id) && !waiting.includes(id) : came.has(id)));
       replaced = named(now.map(([, was]) => was.fileId));
+      // (a new version that another profile had already gets the old one's place)
+      instead = now.flatMap(([id, was]) => (came.has(id) && names.has(was.fileId) ? [named([was.fileId, id])] : []));
       removed = done ? named(changes.removed.map((m) => m.fileId)) : [];
     }
     const on = named(came);
-    if (on.length && !(await host.edit('settle_mods', { names: on, enabled: true }, target))) return;
+    const turned = { names: on, enabled: true, ...(instead.length && { instead }) };
+    if (on.length && !(await host.edit('settle_mods', turned, target))) return;
     const off = [...replaced, ...removed];
     if (off.length && !(await host.edit('settle_mods', { names: off, enabled: false }, target))) return;
     const before = (await this.#plan(target.game, slug))?.before ?? [];

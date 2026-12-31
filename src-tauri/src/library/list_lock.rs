@@ -84,7 +84,8 @@ impl GameSetup {
         lock.write(&file)
     }
 
-    /// Locks a profile's list as it is now, or unlocks it: from then on it counts as edited.
+    /// Locks a profile's list as it is now, or unlocks it: from then on it counts as edited. What the user agreed to change
+    /// under an earlier lock is asked about again under a new one.
     ///
     /// # Errors
     ///
@@ -92,6 +93,10 @@ impl GameSetup {
     pub fn set_locked(&self, profile: &FolderName, locked: bool) -> Result<()> {
         self.edit_lock(profile, |lock| {
             lock.edited |= lock.locked && !locked;
+            if locked && !lock.locked {
+                lock.edited |= !lock.changed_mods.is_empty();
+                lock.changed_mods.clear();
+            }
             lock.locked = locked;
         })
     }
@@ -271,6 +276,20 @@ mod tests {
         game.set_locked(&theirs, true).unwrap();
         assert!(game.may_change_list(&theirs).is_err());
         assert!(game.lock_of(&theirs).is_edited());
+    }
+
+    #[test]
+    fn a_new_lock_asks_again_about_mods_changed_under_the_last() {
+        let (_dir, game) = game();
+        game.allow_changes(&["A".to_owned()]).unwrap();
+        assert!(game.may_change_mods(&["A"]).is_ok());
+        // (locking a locked list changes nothing)
+        game.set_locked(&name("Theirs"), true).unwrap();
+        assert!(game.may_change_mods(&["A"]).is_ok());
+        game.set_locked(&name("Theirs"), false).unwrap();
+        game.set_locked(&name("Theirs"), true).unwrap();
+        assert!(game.may_change_mods(&["A"]).is_err());
+        assert!(game.lock_of(&name("Theirs")).is_edited());
     }
 
     #[test]

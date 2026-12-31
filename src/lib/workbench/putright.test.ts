@@ -24,6 +24,7 @@ function host(answers: Record<string, unknown>) {
     notify: ((kind: string, message: string, detail?: string, action?: Told['action'], mods?: string[]) => {
       told.push({ kind, message, detail, action, mods });
     }) as PutRightHost['notify'],
+    lock: { mayChangeFiles: async () => answers.agreed !== false },
     takeView: async () => void calls.push('view'),
   };
   return { it, told, calls };

@@ -121,11 +121,17 @@ pub fn record_collection(
     let _alone = alone(&game);
     answer(managed.show_profile(&profile))?;
     let profile = managed.profile().clone();
-    let this = crate::library::collections::Installed { slug, name, revision, installing };
-    answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))?;
+    let dir = managed.setup.profile_dir(&profile);
+    if !crate::library::collections::installed(&dir).iter().any(|c| c.slug == slug) {
+        // (a locked list takes its own collection's revisions, not another collection)
+        answer(managed.setup.may_change_list(&profile))?;
+    }
     if lock {
+        // (before the record: with that written, nobody would come back to a lock that failed)
         answer(super::mod_list::lock_list(&state, &managed, true))?;
     }
+    let this = crate::library::collections::Installed { slug, name, revision, installing };
+    answer(crate::library::collections::record(&dir, this))?;
     Ok(true)
 }
 

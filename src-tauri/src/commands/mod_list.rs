@@ -619,7 +619,8 @@ pub fn set_mod_enabled(
     })
 }
 
-/// A collection's mods, as its revision has them: on, and those it no longer uses off.
+/// A collection's mods, as its revision has them: on, and those it no longer uses off. `instead`: the older version each of
+/// some replaces (that one first). One that was installed already, and off in this list, gets its place.
 #[tauri::command(async)]
 pub fn settle_mods(
     state: State,
@@ -627,9 +628,14 @@ pub fn settle_mods(
     profile: Option<String>,
     names: Vec<String>,
     enabled: bool,
+    instead: Option<Vec<(String, String)>>,
 ) -> Answer<GameView> {
     let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
-    settle_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+    let instead = instead.unwrap_or_default();
+    settle_order(&state, &game, profile.as_deref(), &what, |o| {
+        o.take_places(&instead);
+        names.iter().try_for_each(|n| o.set_enabled(n, enabled))
+    })
 }
 
 /// Adds a conflict rule, or changes the rule `instead` to it (#89).
@@ -863,6 +869,7 @@ pub fn put_mods_right(state: State, game: String, profile: Option<String>, names
     let apps = state.steam_apps(false);
     let (mut done, mut failed) = (Vec::new(), Vec::new());
     let view = change_files(&state, &game, profile.as_deref(), |g| {
+        g.setup.may_change_mods(&names)?;
         for name in names {
             match g.setup.put_right(&name, judge(&apps, g)) {
                 Ok(true) => done.push(name),

@@ -949,6 +949,18 @@ export class Downloads {
     else notify('info', `Every mod of ${current?.game.name} is up to date.`);
   }
 
+  /** What a look for updates says while the open list is locked: none of them show there. */
+  tellLocked() {
+    const { current, notify } = this.#host;
+    if (!current) return;
+    const others = this.allUpdates.filter(isWaiting).length;
+    notify(
+      'info',
+      `The mod list of '${current.game.profile}' is locked, so its mods stay at the versions they have.`,
+      others ? `${plural(others, 'mod')} of your other profiles ${others === 1 ? 'has' : 'have'} an update.` : '',
+    );
+  }
+
   /** Check for Mod Updates: the installed mods' files are asked of Nexus Mods again, and what came of it is said. */
   async checkForUpdates() {
     const host = this.#host;
@@ -962,6 +974,7 @@ export class Downloads {
         label: 'Retry',
         run: () => void this.checkForUpdates(),
       });
+    if (host.locked) return this.tellLocked();
     const { possible } = this;
     const [count, maybe] = [this.updatable.length, possible.length];
     const has = (n: number, what: string) =>

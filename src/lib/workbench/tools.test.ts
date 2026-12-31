@@ -110,7 +110,7 @@ describe('Tools', () => {
     tools.toldMade('lib/Alba', 'TexGen', 1);
     offered!.run();
     await vi.waitFor(() => expect(said.length).toBe(2));
-    expect(made).toEqual([['take_tool_mod', { tool: 'TexGen', name: 'TexGen Output' }, 'lib/Alba']]);
+    expect(made).toEqual([['take_tool_mod', { tool: 'TexGen', name: 'TexGen Output', new: true }, 'lib/Alba']]);
     expect(said).toEqual([
       ['TexGen made 1 file. The game gets them once they are a mod.', '', 'Make a Mod'],
       ["What TexGen made is the mod 'TexGen Output' now.", '', undefined],

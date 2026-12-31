@@ -37,7 +37,7 @@ New versions of single mods don't show here. They come with the collection's nex
 **Your other profiles can use the same mods.** Update one there, and the collection keeps its old version. Change or delete one there, and Stroma asks you first.
 {% endhint %}
 
-A collection that you add to a profile of your own isn't locked. To lock or unlock any profile yourself, right-click it and choose **Lock This List** or **Edit This List**.
+A locked list doesn't take a second collection: that one gets a new profile. A collection that you add to a profile of your own isn't locked. To lock or unlock any profile yourself, right-click it and choose **Lock This List** or **Edit This List**.
 
 ## Not Finished Yet?
 

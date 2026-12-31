@@ -6,11 +6,13 @@ import { plural } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
 import type { GameView } from '#lib/types.ts';
 import type { Target, Workbench } from './context';
+import type { ListLock } from './listlock.ts';
 
 export interface PutRightHost {
   /** Calls the core; a failure is the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   notify: Workbench['notify'];
+  readonly lock: Pick<ListLock, 'mayChangeFiles'>;
   /** Takes a profile's view the core gave. */
   takeView(view: GameView): Promise<void>;
 }
@@ -46,7 +48,8 @@ export class PutRight {
   }
 
   async #put(target: Target, names: string[]) {
-    const { core, notify, takeView } = this.#host;
+    const { core, notify, takeView, lock } = this.#host;
+    if (!(await lock.mayChangeFiles(target, names))) return;
     try {
       const { view, done, failed } = await core<{ view: GameView; done: string[]; failed: string[] }>(
         'put_mods_right',

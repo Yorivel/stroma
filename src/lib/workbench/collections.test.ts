@@ -37,6 +37,7 @@ function host({
   records = [] as InstalledCollection[],
   revisions = {} as Record<number, CollectionMember[]>,
   failing = [] as number[],
+  locked = false,
 } = {}) {
   const log: string[] = [];
   const view = {
@@ -55,6 +56,7 @@ function host({
   };
   const at = (t: Target) => `${t.game}|${t.profile}`;
   const h: CollectionsHost = {
+    isLocked: () => locked,
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
       if (command === 'installed_collections') return structuredClone(records) as T;
@@ -295,7 +297,7 @@ describe('Collections', () => {
     await collections.update('Alba', latest);
     expect(log.splice(0)).toEqual([
       'Alba|Default get 3/30',
-      'Alba|Default settle_mods {"names":["F30"],"enabled":true}',
+      'Alba|Default settle_mods {"names":["F30"],"enabled":true,"instead":[["Three","F30"]]}',
       'Alba|Default settle_mods {"names":["Three"],"enabled":false}',
       'Alba|Default get 4/40',
       "warning: 1 mod of Night City couldn't be installed. Mod 4: no connection",
@@ -312,6 +314,16 @@ describe('Collections', () => {
       'Alba|Default clean Three,One',
     ]);
     expect(records).toEqual([record(2)]);
+  });
+
+  it('offers no place in a locked list', async () => {
+    const { log, collections } = host({ answers: [null], locked: true });
+    const asked: string[][] = [];
+    const one = vi.spyOn(picks, 'one').mockImplementation(async (o) => (asked.push(o.rows.map((r) => r.id)), null));
+    await collections.install('Alba', details(1, [member(1, 10)]));
+    one.mockRestore();
+    expect(asked).toEqual([['new']]);
+    expect(log).toEqual([]);
   });
 
   it('finishes without the mods still to come', async () => {

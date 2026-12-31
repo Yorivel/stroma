@@ -364,11 +364,12 @@ export class Tools {
     const { name, there } = this.#madeInto(tool);
     return {
       label: there ? `Update '${name}'` : 'Make a Mod',
-      run: () => void this.#takeMade(tool, name, target),
+      run: () => void this.#takeMade(tool, name, !there, target),
     };
   }
-  async #takeMade(tool: string, name: string, target: Target | null) {
-    const view = await this.#host.edit('take_tool_mod', { tool, name }, target);
+  async #takeMade(tool: string, name: string, isNew: boolean, target: Target | null) {
+    // (`new` is for the list's lock: the core looks itself)
+    const view = await this.#host.edit('take_tool_mod', { tool, name, new: isNew }, target);
     if (!target) return;
     await this.load(target.game, () => this.#host.current?.game.id === target.game);
     if (view) this.#host.notify('info', `What ${tool} made is the mod '${name}' now.`, '', undefined, [name]);

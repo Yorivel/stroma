@@ -1925,6 +1925,7 @@
     openProfile: (game, profile) => openProfile(game, profile),
     edit: (command, args, target) => edit(command, args, target),
     createProfile: async (name) => (await profileChange('create_profile', { name }))?.game.profile ?? null,
+    isLocked: listLock.isLocked,
     operations,
     installMods: (files, options) => installing.install(files, options),
     getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
@@ -2451,6 +2452,7 @@
     core,
     notify,
     confirm: (message, detail, button) => confirm(message, detail, button),
+    lock: listLock,
     get current() {
       return current;
     },
@@ -2617,7 +2619,7 @@
 
   // --- Mods an earlier version of Stroma put where the game doesn't look (lib/workbench/putright.ts): asked once for each
   // game opened, while it isn't running
-  const putRight = new PutRight({ core, notify, takeView });
+  const putRight = new PutRight({ core, notify, takeView, lock: listLock });
   $effect(() => {
     const target = targetOf(current);
     if (target && !isRunning) untrack(() => void putRight.look(target, current!.game.name));
@@ -5240,7 +5242,9 @@
     renameTabs,
     mayChangeFiles: async (game, mod) => {
       const target = targetOf(current);
-      return listLock.mayChangeFiles(target?.game === game ? target : { game, profile: '' }, [mod]);
+      const known = Object.values(views).find((v) => v.game.id === game);
+      const its = target?.game === game ? target : known && { game, profile: known.game.profile };
+      return !its || listLock.mayChangeFiles(its, [mod]);
     },
     refresh,
   });
@@ -5415,7 +5419,11 @@
   }
   async function attend(game: Game, what: 'updates' | 'notes') {
     await showFromHome(game);
-    if (what === 'updates') return void showGameSide('downloads');
+    if (what === 'updates') {
+      void showGameSide('downloads');
+      if (listLocked) downloads.tellLocked();
+      return;
+    }
     const noted = current?.entries.find((e) => e.updateNote);
     if (noted) await showInModList(noted.name);
   }

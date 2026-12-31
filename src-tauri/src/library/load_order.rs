@@ -427,6 +427,21 @@ impl LoadOrder {
         self.move_entries(&[entry(name)], above.as_ref())
     }
 
+    /// The second mod of each pair goes right below the first, whose newer version it is. One that is on has its place, and a
+    /// pair naming a mod that isn't in the list is left out.
+    pub fn take_places(&mut self, pairs: &[(String, String)]) {
+        for (old, new) in pairs {
+            let is_off = self
+                .entries
+                .iter()
+                .any(|e| matches!(e, Entry::Mod { name, enabled: false, .. } if same_name(name, new)));
+            if is_off && !same_name(old, new) {
+                // (fails only without `old`)
+                let _ = self.put_below(new, old);
+            }
+        }
+    }
+
     /// The mod `new` takes the place of `old`: right below it, on and with its parts and rules as that one was, which is off
     /// from now on. Without `old` in the list nothing changes.
     pub fn use_instead(&mut self, old: &str, new: &FolderName) {
@@ -643,6 +658,16 @@ mod tests {
                 Entry::Mod { name, enabled, .. } => format!("{name}{}", if *enabled { "" } else { "(off)" }),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_version_that_was_there_already_takes_the_old_ones_place() {
+        let entries = vec![a_mod("A", true), a_mod("B", true), a_mod("A (2)", false), a_mod("B (2)", true)];
+        let mut order = LoadOrder { entries, ..LoadOrder::default() };
+        let pair = |old: &str, new: &str| (old.to_owned(), new.to_owned());
+        // (one that is on stays where it is; what isn't in the list is left out)
+        order.take_places(&[pair("A", "a (2)"), pair("B", "B (2)"), pair("C", "A (2)"), pair("A", "C")]);
+        assert_eq!(names(&order), ["A", "A (2)(off)", "B", "B (2)"]);
     }
 
     #[test]

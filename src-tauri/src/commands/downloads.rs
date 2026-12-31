@@ -722,7 +722,7 @@ pub async fn install_mods(
                     let saves = staged.saves(g.plugin().and_then(|p| p.profile_folders().save))?;
                     if old.is_none() && !tool && !saves.is_empty() {
                         put_saves(&user, g, &staged, &saves, &mut changes)?;
-                    } else if left_out(g, &staged, &mut changes)? {
+                    } else if left_out(g, &staged, old.as_ref(), &mut changes)? {
                         // (said once for all of them)
                     } else if staged.question().is_some() {
                         pending.push(waiting.add(&g.setup, staged, old, false)?);
@@ -1008,7 +1008,7 @@ pub async fn finish_install(
                     staged.add_file(&name, &bytes)?;
                     staged.info.picture = Some(name);
                 }
-                if left_out(g, &staged, &mut changes)? {
+                if left_out(g, &staged, replaces.as_ref(), &mut changes)? {
                     return Ok(());
                 }
                 match replaces {
@@ -1248,14 +1248,18 @@ fn takes_as_tool(game: &ManagedGame, staged: &mut Staged, replaces: Option<&Fold
 /// Whether the shown profile's locked list waits for `staged`: it is of its collection's next revision.
 fn is_awaited(game: &ManagedGame, staged: &Staged) -> bool {
     let collections = crate::library::collections::installed(&game.setup.profile_dir(game.profile()));
-    let mut waiting = collections.into_iter().filter_map(|c| c.installing).flat_map(|i| i.waiting);
+    // (a collection that isn't in the list yet is no next revision of it)
+    let there = collections.into_iter().filter(|c| c.revision.is_some());
+    let mut waiting = there.filter_map(|c| c.installing).flat_map(|i| i.waiting);
     staged.info.nexus_file_id.is_some_and(|file| waiting.any(|id| id == file))
 }
 
 /// Whether `staged` doesn't go in, as the shown profile's list is locked and isn't waiting for it: named in `changes` then.
-/// What replaces an installed mod's files by themselves (sorted anew) is a change to the mod, which [`put`] looks at.
-fn left_out(game: &ManagedGame, staged: &Staged, changes: &mut Changes) -> Result<bool> {
-    if staged.is_the_mod_itself() || is_awaited(game, staged) {
+/// What replaces the files of the installed mod `old` by the same version's (sorted anew, installed again, other options) is
+/// a change to the mod, which [`put`] looks at.
+fn left_out(game: &ManagedGame, staged: &Staged, old: Option<&FolderName>, changes: &mut Changes) -> Result<bool> {
+    let again = old.is_some_and(|old| game.setup.has_mod(old) && staged.same_as(&game.setup.mod_info(old)));
+    if again || staged.is_the_mod_itself() || is_awaited(game, staged) {
         return Ok(false);
     }
     match game.setup.may_change_list(game.profile()) {
@@ -1276,7 +1280,14 @@ fn left_out(game: &ManagedGame, staged: &Staged, changes: &mut Changes) -> Resul
 
 /// Before `staged` replaces the installed mod `name`: whether it may, asked when that one was merged from several files, as
 /// `staged` is only one of them.
-fn gives_up_merged(user: &Asker, game: &ManagedGame, staged: &Staged, name: &FolderName) -> bool {
+/// `locked`: the lists that keep the merged one, which stays installed for them.
+fn gives_up_merged(
+    user: &Asker,
+    game: &ManagedGame,
+    staged: &Staged,
+    name: &FolderName,
+    locked: &[crate::library::list_lock::Locked],
+) -> bool {
     if !game.setup.has_mod(name) || staged.is_the_mod_itself() {
         return true;
     }
@@ -1286,13 +1297,15 @@ fn gives_up_merged(user: &Asker, game: &ManagedGame, staged: &Staged, name: &Fol
     }
     let file = staged.archive().file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     let (them, mods) = if others == 1 { ("the other file", "a mod") } else { ("the other files", "mods") };
+    let stays = match locked {
+        [] => format!("The mod's files go to the Recycle Bin.{}", user.past_bin()),
+        lists => format!("The merged mod stays installed for {}.", locked_named(lists)),
+    };
     let agreed = user.ask(
         DialogKind::Warning,
         &format!("'{name}' was merged from {} files. Do you want to replace it with '{file}' alone?", others + 1),
         &format!(
-            "What came from {them} isn't in it. The mod's files go to the Recycle Bin.{} To have {them} again, \
-             install {} afterwards as {mods} of {} own.",
-            user.past_bin(),
+            "What came from {them} isn't in it. {stays} To have {them} again, install {} afterwards as {mods} of {} own.",
             if others == 1 { "it" } else { "them" },
             if others == 1 { "its" } else { "their" },
         ),
@@ -1385,9 +1398,16 @@ fn put_new(
         } else {
             (format!("The mod '{old}' is already installed. Do you want to replace it?"), "")
         };
+        // (the same version goes in the old one's place, for a locked list too: that one is changed then)
+        let again = staged.same_as(&game.setup.mod_info(&old));
         let locked = game.setup.locked_lists_using(old.as_str())?;
         let files = match &locked[..] {
             [] => format!("its files go to the Recycle Bin.{}", user.past_bin()),
+            lists if again => format!(
+                "its files go to the Recycle Bin.{} This changes {} too, marked as edited then.",
+                user.past_bin(),
+                locked_named(lists)
+            ),
             lists => format!("the old one stays installed for {}.", locked_named(lists)),
         };
         // (a revision's mods go in without a word, each where its old one is, which goes off once it is in)
@@ -1407,7 +1427,12 @@ fn put_new(
             )
         };
         match chosen {
-            Some(0) => name = old,
+            Some(0) => {
+                if again {
+                    game.setup.allow_changes(&[old.to_string()])?;
+                }
+                name = old;
+            }
             Some(_) => name = other,
             None => return Ok(()),
         }
@@ -1418,9 +1443,7 @@ fn put_new(
     let placed = changes.installed.len() > before;
     let _alone = alone(&game.id.to_string());
     if let Some(old) = below.filter(|_| placed) {
-        let (mut order, _) = game.load_order()?;
-        order.put_below(name.as_str(), &old)?;
-        game.save_load_order(&order)?;
+        put_below(game, &name, &old)?;
     }
     // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
     for (old, new) in named.siblings.iter().filter(|_| placed) {
@@ -1513,11 +1536,11 @@ fn put(
             locked = game.setup.locked_lists_using(name.as_str())?;
         }
     }
+    if !gives_up_merged(user, game, &staged, name, &locked) {
+        return Ok(());
+    }
     if !locked.is_empty() {
         return put_beside(user, game, staged, name, choice, locked, changes);
-    }
-    if !gives_up_merged(user, game, &staged, name) {
-        return Ok(());
     }
     let Some(keep) = keeps_changes(user, game, &staged, name, false) else { return Ok(()) };
     let _alone = alone(&game.id.to_string());
@@ -1531,15 +1554,26 @@ fn put(
     }
     log::info!("{}: installed {name} from {}", game.name, archive.display());
     if new {
-        // (the mod is in, whatever becomes of its tools)
-        let known = game.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
-        match crate::library::tools::add_known(&game.setup, known, name) {
-            Ok(added) => changes.tools.extend(added),
-            Err(e) => log::warn!("{}: {name}'s programs couldn't join the tools: {e}", game.name),
-        }
+        add_tools(game, name, changes);
     }
     changes.installed.push(InstalledMod { name: name.to_string(), new });
     Ok(())
+}
+
+/// The known programs of the new mod `name` join the tools. The mod is in, whatever becomes of them.
+fn add_tools(game: &ManagedGame, name: &FolderName, changes: &mut Changes) {
+    let known = game.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+    match crate::library::tools::add_known(&game.setup, known, name) {
+        Ok(added) => changes.tools.extend(added),
+        Err(e) => log::warn!("{}: {name}'s programs couldn't join the tools: {e}", game.name),
+    }
+}
+
+/// The mod `name` goes right below `old` in the shown profile's list, locked or not.
+fn put_below(game: &ManagedGame, name: &FolderName, old: &FolderName) -> Result<()> {
+    let (mut order, _) = game.load_order()?;
+    order.put_below(name.as_str(), old.as_str())?;
+    game.save_load_order(&order)
 }
 
 /// [`put`] for a version of the mod `old` that the lists `locked` keep: as a mod of its own, with what that one has kept.
@@ -1553,15 +1587,22 @@ fn put_beside(
     changes: &mut Changes,
 ) -> Result<()> {
     let Some(keep) = keeps_changes(user, game, &staged, old, true) else { return Ok(()) };
+    let awaited = is_awaited(game, &staged) && game.setup.lock_of(game.profile()).locked;
     let _alone = alone(&game.id.to_string());
     let name = game.setup.free_mod_name(old)?;
     let gone = game.setup.finish_beside(staged, old, &name, keep)?;
     changes.unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
     game.setup.use_instead(old, &name)?;
+    if awaited {
+        // (its revision turns the old one off once all of it is in)
+        put_below(game, &name, old)?;
+    }
     if let Some(choice) = choice {
         game.setup.choose_parts(&name, None, choice)?;
     }
     log::info!("{}: installed {name} beside {old}, which {} keeps", game.name, locked_named(&locked));
+    // (the old one's stay too: the locked lists run those)
+    add_tools(game, &name, changes);
     let profiles = locked.into_iter().map(|of| of.profile).collect();
     changes.beside.push(Beside { name: name.to_string(), old: old.to_string(), profiles });
     changes.installed.push(InstalledMod { name: name.to_string(), new: false });

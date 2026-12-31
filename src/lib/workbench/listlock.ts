@@ -45,6 +45,9 @@ const OF_FILES: Record<string, (args: Record<string, unknown>) => unknown[]> = {
   },
 };
 
+/** The edits that put files into a mod, which is made for them where `new` says so. */
+const INTO_A_MOD = new Set(['output_to_mod', 'take_tool_mod']);
+
 /** A locked list, and those of the mods asked about that it uses (core: library::list_lock::Locked). */
 export interface LockedList {
   profile: string;
@@ -133,9 +136,9 @@ export class ListLock {
 
   /** Whether an edit goes on; an answer at once wherever nothing has to be asked, so that edits keep their order. */
   allows(command: string, args: Record<string, unknown>, target: Target): boolean | Promise<boolean> {
-    const isNew = command === 'output_to_mod' && args.new;
+    const isNew = INTO_A_MOD.has(command) && args.new;
     if (OF_THE_LIST.has(command) || isNew) return this.mayChange(target);
-    const mods = command === 'output_to_mod' ? [args.name] : OF_FILES[command]?.(args);
+    const mods = INTO_A_MOD.has(command) ? [args.name] : OF_FILES[command]?.(args);
     if (!mods || !this.#host.profiles(target.game).some((p) => p.locked)) return true;
     return this.mayChangeFiles(target, mods.map(String));
   }

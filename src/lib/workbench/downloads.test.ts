@@ -602,6 +602,12 @@ describe('Downloads', () => {
       return told.splice(0).join('|');
     };
     h.current!.game.name = 'Alba';
+    h.current!.game.profile = 'Theirs';
+    (h as { locked: boolean }).locked = true;
+    expect(await check(mod('Alpha', 'available'))).toBe(
+      "The mod list of 'Theirs' is locked, so its mods stay at the versions they have. 1 mod of your other profiles has an update.",
+    );
+    (h as { locked: boolean }).locked = false;
     expect(await check(mod('Alpha', 'current'), mod('Beta', 'unknown', 'ignore'))).toBe(
       'Every mod of Alba is up to date.',
     );
