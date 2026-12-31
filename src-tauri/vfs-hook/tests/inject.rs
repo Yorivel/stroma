@@ -382,6 +382,9 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     std::fs::copy(&system, root.join("Mod\\bin\\a-mod.asi")).expect("(a copy)");
     // (a DLL the exe imports itself, as Cyberpunk's version.dll and winmm.dll mods: Windows maps System32's first)
     std::fs::copy(&system, root.join("Mod\\bin\\version.dll")).expect("(a copy)");
+    // (the game's own copy of one that Windows takes from System32 whatever lies beside the exe, as The Witcher 3's Wldap32.dll:
+    // it stays unused, as without mods)
+    std::fs::copy(system.with_file_name("oleaut32.dll"), game.join("bin\\oleaut32.dll")).expect("(a copy)");
     let exe = game.join("bin\\probe.exe");
     std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];

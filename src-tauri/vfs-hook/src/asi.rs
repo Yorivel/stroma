@@ -282,7 +282,9 @@ struct Proxies {
 
 impl Proxies {
     /// Those in `folder`, the exe's. One already loaded from there (a file of the game's own folder) stays; a mod's
-    /// in its place can't be used then, which the session log says unless the two are the same DLL.
+    /// in its place can't be used then, which the session log says unless the two are the same DLL. The game's own file
+    /// that isn't loaded stays out: Windows takes some of its DLLs from System32 whatever lies there (its known DLLs; The
+    /// Witcher 3 comes with an old `Wldap32.dll`).
     fn find(folder: &Path) -> Self {
         let Some(state) = crate::STATE.get() else { return Self::default() };
         // SAFETY: the images are loaded, their imports bound, and the game keeps what it imports.
@@ -294,8 +296,10 @@ impl Proxies {
         dlls.retain(|dll| {
             let wide = wide(dll);
             // SAFETY: a NUL-terminated path, alive for the call.
-            let Ok(loaded) = (unsafe { GetModuleHandleW(PCWSTR(wide.as_ptr())) }) else { return true };
-            if crate::from_a_mod(state, &wide[..wide.len() - 1]) {
+            let loaded = unsafe { GetModuleHandleW(PCWSTR(wide.as_ptr())) };
+            let path = &wide[..wide.len() - 1];
+            let Ok(loaded) = loaded else { return crate::from_stroma(state, path) };
+            if crate::from_a_mod(state, path) {
                 // (what another mod manager left in the game's folder is often the very same DLL)
                 // SAFETY: a loaded image.
                 let same = std::fs::read(dll).is_ok_and(|file| unsafe { is_build_of(loaded.0 as usize, &file) });

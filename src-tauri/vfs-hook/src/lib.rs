@@ -390,6 +390,12 @@ fn from_a_mod(state: &State, path: &[u16]) -> bool {
     inside.is_some_and(|inside| state.index.file(&inside).is_some())
 }
 
+/// Whether the game gets the file at the full Win32 path `path` only through Stroma: a mod's, or one in `Game Output\`.
+fn from_stroma(state: &State, path: &[u16]) -> bool {
+    let is_made = |inside: &str| in_output(state, inside).is_some_and(|made| details::real_info(&made).is_some());
+    from_a_mod(state, path) || in_game(state, path).is_some_and(|inside| is_made(&inside))
+}
+
 /// `path` (in the game's folder) in `Game Output\`, when the game's writes go there.
 fn in_output(state: &State, path: &str) -> Option<Vec<u16>> {
     let mut real = state.output.clone()?;

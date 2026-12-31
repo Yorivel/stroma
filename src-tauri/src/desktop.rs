@@ -316,6 +316,22 @@ pub fn windows_version() -> Option<String> {
     None
 }
 
+/// The names of the DLLs that Windows takes from System32 whatever lies beside a program (its known DLLs; those that these
+/// import in turn aren't in the list).
+pub fn known_dlls() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        let path = r"SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs";
+        let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(path);
+        let names =
+            |key: RegKey| key.enum_values().flatten().filter_map(|(name, _)| key.get_value(name).ok()).collect();
+        key.map_or_default(names)
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
 /// Windows' folder picker ("Select Folder") over the window `hwnd`, starting in `start`; the folder chosen, or None
 /// if cancelled.
 pub fn pick_folder(hwnd: isize, title: &str, start: &Path) -> Option<PathBuf> {

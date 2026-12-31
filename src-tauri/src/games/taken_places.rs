@@ -26,10 +26,16 @@ pub(super) fn find(plugin: &dyn GamePlugin, folder: &Path, files: &[ModFile]) ->
     if ours.is_none() && matches!(plugin.start(), Start::Store) {
         return Vec::new();
     }
-    find_for(plugin.game().exe, folder, files, ours, system.as_deref())
+    find_for(plugin.game().exe, folder, files, ours, (system.as_deref(), &crate::desktop::known_dlls()))
 }
 
-fn find_for(exe: &str, folder: &Path, files: &[ModFile], ours: Option<&str>, system: Option<&Path>) -> Vec<Taken> {
+fn find_for(
+    exe: &str,
+    folder: &Path,
+    files: &[ModFile],
+    ours: Option<&str>,
+    (system, known): (Option<&Path>, &[String]),
+) -> Vec<Taken> {
     let beside = exe.rfind('\\').map_or("", |end| &exe[..=end]);
     let in_place = |file: &&ModFile| {
         let name = file.path.get(..beside.len()).filter(|start| start.eq_ignore_ascii_case(beside));
@@ -37,6 +43,7 @@ fn find_for(exe: &str, folder: &Path, files: &[ModFile], ours: Option<&str>, sys
         !name.contains('\\')
             && Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))
             && !ours.is_some_and(|ours| ours.eq_ignore_ascii_case(file.path))
+            && !known.iter().any(|dll| dll.eq_ignore_ascii_case(name))
             && folder.join(file.path).is_file()
     };
     let there: Vec<&ModFile> = files.iter().filter(in_place).collect();
@@ -73,7 +80,12 @@ mod tests {
             std::fs::create_dir_all(root.join("bin")).unwrap();
             std::fs::write(root.join("bin").join(name), image::made_up(made, asks)).unwrap();
         };
-        write(&game, "Game.exe", 1, &["DSOUND.dll", "own.dll", "same.dll", "version.dll", "hid.dll", "bad.dll"]);
+        write(
+            &game,
+            "Game.exe",
+            1,
+            &["DSOUND.dll", "own.dll", "same.dll", "version.dll", "hid.dll", "bad.dll", "known.dll"],
+        );
         for (name, there, mods) in [
             ("dsound.dll", Some(1), 2),
             ("own.dll", Some(1), 2),
@@ -82,6 +94,7 @@ mod tests {
             ("later.dll", Some(1), 2),
             ("hid.dll", Some(1), 2),
             ("bad.dll", Some(1), 2),
+            ("known.dll", Some(1), 2),
         ] {
             if let Some(made) = there {
                 write(&game, name, made, &[]);
@@ -99,16 +112,26 @@ mod tests {
             r"bin\later.dll",
             r"bin\hid.dll",
             r"bin\bad.dll",
+            r"bin\known.dll",
             r"bin\sub\own.dll",
             "own.dll",
             "\u{e4}\u{e4}\u{e4}.dll",
         ];
         let copy = |path: &str| ModCopy { order: 3, from: "Mod", source: of_mod.join(path), over: &[] };
         let files: Vec<ModFile> = paths.iter().map(|path| ModFile { path, copies: vec![copy(path)] }).collect();
-        let find = |files: &[ModFile]| find_for(r"bin\Game.exe", &game, files, Some(r"bin\hid.dll"), Some(&system));
+        let find = |files: &[ModFile]| {
+            find_for(r"bin\Game.exe", &game, files, Some(r"bin\hid.dll"), (Some(&system), &["KNOWN.dll".to_owned()]))
+        };
         let taken = |file: &str, is_extra| Taken { order: 3, file: file.to_owned(), is_extra };
         assert_eq!(find(&files), [taken("dsound.dll", true), taken("own.dll", false)]);
         std::fs::remove_file(game.join(r"bin\Game.exe")).unwrap();
         assert_eq!(find(&files), []);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_tells_its_known_dlls() {
+        let known = crate::desktop::known_dlls();
+        assert!(known.iter().any(|dll| dll.eq_ignore_ascii_case("kernel32.dll")), "{known:?}");
     }
 }
