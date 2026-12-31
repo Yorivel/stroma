@@ -27,6 +27,17 @@
 
 use serde::Serialize;
 
+/// Whether a mod's DLL is in the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loaded {
+    /// It is.
+    Yes,
+    /// Windows refused it, and why, in words (none: a log from before that was kept).
+    No(String),
+    /// The game had loaded another one of that name from its own folder already.
+    Theirs,
+}
+
 /// One thing the log records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -43,12 +54,12 @@ pub enum Event {
     Deleted(String),
     /// A deleted path made again.
     Restored(String),
-    /// An ASI mod loaded (its file name), or not when Windows refused it.
+    /// An ASI mod or another DLL of a mod's loaded, or not.
     Asi {
         /// The file name.
         name: String,
         /// Whether it loaded.
-        loaded: bool,
+        loaded: Loaded,
     },
     /// The game plugin's loader says what it does, or what it can't do.
     Loader {
@@ -108,9 +119,27 @@ pub fn restored(path: &str) -> String {
     format!("restored\t{path}\n")
 }
 
-/// The log's line for the ASI mod `name` loaded (or refused: not `loaded`).
-pub fn asi(name: &str, loaded: bool) -> String {
-    format!("{}\t{name}\n", if loaded { "asi" } else { "asi-failed" })
+/// The log's line for whether the ASI mod `name` is `loaded`.
+pub fn asi(name: &str, loaded: &Loaded) -> String {
+    match loaded {
+        Loaded::Yes => format!("asi\t{name}\n"),
+        // (Windows ends its messages with a line break)
+        Loaded::No(why) => format!("asi-failed\t{name}\t{}\n", why.split_whitespace().collect::<Vec<_>>().join(" ")),
+        Loaded::Theirs => format!("asi-theirs\t{name}\n"),
+    }
+}
+
+impl Loaded {
+    /// What the user is told of the DLL `name` that isn't in the game; None: it is.
+    pub fn trouble(&self, name: &str) -> Option<String> {
+        match self {
+            Self::Yes => None,
+            Self::No(why) if why.is_empty() => Some(format!("{name} didn't load")),
+            Self::No(why) => Some(format!("{name} didn't load: {}", why.trim_end_matches('.'))),
+            // (short enough for the notice over the game)
+            Self::Theirs => Some(format!("{name} in the game's folder is used, not the mod's")),
+        }
+    }
 }
 
 /// The log's line for what the game plugin's loader says (not `ok`: what it can't do).
@@ -177,8 +206,10 @@ impl Mounting {
                     m.doing = doing;
                 }
                 Event::Mounted(what) => m.mounted.push(what),
-                Event::Asi { loaded: true, .. } => asi_mods += 1,
-                Event::Asi { name, loaded: false } => m.failed.push(format!("{name} didn't load")),
+                Event::Asi { name, loaded } => match loaded.trouble(&name) {
+                    Some(trouble) => m.failed.push(trouble),
+                    None => asi_mods += 1,
+                },
                 Event::Loader { text, .. } => {
                     let mut letters = text.chars();
                     let first = letters.next().into_iter().flat_map(char::to_uppercase);
@@ -204,8 +235,12 @@ pub fn read(text: &str) -> Vec<Event> {
                 "began" => Event::Began(path),
                 "deleted" => Event::Deleted(path),
                 "restored" => Event::Restored(path),
-                "asi" => Event::Asi { name: path, loaded: true },
-                "asi-failed" => Event::Asi { name: path, loaded: false },
+                "asi" => Event::Asi { name: path, loaded: Loaded::Yes },
+                "asi-failed" => {
+                    let (name, why) = path.split_once('\t').unwrap_or((&path, ""));
+                    Event::Asi { name: name.to_owned(), loaded: Loaded::No(why.to_owned()) }
+                }
+                "asi-theirs" => Event::Asi { name: path, loaded: Loaded::Theirs },
                 "loader" => Event::Loader { ok: true, text: path },
                 "loader-failed" => Event::Loader { ok: false, text: path },
                 "mounted" => Event::Mounted(path),
@@ -241,7 +276,10 @@ mod tests {
             opened(0, "data\\a.txt"),
             deleted("Bin64\\x.asi"),
             restored("bin64\\X.asi"),
-            asi("X.asi", true),
+            asi("X.asi", &Loaded::Yes),
+            asi("Y.asi", &Loaded::No("It isn't\ta program.\r\n".into())),
+            asi("dsound.dll", &Loaded::Theirs),
+            "asi-failed\tOld.asi\n".into(),
             loader(false, "the game changed"),
             "3\tdata\\cu".into(),
         ]
@@ -253,7 +291,10 @@ mod tests {
                 Event::Opened { layer: 0, path: "data\\a.txt".into() },
                 Event::Deleted("Bin64\\x.asi".into()),
                 Event::Restored("bin64\\X.asi".into()),
-                Event::Asi { name: "X.asi".into(), loaded: true },
+                Event::Asi { name: "X.asi".into(), loaded: Loaded::Yes },
+                Event::Asi { name: "Y.asi".into(), loaded: Loaded::No("It isn't a program.".into()) },
+                Event::Asi { name: "dsound.dll".into(), loaded: Loaded::Theirs },
+                Event::Asi { name: "Old.asi".into(), loaded: Loaded::No(String::new()) },
                 Event::Loader { ok: false, text: "the game changed".into() },
             ]
         );
@@ -273,14 +314,22 @@ mod tests {
         let m = now(part(1, 2, "Finding the game's lookups")).expect("(begun)");
         assert_eq!((m.mille, m.doing.as_str()), (125, "Finding the game's lookups"), "half of a quarter");
         now(mounted("3 packed files"));
-        now(step(1, 4, "Loading A.asi") + &asi("A.asi", true));
-        let m = now(step(2, 4, "Loading B.asi") + &asi("B.asi", false)).expect("(begun)");
+        now(step(1, 4, "Loading A.asi") + &asi("A.asi", &Loaded::Yes));
+        let m =
+            now(step(2, 4, "Loading B.asi") + &asi("B.asi", &Loaded::No("It is damaged.".into()))).expect("(begun)");
         assert_eq!((m.mille, m.over), (500, false));
+        now(step(3, 4, "Loading C.dll") + &asi("C.dll", &Loaded::Theirs));
         let m = now(step(4, 4, "")).expect("(begun)");
         assert_eq!((m.mille, m.over), (1000, true));
         assert_eq!(
             (m.mounted, m.failed),
-            (vec!["3 packed files".into(), "1 plugin".into()], vec!["B.asi didn't load".into()])
+            (
+                vec!["3 packed files".into(), "1 plugin".into()],
+                vec![
+                    "B.asi didn't load: It is damaged".into(),
+                    "C.dll in the game's folder is used, not the mod's".into()
+                ]
+            )
         );
         assert!(Mounting::read(&step(0, 0, "")).expect("(begun)").over, "nothing to mount");
     }

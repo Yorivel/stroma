@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use stroma_vfs::access::Event;
+use stroma_vfs::access::{Event, Loaded};
 use stroma_vfs::launch::Machine;
 use stroma_vfs::{Index, Layer};
 
@@ -397,7 +397,7 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its log)");
     let loaded: Vec<Event> =
         stroma_vfs::access::read(&log).into_iter().filter(|e| matches!(e, Event::Asi { .. })).collect();
-    let asi = |name: &str| Event::Asi { name: name.into(), loaded: true };
+    let asi = |name: &str| Event::Asi { name: name.into(), loaded: Loaded::Yes };
     assert_eq!(loaded[1..], [asi("a-mod.asi"), asi("b-game.asi")], "after the DLL, in name order, once each");
 
     // (the store's overlay, named by the launch: before the mods' DLLs, as when the store starts the game)
@@ -541,7 +541,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let log = || std::fs::read_to_string(root.join("Session.log")).expect("(there)");
     let loaded: Vec<String> = stroma_vfs::access::read(&log())
         .into_iter()
-        .filter_map(|e| if let Event::Asi { name, loaded: true } = e { Some(name.to_lowercase()) } else { None })
+        .filter_map(|e| if let Event::Asi { name, loaded: Loaded::Yes } = e { Some(name.to_lowercase()) } else { None })
         .collect();
     assert_eq!(loaded[..2], ["version.dll", "a-mod.asi"], "the DLL before the ASI mods (then its child's)");
     let failed = stroma_vfs::access::read(&log()).iter().any(|e| matches!(e, Event::Loader { ok: false, .. }));
@@ -559,12 +559,12 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         };
         stroma_vfs::access::read(&log()).into_iter().find_map(said)
     };
-    assert_eq!(says(), Some(true));
+    assert_eq!(says(), Some(Loaded::Yes));
     let mut other = std::fs::read(&of_mod).expect("(there)");
     let head = u32::from_le_bytes(other[0x3C..0x40].try_into().expect("(four)")) as usize;
     other[head + 8] ^= 0xFF; // (made at another time)
     std::fs::write(&of_mod, other).expect("(written)");
-    assert_eq!(says(), Some(false));
+    assert_eq!(says(), Some(Loaded::Theirs));
     std::fs::remove_file(game.join("bin\\version.dll")).expect("(there)");
 
     // (a game file the mods were made from changed: no mods, and the log says why)

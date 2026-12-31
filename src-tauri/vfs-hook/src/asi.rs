@@ -19,8 +19,9 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Once, OnceLock};
 
+use stroma_vfs::access::Loaded;
 use windows::core::{PCSTR, PCWSTR};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{ERROR_MOD_NOT_FOUND, HMODULE};
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
 use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
@@ -264,7 +265,7 @@ fn load_overlay() {
     let wide = wide(&path);
     // SAFETY: a NUL-terminated path, alive for the call; Windows has started every DLL the exe imports by now.
     if unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.is_ok() {
-        say(&stroma_vfs::access::asi(&path.file_name().unwrap_or_default().to_string_lossy(), true));
+        say(&stroma_vfs::access::asi(&path.file_name().unwrap_or_default().to_string_lossy(), &Loaded::Yes));
     }
 }
 
@@ -298,7 +299,8 @@ impl Proxies {
                 // (what another mod manager left in the game's folder is often the very same DLL)
                 // SAFETY: a loaded image.
                 let same = std::fs::read(dll).is_ok_and(|file| unsafe { is_build_of(loaded.0 as usize, &file) });
-                say(&stroma_vfs::access::asi(&dll.file_name().unwrap_or_default().to_string_lossy(), same));
+                let loaded = if same { Loaded::Yes } else { Loaded::Theirs };
+                say(&stroma_vfs::access::asi(&dll.file_name().unwrap_or_default().to_string_lossy(), &loaded));
             }
             false
         });
@@ -379,9 +381,20 @@ fn load(path: &Path, step: &dyn Fn(&str) -> String) -> Option<HMODULE> {
     say(&step(&name));
     let wide = wide(path);
     // SAFETY: a NUL-terminated path, alive for the call; loading is what an ASI loader does.
-    let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok();
-    say(&stroma_vfs::access::asi(&name, loaded.is_some()));
-    loaded
+    let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) };
+    let is_in = loaded.as_ref().map_or_else(|e| Loaded::No(why_not(e)), |_| Loaded::Yes);
+    say(&stroma_vfs::access::asi(&name, &is_in));
+    loaded.ok()
+}
+
+/// Why Windows didn't load a DLL that is there, in words for the user.
+fn why_not(e: &windows::core::Error) -> String {
+    // (Windows says "The specified module could not be found" of the DLL it was asked for)
+    if e.code() == ERROR_MOD_NOT_FOUND.to_hresult() {
+        "a DLL it needs is missing".to_owned()
+    } else {
+        e.message()
+    }
 }
 
 #[cfg(test)]

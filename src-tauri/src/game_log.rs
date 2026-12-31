@@ -105,8 +105,11 @@ fn line(event: Event, from_whom: impl Fn(usize, &str) -> Option<String>) -> Line
         },
         Event::Deleted(path) => ("info", format!("Deleted {path}")),
         Event::Restored(path) => ("info", format!("Made {path} again")),
-        Event::Asi { name, loaded: true } => ("info", format!("Loaded {name}")),
-        Event::Asi { name, loaded: false } => ("error", format!("{name} didn't load")),
+        Event::Asi { name, loaded } => match loaded.trouble(&name) {
+            // (the game runs with another one, not without)
+            Some(trouble) => (if loaded == access::Loaded::Theirs { "warning" } else { "error" }, trouble),
+            None => ("info", format!("Loaded {name}")),
+        },
         Event::Loader { ok: true, text } => ("info", format!("The loader {text}")),
         Event::Loader { ok: false, text } => ("error", format!("The loader: {text}")),
         Event::Step { part: false, done: [done, of], .. } if done >= of => ("info", "Nothing more to mount".to_owned()),
@@ -146,7 +149,9 @@ mod tests {
         std::fs::write(setup.generated_dir().join(LAUNCH_INDEX), &index).expect("written");
         let log = setup.generated_dir().join(LOG);
         let cut_short = "0\tdata\\b";
-        let first = access::step(0, 1, "Loading X.asi") + &access::asi("X.asi", false) + &access::step(1, 1, "");
+        let first = access::step(0, 1, "Loading X.asi")
+            + &access::asi("X.asi", &access::Loaded::No(String::new()))
+            + &access::step(1, 1, "");
         access::tell(
             &log,
             &(first + &access::opened(0, "data\\A.txt") + &access::opened(3, "data\\a.txt") + cut_short),

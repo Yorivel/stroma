@@ -1271,12 +1271,12 @@ mod tests {
         let mut log =
             access::step(0, 2, "") + &access::mounted("3 packed files") + &access::step(1, 2, "Loading A.asi");
         assert_eq!((says(&log).detail.as_str(), says(&log).progress), ("Loading A.asi", Some(500)));
-        log += &(access::asi("A.asi", true) + &access::step(2, 2, ""));
+        log += &(access::asi("A.asi", &access::Loaded::Yes) + &access::step(2, 2, ""));
         let over = says(&log);
         assert_eq!(over.detail, "Modded \u{B7} 3 packed files \u{B7} 1 plugin");
         assert!(over.progress.is_none() && !over.stays);
-        log += &access::asi("B.asi", false);
-        assert!(says(&log).stays && says(&log).detail == "B.asi didn't load");
+        log += &access::asi("B.asi", &access::Loaded::Theirs);
+        assert!(says(&log).stays && says(&log).detail == "B.asi in the game's folder is used, not the mod's");
     }
 
     #[test]
