@@ -328,7 +328,9 @@ describe('Import from Another Mod Manager', () => {
     expect(await mainsAfter({ Default: 1, Night: 3, Test: 1 }, 'Default')).toEqual([]);
     expect(await mainsAfter({ Default: 0, Mine: 2, Night: 3 }, 'Default')).toEqual([]);
     expect(await mainsAfter({ Default: null, Night: 3 }, 'Default')).toEqual([]); // (it can't be read)
-    expect(await mainsAfter({ Default: 0, Night: 3, Test: 1 }, 'Test')).toEqual([]);
+    // (the setup has one of the starting profile's name; chosen by the user, after an import that was stopped)
+    expect(await mainsAfter({ Default: 0, Night: 3, Test: 1 }, 'Test')).toEqual(['Night']);
+    expect(await mainsAfter({ Default: 0, Night: 3, Test: 1 }, 'Test', { already: 2 })).toEqual([]);
     expect(await mainsAfter({ Default: 0, Night: 3 }, 'Default', { stopped: true })).toEqual([]);
     expect(await mainsAfter({ Default: 0 }, 'Default', { profiles: [], main: null })).toEqual([]);
   });
@@ -354,8 +356,11 @@ describe('Import from Another Mod Manager', () => {
       'Show Report',
       "Open 'Default'",
     ]);
-    const bad: Partial<Imported> = { failed: [['B', 'in use'], ['C', 'gone']], 'to-fix': ['A'], deployed: true }; // prettier-ignore
-    expect((await said(bad)).slice(0, 2)).toEqual(['warning', "2 things need a look, 2 didn't come along."]);
+    const bad: Partial<Imported> = { failed: [['B', 'in use'], ['C', 'gone']], 'to-fix': ['A'], manager: 'Vortex', deployed: true }; // prettier-ignore
+    expect((await said(bad)).slice(0, 2)).toEqual([
+      'warning',
+      "Vortex's mods are still in the game's folder. 1 thing needs a look, 2 didn't come along.",
+    ]);
     expect(await said({ stopped: true, mods: ['A'], failed: [['B', 'in use']] })).toEqual([
       'info',
       "Importing again goes on from there. 1 thing didn't come along.",

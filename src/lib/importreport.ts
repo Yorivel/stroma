@@ -105,12 +105,15 @@ export const leftOut = (r: Imported) => r.failed.length + r.gone.length + r['too
 /** The profiles made, the one that was in use there first. */
 export const profilesOf = (r: Imported): string[] => [...new Set([...(r.main ? [r.main] : []), ...r.profiles])];
 
-/** "2 things need a look, 1 didn't come along."; empty: nothing to say. */
+/** "2 things need a look, 1 didn't come along."; empty: nothing to say. That the other manager's mods are in the game's
+ *  folder is said by itself: it is what matters before the game starts. */
 export function inShort(r: Imported): string {
-  const [look, left] = [lookAt(r), leftOut(r)];
+  const [look, left] = [lookAt(r) - Number(r.deployed), leftOut(r)];
+  const deployed = r.deployed ? `${r.manager}'s mods are still in the game's folder.` : '';
   const looks = look && `${plural(look, 'thing')} ${look === 1 ? 'needs' : 'need'} a look`;
   const lefts = left && `${looks ? left : plural(left, 'thing')} didn't come along`;
-  return [looks, lefts].filter(Boolean).join(', ') + (look || left ? '.' : '');
+  const counted = [looks, lefts].filter(Boolean).join(', ') + (look || left ? '.' : '');
+  return [deployed, counted].filter(Boolean).join(' ');
 }
 
 /** "3 have other files, for 2 the installer's choices aren't known."; empty: nothing to say. */

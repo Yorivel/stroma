@@ -566,14 +566,18 @@ If Stroma can't tell where a file you added belongs there, that mod stays here, 
   }
 
   /** In a game that had no mods, the profile in use there is the one played from here on. Else Launch on Home and a start
-   *  outside Stroma would play the empty profile the game was added with. One with mods on is the user's own choice. */
+   *  outside Stroma would play the profile the game was added with: empty, or one of the setup's own that has its name.
+   *  With mods on in a profile that was there before, or with one of the setup's made the main one after an import that was
+   *  stopped, it is the user's own choice. */
   async #play(game: Game, done: Imported) {
     const host = this.#host;
     const [brought] = profilesOf(done);
     const view = brought && (await host.call<GameView>('game_view', { game: game.id, profile: brought }));
     if (!view) return;
     const before = view.profiles.filter((p) => !done.profiles.includes(p.name));
-    if (before.some((p) => p.main) && before.every((p) => p.enabledCount === 0))
+    const main = view.profiles.find((p) => p.main);
+    const chosen = !!done.already && before.every((p) => !p.main);
+    if (main && main.name !== brought && !chosen && before.every((p) => p.enabledCount === 0))
       await host.setMainProfile(game.id, brought);
   }
 

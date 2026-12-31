@@ -29,6 +29,15 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44, #45, #10, #162, #165, #166); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2026-12-31, bringing mods over from Vortex at the first start (#125)
+
+- **TESTED** hidden, in the real program, with a made-up Vortex setup (4 mods, 2 profiles, one rule for the order, its mods still in the game's folder) through the first start's card: mods, what is on in each
+  profile and the order came over right, and Vortex's files stayed as they were.
+- **Found and fixed, tried again after it:** the profile active in Vortex opened, but Default stayed the main one, as Vortex's own "Default" had filled the empty one. A main profile that the user picked after an import
+  that was stopped stays (unit test only). And the message named Vortex's mods in the game's folder only as "1 thing needs a look"; now it says it.
+- Not tried: a real Vortex setup, and Take Vortex's Mods Out from this report.
+- The parity checks `motion_bg` and `palette_bg` run through again; nothing new in what they show.
+
 ## 2026-12-31, The Witcher 3 crashes while it loads, without Stroma too (#126)
 
 - **Seen:** with a long mod list the game crashed about once in fifteen to twenty-five minutes of nothing but loading a save. The question was whether that is Stroma's doing.
