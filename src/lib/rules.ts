@@ -21,6 +21,8 @@ export const ruleWhere = (rule: Rule): string =>
 export const ruleInWords = (rule: Rule): string => `'${rule.winner}' wins over '${rule.loser}' (${ruleWhere(rule)})`;
 
 const key = (r: Rule) => [r.winner, r.loser, scopeOf(r), ruleWhere(r)].join('|').toLowerCase();
+/** Whether two rules say the same. */
+export const sameRule = (a: Rule, b: Rule) => key(a) === key(b);
 /** What undoing (or making again: `redo`) a change of rules did, in words; empty: the rules are the same. */
 export function rulesChanged(before: Rule[] = [], after: Rule[] = [], redo = false): string {
   const [had, has] = [before, after].map((rules) => new Set(rules.map(key)));
