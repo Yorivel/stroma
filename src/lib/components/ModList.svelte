@@ -1154,8 +1154,7 @@
         `${entry.trouble.why}\nLaunches leave it out.${isOutside(entry.trouble) ? '' : ' Files > Choose Where Its Files Go... in its menu sorts them.'}${entry.trouble.kind === 'to-restore' ? ' Files > Get Its Files... in its menu shows what is needed.' : ''}`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),
-      flagsOf(entry).unfit &&
-        `${flagsOf(entry).unfit!.join('\n')}\nIts page may have a file for your version of the game.`,
+      flagsOf(entry).unfit?.join('\n'),
       flagsOf(entry).outdated && outdatedText(flagsOf(entry).outdated!),
       ...unmet(entry).map(unmetText),
       ...openAsks(entry).map(askText),

@@ -1,0 +1,114 @@
+//! The mods' DLLs that the game doesn't get because its own folder has another in their place (#160). Windows loads what the
+//! game's exe asks for by itself, from the exe's folder first, before the mods' files are there (docs/VFS.md, "Root files and DLL
+//! loaders"): the copy lying there is used, whatever its version. Often it is one put there by hand before.
+
+use std::path::Path;
+
+use stroma_game_api::{GamePlugin, ModFile, Start};
+use stroma_vfs::image;
+
+/// A mod's DLL that isn't used.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Taken {
+    /// The mod's place ([`stroma_game_api::ModCopy::order`]).
+    pub order: usize,
+    /// The DLL's name.
+    pub file: String,
+    /// The one there stands in for a DLL of Windows, so the game came without it: it may be taken out.
+    pub is_extra: bool,
+}
+
+/// Those among `files` for the game installed in `folder` (none for a game whose folder gets the mods' files themselves). What
+/// can't be read is left out: the session's log says it once the game runs.
+pub(super) fn find(plugin: &dyn GamePlugin, folder: &Path, files: &[ModFile]) -> Vec<Taken> {
+    let system = std::env::var_os("SystemRoot").map(|windows| Path::new(&windows).join("System32"));
+    let ours = plugin.folder_dll().map(|dll| dll.path);
+    if ours.is_none() && matches!(plugin.start(), Start::Store) {
+        return Vec::new();
+    }
+    find_for(plugin.game().exe, folder, files, ours, system.as_deref())
+}
+
+fn find_for(exe: &str, folder: &Path, files: &[ModFile], ours: Option<&str>, system: Option<&Path>) -> Vec<Taken> {
+    let beside = exe.rfind('\\').map_or("", |end| &exe[..=end]);
+    let in_place = |file: &&ModFile| {
+        let name = file.path.get(..beside.len()).filter(|start| start.eq_ignore_ascii_case(beside));
+        let name = name.map_or("", |start| &file.path[start.len()..]);
+        !name.contains('\\')
+            && Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+            && !ours.is_some_and(|ours| ours.eq_ignore_ascii_case(file.path))
+            && folder.join(file.path).is_file()
+    };
+    let there: Vec<&ModFile> = files.iter().filter(in_place).collect();
+    if there.is_empty() {
+        return Vec::new();
+    }
+    let Ok(asked) = image::imports(&folder.join(exe)) else { return Vec::new() };
+    let taken = |file: &ModFile| {
+        let name = &file.path[beside.len()..];
+        if !asked.iter().any(|dll| dll.eq_ignore_ascii_case(name)) {
+            return None;
+        }
+        // (what another mod manager left in the game's folder is often the very same DLL)
+        let (its, mods) = (image::build(&folder.join(file.path)).ok()?, image::build(file.source()).ok()?);
+        (its != mods).then(|| Taken {
+            order: file.copies[file.copies.len() - 1].order,
+            file: name.to_owned(),
+            is_extra: system.is_some_and(|system| system.join(name).is_file()),
+        })
+    };
+    there.into_iter().filter_map(taken).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stroma_game_api::ModCopy;
+
+    #[test]
+    fn a_dll_the_game_loads_from_its_own_folder_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, of_mod, system) = (dir.path().join("game"), dir.path().join("mod"), dir.path().join("system"));
+        let write = |root: &Path, name: &str, made: u32, asks: &[&str]| {
+            std::fs::create_dir_all(root.join("bin")).unwrap();
+            std::fs::write(root.join("bin").join(name), image::made_up(made, asks)).unwrap();
+        };
+        write(&game, "Game.exe", 1, &["DSOUND.dll", "own.dll", "same.dll", "version.dll", "hid.dll", "bad.dll"]);
+        for (name, there, mods) in [
+            ("dsound.dll", Some(1), 2),
+            ("own.dll", Some(1), 2),
+            ("same.dll", Some(1), 1),
+            ("version.dll", None, 2),
+            ("later.dll", Some(1), 2),
+            ("hid.dll", Some(1), 2),
+            ("bad.dll", Some(1), 2),
+        ] {
+            if let Some(made) = there {
+                write(&game, name, made, &[]);
+            }
+            write(&of_mod, name, mods, &[]);
+        }
+        std::fs::write(of_mod.join(r"bin\bad.dll"), "no program").unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("dsound.dll"), "").unwrap();
+        let paths = [
+            r"Bin\dsound.dll",
+            r"bin\own.dll",
+            r"bin\same.dll",
+            r"bin\version.dll",
+            r"bin\later.dll",
+            r"bin\hid.dll",
+            r"bin\bad.dll",
+            r"bin\sub\own.dll",
+            "own.dll",
+            "\u{e4}\u{e4}\u{e4}.dll",
+        ];
+        let copy = |path: &str| ModCopy { order: 3, from: "Mod", source: of_mod.join(path), over: &[] };
+        let files: Vec<ModFile> = paths.iter().map(|path| ModFile { path, copies: vec![copy(path)] }).collect();
+        let find = |files: &[ModFile]| find_for(r"bin\Game.exe", &game, files, Some(r"bin\hid.dll"), Some(&system));
+        let taken = |file: &str, is_extra| Taken { order: 3, file: file.to_owned(), is_extra };
+        assert_eq!(find(&files), [taken("dsound.dll", true), taken("own.dll", false)]);
+        std::fs::remove_file(game.join(r"bin\Game.exe")).unwrap();
+        assert_eq!(find(&files), []);
+    }
+}

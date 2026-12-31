@@ -189,25 +189,22 @@ fn before_it_saves(
 }
 
 /// Whether the game may start with the mods of `order` that don't work with its version (`fits.rs`). Err: what the launch
-/// answers instead. Ok: the mods as they were read for it, if they were.
+/// answers instead. Ok: the mods as they were read for it.
 fn check_mods(
     managed: &ManagedGame,
     order: &LoadOrder,
     folder: &std::path::Path,
     plugin: &dyn stroma_game_api::GamePlugin,
     said: Said,
-) -> Result<std::result::Result<Option<Mods>, Launch>> {
-    if !plugin.judges_versions() {
-        return Ok(Ok(None));
-    }
+) -> Result<std::result::Result<Mods, Launch>> {
     let mods = crate::session::read(&managed.setup, order, folder, Some(plugin))?;
-    let Some(unfit) = fits::find_in(managed, order, &mods, folder, plugin) else { return Ok(Ok(Some(mods))) };
+    let Some(unfit) = fits::find_in(managed, order, &mods, folder, plugin) else { return Ok(Ok(mods)) };
     if !fits::accept(&managed.setup, &unfit, said.unfit)? {
         return Ok(Err(Launch::Unfit { unfit }));
     }
     let files: Vec<_> = unfit.files.iter().map(|m| format!("{} {}", m.file, m.why)).collect();
     log::info!("{}: played though not all fits {}: {}", managed.name, unfit.version, files.join("; "));
-    Ok(Ok(Some(mods)))
+    Ok(Ok(mods))
 }
 
 /// How the game is started. A live test (`tools/live/game.py`) has Stroma start each game itself: Steam would open it on
@@ -301,7 +298,7 @@ fn get_ready(
     if waiting.stopped() {
         return Ok(Err(Launch::Cancelled));
     }
-    let ready = match prepare_mods(app, name, setup, (&order, read), &profile_dir, folder, plugin) {
+    let ready = match prepare_mods(app, name, setup, (&order, Some(read)), &profile_dir, folder, plugin) {
         Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
         ready => ready?,
     };

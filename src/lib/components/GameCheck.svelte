@@ -140,6 +140,11 @@
   const listed = $derived(found.flatMap(([kind, paths]) => paths.map((path) => ({ kind, path }))));
   const cleaned = $derived(check.cleaned);
   const fixing = $derived(!!check.unfit?.files.some((f) => f.outcome === 'working'));
+  /** None is about the game's version: another file has its place. */
+  const onlyTaken = $derived(!!check.unfit?.files.every((f) => f.taken));
+  const unfitTitle = $derived(
+    onlyTaken ? `${name} Doesn't Use All Mods' Files` : `Not All Mods Fit ${name} ${check.unfit?.version}`,
+  );
   /** Something was put right: the launch looks again, so what is left is asked about. */
   const fixed = $derived(isPutRight(check.unfit?.files));
 
@@ -169,7 +174,7 @@
 
 <!-- What doesn't fit the game's version: a mod's name shows it, so its update is a click away. -->
 {#snippet misfits({ files, version }: Misfits)}
-  <ul class="found misfits" aria-label="Mods that don't fit the game's version">
+  <ul class="found misfits" aria-label="Mods with a problem">
     {#each files as misfit, i (`${misfit.mod}|${misfit.file}`)}
       {const { mod, file, why, fix, outcome } = $derived(misfit)}
       <li>
@@ -192,10 +197,12 @@
             work={work ?? (outcome === 'working' ? { label: 'Installing...' } : undefined)}
             title={fix.kind === 'get'
               ? `${getLabel} the file for ${name} ${version}${fix.replace ? ` in place of ${fix.replace}` : ''}`
-              : `Turn on ${fix.mod}, which is among your mods`}
+              : fix.kind === 'checkFiles'
+                ? "Lists what isn't from Steam in the game's folder, to take it out"
+                : `Turn on ${fix.mod}, which is among your mods`}
             onclick={() => void putRight(misfit)}
           >
-            {fix.kind === 'get' ? getLabel : 'Turn On'}
+            {fix.kind === 'get' ? getLabel : fix.kind === 'checkFiles' ? 'Check Game Files' : 'Turn On'}
           </WorkButton>
         {/if}
       </li>
@@ -253,7 +260,7 @@
   label={check.phase === 'updated'
     ? `${name} was updated`
     : check.phase === 'unfit'
-      ? `Not all mods fit ${name}'s version`
+      ? unfitTitle
       : `Checking ${name}'s files`}
   closable={!busy}
   bind:card
@@ -286,7 +293,9 @@
             mods again for the new version, but some may need an update of their own.
           </p>
           {#if check.unfit}
-            <p class="onboarding-a-signin-subtitle wrap">These don't work with the new version:</p>
+            <p class="onboarding-a-signin-subtitle wrap">
+              {onlyTaken ? "These aren't used:" : "These don't work with the new version:"}
+            </p>
             {@render misfits(check.unfit)}
           {:else if check.update?.mods.length}
             <p class="onboarding-a-signin-subtitle wrap">
@@ -299,10 +308,14 @@
             </ul>
           {/if}
         {:else if check.phase === 'unfit' && check.unfit}
-          <h2 class="onboarding-a-signin-title">Not All Mods Fit {name} {check.unfit.version}</h2>
+          <h2 class="onboarding-a-signin-title">{unfitTitle}</h2>
           <p class="onboarding-a-signin-subtitle wrap">
-            What isn't made for your version of the game doesn't load, and what needs it may not work. Each mod's page
-            on Nexus Mods often has a file for your version.
+            {#if onlyTaken}
+              The mods are fine, but another version of these files plays instead of theirs.
+            {:else}
+              What isn't made for your version of the game doesn't load, and what needs it may not work. Each mod's page
+              on Nexus Mods often has a file for your version.
+            {/if}
           </p>
           {@render misfits(check.unfit)}
           {#if !fixed}<p class="hint">If you play anyway, you aren't asked about these again.</p>{/if}

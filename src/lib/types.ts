@@ -171,9 +171,15 @@ export interface Misfit {
   file: string;
   /** What is wrong, going on from its name. */
   why: string;
-  /** What puts it right: a mod of the profile that is off, or the file for the game's version from this page on Nexus Mods,
-   *  in place of the mod `replace`. */
-  fix: { kind: 'switchOn'; mod: string } | { kind: 'get'; page: number; replace: string | null } | null;
+  /** It isn't used because the game's folder has another in its place, whatever the version. */
+  taken: boolean;
+  /** What puts it right: a mod of the profile that is off, the file for the game's version from this page on Nexus Mods, in
+   *  place of the mod `replace`, or Check Game Files, which takes out what lies there. */
+  fix:
+    | { kind: 'switchOn'; mod: string }
+    | { kind: 'get'; page: number; replace: string | null }
+    | { kind: 'checkFiles' }
+    | null;
   /** How that ended (the interface's own): `none`: the page has no file for this version. */
   outcome?: 'working' | 'on' | 'installed' | 'opened' | 'none';
 }

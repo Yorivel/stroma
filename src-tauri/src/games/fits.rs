@@ -1,5 +1,5 @@
 //! The enabled mods' files that don't work with the installed version of the game (Skyrim's SKSE plugins, #99): the game's
-//! plugin tells them ([`GamePlugin::unfit`]). The mod list flags their mods, and a launch asks before it starts with one it
+//! plugin tells them ([`GamePlugin::unfit`]); and those whose place in the game's folder is taken (`taken_places.rs`). The mod list flags their mods, and a launch asks before it starts with one it
 //! hasn't asked about yet ([`Accepted`]).
 
 use std::path::Path;
@@ -37,6 +37,8 @@ pub struct Misfit {
     pub file: String,
     /// What is wrong with it, in words that go on from its name.
     pub why: String,
+    /// It isn't used because the game's folder has another in its place, whatever the version.
+    pub taken: bool,
     /// What puts it right. None: nothing Stroma knows, or the profile's mods weren't looked at for it ([`find`] does).
     pub fix: Option<Fix>,
     /// The page on Nexus Mods that has the right one.
@@ -58,6 +60,8 @@ pub enum Fix {
     },
     /// The file for the game's version from this page on Nexus Mods, in place of the mod `replace` of the same page.
     Get { page: u64, replace: Option<String> },
+    /// Taking what lies there out of the game's folder.
+    CheckFiles,
 }
 
 /// The pages on Nexus Mods whose files go by the version of the installed game ([`GamePlugin::pages_by_version`]).
@@ -108,19 +112,37 @@ impl ByVersion {
 }
 
 /// What of `files`, the mods of `layers`' as `plugin` gets them, doesn't work with the game installed in `folder`. None:
-/// nothing, or the plugin can't tell.
+/// nothing, or it can't be told.
 pub fn among(plugin: Option<&dyn GamePlugin>, folder: &Path, files: &[ModFile], layers: &[Layer]) -> Option<Misfits> {
-    let plugin = plugin.filter(|p| p.judges_versions())?;
+    let plugin = plugin?;
     let version = crate::desktop::exe_version(&folder.join(plugin.game().exe))?;
-    let mut unfit = plugin.unfit(folder, &version, files);
+    let mut unfit = if plugin.judges_versions() { plugin.unfit(folder, &version, files) } else { Vec::new() };
     unfit.sort_by_key(|u| u.order); // (as the mod list has them)
     let of = |order: usize| session::owner(&layers[order]).to_owned();
     let misfit = |u: Unfit| {
         let of = u.order.map(of);
         let known_by = format!("{}: {} {}", of.as_deref().unwrap_or("(no mod)"), u.file, u.why);
-        Misfit { of, file: u.file, why: u.why + &u.needed, fix: None, page: u.page, known_by }
+        Misfit { of, file: u.file, why: u.why + &u.needed, taken: false, fix: None, page: u.page, known_by }
     };
-    let files: Vec<_> = unfit.into_iter().map(misfit).collect();
+    let taken = super::taken_places::find(plugin, folder, files).into_iter().map(|t| {
+        let why = if t.is_extra {
+            "isn't used: the game's own folder has another one, which the game loads first"
+        } else {
+            "isn't used: the game loads the one it came with before the mods' files are there"
+        };
+        let fix = t.is_extra.then_some(Fix::CheckFiles);
+        let (of, why) = (of(t.order), why.to_owned());
+        Misfit {
+            known_by: format!("{of}: {} {why}", t.file),
+            of: Some(of),
+            file: t.file,
+            why,
+            taken: true,
+            fix,
+            page: None,
+        }
+    });
+    let files: Vec<_> = unfit.into_iter().map(misfit).chain(taken).collect();
     let version = version.strip_suffix(".0").unwrap_or(&version).to_owned();
     (!files.is_empty()).then_some(Misfits { version, files })
 }
@@ -132,9 +154,6 @@ pub fn find(
     folder: &Path,
     plugin: &dyn GamePlugin,
 ) -> Result<Option<Misfits>> {
-    if !plugin.judges_versions() {
-        return Ok(None);
-    }
     Ok(find_in(managed, order, &session::read(&managed.setup, order, folder, Some(plugin))?, folder, plugin))
 }
 
@@ -233,6 +252,7 @@ mod tests {
                     of: None,
                     file: (*f).to_owned(),
                     why: "is old".into(),
+                    taken: false,
                     fix: None,
                     page: None,
                     known_by: (*f).to_owned(),
@@ -295,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_game_whose_plugin_can_tell_is_judged() {
+    fn only_a_game_with_a_version_is_judged() {
         let folder = Path::new("nowhere");
         assert_eq!(among(None, folder, &[], &[]), None);
         assert_eq!(among(Some(&stroma_crimson_desert::PLUGIN), folder, &[], &[]), None);

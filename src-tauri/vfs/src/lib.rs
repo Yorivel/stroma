@@ -18,6 +18,7 @@
 
 pub mod access;
 pub mod folder;
+pub mod image;
 pub mod index;
 #[cfg(windows)]
 pub mod inject;

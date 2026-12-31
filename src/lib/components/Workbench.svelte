@@ -119,7 +119,7 @@
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { ListLock } from '#lib/workbench/listlock.ts';
   import { FaultSearch } from '#lib/workbench/faultsearch.svelte.ts';
-  import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
+  import { isPutRight, misfitTexts, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { ACCOUNT_PAGE, API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
@@ -851,8 +851,7 @@
     );
     const flags: Record<string, Flags> = {};
     const ruleTexts: Record<string, string[]> = {};
-    const unfit: Record<string, string[]> = {};
-    for (const { mod, file, why } of misfits?.files ?? []) if (mod) (unfit[mod] ??= []).push(`${file} ${why}`);
+    const unfit = misfitTexts(misfits?.files);
     for (const rule of current?.rules ?? [])
       for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
     for (const e of current?.entries ?? []) {
@@ -2223,6 +2222,10 @@
   /** What a mod that doesn't fit the game's version is put right with (a launch's question): lib/workbench/misfits.ts */
   const misfitsHost: MisfitsHost = {
     call,
+    checkFiles: (id) => {
+      const game = games.find((g) => g.id === id);
+      if (game) void checkGameFiles(game);
+    },
     signInFor: (reason) => nexus.signInFor(reason),
     get premium() {
       return !!nexus.account?.account?.premium;

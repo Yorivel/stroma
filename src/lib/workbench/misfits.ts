@@ -13,6 +13,8 @@ import type { SignInReason } from './nexusaccount.svelte';
 
 export interface MisfitsHost extends Pick<Workbench, 'call'> {
   readonly premium: boolean;
+  /** Check Game Files, for the game. */
+  checkFiles(game: string): void;
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<unknown>;
   /** The profile to download into (null: its game isn't on Nexus Mods). */
   placeOf(target: Target): Place | null;
@@ -36,12 +38,25 @@ export async function fittingFiles(game: string, modIds: number[]): Promise<Reco
 export const isPutRight = (files: Misfit[] = []) =>
   files.some((f) => !!f.outcome && !['working', 'none'].includes(f.outcome));
 
+/** What each mod's warning says of them, by its name: every one, and where to look for another file. */
+export function misfitTexts(files: Misfit[] = []): Record<string, string[]> {
+  const texts: Record<string, string[]> = {};
+  for (const { mod, file, why } of files) if (mod) (texts[mod] ??= []).push(`${file} ${why}`);
+  for (const mod of new Set(files.filter((f) => !f.taken).map((f) => f.mod)))
+    if (mod) texts[mod].push('Its page may have a file for your version of the game.');
+  return texts;
+}
+
 /** Puts `misfit` right in the profile `target`; how that ended (undefined: it didn't, and why was told). */
 export async function putMisfitRight(host: MisfitsHost, target: Target, misfit: Misfit): Promise<Misfit['outcome']> {
   const { fix } = misfit;
   if (!fix) return undefined;
   if (fix.kind === 'switchOn')
     return (await host.edit('set_mod_enabled', { names: [fix.mod], enabled: true }, target)) ? 'on' : undefined;
+  if (fix.kind === 'checkFiles') {
+    host.checkFiles(target.game);
+    return undefined;
+  }
   const { page, replace } = fix;
   if (!(await host.signInFor({ name: misfit.file, from: 'page' }))) return undefined;
   const found = await host.call<Record<number, ModFile | null>>('fitting_files', { game: target.game, modIds: [page] });

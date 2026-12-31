@@ -18,6 +18,7 @@ pub mod lock;
 pub mod official;
 pub mod packed_marks;
 pub mod steam;
+mod taken_places;
 pub mod update;
 pub mod vanilla;
 pub mod vdf;

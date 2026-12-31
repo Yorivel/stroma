@@ -32,7 +32,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- **"DSOUND.dll didn't load" says why now** (#160). When the game's own folder has another version of a mod's DLL, the game uses that one, and Stroma says so, instead of calling the mod's broken. When Windows refuses a DLL, its reason is shown
+- **"DSOUND.dll didn't load" says why now** (#160). When the game's own folder has another version of a mod's DLL, the game uses that one, and Stroma says so, instead of calling the mod's broken. When Windows refuses a DLL, its reason is shown. A mod whose DLL can't be used for that reason has a warning in the mod list, and Stroma asks once before the game starts, with **Check Game Files** to take the other one out
 - **Check for Mod Updates no longer calls mods up to date that it couldn't check** (#159). Stroma left out mods whose file on Nexus Mods it doesn't know, as many are that came from another mod manager. Now it goes by their version, and names those it still can't check
 - **A new version that its author gave another name no longer ends up as a second mod beside the old one** (#159). When it comes from the same page and has mostly the same files, Stroma asks whether to replace the old version. The same file downloaded a second time asks too, and its button says **Reinstall**
 - With the question about deleting for good turned off, the questions before a mod is replaced now say too that what the Recycle Bin doesn't take is deleted for good (#159)
