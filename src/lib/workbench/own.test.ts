@@ -4,7 +4,7 @@ import {
   deleteSaves,
   openSave,
   ownEntries,
-  ownSavesForCopy,
+  ownForCopy,
   ownText,
   saveGroups,
   saveMenu,
@@ -56,18 +56,49 @@ const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label)!;
 
 describe('a profile’s own saves and settings', () => {
-  it("gives a collection's copy saves of its own, unless it has them or the game names none", async () => {
+  it("gives a collection's copy saves and Game Output of its own, unless it has them or the game names none", async () => {
     const { h, edits } = host([]);
     const basedOn = { collections: ['Theirs'], original: 'Theirs' };
     const target = { game: 'l/G', profile: 'Copy' };
     const view = {} as GameView;
-    const gets = (p: Profile) => ownSavesForCopy(async (...e) => h.edit(...e).then(() => view), p, target);
-    expect(await gets(profile('Copy', false))).toBeNull();
-    expect(await gets({ ...profile('Copy', true), basedOn })).toBeNull();
-    expect(await gets({ ...profile('Copy', false), basedOn, own: [] })).toBeNull();
+    const gets = (p: Profile) => ownForCopy(async (...e) => h.edit(...e).then(() => view), p, target);
+    const output = (on: boolean) => ({ kind: 'output' as const, on, kept: false });
+    expect(await gets(profile('Copy', false))).toEqual({ view: null, saves: false });
+    expect(await gets({ ...profile('Copy', true), basedOn })).toEqual({ view: null, saves: false });
+    expect(await gets({ ...profile('Copy', false), basedOn, own: [output(true)] })).toEqual({
+      view: null,
+      saves: false,
+    });
     expect(edits).toEqual([]);
-    expect(await gets({ ...profile('Copy', false), basedOn })).toBe(view);
-    expect(edits).toEqual([['set_own_folders', { name: 'Copy', kind: 'saves', on: true, start: 'empty' }]]);
+    expect(await gets({ ...profile('Copy', true), basedOn, own: [output(false)] })).toEqual({ view, saves: false });
+    const both = { ...profile('Copy', false), basedOn };
+    expect(await gets({ ...both, own: [...both.own, output(false)] })).toEqual({ view, saves: true });
+    const own = { name: 'Copy', on: true };
+    expect(edits.map(([, args]) => args)).toEqual([
+      { ...own, kind: 'output', start: 'copy' },
+      { ...own, kind: 'output', start: 'copy' },
+      { ...own, kind: 'saves', start: 'empty' },
+    ]);
+  });
+
+  it('switches Game Output as one thing, in its words', async () => {
+    const p = { ...profile('P', false), own: [{ kind: 'output' as const, on: true, kept: false }] };
+    const { h, edits, questions } = host([p], true, ['a.ini']);
+    const entries = ownEntries(h, p);
+    expect(entries.flatMap((e) => (typeof e === 'object' ? [e.label] : []))).toEqual([
+      'Own Game Output',
+      'Open Game Output Folder',
+    ]);
+    item(entries, 'Own Game Output').run();
+    expect(picks.now!.rows.map((r) => r.label)).toEqual([
+      'Keep It Aside',
+      'Move It into the Shared Game Output',
+      'Delete It',
+    ]);
+    await pick(1);
+    expect(questions[0]).toContain("The shared Game Output already has 'a.ini'");
+    expect(edits).toEqual([['set_own_folders', { name: 'P', kind: 'output', on: false, off: 'merge' }]]);
+    expect(ownText(p)).toBe('own Game Output');
   });
 
   it('ticks what it has, asks how own ones start, offers the kept ones', async () => {

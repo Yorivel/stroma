@@ -263,7 +263,7 @@
   import { listChanged } from '#lib/plugins.ts';
   import {
     copySaves,
-    ownSavesForCopy,
+    ownForCopy,
     deleteSaves,
     openSave,
     ownEntries,
@@ -930,9 +930,13 @@
   // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
   let modal = $state<'settings' | 'keybindings' | 'storage' | null>(null);
   const unsavedTab = (mod: string | null, paths: string[]) => {
-    const game = current?.game.id;
-    if (!game) return false;
-    const open = mod === null ? fileTabs.outputAt(game, paths) : paths.flatMap((path) => fileTabs.at(game, mod, path));
+    const target = targetOf(current);
+    if (!target) return false;
+    const { game } = target;
+    const open =
+      mod === null
+        ? fileTabs.outputAt(game, paths, ownOutput(target))
+        : paths.flatMap((path) => fileTabs.at(game, mod, path));
     return open.some((id) => fileTabs.dirty[id]);
   };
   const fileClip = new FileClip();
@@ -1065,7 +1069,7 @@
     ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
     {
       label: 'Reveal in File Explorer',
-      run: () => void call('reveal_mod_files', { game: current?.game.id, name: null, paths: [] }),
+      run: () => void call('reveal_mod_files', { ...targetOf(current), name: null, paths: [] }),
     },
     'separator',
     ...modCard.area.outputEntries([]),
@@ -2789,13 +2793,17 @@
       justMoved = { of: tab, names: entries.filter((e) => !e.separator).map((e) => e.name) };
     }
     if (command === 'rename_mod') modCard.renaming = { old: String(args.old), now: String(args.new).trim() };
+    const own = ownOutput(target); // (as it is now: the change may be this)
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
     // (no tab has it open, none can show the dot: saved at once)
     if (view?.unsaved && !isOpen(tab)) void modLists.save([tab]);
     if (view && tab !== profileTab) await takeView(view);
-    if (view) followMods(command, args, target.game);
+    // (switched from another profile's tab: the switched one's own view has to know)
+    if (view && command === 'set_own_folders')
+      for (const other of Object.values(views)) if (other.game.id === target.game) other.profiles = view.profiles;
+    if (view) followMods(command, args, target.game, own);
     // (some may be gone, or have moved, before the one that couldn't)
     else if (['delete_mods', 'delete_mod_files', 'paste_mod_files', 'add_to_mod'].includes(command)) {
       await refresh();
@@ -2836,8 +2844,15 @@
     if (autoSaves) untrack(() => void modLists.save(Object.keys(views)));
   });
 
-  /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
-  function followMods(command: string, args: Record<string, unknown>, game: string) {
+  /** The profile of `target` when it has a Game Output of its own (#147). */
+  function ownOutput({ game, profile }: Target): string | undefined {
+    const known = (views[profileTabId(game, profile)] ?? current)?.profiles.find((p) => p.name === profile);
+    return known?.own.some((o) => o.kind === 'output' && o.on) ? profile : undefined;
+  }
+
+  /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). `own`:
+   *  the profile the change was for, when it had its own Game Output. */
+  function followMods(command: string, args: Record<string, unknown>, game: string, own?: string) {
     if (command === 'rename_mod') {
       const [old, now] = [String(args.old), String(args.new).trim()];
       fileTabs.renameMod(game, old, now);
@@ -2852,8 +2867,11 @@
     if (command === 'delete_mod_files')
       for (const path of args.paths as string[])
         for (const id of fileTabs.at(game, String(args.name), path)) closeTab(id);
-    if (command === 'delete_output') for (const id of fileTabs.outputAt(game, args.paths as string[])) closeTab(id);
-    if (command === 'output_to_mod') fileTabs.outputToMod(game, args.paths as string[], String(args.name));
+    if (command === 'delete_output')
+      for (const id of fileTabs.outputAt(game, args.paths as string[], own)) closeTab(id);
+    if (command === 'output_to_mod') fileTabs.outputToMod(game, args.paths as string[], String(args.name), own);
+    if (command === 'set_own_folders' && args.kind === 'output' && !args.on)
+      for (const id of fileTabs.outputShared(game, String(args.name), args.off === 'merge')) closeTab(id);
     if (command === 'rename_mod_file' || command === 'paste_mod_files')
       for (const { old, now } of movesOf(command, args)) fileTabs.movePath(game, old, now);
   }
@@ -4316,8 +4334,11 @@
     } else if (found) await confirmDeleteProfile(found, found.main ? others[0]?.name : undefined);
   }
   async function confirmDeleteProfile(found: Profile, main?: string) {
-    // (its own saves and settings, #74, are in its folder: they go too)
-    const own = ownText(found).replaceAll(' · ', ' and ');
+    // (its own saves, settings and Game Output are in its folder: they go too)
+    const own = ownText(found)
+      .split(' · ')
+      .join(', ')
+      .replace(/, (?=[^,]*$)/, ' and ');
     const detail = ['The mods themselves stay.'];
     if (own) detail.push(`Its ${own} go with it.`);
     if (main) detail.push(`'${main}' becomes the main profile.`);
@@ -4440,6 +4461,7 @@
     } else if (before) {
       closeTab(before);
       for (const id of fileTabs.settingsOf(game, old)) closeTab(id);
+      for (const id of fileTabs.outputAt(game, [], old)) closeTab(id);
       for (const { id } of tabs) {
         const pair = pairOf(id);
         if (pair?.game === game && [pair.left, pair.right].includes(old!)) closeTab(id);
@@ -4458,13 +4480,13 @@
       const target = { game, profile: made };
       const copied = args.copyOf ? view.profiles.find((p) => p.name === made) : undefined;
       // (before its tab opens, which then shows them)
-      const ownSaves = copied && (await ownSavesForCopy(edit, copied, target));
-      views = { ...views, [profileTabId(game, made)]: ownSaves || view };
+      const own = copied && (await ownForCopy(edit, copied, target));
+      views = { ...views, [profileTabId(game, made)]: own?.view ?? view };
       openProfile(game, made);
       await tick(); // (its row takes the focus as it shows: the question after that)
       const detail = `Launch on Home and starts outside Stroma play the main profile, now '${main}'.`;
       if (await confirm(`Make '${made}' the main profile?`, detail, '&Make Main')) await setMainProfile(game, made);
-      if (ownSaves)
+      if (own?.saves)
         notifications.add({
           id: `own-saves|${profileTabId(game, made)}`,
           severity: 'info',
@@ -5491,6 +5513,7 @@
       const its = target?.game === game ? target : known && { game, profile: known.game.profile };
       return !its || listLock.mayChangeFiles(its, [mod]);
     },
+    ownOutput: (game) => (current?.game.id === game ? ownOutput(targetOf(current)!) : undefined),
     refresh,
   });
 

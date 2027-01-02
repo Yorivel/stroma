@@ -110,7 +110,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
                 if own_saves.is_empty() { "" } else { " You can copy the saves to the game first: Stroma asks." };
             format!("{own} They go too.{offer}")
         },
-        match (managed.setup.output_files().map_or(0, |files| files.len()), managed.setup.found_folders().len()) {
+        match (managed.setup.output_count(), managed.setup.found_folders().len()) {
             (0, 0) => "",
             (_, 0) => " The files in Game Output go too.",
             (0, _) => " Its Found Files go too.",

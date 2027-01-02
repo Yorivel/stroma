@@ -53,7 +53,7 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
   <Game>\                            a game's setup (library/); it holds nothing about the PC, so it works on another one
     Game.toml                          which game it is, its open profile, its settings
     Mods\<Mod>\                        the mod's files, and Mod.toml with what Stroma knows of it
-    Profiles\<Profile>\                Load order.toml; the profile's own saves and settings, if it has them
+    Profiles\<Profile>\                Load order.toml; the profile's own saves, settings and Game Output, if it has them
     Downloads\  Game Output\           archives; what the game and tools wrote
     Generated\                         made for launches, and can be made again at any time
 ```
@@ -104,7 +104,7 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
   - Finding faults: `fault_search.rs`, `archive_check.rs`, `put_right.rs`, `found.rs`, `from_game.rs`.
 - `conflicts.rs`, `rule_files.rs`: which files several mods have, and what a new rule would change.
 - `virtual_folder.rs`: the Explorer view, the game's folder as the game sees it.
-- `profile_folders.rs`: a profile's own saves and settings.
+- `profile_folders.rs`: a profile's own saves and settings; `library/own_output.rs`: its own Game Output. `GameSetup` knows the profile it is worked on with, so `output_dir()` is always that profile's.
 - `plugin_files.rs`, `plugin_saves.rs`, `loot/`: the game's own plugins (Skyrim's `.esp`), what saves remember of them, and LOOT's advice.
 - `tool_order.rs`: an order that a tool wrote for the mods' archives.
 

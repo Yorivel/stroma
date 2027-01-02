@@ -7,6 +7,7 @@ use crate::library::load_order::{EntryRef, Place};
 use crate::library::relations::{self, Listed};
 use crate::library::rules::Rule;
 use crate::library::GameSetup;
+use crate::profile_folders::Kind as OwnKind;
 use tauri::Manager;
 
 /// A profile, for the side bar.
@@ -31,7 +32,7 @@ pub struct ProfileView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnView {
-    kind: crate::profile_folders::Kind,
+    kind: OwnKind,
     /// The profile has its own.
     on: bool,
     /// It kept some when it turned them off: turning them on again can start with those.
@@ -379,9 +380,10 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
             }
         };
         let dir = game.setup.profile_dir(&p);
-        let kinds = crate::profile_folders::Kind::ALL.into_iter();
-        let offered =
-            kinds.filter(|&kind| game.plugin().is_some_and(|plugin| crate::profile_folders::offered(plugin, kind)));
+        // (the game's own places need its plugin; where Game Output goes is Stroma's to say)
+        let offered = OwnKind::EVERY.into_iter().filter(|&kind| {
+            kind == OwnKind::Output || game.plugin().is_some_and(|plugin| crate::profile_folders::offered(plugin, kind))
+        });
         let own = offered
             .map(|kind| OwnView {
                 kind,
@@ -809,14 +811,15 @@ pub fn set_mod_tool(
     })
 }
 
-/// A mod's files and folders, for the mod window (none: `Game Output`'s).
+/// A mod's files and folders, for the mod window (none: those of the `Game Output` that `profile` plays with).
 #[tauri::command]
 pub async fn mod_files(
     state: State<'_>,
     game: String,
+    profile: Option<String>,
     name: Option<String>,
 ) -> Answer<Vec<crate::library::mod_files::FileView>> {
-    let setup = answer(state.game(&game))?.setup;
+    let setup = answer(state.game_on(&game, profile.as_deref()))?.setup;
     let list = move || name.map_or_else(|| setup.output_files(), |name| setup.mod_files(&name));
     answer(tauri::async_runtime::spawn_blocking(list).await.map_err(|e| e.to_string())?)
 }
@@ -1121,33 +1124,50 @@ pub async fn settle_replaced(window: tauri::WebviewWindow, state: State<'_>, sav
 
 /// The files of the mod `name` that moving `paths` of `Game Output` into it would replace: asked before it does.
 #[tauri::command]
-pub async fn output_replaces(state: State<'_>, game: String, paths: Vec<String>, name: String) -> Answer<Vec<String>> {
-    let data = answer(state.user_data())?.clone();
+pub async fn output_replaces(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    paths: Vec<String>,
+    name: String,
+) -> Answer<Vec<String>> {
+    let setup = answer(state.game_on(&game, profile.as_deref()))?.setup;
     let read = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
-        let setup = ManagedGame::open(&data, &game)?.setup;
         setup.output_replaces(&paths, &setup.existing_mod(&name)?)
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
 
-/// Reads a mod's text file for the editor (the copy the game uses: `library/mod_texts.rs`).
+/// The setup whose Game Output a mod's text may come from: the one `own` has of its own, else the shared one.
+fn text_setup(setup: &GameSetup, own: Option<&str>) -> Result<GameSetup> {
+    own.map_or_else(
+        || Ok(GameSetup::at(setup.dir.clone())),
+        |own| Ok(setup.with_profile(&setup.existing_profile(own)?)),
+    )
+}
+
+/// Reads a mod's text file for the editor (the copy the game uses: `library/mod_texts.rs`). `profile`: the one whose own
+/// Game Output counts, if it has one.
 #[tauri::command]
 pub async fn mod_text(
     state: State<'_>,
     game: String,
+    profile: Option<String>,
     name: String,
     path: String,
 ) -> Answer<crate::library::mod_texts::TextView> {
-    let setup = answer(state.game(&game))?.setup;
+    let setup = answer(state.game(&game).and_then(|game| text_setup(&game.setup, profile.as_deref())))?;
     let read = move || setup.mod_text(&name, &path);
     answer(tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?)
 }
 
 /// Saves a mod's text file. Answers with its new stamp; none: it changed on the disk since `stamp`, and wasn't saved.
 #[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "a command's arguments are what the interface sends")]
 pub fn save_mod_text(
     state: State,
     game: String,
+    profile: Option<String>,
     name: String,
     path: String,
     text: String,
@@ -1155,8 +1175,9 @@ pub fn save_mod_text(
     stamp: Option<String>,
 ) -> Answer<Option<String>> {
     let mut saved = None;
-    change_mods(&state, &game, None, &[&name], |g| {
-        saved = g.setup.save_mod_text(&name, &path, &text, encoding, stamp.as_deref())?;
+    change_mods(&state, &game, profile.as_deref(), &[&name], |g| {
+        saved =
+            text_setup(&g.setup, profile.as_deref())?.save_mod_text(&name, &path, &text, encoding, stamp.as_deref())?;
         Ok(())
     })?;
     Ok(saved)
@@ -1170,9 +1191,15 @@ pub fn delete_output(state: State, game: String, profile: Option<String>, paths:
 
 /// Shows files of a mod (none: of `Game Output`) in Explorer, selected; no paths: the folder itself.
 #[tauri::command]
-pub async fn reveal_mod_files(state: State<'_>, game: String, name: Option<String>, paths: Vec<String>) -> Answer<()> {
-    let files = answer(state.user_data().and_then(|data| {
-        let setup = ManagedGame::open(data, &game)?.setup;
+pub async fn reveal_mod_files(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    name: Option<String>,
+    paths: Vec<String>,
+) -> Answer<()> {
+    let files = answer(state.game_on(&game, profile.as_deref()).and_then(|game| {
+        let setup = game.setup;
         let dir = match name {
             Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
             None => setup.output_dir(),
@@ -1569,7 +1596,7 @@ pub fn rename_profile(
     })
 }
 
-/// Gives the profile `name` its own saves or settings (#74), started as `start` says, or has it share the game's again:
+/// Gives the profile `name` its own saves, settings (#74) or Game Output (#147), started as `start` says, or has it share the game's again:
 /// its own kept aside, copied over the shared ones or to the Recycle Bin (`off`). Refused while the game runs. The view
 /// of `profile`.
 #[tauri::command(async)]
@@ -1579,15 +1606,28 @@ pub fn set_own_folders(
     game: String,
     profile: Option<String>,
     name: String,
-    kind: crate::profile_folders::Kind,
+    kind: OwnKind,
     on: bool,
     start: Option<crate::profile_folders::Start>,
     off: Option<crate::profile_folders::Off>,
 ) -> Answer<GameView> {
     use crate::profile_folders::{turn_off, turn_on, Off, Start};
     change_game(&state, &game, profile.as_deref(), |g| {
+        let name = g.setup.existing_profile(&name)?;
+        let dir = g.setup.profile_dir(&name);
+        if kind == OwnKind::Output {
+            // (a run writes there)
+            if let Some(busy) = crate::running::busy(&g.id.to_string(), &g.name) {
+                return Err(Error::refused("Game", g.name.as_str(), format!("{busy}: switch this once it has closed")));
+            }
+            let _held = crate::games::hold_index();
+            return if on {
+                g.setup.own_output_on(&name, start.unwrap_or(Start::Empty))
+            } else {
+                g.setup.own_output_off(&name, off.unwrap_or(Off::Keep))
+            };
+        }
         let plugin = own_folders_plugin(g)?;
-        let dir = g.setup.profile_dir(&g.setup.existing_profile(&name)?);
         if on {
             turn_on(plugin, &dir, kind, start.unwrap_or(Start::Empty))
         } else {
@@ -1622,7 +1662,7 @@ pub fn copy_saves(
 pub async fn replaced_saves(
     state: State<'_>,
     game: String,
-    kind: crate::profile_folders::Kind,
+    kind: OwnKind,
     from: String,
     to: Option<String>,
     paths: Option<Vec<std::path::PathBuf>>,
@@ -1631,6 +1671,10 @@ pub async fn replaced_saves(
     // (off the window's thread: files of the same size are read whole to compare them)
     let read = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         let g = ManagedGame::open(&data, &game)?;
+        if kind == OwnKind::Output {
+            return g.setup.own_output_replaces(&g.setup.existing_profile(&from)?);
+            // (only ever into the shared one)
+        }
         let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
         let (from, to) = (dir(&from)?, to.as_deref().map(dir).transpose()?);
         let plugin = own_folders_plugin(&g)?;
@@ -1649,17 +1693,16 @@ pub async fn replaced_saves(
     answer(read.await.map_err(|e| e.to_string())?)
 }
 
-/// Open Saves Folder / Open Settings Folder (#74): the profile's own, or the game's shared one, in Explorer.
+/// Open Saves Folder / Open Settings Folder (#74) / Open Game Output Folder (#147): the profile's own, or the game's shared one, in Explorer.
 #[tauri::command]
-pub async fn reveal_own_folder(
-    state: State<'_>,
-    game: String,
-    name: String,
-    kind: crate::profile_folders::Kind,
-) -> Answer<()> {
+pub async fn reveal_own_folder(state: State<'_>, game: String, name: String, kind: OwnKind) -> Answer<()> {
     let path = answer(state.user_data().and_then(|data| {
         let g = ManagedGame::open(data, &game)?;
-        let dir = g.setup.profile_dir(&g.setup.existing_profile(&name)?);
+        let name = g.setup.existing_profile(&name)?;
+        if kind == OwnKind::Output {
+            return Ok(g.setup.with_profile(&name).output_dir());
+        }
+        let dir = g.setup.profile_dir(&name);
         let first = crate::profile_folders::pairs(own_folders_plugin(&g)?, kind, &dir).into_iter().next();
         let first = first.ok_or_else(|| Error::not_found(kind.dir(), g.name.to_string()))?;
         Ok(if crate::profile_folders::has(&dir, kind) { first.own } else { first.real })
@@ -1681,7 +1724,7 @@ pub struct SavesView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KindItems {
-    kind: crate::profile_folders::Kind,
+    kind: OwnKind,
     /// The profile's own (else the shared ones).
     own: bool,
     items: Vec<crate::profile_folders::Item>,
@@ -1695,8 +1738,7 @@ pub async fn saves_view(state: State<'_>, game: String, profile: Option<String>)
         let Ok(plugin) = own_folders_plugin(&g) else { return Ok(None) };
         let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
         let dir = g.setup.profile_dir(&name);
-        let kinds =
-            crate::profile_folders::Kind::ALL.into_iter().filter(|&k| crate::profile_folders::offered(plugin, k));
+        let kinds = OwnKind::ALL.into_iter().filter(|&k| crate::profile_folders::offered(plugin, k));
         let kinds = kinds
             .map(|kind| {
                 Ok(KindItems {
@@ -1725,8 +1767,7 @@ pub async fn saves_made(
         let g = ManagedGame::open(&data, &game)?;
         let Ok(plugin) = own_folders_plugin(&g) else { return Ok(HashMap::new()) };
         let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
-        let mut saves =
-            crate::profile_folders::items(plugin, &g.setup.profile_dir(&name), crate::profile_folders::Kind::Saves)?;
+        let mut saves = crate::profile_folders::items(plugin, &g.setup.profile_dir(&name), OwnKind::Saves)?;
         saves.extend(crate::library::save_copies::listed(&g.setup, plugin)?);
         crate::library::save_notes::made_then(&g.setup, plugin, &g.setup.load_order(&name)?.0, &saves)
     });
@@ -1802,7 +1843,7 @@ pub async fn save_action(
 /// A file [`save_action`] is for.
 #[derive(Debug, serde::Deserialize)]
 pub struct SaveFile {
-    kind: crate::profile_folders::Kind,
+    kind: OwnKind,
     path: std::path::PathBuf,
 }
 
@@ -1817,11 +1858,9 @@ pub enum SaveAction {
 
 /// The game's plugin, when it names folders for a profile's own saves or settings.
 pub(super) fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::GamePlugin> {
-    g.plugin()
-        .filter(|p| crate::profile_folders::Kind::ALL.into_iter().any(|kind| crate::profile_folders::offered(*p, kind)))
-        .ok_or_else(|| {
-            Error::refused("Game", g.name.to_string(), "Stroma doesn't know where it keeps its saves and settings")
-        })
+    g.plugin().filter(|p| OwnKind::ALL.into_iter().any(|kind| crate::profile_folders::offered(*p, kind))).ok_or_else(
+        || Error::refused("Game", g.name.to_string(), "Stroma doesn't know where it keeps its saves and settings"),
+    )
 }
 
 /// Deletes a profile; the main one with the one the user picked to take over (`main`).

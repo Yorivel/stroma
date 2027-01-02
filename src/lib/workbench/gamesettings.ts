@@ -85,17 +85,32 @@ export function gameSettings(host: GameSettingsHost): PlacedSetting[] {
     },
     reset: host.downloads?.chosen ? () => host.chooseDownloads(true) : undefined,
   });
+  const owns = {
+    saves: {
+      title: 'Own Saves',
+      description:
+        'This profile keeps saves of its own. When off, it plays the ones it shares with the other profiles.',
+      words: 'separate savegame character specific',
+    },
+    settings: {
+      title: 'Own Game Settings',
+      description:
+        "This profile keeps the game's settings files for itself. When off, it shares them with the other profiles.",
+      words: 'separate ini options graphics specific',
+    },
+    output: {
+      title: 'Own Game Output',
+      description:
+        "What the game, its mods and tools write while this profile plays stays with it: mods' settings, caches, logs. When off, it shares them with the other profiles.",
+      words: 'separate overwrite generated files cache logs specific',
+    },
+  };
   for (const { kind, on } of profile.own) {
     const toggle = () => toggleOwn(own, profile, kind);
     rows.push({
       key: `profile-${kind}`,
       category: ofProfile,
-      title: kind === 'saves' ? 'Own Saves' : 'Own Game Settings',
-      description:
-        kind === 'saves'
-          ? 'This profile keeps saves of its own. When off, it plays the ones it shares with the other profiles.'
-          : "This profile keeps the game's settings files for itself. When off, it shares them with the other profiles.",
-      words: kind === 'saves' ? 'separate savegame character specific' : 'separate ini options graphics specific',
+      ...owns[kind],
       kind: { type: 'switch', on, toggle },
       disabled: busy,
       reset: on ? toggle : undefined,
@@ -141,7 +156,7 @@ export function elsewhere(ways: Ways): PlacedSetting[] {
     ...row(
       'elsewhere-game',
       'Settings of One Game',
-      'Its color, its downloads folder, whether a start outside Stroma loads its mods, and own saves and settings of a profile. Open the game: Settings then has a tab with its name.',
+      'Its color, its downloads folder, whether a start outside Stroma loads its mods, and own saves, settings and Game Output of a profile. Open the game: Settings then has a tab with its name.',
       'steam vanilla location custom colour separate savegame main default',
       'Open a Game...',
       ways.openGame,

@@ -17,22 +17,28 @@ use stroma_vfs::launch::Mapping;
 use crate::error::{io, Result};
 use crate::files;
 
-/// Saves or settings.
+/// Saves, settings, or what else the game writes (#147). That last one isn't a place of the game's own: the virtual file
+/// system already sends it to `Game Output\`, and [`crate::library::GameSetup::output_dir`] says to whose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Saves,
     Settings,
+    Output,
 }
 
 impl Kind {
+    /// Those with a place of the game's own on this PC.
     pub const ALL: [Self; 2] = [Self::Saves, Self::Settings];
+    /// Every kind a profile can have its own of.
+    pub const EVERY: [Self; 3] = [Self::Saves, Self::Settings, Self::Output];
 
     /// Its folder in a profile's.
     pub fn dir(self) -> &'static str {
         match self {
             Self::Saves => "Saves",
             Self::Settings => "Settings",
+            Self::Output => "Game Output",
         }
     }
 
@@ -45,6 +51,7 @@ impl Kind {
         match self {
             Self::Saves => folders.saves,
             Self::Settings => folders.settings,
+            Self::Output => &[],
         }
     }
 }
@@ -158,7 +165,7 @@ pub fn kept(profile: &Path, kind: Kind) -> bool {
     profile.join(kind.kept_dir()).is_dir()
 }
 
-/// What a question before a game goes says of its profiles' own saves and settings, which go with it: a sentence with a
+/// What a question before a game goes says of its profiles' own folders, which go with it: a sentence with a
 /// space before it, or nothing.
 pub fn said_to_go(setup: &crate::library::GameSetup) -> String {
     let profiles = setup.profile_names().unwrap_or_default();
@@ -166,12 +173,19 @@ pub fn said_to_go(setup: &crate::library::GameSetup) -> String {
         .iter()
         .filter_map(|name| {
             let dir = setup.profile_dir(name);
-            let kinds: Vec<&str> = Kind::ALL
+            let kinds: Vec<&str> = Kind::EVERY
                 .into_iter()
                 .filter(|&kind| has(&dir, kind) || kept(&dir, kind))
-                .map(|kind| if kind == Kind::Saves { "saves" } else { "settings" })
+                .map(|kind| match kind {
+                    Kind::Saves => "saves",
+                    Kind::Settings => "settings",
+                    Kind::Output => "Game Output",
+                })
                 .collect();
-            (!kinds.is_empty()).then(|| format!("'{name}' has its own {}", kinds.join(" and ")))
+            let (last, before) = kinds.split_last()?;
+            let listed =
+                if before.is_empty() { (*last).to_owned() } else { format!("{} and {last}", before.join(", ")) };
+            Some(format!("'{name}' has its own {listed}"))
         })
         .collect();
     if owners.is_empty() {
@@ -259,12 +273,18 @@ pub enum Start {
 
 /// Gives the profile at `profile` its own `kind`, started as `start` says.
 pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start) -> Result<()> {
-    let dir = profile.join(kind.dir());
-    let kept = profile.join(kind.kept_dir());
-    if start == Start::Kept && kept.is_dir() {
-        return std::fs::rename(&kept, &dir).map_err(io("rename", &kept));
+    if start == Start::Kept && kept(profile, kind) {
+        return take_back_kept(profile, kind);
     }
     start_with(profile, kind, |new| if start == Start::Copy { copy_played(plugin, profile, kind, new) } else { Ok(()) })
+}
+
+/// The `kind` the profile at `profile` kept is its own again.
+pub fn take_back_kept(profile: &Path, kind: Kind) -> Result<()> {
+    let kept = profile.join(kind.kept_dir());
+    std::fs::rename(&kept, profile.join(kind.dir())).map_err(io("rename", &kept))?;
+    log::info!("{}: own {} on, as it was kept", profile.display(), kind.dir());
+    Ok(())
 }
 
 /// Makes the folder `to` a stand-in for the profile at `profile`: copies of the saves and settings it plays, its own or the
@@ -338,16 +358,19 @@ pub enum Off {
 
 /// The profile at `profile` shares the game's `kind` again; its own go as `off` says.
 pub fn turn_off(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, off: Off) -> Result<()> {
-    let dir = profile.join(kind.dir());
-    if !dir.is_dir() {
+    if !has(profile, kind) {
         return Ok(());
     }
+    if off == Off::Merge {
+        copy_all(&copies(plugin, kind, profile, None)?)?;
+    }
+    put_away(profile, kind, off)
+}
+
+/// The last step of [`turn_off`]: the profile's own `kind` is out of its place, as `off` says.
+pub fn put_away(profile: &Path, kind: Kind, off: Off) -> Result<()> {
+    let dir = profile.join(kind.dir());
     match off {
-        Off::Merge => {
-            copy_all(&copies(plugin, kind, profile, None)?)?;
-            // (what the game doesn't name stays behind here: to the Recycle Bin with the folder, never just gone)
-            files::recycle(&dir)?;
-        }
         Off::Keep => {
             let kept = profile.join(kind.kept_dir());
             if kept.is_dir() {
@@ -355,7 +378,8 @@ pub fn turn_off(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, off: Off) -
             }
             std::fs::rename(&dir, &kept).map_err(io("rename", &dir))?;
         }
-        Off::Delete => files::recycle(&dir)?,
+        // (merged: what the shared ones have no place for stays behind, and is never just gone)
+        Off::Merge | Off::Delete => files::recycle(&dir)?,
     }
     log::info!("{}: own {} off ({off:?})", profile.display(), kind.dir());
     Ok(())

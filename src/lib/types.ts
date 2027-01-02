@@ -423,7 +423,7 @@ export interface Profile {
 }
 
 /** A kind of a profile's own folders (core: profile_folders::Kind). */
-export type OwnKind = 'saves' | 'settings';
+export type OwnKind = 'saves' | 'settings' | 'output';
 
 /** A file or folder of the game's folder as the game sees it (core: virtual_folder::Entry). */
 export interface FolderEntry {

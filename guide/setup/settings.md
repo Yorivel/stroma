@@ -63,13 +63,14 @@ Press `Ctrl+,`. A change counts at once. The gear beside a setting has **Reset S
 
 Open a tab of the game, then the settings: the second tab has the game's name.
 
-| Setting                                   | What it does                                                                |
-| ----------------------------------------- | --------------------------------------------------------------------------- |
-| **Color in the Status Bar**               | Your own color for this game. **Use the Artwork's Color** goes back         |
-| **Load Mods When Started Outside Stroma** | The game has its mods [from Steam too](../play/outside.md)                  |
-| **Downloads Folder**                      | Where this game's downloads are kept                                        |
-| **Own Saves**, **Own Game Settings**      | The open profile keeps [saves and settings of its own](../play/profiles.md) |
-| **Main Profile**                          | Makes the open profile the one that Home and Steam play                     |
+| Setting                                   | What it does                                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Color in the Status Bar**               | Your own color for this game. **Use the Artwork's Color** goes back                                        |
+| **Load Mods When Started Outside Stroma** | The game has its mods [from Steam too](../play/outside.md)                                                 |
+| **Downloads Folder**                      | Where this game's downloads are kept                                                                       |
+| **Own Saves**, **Own Game Settings**      | The open profile keeps [saves and settings of its own](../play/profiles.md)                                |
+| **Own Game Output**                       | What the game and its mods write [stays with the open profile](../play/profiles.md#game-output-of-its-own) |
+| **Main Profile**                          | Makes the open profile the one that Home and Steam play                                                    |
 
 The color is also in the right-click menu of the status bar and of the game on Home: **Choose Game's Color...**
 

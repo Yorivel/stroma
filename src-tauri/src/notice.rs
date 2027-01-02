@@ -77,17 +77,13 @@ fn make_ready(
     order: &LoadOrder,
     progress: Progress,
 ) -> bool {
-    crate::session::prepare(
-        &game.setup,
-        order,
-        &game.setup.profiles_dir().join(game.default_profile()),
-        &app.folder,
-        Some(plugin),
-        crate::session::INDEX,
-        progress,
-    )
-    .and_then(|_| version::accept(&game.setup, app, plugin))
-    .is_ok()
+    let ready = || {
+        let setup = game.default_setup()?;
+        let profile = setup.profiles_dir().join(game.default_profile());
+        crate::session::prepare(&setup, order, &profile, &app.folder, Some(plugin), crate::session::INDEX, progress)?;
+        version::accept(&setup, app, plugin)
+    };
+    ready().is_ok()
 }
 
 /// What [`ask`] asks, and what it does once the mods are to be played.

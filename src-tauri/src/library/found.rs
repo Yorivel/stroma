@@ -100,6 +100,7 @@ impl GameSetup {
     ) -> Result<PutBack> {
         let root = self.found(folder)?;
         let mut done = PutBack::default();
+        let outputs = self.output_dirs();
         let sizes: Vec<u64> = paths.iter().map(|p| files::size_of(&root.join(p))).collect();
         let (mut bytes, total) = (0, sizes.iter().sum());
         progress(0, total);
@@ -120,14 +121,21 @@ impl GameSetup {
                 continue;
             }
             files::remove_empty_parents(&from, &self.found_dir());
-            let copy = self.output_dir().join(path);
-            if copy.is_file() {
+            let mut is_kept = false;
+            for output in &outputs {
+                let copy = output.join(path);
+                if !copy.is_file() {
+                    continue;
+                }
                 // (the same file: the one now in the game's folder is all there is to keep)
                 if files::same_file(&copy, &to) && files::delete_for_good(&copy).is_ok() {
-                    files::remove_empty_parents(&copy, &self.output_dir());
+                    files::remove_empty_parents(&copy, output);
                 } else {
-                    done.kept.push(path.clone());
+                    is_kept = true;
                 }
+            }
+            if is_kept {
+                done.kept.push(path.clone());
             }
             done.files.push(path.clone());
         }

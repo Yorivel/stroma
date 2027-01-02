@@ -18,7 +18,7 @@ import { leaveTexts } from './texts';
 import type { Game, Tab, TextView } from '#lib/types.ts';
 
 /** `answers`: the core's, by command. */
-function host(answers: Record<string, unknown> = {}) {
+function host(answers: Record<string, unknown> = {}, own?: string) {
   const [opened, refreshed] = [[] as Tab[], [] as string[]];
   const files = new FileTabs({
     call: async <T>(command: string) => (answers[command] ?? null) as T,
@@ -29,6 +29,7 @@ function host(answers: Record<string, unknown> = {}) {
     renameTabs: (to, describe) =>
       opened.splice(0, opened.length, ...opened.map((t) => ({ ...t, id: to(t.id), ...describe(to(t.id)) }))),
     mayChangeFiles: async () => true,
+    ownOutput: () => own,
     refresh: async () => void refreshed.push('games'),
   });
   return { files, opened, refreshed };
@@ -71,6 +72,32 @@ describe('the file tabs', () => {
     expect(next.restored('file:mod:l/Gone:Lights:a.ini', games)).toBeNull();
     expect(next.restored('file:mod:l/G', games)).toBeNull();
     expect(next.restored('profile:l/G|Default', games)).toBeNull();
+  });
+
+  it('keeps a profile’s own Game Output apart from the shared one', () => {
+    const { files, opened } = host({}, 'P');
+    const shared = 'file:output:l/G:a.ini';
+    files.output('l/G', 'a.ini');
+    files.output('l/G', 'b.ini');
+    files.inMod('l/G', 'Lights', 'a.ini', 'a.ini');
+    expect(opened.map((t) => t.id)).toEqual([`${shared}:P`, 'file:output:l/G:b.ini:P', 'file:mod:l/G:Lights:a.ini:P']);
+    const games = [{ id: 'l/G', name: 'Night City' } as Game];
+    const next = host().files;
+    expect(opened.map((t) => next.restored(t.id, games))).toEqual(opened);
+    next.restored(shared, games);
+    expect(files.outputAt('l/G', [])).toEqual([]);
+    expect(files.outputAt('l/G', ['a.ini'], 'P')).toEqual([`${shared}:P`]);
+
+    // (moved into the shared one, where one of them is open already; the mod's file reads the shared copies then)
+    expect(next.outputShared('l/G', 'P', true)).toEqual([`${shared}:P`]);
+    expect(Object.keys(next.tabs).sort()).toEqual(
+      ['file:mod:l/G:Lights:a.ini', shared, `${shared}:P`, 'file:output:l/G:b.ini'].sort(),
+    );
+
+    files.renameProfile('l/G', 'P', 'Q');
+    expect(opened.map((t) => t.description)).toEqual(['Game Output · Q', 'Game Output · Q', 'Lights · Q']);
+    files.dirty[`${shared}:Q`] = true;
+    expect(files.outputShared('l/G', 'Q', false)).toEqual(['file:output:l/G:b.ini:Q']);
   });
 
   it('goes on in the mod a file of Game Output went into, with what was typed', () => {
@@ -188,7 +215,7 @@ describe('the file tabs', () => {
     core.answer = 'stamp-2';
     await files.read(tab);
     expect(await files.write(tab, 'x', view)).toBe('stamp-2');
-    const where = { game: 'l/G', name: 'Better Lights', path: 'r6\\config\\lights.ini' };
+    const where = { game: 'l/G', profile: undefined, name: 'Better Lights', path: 'r6\\config\\lights.ini' };
     expect(core.saved).toEqual([
       ['mod_text', where],
       ['save_mod_text', { ...where, text: 'x', encoding: 'utf-8', stamp: 'stamp-1' }],

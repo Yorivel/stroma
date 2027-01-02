@@ -585,6 +585,9 @@ pub struct Session {
     pub made: Vec<String>,
     /// Every file in the game's folder before the session (as [`name_key`] of its game path).
     pub before: Vec<String>,
+    /// Where what the game wrote goes: the Game Output of the profile it plays, which may not be the one open when the
+    /// session ends (none in a record of an earlier version: the shared one).
+    pub output: Option<PathBuf>,
 }
 
 impl Document for Session {
@@ -598,7 +601,8 @@ pub fn deploy(setup: &GameSetup, folder: &Path, built: &Built) -> Result<Session
     if record.exists() {
         return Err(Error::refused("Session", setup.dir.display().to_string(), "the last one isn't finished"));
     }
-    let mut session = Session { game: folder.to_owned(), before: game_files(folder)?, ..Session::default() };
+    let output = Some(setup.output_dir());
+    let mut session = Session { game: folder.to_owned(), before: game_files(folder)?, output, ..Session::default() };
     let before: HashSet<&String> = session.before.iter().collect();
     for (path, _) in &built.deployed {
         if before.contains(&name_key(path)) {
@@ -654,7 +658,7 @@ pub fn end(setup: &GameSetup) -> Result<Option<Ended>> {
     let record = setup.generated_dir().join(RECORD);
     let Some(session) = Session::read(&record)? else { return Ok(None) };
     let folder = &session.game;
-    let output_dir = setup.output_dir();
+    let output_dir = session.output.clone().unwrap_or_else(|| setup.shared_output_dir());
     let mut ended = Ended::default();
     let deployed: HashSet<String> = session.deployed.iter().map(|(p, ..)| name_key(p)).collect();
     for (path, size, modified) in &session.deployed {

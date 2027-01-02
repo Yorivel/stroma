@@ -230,6 +230,15 @@ impl AppState {
         ManagedGame::open(self.user_data()?, id)
     }
 
+    /// The game `id` worked on with `profile` (none: the main one), for what differs from profile to profile.
+    fn game_on(&self, id: &str, profile: Option<&str>) -> Result<ManagedGame> {
+        let mut game = self.game(id)?;
+        if let Some(profile) = profile {
+            game.show_profile(profile)?;
+        }
+        Ok(game)
+    }
+
     pub(crate) fn settings(&self) -> MutexGuard<'_, Settings> {
         lock(&self.settings)
     }

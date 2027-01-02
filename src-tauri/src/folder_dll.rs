@@ -448,7 +448,24 @@ pub fn keep_current(
 ) {
     if let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) {
         make_ready(setup, order, profile, &record.game, plugin, progress);
+        if let Err(e) = tell_output(setup, &record) {
+            log::warn!("folder DLL: what the game writes still goes where it did: {e}");
+        }
     }
+}
+
+/// Has the folder DLL's note name the default profile's Game Output (`setup` is worked on with it): another profile may
+/// have become the default one, or this one got its own (#147). Not the note of a launch or of another Stroma.
+fn tell_output(setup: &GameSetup, record: &Record) -> Result<()> {
+    let at = record.game.join(&record.dll).with_file_name(NOTE);
+    let Some(mut note) = at.parent().and_then(Note::read) else { return Ok(()) };
+    let is_default = same_dir(&note.index, &setup.generated_dir().join(crate::session::INDEX)) && !note.vanilla;
+    let output = setup.output_dir();
+    if is_default && note.output != output && !kept_by_another(&note) {
+        note.output = output;
+        note.write(&at)?;
+    }
+    Ok(())
 }
 
 /// Gets the default profile's mods (`order`) ready in the note's index for the game in `folder`; a mod list that can't
@@ -494,10 +511,10 @@ pub fn follow(data: &UserData, game: &crate::games::ManagedGame, folder: Option<
     let Some(dll) = game.plugin().and_then(GamePlugin::folder_dll) else { return Ok(()) };
     match (game.outside(), Record::read(&game.setup.generated_dir().join(RECORD))?) {
         (Outside::On, Some(record)) => {
-            install(data, &game.setup, folder.unwrap_or(&record.game), dll, Plays::Default).map(drop)
+            install(data, &game.default_setup()?, folder.unwrap_or(&record.game), dll, Plays::Default).map(drop)
         }
         (Outside::On, None) => match folder {
-            Some(folder) => install(data, &game.setup, folder, dll, Plays::Default).map(drop),
+            Some(folder) => install(data, &game.default_setup()?, folder, dll, Plays::Default).map(drop),
             None => Ok(()),
         },
         (Outside::Off | Outside::Unasked | Outside::Unsupported, _) => remove(&game.setup).map(drop),

@@ -479,7 +479,7 @@ impl ManagedGame {
         let id = GameId { library: library.id.clone(), folder: folder.clone() };
         let name = folder;
         let mut game = match setup.existing_profile(&file.profile) {
-            Ok(profile) => Self { id, name, setup, file, profile },
+            Ok(profile) => Self { id, name, setup: setup.with_profile(&profile), file, profile },
             Err(e @ (Error::NotFound { .. } | Error::InvalidName { .. })) => {
                 setup.create_folders()?;
                 let first = setup
@@ -488,7 +488,7 @@ impl ManagedGame {
                     .next()
                     .ok_or_else(|| Error::not_found("profile", FIRST_PROFILE))?;
                 log::warn!("{name}: {e}; using profile {first}");
-                let mut game = Self { id, name, setup, file, profile: first.clone() };
+                let mut game = Self { id, name, setup: setup.with_profile(&first), file, profile: first.clone() };
                 game.set_main(&first)?;
                 game
             }
@@ -532,6 +532,7 @@ impl ManagedGame {
                 return;
             }
             let Ok(profile) = setup.existing_profile(&profile) else { return };
+            let setup = setup.with_profile(&profile); // (another one may be worked on)
             match setup.load_order(&profile) {
                 Ok((now, _)) => {
                     // (a start outside Stroma plays the list as it was saved)
@@ -570,7 +571,7 @@ impl ManagedGame {
         let (now, _) = self.setup.load_order(&profile)?;
         let order = self.setup.saved_beside(&profile, &now).unwrap_or(now);
         let dir = self.setup.profile_dir(&profile);
-        crate::folder_dll::make_ready(&self.setup, &order, &dir, folder, self.plugin(), &|_, _| Ok(()));
+        crate::folder_dll::make_ready(&self.default_setup()?, &order, &dir, folder, self.plugin(), &|_, _| Ok(()));
         Ok(())
     }
 
@@ -692,16 +693,27 @@ impl ManagedGame {
         self.setup.save_changes(&self.profile)
     }
 
+    /// Works on `profile` from here on, its setup too.
+    fn work_on(&mut self, profile: FolderName) {
+        self.setup = self.setup.with_profile(&profile);
+        self.profile = profile;
+    }
+
+    /// Its setup worked on with the default profile, which a start outside Stroma plays.
+    pub fn default_setup(&self) -> Result<GameSetup> {
+        Ok(self.setup.with_profile(&self.setup.existing_profile(&self.file.profile)?))
+    }
+
     /// Works on `profile` (it must exist) without making it the one in use: a tab showing another profile than
     /// `Game.toml`'s (#29). Nothing is written.
     pub fn show_profile(&mut self, profile: &str) -> Result<()> {
-        self.profile = self.setup.existing_profile(profile)?;
+        self.work_on(self.setup.existing_profile(profile)?);
         Ok(())
     }
 
     /// Makes another profile (it must exist) the main one, and works on it.
     pub fn switch_profile(&mut self, profile: &str) -> Result<()> {
-        self.profile = self.setup.existing_profile(profile)?;
+        self.work_on(self.setup.existing_profile(profile)?);
         self.set_main(&self.profile.clone())
     }
 
@@ -711,7 +723,7 @@ impl ManagedGame {
             Some(from) => self.setup.copy_profile(from, name)?,
             None => self.setup.create_profile(name)?,
         };
-        self.profile = created;
+        self.work_on(created);
         Ok(())
     }
 
@@ -723,7 +735,7 @@ impl ManagedGame {
             self.set_main(&renamed)?;
         }
         if self.profile == old {
-            self.profile = renamed;
+            self.work_on(renamed);
         }
         Ok(())
     }
@@ -740,7 +752,7 @@ impl ManagedGame {
             self.set_main(&next)?;
         }
         if self.profile == doomed {
-            self.profile = self.setup.existing_profile(&self.file.profile)?;
+            self.work_on(self.setup.existing_profile(&self.file.profile)?);
         }
         self.setup.delete_profile(&doomed) // (which refuses the last one)
     }

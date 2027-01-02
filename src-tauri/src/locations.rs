@@ -179,7 +179,7 @@ impl Place {
             Self::Profiles { .. } => setup.profiles_dir(),
             Self::Profile { name, .. } => setup.profile_dir(&setup.existing_profile(name)?),
             Self::Downloads { .. } => game.downloads_dir(data).0,
-            Self::Output { .. } => setup.output_dir(),
+            Self::Output { .. } => setup.shared_output_dir(),
             Self::Generated { .. } => setup.generated_dir(),
             Self::Found { .. } => setup.found_dir(),
             Self::Replaced { .. } => setup.replaced_dir(),

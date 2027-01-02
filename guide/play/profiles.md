@@ -50,6 +50,12 @@ A saved game you download goes here too: see [Install Mods](../mods/install.md#s
 **A profile's own saves only show up when that profile is the one playing.** Steam Cloud doesn't back them up, and neither does the game. Want one in the shared saves? Use **Copy Saves To**, then **Shared Saves**.
 {% endhint %}
 
+## Game Output of Its Own
+
+What the game, its mods and tools write while you play goes to [Game Output](../start/how-it-works.md#what-the-game-writes), which all profiles share. If two profiles use the same mod with different settings, tick **Own Game Output** for one of them. From then on, what is written while that profile plays stays with it.
+
+It can start empty, as a copy of the shared one, or as the one it had before.
+
 ## Back to Shared Saves
 
 Untick **Own Saves**. Stroma asks what happens to them:
@@ -60,7 +66,7 @@ Untick **Own Saves**. Stroma asks what happens to them:
 | **Move Them into the Shared Saves** | They join the others. Stroma asks before one replaces another |
 | **Delete Them**                     | They go to the Recycle Bin                                    |
 
-Not sure? **Keep Them Aside** is always safe.
+Not sure? **Keep Them Aside** is always safe. **Own Settings** and **Own Game Output** ask the same.
 
 The **Saves & Settings** view shows the open profile's files, with a menu to copy, find or delete each one. Double-click a settings file to change it in Stroma. Close the game first: it writes that file too.
 

@@ -81,11 +81,12 @@ fn indexes(setup: &GameSetup, log: &Path) -> Vec<Vec<u8>> {
 
 /// Whose file `path` of `layer` was; None when the `indexes` don't know, or don't agree.
 fn from_whom(setup: &GameSetup, indexes: &[Vec<u8>], layer: usize, path: &str) -> Option<String> {
+    let outputs = setup.output_dirs();
     let hits = indexes.iter().filter_map(|bytes| Stored::new(bytes).ok()?.file(path));
     let mut names = hits.filter(|hit| hit.layer as usize == layer).map(|hit| {
         let source = String::from_utf16_lossy(&hit.source);
         let source = Path::new(&source);
-        if source.starts_with(setup.output_dir()) {
+        if outputs.iter().any(|output| source.starts_with(output)) {
             return Some(OUTPUT.to_owned());
         }
         let mod_folder = source.strip_prefix(setup.mods_dir()).ok()?.components().next()?;

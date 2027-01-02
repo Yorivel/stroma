@@ -1,5 +1,5 @@
 /*
- * A profile's own saves and settings (#74; core: profile_folders.rs): the entries every menu of a profile has (its
+ * A profile's own saves, settings (#74; core: profile_folders.rs) and Game Output (#147; core: own_output.rs): the entries every menu of a profile has (its
  * row's right-click, the Profiles view's "..."), and the questions they ask: how its own start (empty, a copy of the
  * shared ones, the ones it kept), what happens to them when it shares the game's again (kept aside, or moved into the
  * shared ones, or deleted), and a confirm when copying would replace some there, naming them. Also the Saves view's rows and menus
@@ -54,18 +54,25 @@ export interface SaveFile {
   path: string;
 }
 
-const WORDS: Record<OwnKind, { title: string; word: string }> = {
-  saves: { title: 'Saves', word: 'saves' },
-  settings: { title: 'Settings', word: 'settings' },
+/** `many`: said of it as of several. */
+const WORDS: Record<OwnKind, { title: string; word: string; many: boolean }> = {
+  saves: { title: 'Saves', word: 'saves', many: true },
+  settings: { title: 'Settings', word: 'settings', many: true },
+  output: { title: 'Game Output', word: 'Game Output', many: false },
 };
 
-/** Own Saves / Own Settings switched, with the question it takes. */
+/** What a kind is called in a sentence. */
+export const ownWord = (kind: OwnKind) => WORDS[kind].word;
+/** Its sign at a profile that has its own. */
+export const OWN_ICONS: Record<OwnKind, string> = { saves: 'save', settings: 'settings-gear', output: 'output' };
+
+/** Own Saves / Own Settings / Own Game Output switched, with the question it takes. */
 export function toggleOwn(host: OwnHost, profile: Profile, kind: OwnKind) {
   const own = profile.own.find((o) => o.kind === kind);
   if (own) void (own.on ? turnOff : turnOn)(host, profile.name, kind, own.kept);
 }
 
-/** The profile's own-folder entries, for the kinds its game names; none for a game that names none. */
+/** The profile's own-folder entries, for the kinds its game names. */
 export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
   if (!profile.own.length) return [];
   const toggles: MenuEntry[] = profile.own.map((own) => ({
@@ -108,18 +115,27 @@ function copyTo(host: OwnHost, profile: Profile | null, label: string, run: (to:
   };
 }
 
-/** Own Saves / Own Settings turned on: how they start (the kept ones offered when there are some). */
+/** What an own one that starts empty begins with. */
+const EMPTY: Record<OwnKind, { label: string; description: string }> = {
+  saves: { label: 'Start Empty', description: 'No saves: a new game.' },
+  settings: { label: "Start with the Game's Defaults", description: 'The game writes them anew.' },
+  output: { label: 'Start Empty', description: 'The game, its mods and tools write anew what they need.' },
+};
+
+/** One turned on: how they start (the kept ones offered when there are some). */
 async function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   const { target } = host;
-  const { title, word } = WORDS[kind];
+  const { title, word, many } = WORDS[kind];
   const start = await picks.one({
     title: `Own ${title} for ${name}`,
-    detail: `How should they start? The other profiles' ${word} stay as they are.`,
+    detail: `How should ${many ? 'they' : 'it'} start? The other profiles' ${word} ${many ? 'stay as they are' : 'stays as it is'}.`,
     rows: [
-      kind === 'saves'
-        ? { id: 'empty', label: 'Start Empty', description: 'No saves: a new game.' }
-        : { id: 'empty', label: "Start with the Game's Defaults", description: 'The game writes them anew.' },
-      { id: 'copy', label: `Copy the Current ${title}`, description: `The shared ${word}, as they are now.` },
+      { id: 'empty', ...EMPTY[kind] },
+      {
+        id: 'copy',
+        label: `Copy the Current ${title}`,
+        description: `The shared ${word}, as ${many ? 'they are' : 'it is'} now.`,
+      },
       ...(kept ? [{ id: 'kept', label: `Use the Kept ${title}`, description: `The ${word} it had before.` }] : []),
     ],
     accept: 'Turn On',
@@ -127,28 +143,30 @@ async function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean)
   if (start) await host.edit('set_own_folders', { name, kind, on: true, start }, target);
 }
 
-/** Own Saves / Own Settings turned off: kept aside, moved into the shared ones, or deleted. */
+/** One turned off: kept aside, moved into the shared ones, or deleted. */
 async function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   const { target } = host;
-  const { title, word } = WORDS[kind];
+  const { title, word, many } = WORDS[kind];
+  const them = many ? 'Them' : 'It';
   const what = await picks.one({
     title: `Turn Off Own ${title} for ${name}`,
     detail: `It shares the game's ${word} again. What happens to its own?`,
     rows: [
       {
         id: 'keep',
-        label: 'Keep Them Aside',
+        label: `Keep ${them} Aside`,
         description:
-          `To use when Own ${title} is turned on again.` + (kept ? ' The ones kept before go to the Recycle Bin.' : ''),
+          `To use when Own ${title} is turned on again.` +
+          (kept ? ` The ${many ? 'ones' : 'one'} kept before ${many ? 'go' : 'goes'} to the Recycle Bin.` : ''),
       },
       {
         id: 'merge',
-        label: `Move Them into the Shared ${title}`,
+        label: `Move ${them} into the Shared ${title}`,
         description:
           'Asks first when some there have the same names.' +
           (kind === 'saves' ? ' Without the mods it was made with, a save may not load, or miss things.' : ''),
       },
-      { id: 'delete', label: 'Delete Them', description: 'To the Recycle Bin.' },
+      { id: 'delete', label: `Delete ${them}`, description: 'To the Recycle Bin.' },
     ],
     accept: 'Turn Off',
   });
@@ -164,14 +182,15 @@ async function mayReplace(
   to: string | null,
   paths?: string[],
 ) {
-  const { word } = WORDS[kind];
+  const { word, many } = WORDS[kind];
+  const have = to === null && !many ? 'has' : 'have';
   const there = await host.replaced(target, kind, from, to, paths);
   if (!there?.length) return !!there;
   const where = to === null ? `The shared ${word}` : `${to}'s ${word}`;
   return host.confirm(
     there.length === 1
-      ? `${where} already have '${there[0]}'. Do you want to replace it?`
-      : `${where} already have ${there.length} of the same names. Do you want to replace them?`,
+      ? `${where} already ${have} '${there[0]}'. Do you want to replace it?`
+      : `${where} already ${have} ${there.length} of the same names. Do you want to replace them?`,
     (there.length > 1 ? nameLines(there, 'file') + '\n\n' : '') +
       `The ${there.length === 1 ? 'one' : 'ones'} there ${there.length === 1 ? 'goes' : 'go'} to the Recycle Bin.`,
     '&Replace',
@@ -197,15 +216,20 @@ export async function copySaves(host: OwnHost, from: string, to: string | null) 
 }
 
 /** A copy of a collection's list plays with saves of its own, empty at first (#147), so that the two don't play on in each
- *  other's games. The game's view with them, null where it gets none: the original's own came along with the copy, and some
- *  games name none. */
-export async function ownSavesForCopy(
+ *  other's games, and with a Game Output of its own, which starts as the shared one is: it has the settings of the mods, too.
+ *  `view`: the game's view with them; null where nothing was to be done (the original's own came along with the copy).
+ *  `saves`: whether it got empty ones, as some games name none. */
+export async function ownForCopy(
   edit: (command: string, args: Record<string, unknown>, target: Target) => Promise<GameView | null>,
   made: Profile,
   target: Target,
-): Promise<GameView | null> {
-  if (!made.basedOn || made.own.find((o) => o.kind === 'saves')?.on !== false) return null;
-  return edit('set_own_folders', { name: made.name, kind: 'saves', on: true, start: 'empty' }, target);
+): Promise<{ view: GameView | null; saves: boolean }> {
+  const lacks = (kind: OwnKind) => !!made.basedOn && made.own.find((o) => o.kind === kind)?.on === false;
+  const give = (kind: OwnKind, start: string) =>
+    edit('set_own_folders', { name: made.name, kind, on: true, start }, target);
+  const output = lacks('output') ? await give('output', 'copy') : null;
+  const saves = lacks('saves') ? await give('saves', 'empty') : null;
+  return { view: saves ?? output, saves: !!saves };
 }
 
 /** The profile's own kinds that are on, as a picker names them ("own saves · own settings"). */

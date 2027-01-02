@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OWN_ICONS, ownWord } from '#lib/workbench/own.ts';
   import { isWaiting } from '#lib/updates.ts';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   /*
@@ -593,7 +594,7 @@
             p.enabledCount !== null && `${p.enabledCount} of ${modCount} mods on`,
             p.locked && LOCKED,
             p.edited && EDITED,
-            ...p.own.filter((o) => o.on).map((o) => `own ${o.kind}`),
+            ...p.own.filter((o) => o.on).map((o) => `own ${ownWord(o.kind)}`),
           ]
             .filter(Boolean)
             .join(', ')}
@@ -635,13 +636,13 @@
                     text: `Based on ${p.basedOn.collections.map((c) => `'${c}'`).join(', ')}: a copy, without its updates`,
                   })}
                 ></span>{/if}
-              <!-- (its own saves and settings, #74: an icon each) -->
+              <!-- (its own saves, settings and Game Output: an icon each) -->
               {#each p.own.filter((o) => o.on) as o (o.kind)}
                 <span
-                  class="codicon codicon-{o.kind === 'saves' ? 'save' : 'settings-gear'} own"
+                  class="codicon codicon-{OWN_ICONS[o.kind]} own"
                   role="img"
-                  aria-label="Own {o.kind}"
-                  {@attach hover({ text: `Own ${o.kind}: this profile plays with its own` })}
+                  aria-label="Own {ownWord(o.kind)}"
+                  {@attach hover({ text: `Own ${ownWord(o.kind)}: this profile plays with its own` })}
                 ></span>
               {/each}
               <!-- (the one the game is played with, as VS Code's Profiles editor marks its own in use: a tick and a

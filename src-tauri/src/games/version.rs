@@ -80,7 +80,9 @@ pub fn updated(
 /// the caches the game makes anew goes: it was made from the old version's files.
 pub fn accept(setup: &GameSetup, app: &SteamApp, plugin: &dyn GamePlugin) -> Result<()> {
     if Known::read(&setup.generated_dir().join(KNOWN)).is_some_and(|known| known.changed(&app.folder)) {
-        for old in plugin.rebuilt().iter().map(|folder| setup.output_dir().join(folder)).filter(|old| old.is_dir()) {
+        let outputs = setup.output_dirs(); // (the other profiles' are of the old version as well)
+        let rebuilt = outputs.iter().flat_map(|output| plugin.rebuilt().iter().map(|folder| output.join(folder)));
+        for old in rebuilt.filter(|old| old.is_dir()) {
             std::fs::remove_dir_all(&old).map_err(crate::error::io("remove", &old))?;
             log::info!("{}: made anew after the game's update: {}", app.name, old.display());
         }

@@ -135,9 +135,11 @@ pub enum EditorFile {
         profile: String,
         name: String,
     },
-    /// A file of `Game Output` (`path` in it).
+    /// A file of `Game Output` (`path` in it), the one `profile` has of its own (none: the shared one).
     Output {
         game: String,
+        #[serde(default)]
+        profile: Option<String>,
         path: String,
     },
     /// A file of Found Files (`path` in the clean-up `folder`).
@@ -171,9 +173,16 @@ impl EditorFile {
                 let dir = game.setup.profile_dir(&game.setup.existing_profile(profile)?);
                 crate::profile_folders::settings_file(plugin, &dir, name)
             }
-            Self::Output { game, path } => {
-                let setup = ManagedGame::open(state.user_data()?, game)?.setup;
-                Ok(setup.output_dir().join(crate::library::mod_files::inside(path)?))
+            Self::Output { game, profile, path } => {
+                let setup = state.game(game)?.setup;
+                let dir = match profile {
+                    // (never the shared one in its place: another file)
+                    Some(name) => setup
+                        .profile_dir(&setup.existing_profile(name)?)
+                        .join(crate::profile_folders::Kind::Output.dir()),
+                    None => setup.shared_output_dir(),
+                };
+                Ok(dir.join(crate::library::mod_files::inside(path)?))
             }
             Self::Found { game, folder, path } => {
                 ManagedGame::open(state.user_data()?, game)?.setup.found_file(folder, Some(path))

@@ -55,6 +55,7 @@ pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
+pub mod own_output;
 pub mod put_right;
 pub mod recipe;
 pub mod relations;
@@ -96,12 +97,19 @@ const GENERATED_README: &[u8] =
 pub struct GameSetup {
     /// `X:\StromaLibrary\<Game>\`: the game's folder in its library.
     pub dir: PathBuf,
+    /// The profile it is worked on with, which may have its own `Game Output\` ([`Self::output_dir`]).
+    profile: Option<FolderName>,
 }
 
 impl GameSetup {
     /// The setup at `dir` (nothing is read or created yet).
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self { dir: dir.into(), profile: None }
+    }
+
+    /// The same setup, worked on with `profile`: what the game wrote is that profile's.
+    pub fn with_profile(&self, profile: &FolderName) -> Self {
+        Self { dir: self.dir.clone(), profile: Some(profile.clone()) }
     }
 
     /// `Mods\`.
@@ -124,9 +132,28 @@ impl GameSetup {
         self.dir.join("Downloads")
     }
 
-    /// `Game Output\`.
+    /// Where the files go that the game writes: the own `Game Output\` of the profile it is worked on with
+    /// ([`Self::with_profile`]) when that has one (#147), else the one all the others share.
     pub fn output_dir(&self) -> PathBuf {
-        self.dir.join("Game Output")
+        let own = self.profile.as_ref().map(|profile| self.profile_dir(profile).join(Kind::Output.dir()));
+        own.filter(|own| own.is_dir()).unwrap_or_else(|| self.shared_output_dir())
+    }
+
+    /// The `Game Output\` that every profile without its own shares.
+    pub fn shared_output_dir(&self) -> PathBuf {
+        self.dir.join(Kind::Output.dir())
+    }
+
+    /// Every `Game Output\` there is: the shared one, then the profiles' own.
+    pub fn output_dirs(&self) -> Vec<PathBuf> {
+        let profiles = self.profile_names().unwrap_or_default();
+        let own = profiles.iter().map(|name| self.profile_dir(name).join(Kind::Output.dir()));
+        std::iter::once(self.shared_output_dir()).chain(own).filter(|dir| dir.is_dir()).collect()
+    }
+
+    /// How many files all of them hold.
+    pub fn output_count(&self) -> usize {
+        self.output_dirs().iter().map(|dir| files::files_in(dir).map_or(0, |files| files.len())).sum()
     }
 
     /// `Generated\`.
@@ -187,7 +214,7 @@ impl GameSetup {
             self.mods_dir(),
             self.profiles_dir(),
             self.downloads_dir(),
-            self.output_dir(),
+            self.shared_output_dir(),
             self.generated_dir(),
         ])?;
         let readme = self.generated_dir().join("README.txt");
@@ -454,7 +481,7 @@ impl GameSetup {
         Ok(name)
     }
 
-    /// Copies a profile (its load order and anything else in its folder, but not the saves and settings it only
+    /// Copies a profile (its load order and anything else in its folder, but not the saves, settings and Game Output it only
     /// keeps aside: those stay its own) under a new name. The copy is made in
     /// `Generated\Copying` and renamed into place once whole, so a copy cut short (a failure, a crash) never shows as
     /// a profile; what is left there is cleared by the next copy.
@@ -464,7 +491,7 @@ impl GameSetup {
         let partial = self.generated_dir().join("Copying");
         files::missing_ok(fs::remove_dir_all(&partial)).map_err(io("clear", &partial))?;
         let part = partial.join(&to);
-        let aside = Kind::ALL.map(Kind::kept_dir);
+        let aside = Kind::EVERY.map(Kind::kept_dir);
         let src = self.profile_dir(&from);
         fs::create_dir_all(&part).map_err(io("create", &part))?;
         for entry in fs::read_dir(&src).map_err(io("read", &src))? {

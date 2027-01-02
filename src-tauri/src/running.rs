@@ -679,7 +679,7 @@ fn ended(
         }
         None => (None, None),
     };
-    let managed = match ManagedGame::open(data, game) {
+    let managed = match open_as_played(data, game, over.as_ref().and_then(|over| over.profile.as_deref())) {
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
     };
@@ -801,6 +801,15 @@ fn note_made_with(
         }
         _ => Ok(()),
     }
+}
+
+/// The game `game` on the profile it `played` (none: not known), whose Game Output has what it wrote.
+fn open_as_played(data: &UserData, game: &str, played: Option<&str>) -> crate::error::Result<ManagedGame> {
+    let mut managed = ManagedGame::open(data, game)?;
+    if let Some(Err(e)) = played.map(|played| managed.show_profile(played)) {
+        log::warn!("{game}: the profile it played isn't there any more: {e}");
+    }
+    Ok(managed)
 }
 
 /// The plugin list the last run was given, when nobody saw that run's end.

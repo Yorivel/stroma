@@ -19,6 +19,8 @@ export interface FileTabsHost extends Workbench {
   renameTabs(to: (id: string) => string, describe: (id: string) => Partial<Tab>): void;
   /** Whether the files of a mod of `game` may be changed (asked when a locked list uses it). */
   mayChangeFiles(game: string, mod: string): Promise<boolean>;
+  /** The profile of an open tab's game that is shown, when it has its own Game Output (#147). */
+  ownOutput(game: string): string | undefined;
   /** Reads the games again (a Game.toml saved). */
   refresh(): Promise<void>;
 }
@@ -30,12 +32,20 @@ export type EditorFile =
   | { kind: 'in-game'; game: string; path: string }
   /** A settings file of the game, as the Saves view lists it for the profile: its own, or the shared one. */
   | { kind: 'own-settings'; game: string; profile: string; name: string }
-  /** A file of Game Output. */
-  | { kind: 'output'; game: string; path: string }
+  /** A file of Game Output: of the one `profile` has of its own, else of the shared one. */
+  | { kind: 'output'; game: string; path: string; profile?: string }
   /** A file a clean-up (`folder`) took out of the game's folder. */
   | { kind: 'found'; game: string; folder: string; path: string }
-  /** `against`: another mod's file it is compared with. */
-  | { kind: 'mod'; game: string; mod: string; path: string; against?: { mod: string; path: string } };
+  /** `against`: another mod's file it is compared with. `profile`: the one whose own Game Output may have the copy the
+   *  game reads. */
+  | {
+      kind: 'mod';
+      game: string;
+      mod: string;
+      path: string;
+      against?: { mod: string; path: string };
+      profile?: string;
+    };
 
 export interface FileTab {
   /** Stays when the file goes by another name: its editor, with what was typed, stays too. */
@@ -52,11 +62,13 @@ function tabId(file: EditorFile): string {
   if (file.kind === 'game') return `file:game:${file.game}`;
   if (file.kind === 'in-game') return `file:in-game:${file.game}:${file.path}`;
   if (file.kind === 'own-settings') return `file:own-settings:${file.game}:${file.profile}:${file.name}`;
-  if (file.kind === 'output') return `file:output:${file.game}:${file.path}`;
+  // (a profile only where it has its own Game Output, and last: the ids of earlier versions have none)
+  const own = 'profile' in file && file.profile ? `:${file.profile}` : '';
+  if (file.kind === 'output') return `file:output:${file.game}:${file.path}${own}`;
   if (file.kind === 'found') return `file:found:${file.game}:${file.folder}:${file.path}`;
   if (file.kind === 'mod') {
     const against = file.against ? `:${file.against.mod}:${file.against.path}` : '';
-    return `file:mod:${file.game}:${file.mod}:${file.path}${against}`;
+    return `file:mod:${file.game}:${file.mod}:${file.path}${against}${own}`;
   }
   return `file:${file.kind}`;
 }
@@ -67,7 +79,8 @@ const modNote = ({ mod, against }: ModFile) =>
     ? `Left: ${against.mod}'s file, only to be read here. Right: ${mod}'s, your changes are kept when the mod updates.`
     : `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`;
 /** What a mod's file is told apart by in its tab. */
-const whose = ({ mod, against }: ModFile) => (against ? `${against.mod} ↔ ${mod}` : mod);
+const whose = ({ mod, against, profile }: ModFile) =>
+  (against ? `${against.mod} ↔ ${mod}` : mod) + (profile ? ` · ${profile}` : '');
 
 /** What a file's id doesn't say. */
 interface About {
@@ -121,7 +134,7 @@ function describe(
         name: baseName(file.path),
         note: "Written while the game or a tool ran. While the game runs it can't be saved here.",
         readOnly: false,
-        description: 'Game Output',
+        description: file.profile ? `Game Output · ${file.profile}` : 'Game Output',
       };
     case 'found':
       return {
@@ -198,11 +211,13 @@ export class FileTabs {
     if (kind === 'in-game' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
     if (kind === 'own-settings' && rest.length === 2)
       return this.#take({ kind, game: at, profile: rest[0], name: rest[1] });
-    if (kind === 'output' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
+    if (kind === 'output' && (rest.length === 1 || rest.length === 2))
+      return this.#take({ kind, game: at, path: rest[0], profile: rest[1] });
     if (kind === 'found' && rest.length === 2) return this.#take({ kind, game: at, folder: rest[0], path: rest[1] });
-    if (kind === 'mod' && (rest.length === 2 || rest.length === 4)) {
-      const against = rest.length === 4 ? { mod: rest[2], path: rest[3] } : undefined;
-      return this.#take({ kind, game: at, mod: rest[0], path: rest[1], against });
+    if (kind === 'mod' && rest.length >= 2 && rest.length <= 5) {
+      const against = rest.length >= 4 ? { mod: rest[2], path: rest[3] } : undefined;
+      const profile = rest.length % 2 ? rest.at(-1) : undefined;
+      return this.#take({ kind, game: at, mod: rest[0], path: rest[1], against, profile });
     }
     return null;
   }
@@ -220,23 +235,25 @@ export class FileTabs {
   /** A settings file of the game, as the profile has it (Saves & Settings). */
   ownSettings = ({ game, profile }: Target, name: string) => this.#open({ kind: 'own-settings', game, profile, name });
 
-  /** A text file of Game Output. */
-  output = (game: string, path: string, preview = false) => this.#open({ kind: 'output', game, path }, {}, preview);
+  /** A text file of the Game Output that the shown profile plays with. */
+  output = (game: string, path: string, preview = false) =>
+    this.#open({ kind: 'output', game, path, profile: this.#host.ownOutput(game) }, {}, preview);
 
   /** A file of Found Files, to read. */
   found = (game: string, folder: string, path: string) => this.#open({ kind: 'found', game, folder, path });
 
   /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
   inMod = (game: string, mod: string, path: string, name: string, preview = false) =>
-    this.#open({ kind: 'mod', game, mod, path }, { name }, preview);
+    this.#open({ kind: 'mod', game, mod, path, profile: this.#host.ownOutput(game) }, { name }, preview);
 
   /** The game's file `path` of `mod` beside the one of mod `against` (fileCommands.ts COMPARE_RESOURCE_COMMAND_ID: what
    *  is compared with at the left). */
   async compare({ game, profile }: Target, path: string, mod: string, against: string) {
     const names = [mod, against];
+    const own = this.#host.ownOutput(game); // (before the wait: another one may be shown after it)
     const paths = await this.#host.call<string[]>('paths_in_mods', { game, profile, names, path });
     if (!paths) return;
-    this.#open({ kind: 'mod', game, mod, path: paths[0], against: { mod: against, path: paths[1] } });
+    this.#open({ kind: 'mod', game, mod, path: paths[0], against: { mod: against, path: paths[1] }, profile: own });
   }
 
   /** What a file tab's menu offers beside closing it (editor.contribution.ts EditorTitleContext). */
@@ -265,15 +282,16 @@ export class FileTabs {
     });
 
   read = (tab: FileTab) =>
-    tab.file.kind === 'mod'
-      ? invoke<TextView>('mod_text', { game: tab.file.game, name: tab.file.mod, path: tab.file.path })
-      : invoke<TextView>('editor_file', { file: tab.file });
+    tab.file.kind === 'mod' ? this.#modText(tab.file, tab.file) : invoke<TextView>('editor_file', { file: tab.file });
+
+  #modText = ({ game, profile }: ModFile, { mod, path }: { mod: string; path: string }) =>
+    invoke<TextView>('mod_text', { game, profile, name: mod, path });
 
   /** Reads the file a tab's is compared with; undefined: it is not compared. */
   other = ({ file }: FileTab) => {
     const against = file.kind === 'mod' ? file.against : undefined;
     if (file.kind !== 'mod' || !against) return undefined;
-    return () => invoke<TextView>('mod_text', { game: file.game, name: against.mod, path: against.path });
+    return () => this.#modText(file, against);
   };
 
   /** Saves a tab's text: its new stamp, null when it wasn't saved. */
@@ -284,6 +302,7 @@ export class FileTabs {
       file.kind === 'mod'
         ? invoke<string | null>('save_mod_text', {
             game: file.game,
+            profile: file.profile,
             name: file.mod,
             path: file.path,
             text,
@@ -338,7 +357,8 @@ export class FileTabs {
       (id) => ids.get(id) ?? id,
       (id) => {
         const tab = this.tabs[id];
-        if (tab?.file.kind === 'own-settings') return { description: tab.file.profile };
+        if (tab?.file.kind === 'own-settings' || tab?.file.kind === 'output')
+          return { description: describe(tab.file, {}).description };
         return tab?.file.kind === 'mod' ? { label: tab.name, description: whose(tab.file) } : {};
       },
     );
@@ -353,20 +373,44 @@ export class FileTabs {
     });
   }
 
-  /** The open files of Game Output at `paths`, or in one of those folders (none: all of them), by tab id. */
-  outputAt = (game: string, paths: string[]) =>
+  /** The open files of Game Output (`own`: the one that profile has of its own) at `paths`, or in one of those folders (none:
+   *  all of them), by tab id. */
+  outputAt = (game: string, paths: string[], own?: string) =>
     Object.entries(this.tabs).flatMap(([id, { file }]) =>
-      file.kind === 'output' && file.game === game && (!paths.length || paths.some((p) => isAt(file.path, p)))
+      file.kind === 'output' &&
+      file.game === game &&
+      file.profile === own &&
+      (!paths.length || paths.some((p) => isAt(file.path, p)))
         ? [id]
         : [],
     );
 
   /** Files of Game Output went into the mod `mod`: those open go on there. */
-  outputToMod(game: string, paths: string[], mod: string) {
-    const open = new Set(this.outputAt(game, paths));
+  outputToMod(game: string, paths: string[], mod: string, own?: string) {
+    const open = new Set(this.outputAt(game, paths, own));
     this.follow((file) =>
-      file.kind === 'output' && open.has(tabId(file)) ? { kind: 'mod', game, mod, path: file.path } : file,
+      file.kind === 'output' && open.has(tabId(file))
+        ? { kind: 'mod', game, mod, path: file.path, profile: own }
+        : file,
     );
+  }
+
+  /** The profile `own` shares the game's Game Output again: its open files go on there when they were `moved`; else those to
+   *  close, by tab id (one with changes not saved stays open, as VS Code leaves a deleted file's editor). */
+  outputShared(game: string, own: string, moved: boolean): string[] {
+    const was = ({ file }: FileTab) =>
+      (file.kind === 'mod' || (moved && file.kind === 'output')) && file.game === game && file.profile === own;
+    const shared = (file: EditorFile) => tabId({ ...file, profile: undefined } as EditorFile);
+    // (the shared one is open as well: one tab of it is enough)
+    const twice = Object.entries(this.tabs).flatMap(([id, tab]) =>
+      was(tab) && this.tabs[shared(tab.file)] ? [id] : [],
+    );
+    const gone = moved ? [] : this.outputAt(game, [], own).filter((id) => !this.dirty[id]);
+    this.follow((file) => {
+      const tab = this.tabs[tabId(file)];
+      return tab && was(tab) && !twice.includes(tabId(file)) ? ({ ...file, profile: undefined } as EditorFile) : file;
+    });
+    return [...gone, ...twice.filter((id) => !this.dirty[id])];
   }
 
   /** The files open of a game's mod, by tab id. */
@@ -396,10 +440,10 @@ export class FileTabs {
     });
   }
 
-  /** A profile renamed: its open settings files go on under its new name. */
+  /** A profile renamed: its open files go on under its new name. */
   renameProfile(game: string, old: string, profile: string) {
     this.follow((file) =>
-      file.kind === 'own-settings' && file.game === game && file.profile === old ? { ...file, profile } : file,
+      'profile' in file && file.game === game && file.profile === old ? { ...file, profile } : file,
     );
   }
 

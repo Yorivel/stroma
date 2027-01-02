@@ -161,16 +161,18 @@ export class ModWindowArea {
     // (Game Output's header counts them on every tab)
     if (name !== null && this.open.tab !== 'files') return;
     let gone = false;
-    const { id: game } = host.current.game;
+    const { id: game, profile } = host.current.game;
     const again = () => {
       this.files = READING;
       this.#again += 1;
     };
-    void load(`files of ${name}`, () => invoke<FileView[]>('mod_files', { game, name }), again).then((files) => {
-      if (gone) return;
-      this.files = files.state === 'there' ? there(files.value.sort(byPath)) : files;
-      this.#openMade();
-    });
+    void load(`files of ${name}`, () => invoke<FileView[]>('mod_files', { game, profile, name }), again).then(
+      (files) => {
+        if (gone) return;
+        this.files = files.state === 'there' ? there(files.value.sort(byPath)) : files;
+        this.#openMade();
+      },
+    );
     return () => (gone = true);
   }
   /** The file just made opens (fileActions.ts openExplorerAndCreate), once the list has it. */
@@ -207,7 +209,7 @@ export class ModWindowArea {
 
   /** Shows some of its files in File Explorer (none: its folder). */
   reveal = (paths: string[]) =>
-    void this.#host.call('reveal_mod_files', { game: this.#host.current?.game.id, name: this.open.name, paths });
+    void this.#host.call('reveal_mod_files', { ...targetOf(this.#host.current), name: this.open.name, paths });
 
   // --- A mod's files made, renamed, moved and deleted, as in VS Code's Explorer (fileActions.contribution.ts)
 
@@ -587,7 +589,7 @@ export class ModWindowArea {
   async #outputInto(name: string, paths: string[]) {
     const host = this.#host;
     const target = targetOf(host.current);
-    const there = target && (await host.call<string[]>('output_replaces', { game: target.game, paths, name }));
+    const there = target && (await host.call<string[]>('output_replaces', { ...target, paths, name }));
     if (!there) return;
     const sure =
       !there.length ||
