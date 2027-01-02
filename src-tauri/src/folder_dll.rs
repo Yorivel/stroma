@@ -178,7 +178,6 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
         vfs: vfs_dir(data)?.join(machine.dll()),
         asi_exe: dll.asi_exe.map(str::to_owned),
         loader: dll.loader.map(|l| carried(data, l.name, l.dll)).transpose()?,
-        most_processors: dll.most_processors,
     };
     note.write(&at.with_file_name(NOTE))?;
     Ok(note)
@@ -688,12 +687,8 @@ mod tests {
     use super::*;
 
     const LOADER: Loader = Loader { name: "Loader.dll", dll: b"loader" };
-    const DLL_AT: FolderDll = FolderDll {
-        path: r"bin64\pdh.dll",
-        asi_exe: Some(r"bin64\game.exe"),
-        loader: Some(LOADER),
-        most_processors: None,
-    };
+    const DLL_AT: FolderDll =
+        FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(r"bin64\game.exe"), loader: Some(LOADER) };
 
     #[test]
     fn a_mods_program_is_created_in_its_start_folder_when_that_is_real() {

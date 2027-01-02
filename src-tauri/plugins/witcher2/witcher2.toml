@@ -14,8 +14,6 @@ nexus-mods-id = 153
 # the exe imports and no mod takes (mods use d3d9.dll, dinput8.dll, xinput1_3.dll).
 [start]
 folder-dll = 'bin\dbghelp.dll'
-# With 32 threads or more it runs, but never shows its window.
-most-processors = 31
 
 # The game's folders that mods add to: CookedPC (the game's packages, its texts, and single files that win over the packed ones),
 # bin (its programs and DLLs) and data. A mod with a file in none of them needs fixing.

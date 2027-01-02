@@ -123,9 +123,6 @@ pub struct Note {
     /// settings, #74), when it has some: read as the game starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folders: Option<PathBuf>,
-    /// How many of the PC's processors the game gets at most, when it doesn't run with more.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub most_processors: Option<u32>,
 }
 
 impl Note {
@@ -135,24 +132,9 @@ impl Note {
     }
 }
 
-/// The processors `mine` (one bit each) without the last ones, so that at most `most` are left ([`Note::most_processors`]).
-pub fn fewer_processors(mut mine: usize, most: u32) -> usize {
-    while mine.count_ones() > most {
-        mine &= !(1 << mine.ilog2());
-    }
-    mine
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_last_processors_are_left_out() {
-        assert_eq!(fewer_processors(0xFFFF_FFFF, 31), 0x7FFF_FFFF);
-        assert_eq!(fewer_processors(0b1011_0000, 2), 0b0011_0000);
-        assert_eq!(fewer_processors(0xFF, 31), 0xFF);
-    }
 
     #[cfg(windows)]
     #[test]
@@ -198,7 +180,6 @@ mod tests {
             asi_exe: Some(r"bin64\CrimsonDesert.exe".into()),
             loader: Some(r"C:\Users\x\AppData\Roaming\Stroma\VFS\Loader.dll".into()),
             folders: None,
-            most_processors: Some(31),
         };
         std::fs::write(dir.path().join(NOTE), toml::to_string(&note).expect("(it serializes)")).expect("(written)");
         assert_eq!(Note::read(dir.path()), Some(note));

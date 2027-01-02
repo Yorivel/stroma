@@ -549,8 +549,6 @@ pub struct FolderDll {
     /// [`serves`](GamePlugin::serves) says, from the index the virtual file system reads. Stroma shows what it does as
     /// the game starts: it says so in the session log (`stroma_vfs::access`: `part`, `mounted`, `loader`).
     pub loader: Option<Loader>,
-    /// How many of the PC's processors (threads) the game gets at most, however it is started: an old game may not run with more.
-    pub most_processors: Option<u32>,
 }
 
 /// Where a game keeps its saves and its settings ([`GamePlugin::profile_folders`]): folders or single files, each a
