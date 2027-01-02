@@ -4415,6 +4415,11 @@ dependencies = [
 [[package]]
 name = "stroma-witcher2"
 version = "0.1.0"
+dependencies = [
+ "stroma-game-api",
+ "stroma-red-scripts",
+ "tempfile",
+]
 
 [[package]]
 name = "stroma-witcher3"

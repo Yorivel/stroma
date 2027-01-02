@@ -8,6 +8,7 @@
 //! byte is the character of its number ([`text`], [`bytes`]).
 
 use std::fmt;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAGIC: &[u8; 4] = b"DZIP";
 const VERSION: u32 = 2;
@@ -91,6 +92,21 @@ impl<'a> Reader<'a> {
     fn size(&mut self) -> Option<usize> {
         usize::try_from(self.u64()?).ok()
     }
+}
+
+/// What `package` says of its table: another packer's, or another set of files, has another one. None: it is no package.
+pub fn checksum(package: &[u8]) -> Option<u64> {
+    let mut header = Reader { left: package.strip_prefix(MAGIC)? };
+    header.take(20)?;
+    header.u64()
+}
+
+/// `time` as the packages have it; 0: unknown, or before 1601.
+pub fn time(time: Option<SystemTime>) -> u64 {
+    /// From 1601 to 1970, where Rust counts from.
+    const BEFORE: u64 = 11_644_473_600;
+    let since = time.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    since.map_or(0, |since| (since.as_secs() + BEFORE) * 10_000_000 + u64::from(since.subsec_nanos()) / 100)
 }
 
 /// The files of `package` whose name is `wanted`, in its order.
@@ -269,7 +285,14 @@ mod tests {
         ];
         let package = write(&files).unwrap();
         assert_eq!(read(&package, |_| true).unwrap(), files);
+        assert_eq!(checksum(&package).map(u64::to_le_bytes), package[24..32].try_into().ok());
         assert_eq!(read(&package, |name| name == "empty.ws").unwrap(), files[1..2]);
+    }
+
+    #[test]
+    fn a_time_is_counted_as_windows_does() {
+        let day = UNIX_EPOCH + std::time::Duration::from_hours(24);
+        assert_eq!((time(Some(day)), time(None)), (116_445_600_000_000_000, 0));
     }
 
     #[test]
@@ -316,8 +339,7 @@ mod tests {
             println!("{path}: {} files", files.len());
             assert_eq!(read(&write(&files).unwrap(), |_| true).unwrap(), files);
             // (the checksum made here for its table is the one it has)
-            let mut table = Reader { left: &package[16..] };
-            let (at, theirs) = (table.size().unwrap(), table.u64().unwrap());
+            let at = Reader { left: &package[16..] }.size().unwrap();
             let (mut table, mut checksum) = (Reader { left: &package[at..] }, Checksum::new());
             for _ in &files {
                 let length = table.number().map(u16::from_le_bytes).unwrap();
@@ -325,7 +347,7 @@ mod tests {
                 let numbers = [0; 4].map(|_| table.u64().unwrap());
                 checksum.file(&name[..name.len() - 1], numbers).unwrap();
             }
-            assert_eq!(checksum.0, theirs);
+            assert_eq!(Some(checksum.0), super::checksum(&package));
         }
     }
 }

@@ -9,6 +9,11 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
+stroma-game-api = { path = "../../game-api" }
+stroma-red-scripts = { path = "../red-scripts" }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints.rust]
 missing_docs = "warn"
