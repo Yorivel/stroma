@@ -6786,7 +6786,8 @@
       menuLabel: 'Save',
       keys: ['Ctrl+S'],
       enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
-      run: () => void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.save() : modLists.save([documentTab()])),
+      run: () =>
+        void (fileTabs.tabs[activeTab] ? fileTabs.tabs[activeTab].text.save() : modLists.save([documentTab()])),
     },
     {
       id: 'save-all',
@@ -6805,7 +6806,7 @@
       menuLabel: 'Revert File',
       enabled: () => !!tabs.find((t) => t.id === documentTab())?.dirty,
       run: () =>
-        void (fileTabs.tabs[activeTab] ? fileTabs.editors[activeTab]?.revert() : modLists.revert([documentTab()])),
+        void (fileTabs.tabs[activeTab] ? fileTabs.tabs[activeTab].text.revert() : modLists.revert([documentTab()])),
     },
     {
       id: 'auto-save-mod-lists',
@@ -7588,21 +7589,15 @@
       />
     {/if}
   </Guard>
-  <!-- (open while their tabs are, shown while active: what was typed stays) -->
-  {#each Object.entries(fileTabs.tabs) as [id, file] (file.key)}
+  <!-- (open while their tabs are, shown while active) -->
+  {#each group.tabs.flatMap( ({ id }) => (fileTabs.tabs[id] ? { id, file: fileTabs.tabs[id] } : []) ) as { id, file } (file.key)}
     <Guard what="This file" shown={tab === id}>
       <FileEditor
-        bind:this={fileTabs.editors[id]}
-        bind:dirty={fileTabs.dirty[id]}
-        name={file.name}
+        text={file.text}
         active={tab === id}
         quiet={quietTab === id}
         readOnly={file.readOnly}
         note={file.note}
-        read={() => fileTabs.read(file)}
-        readOther={fileTabs.other(file)}
-        readAgain={() => fileTabs.readAgain(file)}
-        write={(text, view) => fileTabs.write(file, text, view)}
         onlink={openLink}
       />
     </Guard>

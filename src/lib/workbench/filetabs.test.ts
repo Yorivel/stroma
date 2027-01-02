@@ -96,7 +96,7 @@ describe('the file tabs', () => {
 
     files.renameProfile('l/G', 'P', 'Q');
     expect(opened.map((t) => t.description)).toEqual(['Game Output · Q', 'Game Output · Q', 'Lights · Q']);
-    files.dirty[`${shared}:Q`] = true;
+    files.tabs[`${shared}:Q`].text.dirty = true;
     expect(files.outputShared('l/G', 'Q', false)).toEqual(['file:output:l/G:b.ini:Q']);
   });
 
@@ -104,7 +104,7 @@ describe('the file tabs', () => {
     const { files, opened } = host();
     files.output('l/G', 'logs\\a.log');
     files.output('l/G', 'b.ini');
-    files.dirty['file:output:l/G:logs\\a.log'] = true;
+    files.tabs['file:output:l/G:logs\\a.log'].text.dirty = true;
     expect(files.outputAt('l/G', ['logs'])).toEqual(['file:output:l/G:logs\\a.log']);
     expect(files.outputAt('l/G', [])).toHaveLength(2);
     files.outputToMod('l/G', ['logs'], 'Logs');
@@ -129,15 +129,13 @@ describe('the file tabs', () => {
     expect(files.settingsOf('l/G', 'New', ['b.ini'])).toEqual([]);
   });
 
-  it('follows a renamed mod and a moved game with the editor and what was typed', () => {
+  it('follows a renamed mod and a moved game with what was typed', () => {
     const { files, opened } = host();
     files.inMod('l/G', 'Old', 'a.ini', 'a.ini');
     files.inMod('l/G', 'Other', 'b.ini', 'b.ini');
     const id = 'file:mod:l/G:Old:a.ini';
-    const editor = { save: async () => true, revert: async () => {} };
-    files.dirty[id] = true;
-    files.editors[id] = editor;
-    const { key } = files.tabs[id];
+    files.tabs[id].text.dirty = true;
+    const { key, text } = files.tabs[id];
     expect(files.unsavedIn('l/G', 'OLD')).toEqual(['a.ini']);
     files.renameMod('l/G', 'Old', 'New');
     const now = 'file:mod:l/G:New:a.ini';
@@ -145,11 +143,8 @@ describe('the file tabs', () => {
       [now, 'New'],
       ['file:mod:l/G:Other:b.ini', 'Other'],
     ]);
-    expect([files.tabs[now].key, files.dirty[now], files.tabs[now].note.startsWith("New's")]).toEqual([
-      key,
-      true,
-      true,
-    ]);
+    expect([files.tabs[now].key, files.tabs[now].text]).toEqual([key, text]);
+    expect([files.dirty[now], files.tabs[now].note.startsWith("New's")]).toEqual([true, true]);
     files.keep(new Set(opened.map((t) => t.id)));
     expect([id in files.tabs, id in files.dirty]).toEqual([false, false]);
     files.follow((file) => ('game' in file ? { ...file, game: 'm/G' } : file));
@@ -162,7 +157,8 @@ describe('the file tabs', () => {
     const id = 'file:mod:l/G:New:r6\\a.ini:Old:a.ini';
     expect(opened.map((t) => [t.id, t.label, t.description])).toEqual([[id, 'a.ini', 'Old ↔ New']]);
     expect(files.tabs[id].note).toMatch(/^Left: Old's .* Right: New's/);
-    expect(files.other(files.tabs[id])).toBeTypeOf('function');
+    await files.other(files.tabs[id]);
+    expect(core.saved.pop()).toMatchObject(['mod_text', { name: 'Old', path: 'a.ini' }]);
     const next = host().files;
     expect(next.restored(id, [{ id: 'l/G', name: 'G' } as Game])).toEqual(opened[0]);
     files.renameMod('l/G', 'Old', 'Older');
@@ -181,7 +177,7 @@ describe('the file tabs', () => {
       { id: 'file:keybindings', label: 'Keybindings.toml' },
     ];
     expect(files.dotted(tabs)).toBe(tabs);
-    files.dirty['file:keybindings'] = true;
+    files.tabs['file:keybindings'].text.dirty = true;
     expect(files.dotted(tabs).map((t) => !!t.dirty)).toEqual([false, true]);
   });
 
@@ -195,9 +191,9 @@ describe('the file tabs', () => {
     ]);
     expect(refreshed).toEqual(['games']);
     expect(await leaveTexts(files.unsavedTexts(Object.keys(files.tabs)))).toBe(true); // (nothing changed)
-    files.dirty['file:game:l/G'] = true;
+    tab.text.dirty = true;
     const saves: string[] = [];
-    files.editors['file:game:l/G'] = { save: async () => (saves.push('saved'), true), revert: async () => {} };
+    tab.text.save = async () => (saves.push('saved'), true);
     expect(await leaveTexts(files.unsavedTexts(Object.keys(files.tabs)))).toBe(true);
     expect(saves).toEqual(['saved']);
     core.choice = null; // (the question closed)

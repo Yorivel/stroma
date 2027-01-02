@@ -9,6 +9,7 @@ import { copyText } from '#lib/dom.ts';
 import { baseName, isAt, movedPath, shownPath } from '#lib/tree.ts';
 import type { Game, MenuEntry, Tab, TextView } from '#lib/types.ts';
 import type { Target, Workbench } from './context';
+import { FileText } from './filetext.svelte';
 import { saveText, type UnsavedTexts } from './texts';
 
 /** What the workbench gives the file tabs besides the shared context. */
@@ -48,8 +49,10 @@ export type EditorFile =
     };
 
 export interface FileTab {
-  /** Stays when the file goes by another name: its editor, with what was typed, stays too. */
+  /** Stays when the file goes by another name. */
   key: number;
+  /** What was typed, whichever editors show it. */
+  text: FileText;
   file: EditorFile;
   name: string;
   /** What the file is, over the editor. */
@@ -153,20 +156,13 @@ function describe(
   }
 }
 
-/** A file tab's editor, as far as leaving it goes (FileEditor.svelte). */
-interface Editor {
-  save(): Promise<boolean>;
-  /** Reads the file again, what was typed given up. */
-  revert(): Promise<void>;
-}
-
 export class FileTabs {
   /** The files open, by tab id. */
   tabs = $state<Record<string, FileTab>>({});
-  /** Which have changes not saved, by tab id (bound to their editors). */
-  dirty = $state<Record<string, boolean>>({});
-  /** Their editors, by tab id. */
-  editors = $state<Record<string, Editor>>({});
+  /** Which have changes not saved, by tab id. */
+  readonly dirty: Record<string, boolean> = $derived.by(() =>
+    Object.fromEntries(Object.entries(this.tabs).map(([id, tab]) => [id, tab.text.dirty])),
+  );
   #host: FileTabsHost;
   #keys = 0;
   /** The files of the tabs closed, to open them again. */
@@ -181,13 +177,35 @@ export class FileTabs {
     this.#host.openTab(this.#take(file, about), preview);
   }
 
+  /** A new tab's key, and its file's text: read and saved as the file is called by then. */
+  #keyed(): Pick<FileTab, 'key' | 'text'> {
+    const key = ++this.#keys;
+    const now = () => {
+      const tab = Object.values(this.tabs).find((t) => t.key === key);
+      if (!tab) throw new Error('its tab was closed');
+      return tab;
+    };
+    const text = new FileText({
+      get name() {
+        return now().name;
+      },
+      get readOnly() {
+        return now().readOnly;
+      },
+      read: async () => this.read(now()),
+      readOther: () => this.other(now()),
+      readAgain: () => this.readAgain(now()),
+      write: (typed, view) => this.write(now(), typed, view),
+    });
+    return { key, text };
+  }
+
   /** Takes a file in, and answers its tab. */
   #take(file: EditorFile, about: About = {}): Tab {
     const id = tabId(file);
     const { description, ...opened } = describe(file, about);
-    // (bound to its editor: never undefined, which a prop with a fallback refuses)
-    this.dirty[id] ??= false;
-    this.tabs = { ...this.tabs, [id]: { ...opened, file, key: this.tabs[id]?.key ?? ++this.#keys } };
+    const { key, text } = this.tabs[id] ?? this.#keyed();
+    this.tabs = { ...this.tabs, [id]: { ...opened, file, key, text } };
     const title = 'path' in file ? [description, file.path] : [description, opened.name];
     if (file.kind === 'in-game') title.shift(); // (its path has the folder)
     return {
@@ -291,7 +309,7 @@ export class FileTabs {
   other = ({ file }: FileTab) => {
     const against = file.kind === 'mod' ? file.against : undefined;
     if (file.kind !== 'mod' || !against) return undefined;
-    return () => this.#modText(file, against);
+    return this.#modText(file, against);
   };
 
   /** Saves a tab's text: its new stamp, null when it wasn't saved. */
@@ -329,13 +347,13 @@ export class FileTabs {
     return {
       names: dirty.map((id) => this.tabs[id].name),
       save: async () => {
-        for (const id of dirty) if (!(await this.editors[id]?.save())) return false;
+        for (const id of dirty) if (this.tabs[id] && !(await this.tabs[id].text.save())) return false;
         return true;
       },
     };
   }
 
-  /** The open files go by other names (`to`: a file's new one, or itself): each keeps its editor and what was typed. */
+  /** The open files go by other names (`to`: a file's new one, or itself): each keeps what was typed. */
   follow(to: (file: EditorFile) => EditorFile) {
     const ids = new Map<string, string>();
     const tabs: [string, FileTab][] = Object.entries(this.tabs).map(([id, tab]) => {
@@ -347,11 +365,6 @@ export class FileTabs {
     });
     const renamed = [...ids].filter(([old, id]) => old !== id);
     if (!renamed.length) return;
-    // (the new ids' first: an editor is bound to one that is there all along)
-    for (const [old, id] of renamed) {
-      this.dirty[id] = this.dirty[old];
-      this.editors[id] = this.editors[old];
-    }
     this.tabs = Object.fromEntries(tabs);
     this.#host.renameTabs(
       (id) => ids.get(id) ?? id,
@@ -460,14 +473,11 @@ export class FileTabs {
 
   /** The editor tabs open now: a closed tab's file goes. */
   keep(open: Set<string>) {
-    const gone = Object.keys({ ...this.tabs, ...this.dirty }).filter((id) => !open.has(id));
+    const gone = Object.entries(this.tabs).filter(([id]) => !open.has(id));
     if (!gone.length) return;
-    for (const id of gone) if (this.tabs[id]) this.#closed.set(id, this.tabs[id]);
+    for (const [id, tab] of gone) this.#closed.set(id, tab);
     this.tabs = Object.fromEntries(Object.entries(this.tabs).filter(([id]) => open.has(id)));
-    for (const id of gone) {
-      delete this.dirty[id];
-      delete this.editors[id];
-    }
+    for (const [, tab] of gone) tab.text.dispose();
   }
 
   /** A closed tab's file again, before its tab opens (Reopen Closed Editor); whether it is a file's. */
@@ -475,8 +485,7 @@ export class FileTabs {
     const tab = this.#closed.get(id);
     if (!tab) return false;
     this.#closed.delete(id);
-    this.dirty[id] ??= false;
-    this.tabs = { ...this.tabs, [id]: { ...tab, key: ++this.#keys } };
+    this.tabs = { ...this.tabs, [id]: { ...tab, ...this.#keyed() } };
     return true;
   }
 
