@@ -3629,12 +3629,7 @@
         'The game starts with it as it is.',
         { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       );
-    if (unchecked)
-      notify(
-        'info',
-        `Steam has no list of ${game.name}'s files on this PC, so Stroma couldn't check its folder.`,
-        "The game starts all the same. Steam's Verify integrity of game files brings the list back.",
-      );
+    if (unchecked) tellUnchecked(game);
     // (a search leaves mods out, so what others miss then says nothing about the list)
     if (answer.notes.length && !said.search)
       notify(
@@ -3689,8 +3684,26 @@
     void launchGame(game, { anyway: false, unfit: false, ...said, ...more, updated: true });
   }
 
-  /** Play Without Mods (#44): the game without its mods (its folder DLL starts nothing). */
-  const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
+  const tellUnchecked = (game: Game) =>
+    notify(
+      'info',
+      `Steam has no list of ${game.name}'s files on this PC, so Stroma couldn't check its folder.`,
+      "The game starts all the same. Steam's Verify integrity of game files brings the list back.",
+    );
+
+  /** Play Without Mods (#44): the game without its mods (its folder DLL is out of the folder). The card shows the check before
+   *  it, and asks when files that could be a mod's are in the folder (`anyway`: the user said to start with them, #175). */
+  async function playVanilla(game: Game, anyway = false) {
+    gameCheck = { game, launch: true, plain: true, full: false, phase: 'checking', progress: null };
+    const answer = await call<
+      | { kind: 'started'; unchecked: boolean }
+      | { kind: 'cancelled' }
+      | { kind: 'modsLeft'; report: VanillaReport; new: string[] }
+    >('play_vanilla', { game: game.id, anyway });
+    gameCheck =
+      answer?.kind === 'modsLeft' ? { ...gameCheck, phase: 'result', report: answer.report, fresh: answer.new } : null;
+    if (answer?.kind === 'started' && answer.unchecked) tellUnchecked(game);
+  }
   const stopWaiting = (game: string) => void call('stop_waiting', { game });
   /** What can be done with a game and with a profile, the same in every menu (lib/workbench/gamecommands.ts). */
   const ofGame = gameCommands({
@@ -3702,7 +3715,7 @@
     },
     stopWaiting: (game) => stopWaiting(game.id),
     launchGame: (game) => void launchGame(game),
-    playVanilla,
+    playVanilla: (game) => void playVanilla(game),
     checkGameFiles: (game) => void checkGameFiles(game),
     findFaultyMod: (game) => void faultSearch.open(game),
   });
@@ -8073,11 +8086,11 @@
       if (here?.game.id === game.id && here.game.profile === game.profile) void showMod(name);
       else void showMods({ game: game.id, profile: game.profile }, [name]);
     }}
-    onanyway={() => gameCheck && goOn({ anyway: true })}
-    onvanilla={() => {
-      if (gameCheck) playVanilla(gameCheck.game);
-      gameCheck = null;
+    onanyway={() => {
+      if (gameCheck?.plain) void playVanilla(gameCheck.game, true);
+      else goOn({ anyway: true });
     }}
+    onvanilla={() => gameCheck && void playVanilla(gameCheck.game)}
     onclose={() => (gameCheck = null)}
   />
 {/if}

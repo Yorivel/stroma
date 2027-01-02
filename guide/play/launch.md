@@ -22,10 +22,12 @@ Stroma locks itself, because taking away a mod the game is using can crash it. T
 
 ## Without Mods
 
-Right-click the game on Home and choose **Play Without Mods**. The game starts as Steam installed it, for this one time. Your list stays as it is.
+Right-click the game on Home and choose **Play Without Mods**. The game starts without your mods, for this one time. Your list stays as it is.
+
+Stroma takes its own files out of the game's folder first, and looks for others that aren't from Steam. If there are any, it asks before the start: **Clean Up**, or **Play Anyway**. It doesn't ask about the same files twice.
 
 {% hint style="warning" %}
-**Playing online?** Many games ban modded players in their online modes. Use **Play Without Mods** for those.
+**Playing online?** Many games ban modded players in their online modes. Use **Play Without Mods** for those, and clean up first if Stroma finds files. An anti-cheat can take them for a cheat. Did Stroma or the PC crash while you played with mods? Open Stroma once before you play online: it takes its files out then.
 {% endhint %}
 
 <details>

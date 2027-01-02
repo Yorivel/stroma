@@ -365,7 +365,7 @@ pub async fn run_program(
         if let Some(made) = &made_before {
             made.set_aside()?;
         }
-        let started = launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
+        let started = launching.start_exe(&app, data.clone(), Some(&profile), Some(followed), || {
             let run = crate::folder_dll::ToolRun {
                 exe: &exe,
                 arguments: &arguments,

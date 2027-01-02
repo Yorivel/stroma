@@ -248,6 +248,13 @@ impl Report {
         self.idle = self.extra.iter().filter(|p| is_idle(p) && !is_save(p)).cloned().collect();
     }
 
+    /// What an anti-cheat could take for a cheat when the game starts without mods: what was found but for missing files,
+    /// saves, and what does nothing by itself.
+    fn mods_left(&self) -> impl Iterator<Item = (&String, Kind)> {
+        let harmless = |path: &String| self.idle.contains(path) || self.saves.contains(path);
+        self.found().filter(move |(path, kind)| *kind != Kind::Missing && !harmless(path))
+    }
+
     /// What was found, each path with what is up with it.
     fn found(&self) -> impl Iterator<Item = (&String, Kind)> {
         let of = |list, kind| <[String]>::iter(list).map(move |path| (path, kind));
@@ -281,6 +288,9 @@ pub struct Verified {
     /// What wasn't as Steam installed it when the user played the game anyway, as of its last launch; empty: never, or
     /// the folder was clean since. Kept over the game's updates.
     pub accepted: BTreeMap<String, Kind>,
+    /// What could be a mod's in the folder when the user played without mods anyway. Apart from `accepted`: a yes for a
+    /// start with mods says nothing about one that is meant to be safe online.
+    pub accepted_without_mods: BTreeMap<String, Kind>,
     /// The build Steam had no record of, which the user was told.
     pub unrecorded: Option<String>,
 }
@@ -291,7 +301,12 @@ impl Verified {
         if self.build.as_ref() == build {
             return self;
         }
-        Self { build: build.cloned(), accepted: self.accepted, ..Self::default() }
+        Self {
+            build: build.cloned(),
+            accepted: self.accepted,
+            accepted_without_mods: self.accepted_without_mods,
+            ..Self::default()
+        }
     }
 
     /// Whether a game whose folder is as `report` says may start: it is clean, or was played as it was before, or the
@@ -306,6 +321,18 @@ impl Verified {
         self.accepted = report.found().map(|(path, kind)| (name_key(path), kind)).collect();
         Some(new)
     }
+
+    /// Whether a game whose folder is as `report` says may start without mods: nothing in it could be a mod's but what
+    /// the user played with that way before, or they say so now (`anyway`). Err: what is new, which they are asked about.
+    pub fn accept_without_mods(&mut self, report: &Report, anyway: bool) -> std::result::Result<(), Vec<String>> {
+        let is_new = |(path, kind): &(&String, Kind)| self.accepted_without_mods.get(&name_key(path)) != Some(kind);
+        let new: Vec<_> = report.mods_left().filter(is_new).map(|(path, _)| path.clone()).collect();
+        if !new.is_empty() && !anyway {
+            return Err(new);
+        }
+        self.accepted_without_mods = report.mods_left().map(|(path, kind)| (name_key(path), kind)).collect();
+        Ok(())
+    }
 }
 
 impl Document for Verified {
@@ -318,6 +345,7 @@ next check reads every file).";
         ("files", "Each file: [size in bytes, modified time in seconds since 1970]."),
         ("changed", "The same for the files that weren't as Steam installed them."),
         ("accepted", "What wasn't as Steam installed it when you played the game anyway: only new ones are told."),
+        ("accepted-without-mods", "The same for Play Without Mods: you are asked again when there is a new one."),
         ("unrecorded", "The build Steam had no list of files for, which you were told."),
     ];
 }
@@ -643,5 +671,37 @@ pub(crate) mod tests {
         assert_eq!(verified.accept(&more, false), Some(Vec::new()), "kept over an update");
         assert_eq!(verified.accept(&of(&[], &[]), false), Some(Vec::new()));
         assert_eq!(verified.accept(&modded, false), None, "clean since: asked again");
+    }
+
+    #[test]
+    fn a_start_without_mods_asks_about_each_new_file() {
+        let paths = |list: &[&str]| list.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let of = |extra: &[&str]| Report { extra: paths(extra), ..Report::default() };
+        let mut verified = Verified::default();
+        let harmless = Report {
+            extra: paths(&["game.log", r"saves\1.sav"]),
+            idle: paths(&["game.log"]),
+            saves: paths(&[r"saves\1.sav"]),
+            missing: paths(&["intro.bik"]),
+            ..Report::default()
+        };
+        assert_eq!(verified.accept_without_mods(&harmless, false), Ok(()), "nothing that could be a mod");
+
+        let modded = of(&["dxgi.dll"]);
+        verified.accept(&modded, true).expect("played with mods");
+        assert_eq!(verified.accept_without_mods(&modded, false), Err(paths(&["dxgi.dll"])), "a yes of its own");
+        assert_eq!(verified.accept_without_mods(&modded, true), Ok(()));
+        let mut verified = verified.of_build(Some(&"2".into()));
+        assert_eq!(verified.accept_without_mods(&of(&["DXGI.dll"]), false), Ok(()), "asked once, also after an update");
+        let more = of(&["dxgi.dll", "dinput8.dll"]);
+        assert_eq!(verified.accept_without_mods(&more, false), Err(paths(&["dinput8.dll"])), "the new one is named");
+        let changed = Report { changed: paths(&["dxgi.dll"]), ..Report::default() };
+        assert_eq!(
+            verified.accept_without_mods(&changed, false),
+            Err(paths(&["dxgi.dll"])),
+            "changed is another matter"
+        );
+        assert_eq!(verified.accept_without_mods(&of(&[]), false), Ok(()));
+        assert!(verified.accept_without_mods(&modded, false).is_err(), "gone since: asked again");
     }
 }

@@ -242,6 +242,15 @@ pub fn start_exe(
     stroma_vfs::launch::launch_game(&exe, &arguments, dir, &vars, &vfs).map_err(io("start", &exe))
 }
 
+/// Starts the game's own exe (`plugin`'s) in its `folder` without mods, as Steam would.
+pub fn start_plain(folder: &Path, plugin: &dyn GamePlugin) -> Result<Process> {
+    let game = plugin.game();
+    let exe = folder.join(game.exe);
+    let app_id = game.steam_app_id.to_string();
+    let vars = [("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str()), NO_VULKAN_OVERLAY];
+    stroma_vfs::launch::start(&exe, &[], exe.parent().unwrap_or(folder), &vars).map_err(io("start", &exe))
+}
+
 /// A loader the mods bring, which starts the game itself (SKSE's).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModsLoader {
@@ -535,15 +544,50 @@ pub fn follow_at_start(data: &UserData, game: &crate::games::ManagedGame, folder
     follow(data, game, folder)
 }
 
+/// Whether a file that is no folder DLL of Stroma's is where that one goes in the game's `folder`: [`take_out`] leaves it.
+///
+/// # Errors
+/// It can't be read, so nobody can tell.
+pub fn is_anothers(folder: &Path, dll: FolderDll) -> Result<bool> {
+    let at = folder.join(dll.path);
+    Ok(read_if_there(&at)?.is_some_and(|bytes| !is_a_build(&bytes)))
+}
+
+/// The file at `path`; None: there is none.
+fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(crate::error::io("read", path)(e)),
+    }
+}
+
+/// [`take_out`], and a folder DLL in the game's `folder` that this Stroma has no record of: another Stroma's, which would
+/// start its mods. That one puts it back at its own next start.
+pub fn take_out_all(setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<()> {
+    take_out(setup)?;
+    let at = folder.join(dll.path);
+    if read_if_there(&at)?.is_some_and(|bytes| is_a_build(&bytes)) {
+        remove_file(&at)?;
+        remove_file(&at.with_file_name(NOTE))?;
+        log::info!("folder DLL: another Stroma's is out of {} for a run without mods", folder.display());
+    }
+    Ok(())
+}
+
 /// Takes the folder DLL and its note out of the game's folder for a run without mods (Play Vanilla, #75), keeping the
 /// record: [`follow`] puts them back when the game has closed (or at Stroma's next start).
+///
+/// # Errors
+/// It is there and can't be read or removed: the game would start with it.
 pub fn take_out(setup: &GameSetup) -> Result<()> {
     let Some(record) = Record::read(&setup.generated_dir().join(RECORD))? else { return Ok(()) };
     let at = record.game.join(&record.dll);
-    match std::fs::read(&at) {
-        Ok(bytes) if sha256(&bytes) == record.sha256 => remove_file(&at)?,
-        Ok(_) => log::warn!("folder DLL: {} isn't the one Stroma wrote; left there", at.display()),
-        Err(_) => {}
+    match read_if_there(&at)? {
+        // (another version of Stroma may have written it anew)
+        Some(bytes) if sha256(&bytes) == record.sha256 || is_a_build(&bytes) => remove_file(&at)?,
+        Some(_) => log::warn!("folder DLL: {} isn't Stroma's; left there", at.display()),
+        None => {}
     }
     remove_file(&at.with_file_name(NOTE))?;
     log::info!("folder DLL: out of {} for a run without mods", record.game.display());
@@ -860,6 +904,38 @@ mod tests {
         assert!(game_paths(&game, DLL_AT).is_empty() && is_set_up(&setup));
         assert!(remove(&setup).expect("set up: removes its record"));
         assert!(!is_set_up(&setup));
+    }
+
+    #[test]
+    fn a_run_without_mods_leaves_only_what_isnt_stromas() {
+        let (_dir, data, setup, game) = setup();
+        let at = game.join(DLL_AT.path);
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        // (another version's: not what the record says)
+        let mut other = std::fs::read(&at).expect("(there)");
+        other.extend(b"another version");
+        std::fs::write(&at, &other).expect("(written)");
+        assert!(!is_anothers(&game, DLL_AT).expect("reads"));
+        take_out(&setup).expect("takes out");
+        assert!(!at.exists());
+
+        // (another Stroma's, without a record here)
+        forget_record(&setup);
+        std::fs::write(&at, &other).expect("(written)");
+        take_out(&setup).expect("nothing of its own");
+        assert!(at.exists());
+        take_out_all(&setup, &game, DLL_AT).expect("takes out");
+        assert!(!at.exists());
+
+        std::fs::write(&at, b"another program's").expect("(written)");
+        assert!(is_anothers(&game, DLL_AT).expect("reads"));
+        take_out_all(&setup, &game, DLL_AT).expect("leaves it");
+        assert!(at.exists());
+        std::fs::remove_file(&at).expect("(removed)");
+        assert!(!is_anothers(&game, DLL_AT).expect("none there"));
+        // (what can't be read isn't taken for none)
+        std::fs::create_dir(&at).expect("(made)");
+        assert!(is_anothers(&game, DLL_AT).is_err() && take_out_all(&setup, &game, DLL_AT).is_err());
     }
 
     #[test]

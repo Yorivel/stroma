@@ -59,6 +59,21 @@ pub struct Folder {
     unchecked: bool,
 }
 
+/// Notes that `name` starts unchecked, as Steam has no record of its files (`why`); whether that is new for this build, so the
+/// user is told.
+fn unchecked(data: &UserData, name: &str, steam_app: &SteamApp, why: &Error) -> Result<bool> {
+    use crate::games::vanilla::Verified;
+    log::warn!("{name}: started without checking its folder: {why}");
+    let record = data.verified_file(steam_app.app_id);
+    let mut verified = Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
+    let build = steam_app.build_id.clone().unwrap_or_default();
+    let is_new = verified.unrecorded.replace(build.clone()) != Some(build);
+    if is_new {
+        verified.write(&record)?;
+    }
+    Ok(is_new)
+}
+
 /// The vanilla check of a launch. A folder that isn't as Steam installed it is asked about before the first launch, and
 /// played as it is once the user said so (`anyway`); the one file in the way of the folder DLL moves out then.
 /// Err: what the launch answers instead.
@@ -81,13 +96,7 @@ fn check_folder(
         Ok(None) => return Ok(Err(Launch::Cancelled)),
         // (Steam's cache was cleared: nothing to compare with is no reason not to play)
         Err(e @ Error::NotFound { what: vanilla::RECORD, .. }) => {
-            log::warn!("{name}: started without checking its folder: {e}");
-            let mut verified = read();
-            let build = steam_app.build_id.clone().unwrap_or_default();
-            let unchecked = verified.unrecorded.replace(build.clone()) != Some(build);
-            if unchecked {
-                verified.write(&record)?;
-            }
+            let unchecked = unchecked(data, name, steam_app, &e)?;
             return Ok(Ok(Folder { unchecked, ..Folder::default() }));
         }
         Err(e) => return Err(e),
@@ -207,11 +216,16 @@ fn check_mods(
     Ok(Ok(mods))
 }
 
+/// Whether a live test on a desktop nobody sees runs this Stroma.
+fn is_hidden_test() -> bool {
+    std::env::var_os("STROMA_LIVE_HIDDEN").is_some()
+}
+
 /// How the game is started. A live test (`tools/live/game.py`) has Stroma start each game itself: Steam would open it on
 /// the user's own desktop, not on the test's hidden one.
 fn start_of(plugin: &dyn stroma_game_api::GamePlugin) -> Start<'_> {
     match plugin.start() {
-        Start::Store if std::env::var_os("STROMA_LIVE_HIDDEN").is_some() => Start::Exe { arguments: &[], through: &[] },
+        Start::Store if is_hidden_test() => Start::Exe { arguments: &[], through: &[] },
         start => start,
     }
 }
@@ -375,7 +389,7 @@ pub async fn launch_game(
         };
     let started = match start_of(plugin) {
         Start::Store => launching.start(&app, Some(&profile)),
-        Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), &profile, None, || {
+        Start::Exe { arguments, .. } => launching.start_exe(&app, data.clone(), Some(&profile), None, || {
             let arguments = [arguments, &for_mods].concat();
             crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, &arguments, loader.as_ref())
         }),
@@ -519,22 +533,99 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
     ))
 }
 
+/// What Play Without Mods answers.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum PlainStart {
+    /// Steam was asked to start it.
+    Started {
+        /// Steam has no list of the installed build's files here, so the folder wasn't checked (told once per build).
+        unchecked: bool,
+    },
+    /// The check was cancelled, so it wasn't started.
+    Cancelled,
+    /// Files that could be a mod's are in the game's folder, so it wasn't started: the user is asked first, once for each
+    /// (`vanilla::Verified::accept_without_mods`).
+    ModsLeft {
+        /// What the check found.
+        report: crate::games::vanilla::Report,
+        /// Those they haven't said yes to yet.
+        new: Vec<String>,
+    },
+}
+
+/// The vanilla check of a start without mods (#175): what is in the game's folder loads also then, and an anti-cheat can take
+/// it for a cheat. Stroma's own DLL isn't counted, as it goes out next; another program's in its place is. Whether the
+/// user is to be told that it couldn't be checked; Err: what Play Without Mods answers instead.
+fn check_plain(
+    app: &tauri::AppHandle,
+    data: &UserData,
+    managed: &ManagedGame,
+    steam_app: &SteamApp,
+    steam: &Path,
+    anyway: bool,
+) -> Result<std::result::Result<bool, PlainStart>> {
+    use crate::games::vanilla;
+    let name = managed.name.as_str();
+    let report = check_files(app, data, name, steam_app, steam, false);
+    crate::progress::done(app, VANILLA_TASK);
+    let mut report = match report {
+        Ok(Some(report)) => report,
+        Ok(None) => return Ok(Err(PlainStart::Cancelled)),
+        Err(e @ Error::NotFound { what: vanilla::RECORD, .. }) => return unchecked(data, name, steam_app, &e).map(Ok),
+        Err(e) => return Err(e),
+    };
+    if let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
+        let listed = report.extra.iter().any(|p| crate::files::same_name(p, dll.path));
+        if !listed && crate::folder_dll::is_anothers(&steam_app.folder, dll)? {
+            report.extra.insert(0, dll.path.to_owned());
+        }
+    }
+    let record = data.verified_file(steam_app.app_id);
+    let was = vanilla::Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
+    let mut verified = was.clone();
+    if let Err(new) = verified.accept_without_mods(&report, anyway) {
+        log::info!("{name}: not started without mods: {} file(s) in its folder could be a mod's", new.len());
+        return Ok(Err(PlainStart::ModsLeft { report, new }));
+    }
+    if verified != was {
+        verified.write(&record)?;
+    }
+    if !verified.accepted_without_mods.is_empty() {
+        log::info!("{name}: played without mods though its folder has files that could be a mod's");
+    }
+    Ok(Ok(false))
+}
+
 /// Play Vanilla (#44): the game without its mods; its folder DLL and note are out of its folder for this run (#75),
-/// back when it has ended. A session left by a crash is ended first. `games-running` and `game-ended` as for a launch.
+/// back when it has ended. A session left by a crash is ended first, and the folder is checked ([`check_plain`]; `anyway`: the
+/// user's word to start with what was found). `games-running` and `game-ended` as for a launch.
 #[tauri::command]
-pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String) -> Answer<()> {
-    let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
+pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String, anyway: bool) -> Answer<PlainStart> {
+    let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     answer(state.hold(&data, &managed))?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
     let name = managed.name.as_str();
     if let Some(ended) = answer(crate::session::end(&managed.setup))? {
         log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
+    let checked = tauri::async_runtime::spawn_blocking({
+        let (app, data, managed, steam_app) = (app.clone(), data.clone(), managed.clone(), steam_app.clone());
+        move || check_plain(&app, &data, &managed, &steam_app, &steam, anyway)
+    });
+    let unchecked = match answer(checked.await.map_err(|e| e.to_string())?)? {
+        Ok(unchecked) => unchecked,
+        Err(instead) => return Ok(instead),
+    };
     let taken_out = tauri::async_runtime::spawn_blocking({
-        let managed = managed.clone();
+        let (managed, steam_app) = (managed.clone(), steam_app.clone());
         move || {
             let _alone = alone(&managed.id.to_string()); // (Mods Outside Stroma being switched puts it in)
-            crate::folder_dll::take_out(&managed.setup)?;
+            let folder = &steam_app.folder;
+            match managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
+                Some(dll) => crate::folder_dll::take_out_all(&managed.setup, folder, dll)?,
+                None => crate::folder_dll::take_out(&managed.setup)?,
+            }
             crate::library::save_copies::before_quietly(&managed, None);
             crate::library::save_notes::begin(&managed.setup, None, crate::clock::now());
             Ok(())
@@ -544,13 +635,18 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
     if managed.is_through_steam() {
         answer(crate::steam_start::vanilla_next(&managed.setup))?; // (Steam may start it through Stroma)
     }
-    let started = launching.start(&app, None);
+    // (a hidden test: Steam would open the game on the user's own desktop, `start_of`)
+    let started = match managed.plugin().filter(|_| is_hidden_test()) {
+        Some(plugin) => launching
+            .start_exe(&app, data.clone(), None, None, || crate::folder_dll::start_plain(&steam_app.folder, plugin)),
+        None => launching.start(&app, None),
+    };
     if started.is_err() {
         crate::library::save_notes::forget_run(&managed.setup);
         crate::steam_start::take_vanilla(&managed.setup);
         crate::running::play_default(&data, &managed);
     }
-    answer(started)
+    answer(started.map(|()| PlainStart::Started { unchecked }))
 }
 
 /// The games starting or running now (`games-running` tells each change).

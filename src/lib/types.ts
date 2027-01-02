@@ -221,6 +221,8 @@ export interface GameCheckState {
   game: Game;
   /** A launch waits for it (a folder that isn't as Steam installed it is asked about first, once). */
   launch: boolean;
+  /** That launch is Play Without Mods: nothing that could be a mod's may be in the folder unasked. */
+  plain?: boolean;
   /** Every file read, not just the ones changed since the last check. */
   full: boolean;
   /** Asking about the game's update or mods that don't fit its version (a launch), reading the files, moving them (Clean Up), the check's result, or
@@ -240,6 +242,8 @@ export interface GameCheckState {
   unfit?: Misfits | null;
   /** What the check found (the result). */
   report?: VanillaReport;
+  /** Play Without Mods: those of them the user hasn't said yes to yet. */
+  fresh?: string[];
   /** Another program's file where Stroma's own goes: Play Anyway moves it out (a launch). */
   inTheWay?: string | null;
   /** What Clean Up did, and which kind it was. */

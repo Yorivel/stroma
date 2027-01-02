@@ -321,7 +321,9 @@ game's folder, which the game loads itself, and the mods reach the game however 
   without them, or not at all. Only the game's own exe asks; a Stroma that can't ask lets it go on. A launch from Stroma
   asks in its card first (`games/version.rs`). Only the answer moves the record on, never Stroma's own work meanwhile.
 - **Play Vanilla** starts the game with `STROMA_VFS_OFF=1`, and takes the folder DLL and its note out for the run
-  (`folder_dll::take_out`, keeping the record); they go back in when the game has closed.
+  (`folder_dll::take_out_all`, keeping the record; another Stroma's too); they go back in when the game has closed. Before
+  that the folder is checked against Steam's record (`check_plain` in `commands/launch.rs`): files that could be a mod's
+  are asked about, each once.
 - **The player's switch** (#75, 2026-12-20): `Game.toml`'s `mods-outside-stroma` (`ManagedGame::outside`). A game added
   has it on without a question once its files were checked (#125; one that is still not set, at Stroma's next start), unless
   its anti-cheat may ban for mods: then it is off, and a notification says so; on, the folder DLL goes in right away, no launch

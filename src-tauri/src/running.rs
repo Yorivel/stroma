@@ -277,7 +277,7 @@ impl Launching {
         self
     }
 
-    /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile`, and follows its
+    /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile` (None: without mods), and follows its
     /// process until it has ended. A program that starts the game and ends (SKSE's loader) is followed by the game.
     ///
     /// # Errors
@@ -286,22 +286,22 @@ impl Launching {
         mut self,
         app: &tauri::AppHandle,
         data: UserData,
-        profile: &str,
+        profile: Option<&str>,
         tool: Option<Tool>,
         run: impl FnOnce() -> Result<Process>,
     ) -> Result<()> {
-        self.begin(app, Some(profile), true)?;
+        self.begin(app, profile, true)?;
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
             g.tool = tool.as_ref().map(|t| t.name.clone());
         }
         let index = self.index.as_deref().filter(|_| !self.search);
-        let given = index.and_then(|index| Given::note(index, profile));
+        let given = index.zip(profile).and_then(|(index, profile)| Given::note(index, profile));
         let process = run()?;
         self.started = true;
         let what = tool.as_ref().map_or_else(|| self.game.clone(), |t| format!("{}: tool {}", self.game, t.name));
         log::info!("{what}: started (process {})", process.pid);
         tell(app);
-        let (app, game, profile) = (app.clone(), self.game.clone(), profile.to_owned());
+        let (app, game, profile) = (app.clone(), self.game.clone(), profile.unwrap_or_default().to_owned());
         let exe = self.exe.and_then(|exe| Path::new(exe).file_name());
         let mut started = Instant::now();
         watch_arrival(&app, &game, None);

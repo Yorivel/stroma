@@ -15,6 +15,7 @@
    * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
    * shows how far the mods are. Mods that don't work with the game's version are asked about once too, those of an updated
    * game in the same question; a click on one shows it. (Started outside Stroma, the notice's pill does both: notice.rs.)
+   * Play Without Mods (`plain`) asks in the same way, but about each new file that could be a mod's (#175).
    */
   import { tick } from 'svelte';
   import { beforeCleanUp, sureLabel } from '#lib/cleanup.ts';
@@ -138,6 +139,9 @@
   /** An unsupported game's list shows this many; the log has them all. */
   const LISTED = 200;
   const listed = $derived(found.flatMap(([kind, paths]) => paths.map((path) => ({ kind, path }))));
+  /** The first few paths by name, and how many more there are. */
+  const namedFew = (paths: string[]) =>
+    paths.slice(0, 3).join(', ') + (paths.length > 3 ? ` and ${paths.length - 3} more` : '');
   const cleaned = $derived(check.cleaned);
   const fixing = $derived(!!check.unfit?.files.some((f) => f.outcome === 'working'));
   /** None is about the game's version: another file has its place. */
@@ -330,8 +334,13 @@
         {:else if check.phase === 'checking'}
           <h2 class="onboarding-a-signin-title">Checking {name}'s Files</h2>
           <p class="onboarding-a-signin-subtitle wrap">
-            Stroma compares the game's folder with what Steam installed, so mods only ever go on top of the game as
-            Steam has it.
+            {#if check.plain}
+              Stroma looks for files in the game's folder that aren't from Steam, as they would load without your mods
+              too.
+            {:else}
+              Stroma compares the game's folder with what Steam installed, so mods only ever go on top of the game as
+              Steam has it.
+            {/if}
           </p>
           <div class="onboarding-a-signin-actions column">
             {#if check.launch && read}
@@ -409,15 +418,28 @@
             {check.launch ? 'Its folder has ' : 'It has '}{found
               .map(([kind, paths]) => `${files(paths.length)} ${kind}`)
               .join(', ')}.
-            {#if check.game.supported}
+            {#if check.plain}
+              What isn't from Steam or was changed loads without Stroma too. An anti-cheat can take it for a cheat, so {check
+                .game.supported
+                ? 'clean up'
+                : 'take it out'} before you play online.
+            {:else if check.game.supported}
               Mods already in the folder load beside the ones Stroma adds while the game runs. Two that change the same
               part of the game can conflict, crash it, or keep your mods from loading.
             {:else}
               Stroma doesn't support {name} yet: it can't start it with your mods. So it leaves the folder as it is, and what
               you play with now keeps working.
             {/if}
-            {#if check.launch}You can play anyway, but clean up first if something doesn't work.{/if}
+            {#if check.launch && !check.plain}You can play anyway, but clean up first if something doesn't work.{/if}
           </p>
+          {#if check.plain && check.fresh?.length}
+            <p class="onboarding-a-signin-subtitle wrap">
+              {#if check.fresh.length < listed.length}
+                New since you last played without mods: {namedFew(check.fresh)}.
+              {/if}
+              If you play anyway, you aren't asked about the same files again.
+            </p>
+          {/if}
           {#if check.launch && check.inTheWay}
             <p class="onboarding-a-signin-subtitle wrap">
               Stroma's own file goes where {check.inTheWay} is, so Play Anyway moves that one to Found Files.
