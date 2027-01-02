@@ -10,9 +10,10 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**', 'tools/**', 'LICENSE*']
 
-# A newer push to the same branch makes an older run pointless.
+# A newer push to the same branch makes an older run pointless. On main each push keeps its own: the README's badge would
+# call a stopped run failed.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
