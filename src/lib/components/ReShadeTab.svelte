@@ -57,8 +57,10 @@
       };
     }),
   );
-  const missing = $derived(missingOf(presets));
-  const needing = $derived(presets.filter((p) => p.missing.length));
+  /** What the presets need and can be got; what none of the collections has is only said at their rows. */
+  const canGet = (effect: string) => !reshade.nowhere.has(effect.toLowerCase());
+  const needing = $derived(presets.filter((p) => p.missing.some(canGet)));
+  const missing = $derived(missingOf(needing).filter(canGet));
   const key = $derived(view && keyInWords(view.key));
   const build = $derived(view?.installed?.build ?? 'standard');
 
@@ -90,7 +92,7 @@
     const all = selected.map((r) => r.preset);
     const own = all.filter((p) => p.own);
     const several = all.length > 1;
-    const needs = missingOf(all).length;
+    const needs = missingOf(all).some(canGet);
     const remove = {
       label: several ? `Delete ${plural(own.length, 'Preset')}` : 'Delete',
       keybinding: 'Delete',
@@ -175,7 +177,10 @@
     {#if view.inGame}
       <p class="note">
         <span class="codicon codicon-warning" aria-hidden="true"></span>
-        The game's own folder has a ReShade, put there without Stroma. Take it out, or two may run at once.
+        <span>
+          The game's own folder has a ReShade too, put there without Stroma: {view.inGame}. Take it out, or two run at
+          once.
+        </span>
       </p>
     {/if}
     {#if view.needsAddon && build === 'standard'}

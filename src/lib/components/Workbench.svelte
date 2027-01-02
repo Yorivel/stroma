@@ -526,7 +526,6 @@
     'copy_saves',
     'save_action',
     'set_own_folders',
-    'update_reshade',
     'reshade_preset',
   ]);
 

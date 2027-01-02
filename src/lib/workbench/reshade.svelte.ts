@@ -96,7 +96,7 @@ export function installQuestion(game: string, view: ReShadeView): Question {
     view.others.length &&
       `${view.others.map((name) => `'${name}'`).join(', ')} ${view.others.length > 1 ? 'have a ReShade' : 'has a ReShade'} too. Turn ${view.others.length > 1 ? 'them' : 'it'} off, or two may run at once.`,
     view.inGame &&
-      "The game's own folder has a ReShade already, put there without Stroma. Take it out, or two may run.",
+      `The game's own folder has a ReShade too, put there without Stroma: ${view.inGame}. Take it out, or two run at once.`,
     view.needsAddon && 'Mods you have on bring add-ons for ReShade, which only the one with add-ons loads.',
   ];
   return {
@@ -119,6 +119,8 @@ export class ReShade {
   told = $state<string | undefined>(undefined);
   /** The preset (its path) that was added, renamed or picked last: the tab selects it. */
   landed = $state.raw<string | null>(null);
+  /** The effects that none of the collections has, as far as they were looked for (lower case). */
+  nowhere = $state.raw<ReadonlySet<string>>(new Set());
   #host: ReShadeHost;
   /** What {@link view} is of. */
   #of = '';
@@ -311,11 +313,8 @@ export class ReShade {
       checkbox: null,
     });
     if (chosen !== 0) return;
-    const paths = own.map((p) => p.path);
-    await this.#several(target, 'delete_reshade_presets', paths, (path) => {
-      const name = own.find((p) => p.path === path)?.name ?? path;
-      return `Couldn't delete '${name}'`;
-    });
+    await this.#host.call('delete_reshade_presets', { ...target, paths: own.map((p) => p.path) });
+    await this.read(); // (some may be gone before the one that couldn't)
   }
 
   /** Copies presets from the PC into the profile: those dropped on the list, or picked now. */
@@ -324,22 +323,16 @@ export class ReShade {
     if (!target) return;
     const files = paths ?? (await this.#host.call<string[]>('pick_reshade_presets')) ?? [];
     if (!files.length) return;
-    const done = await this.#several(target, 'add_reshade_presets', files, (path) => {
-      return `Couldn't add '${path.split('\\').at(-1)}'`;
-    });
-    this.landed = done?.at(-1) ?? this.landed;
-  }
-
-  async #several(target: Target, command: string, paths: string[], couldnt: (path: string) => string) {
-    const came = await this.#host.call<Several>(command, { ...target, paths });
-    if (!came) return null;
+    const came = await this.#host.call<Several>('add_reshade_presets', { ...target, paths: files });
+    if (!came) return;
     const [first, ...more] = came.failed;
     if (first) {
-      const rest = more.length ? `, and ${plural(more.length, 'more')}` : '';
-      this.#host.notify('error', `${couldnt(first[0])}${rest}: ${first[1].replace(/\.?$/, '.')}`);
+      const rest = more.length ? `, and ${plural(more.length, 'more file')}` : '';
+      const name = first[0].split('\\').at(-1);
+      this.#host.notify('error', `Couldn't add '${name}'${rest}: ${first[1].replace(/\.?$/, '.')}`);
     }
     await this.read();
-    return came.done;
+    this.landed = came.done.at(-1) ?? this.landed;
   }
 
   /** What is wrong with a preset's new name, or null. */
@@ -409,6 +402,7 @@ export class ReShade {
       const rest = more.length ? `, and ${plural(more.length, 'other collection')}` : '';
       host.notify('error', `Couldn't get ${first[0]}${rest}: ${first[1].replace(/\.?$/, '.')}`);
     }
+    this.nowhere = new Set([...this.nowhere, ...got.unknown.map((effect) => effect.toLowerCase())]);
     if (got.unknown.length)
       host.notify(
         'warning',

@@ -13,7 +13,7 @@ const preset = (name: string, more: Partial<ReShadePreset> = {}): ReShadePreset 
 });
 const VIEW: ReShadeView = {
   ...{ installed: null, newest: '6.9.1', failed: null, problem: null, antiCheat: null, needsAddon: false },
-  ...{ others: [], inGame: false, presets: [], key: [36, 0, 0, 0] },
+  ...{ others: [], inGame: null, presets: [], key: [36, 0, 0, 0] },
 };
 
 function setUp({ view = {} as Partial<ReShadeView>, chosen = 0 as number | null, has = false, locked = false } = {}) {

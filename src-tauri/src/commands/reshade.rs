@@ -27,8 +27,8 @@ pub struct ReShadeView {
     needs_addon: bool,
     /// Other mods that are on and have a `ReShade` too.
     others: Vec<String>,
-    /// The game's own folder has one, put there without Stroma.
-    in_game: bool,
+    /// The one in the game's own folder that would run beside Stroma's: its path there.
+    in_game: Option<String>,
     /// The profile's presets, and those of its mods.
     presets: Vec<presets::Preset>,
     /// What opens it in the game: a key's Windows code, then whether Ctrl, Shift and Alt go with it.
@@ -48,14 +48,14 @@ pub struct Installed {
     banner_hidden: bool,
 }
 
-/// Where a game's own `ReShade` goes: the one installed, else where the setup's list `games` puts it.
-fn beside(managed: &ManagedGame, folder: &std::path::Path, games: &Ini) -> Result<std::result::Result<String, String>> {
+/// Where a game's `ReShade` goes: the one installed, else where the setup's list `games` puts it.
+fn placed(managed: &ManagedGame, folder: &std::path::Path, games: &Ini) -> Result<std::result::Result<InMod, String>> {
     if let Some((_, its)) = reshade::of(&managed.setup)? {
-        return Ok(Ok(its.beside().to_owned()));
+        return Ok(Ok(its));
     }
     let Some(plugin) = managed.plugin() else { return Ok(Err("Stroma doesn't know this game.".to_owned())) };
     let place = place::find(folder, plugin.game().exe, games);
-    Ok(place.map(|place| InMod { file: place.file, build: Build::Standard }.beside().to_owned()))
+    Ok(place.map(|place| InMod { file: place.file, build: Build::Standard }))
 }
 
 /// How `game`'s `ReShade` stands in a profile; `again`: reshade.me is asked now, not once a day.
@@ -83,12 +83,20 @@ pub async fn reshade_view(
         let (order, _) = managed.load_order()?;
         let (index, layers) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
         let ours = reshade::of(&managed.setup)?;
-        let (beside, problem) = match beside(&managed, &folder, &games)? {
-            Ok(beside) => (beside, None),
-            Err(why) => (String::new(), Some(why)),
+        let (place, problem) = match placed(&managed, &folder, &games)? {
+            Ok(place) => (Some(place), None),
+            Err(why) => (None, Some(why)),
         };
+        let beside = place.as_ref().map_or_default(InMod::beside).to_owned();
         let profile_dir = managed.setup.profile_dir(managed.profile());
         let its = presets::Presets { profile: &profile_dir, beside: &beside, mods: (&index, &layers) };
+        // (what the profile starts with shows already before the first launch)
+        let is_on = |name: &FolderName| layers.iter().any(|layer| crate::session::owner(layer) == name.as_str());
+        if let Some((name, _)) = ours.as_ref().filter(|(name, _)| is_on(name)) {
+            if !crate::running::is_running(&managed.id.to_string()) {
+                its.settle(name.as_str())?;
+            }
+        }
         let addon = |file: &stroma_vfs::Provided| {
             let (folder, name) = file.path.rsplit_once('\\').unwrap_or(("", &file.path));
             let end = name.rsplit_once('.').map_or("", |(_, end)| end).to_lowercase();
@@ -110,7 +118,7 @@ pub async fn reshade_view(
         Ok(ReShadeView {
             needs_addon,
             others: reshade::others(&layers, name, &beside),
-            in_game: reshade::DLLS.iter().any(|dll| reshade::is_reshade(&folder.join(presets::join(&beside, dll)))),
+            in_game: place.and_then(|place| reshade::in_game(&folder, &place)),
             // (without the list no exe can be judged: that is no problem of the game's)
             problem: if installed.is_some() { None } else { unread.or(problem) },
             anti_cheat: risk.and_then(|app| crate::anticheat::risk(app.app_id, &folder)).map(|risk| risk.what),
@@ -365,16 +373,17 @@ fn each(all: Vec<String>, mut work: impl FnMut(&str) -> Result<String>) -> Sever
     several
 }
 
-/// Deletes the profile's own presets at `paths`, to the Recycle Bin.
+/// Deletes the profile's own presets at `paths`, to the Recycle Bin. Where that refuses one, the user is asked and this is called again:
+/// those that are gone by then count as deleted.
 #[tauri::command]
 pub async fn delete_reshade_presets(
     state: State<'_>,
     game: String,
     profile: Option<String>,
     paths: Vec<String>,
-) -> Answer<Several> {
+) -> Answer<()> {
     change_presets(&state, &game, profile.as_deref(), move |presets, _| {
-        Ok(each(paths, |path| presets.delete(path).map(|()| path.to_owned())))
+        paths.iter().try_for_each(|path| presets.delete(path))
     })
     .await
 }

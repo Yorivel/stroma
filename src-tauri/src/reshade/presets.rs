@@ -181,7 +181,7 @@ impl Presets<'_> {
 
     /// Gives the profile its `ReShade` when it has none: the `ReShade.ini` the game used so far with the preset it names, else the
     /// one in the mod `reshade`. Sets right what names a preset by where it is on the PC: the profile may be a copy, or moved.
-    fn settle(&self, reshade: &str) -> Result<()> {
+    pub fn settle(&self, reshade: &str) -> Result<()> {
         let at = self.settings();
         if !self.presets().is_dir() {
             files::create_dirs([self.presets()])?;
@@ -385,8 +385,10 @@ impl Presets<'_> {
 
     /// Deletes the profile's own preset at `path`, to the Recycle Bin.
     pub fn delete(&self, path: &str) -> Result<()> {
-        let file = self.own_file(path).filter(|file| file.is_file()).ok_or_else(|| Error::not_found("preset", path))?;
-        files::recycle(&file)?;
+        let file = self.own_file(path).ok_or_else(|| Error::not_found("preset", path))?;
+        if file.is_file() {
+            files::recycle(&file)?;
+        }
         let mut copied = self.copied();
         let name = name_key(&file.strip_prefix(self.presets()).unwrap_or(&file).to_string_lossy());
         if copied.preset.remove(&name).is_some() {

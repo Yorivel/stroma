@@ -159,19 +159,15 @@ pub fn install(setup: &GameSetup, new: &New) -> Result<FolderName> {
     Ok(name)
 }
 
-/// Puts the `dll` in `version` and `build` into the mod `name`, in the place of the one there, which goes to the Recycle Bin.
+/// Puts the `dll` in `version` and `build` into the mod `name`, in the place of the one there, which reshade.me still has.
 pub fn replace(setup: &GameSetup, name: &FolderName, dll: &[u8], version: &str, build: Build) -> Result<()> {
     let info = setup.mod_info_to_change(name)?;
     let Some(its) = info.reshade.clone() else {
         return Err(crate::error::Error::refused("Mod", name.as_str(), "it isn't the ReShade that Stroma installed"));
     };
-    let place = setup.staging_place();
-    files::create_dirs([&place])?;
-    let new = place.join("ReShade.dll");
-    let put = files::write_atomic(&new, dll)
-        .and_then(|()| files::copy_in_place_of(&new, &setup.mods_dir().join(name).join(&its.file)));
-    let _ = std::fs::remove_dir_all(&place);
-    put?;
+    let to = setup.mods_dir().join(name).join(&its.file);
+    files::create_dirs(to.parent())?;
+    files::write_atomic(&to, dll)?;
     let info = ModInfo { version: Some(version.to_owned()), reshade: Some(InMod { build, ..its }), ..info };
     info.write(&setup.mods_dir().join(name).join(mod_info::FILE))?;
     log::info!("{name}: ReShade {version} ({build:?}) is in");
@@ -190,6 +186,13 @@ pub fn hide_banner(setup: &GameSetup, name: &FolderName, its: &InMod, asi: Optio
 /// The names its DLL can have in a game's folder.
 pub const DLLS: [&str; 7] =
     ["dxgi.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "opengl32.dll", "ddraw.dll"];
+
+/// The `ReShade` in the game's own `folder` that runs beside the one at `place`, by its path there. One of the same name doesn't:
+/// the mod stands in for it.
+pub fn in_game(folder: &Path, place: &InMod) -> Option<String> {
+    let all = DLLS.iter().map(|dll| place.with(dll)).filter(|path| !files::same_name(path, &place.file));
+    all.into_iter().find(|path| is_reshade(&folder.join(path)))
+}
 
 /// The other mods among `layers` that have a `ReShade`, in the folder `beside` the game's exe.
 pub fn others(layers: &[Layer], ours: Option<&str>, beside: &str) -> Vec<String> {
