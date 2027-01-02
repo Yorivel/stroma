@@ -5,10 +5,11 @@
 import { picks } from '#lib/picks.svelte.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, type Loaded } from '#lib/loaded.ts';
-import { collectionChanges } from '#lib/collections.ts';
+import { collectionChanges, undoneBy, undoneText, type CollectionChanges } from '#lib/collections.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
+import { choose } from '#lib/tauri.ts';
 import type {
   AccountView,
   CollectionCard,
@@ -48,6 +49,8 @@ export interface CollectionsHost extends Workbench {
   createProfile(name: string): Promise<string | null>;
   /** The target's list is locked (#147): only its own collection's next revision goes in. */
   isLocked(target: Target): boolean;
+  /** Makes a copy of the target's profile, named in place. */
+  duplicate(target: Target): void;
   readonly operations: Operations;
   installMods(files: string[], options: InstallOptions): Promise<Installed | null>;
   getFile(modId: number, fileId: number, options: GetOptions): Promise<Installed | null>;
@@ -237,7 +240,40 @@ export class Collections {
       details.name,
       fresh.filter((m) => m.optional && changes.added.has(m.fileId)),
     );
-    if (asked) await this.#start(into, details, [...wanted, ...asked]);
+    if (asked && (await this.#mayUndo(into.target, details, changes, wanted)))
+      await this.#start(into, details, [...wanted, ...asked]);
+  }
+
+  /** Before an update undoes what the user changed in the list since (#147): asks, naming it. Unasked where it is as the
+   *  collection made it. */
+  async #mayUndo(
+    target: Target,
+    { slug, name, revision, members }: CollectionDetails,
+    changes: CollectionChanges,
+    wanted: CollectionMember[],
+  ): Promise<boolean> {
+    const host = this.#host;
+    const downloads = await host.call<DownloadsView>('downloads', { game: target.game });
+    const list = await host.call<GameView>('game_view', { ...target });
+    if (!downloads || !list) return false; // (said already)
+    const mods = new Map(downloads.downloads.map((d) => [d.modId, d.installed]));
+    const places = new Map(list.entries.flatMap((e, i) => (e.enabled && !e.isSeparator ? [[e.name, i] as const] : [])));
+    const byFile = new Map(members.map((m) => [m.fileId, m]));
+    const undone = undoneBy(wanted, changes, (await this.#plan(target.game, slug))?.before ?? [], {
+      modsOf: (modId) => mods.get(modId) ?? [],
+      placeOf: (mod) => places.get(mod) ?? null,
+      member: (fileId) => byFile.get(fileId),
+    });
+    const text = undoneText(undone);
+    if (!text) return true;
+    const chosen = await choose(
+      `Update '${name}' to revision ${revision}? It undoes some of your changes to '${target.profile}'.`,
+      `${text}\n\nA copy of the profile keeps the list as it is now.`,
+      ['&Update', 'Make a &Copy...'],
+      'warning',
+    );
+    if (chosen === 1) host.duplicate(target);
+    return chosen === 0;
   }
 
   /** Continue: gets what a collection of the open profile still waits for. */

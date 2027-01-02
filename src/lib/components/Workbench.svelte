@@ -955,11 +955,12 @@
       return notifications;
     },
     takeView: takeProfiles,
-    duplicate: ({ game, profile }) => {
-      const view = Object.values(views).find((v) => v.game.id === game);
-      if (view) ofProfile.duplicate.run(profileTarget(view, profile));
-    },
+    duplicate: duplicateProfile,
   });
+  function duplicateProfile({ game, profile }: Target) {
+    const view = Object.values(views).find((v) => v.game.id === game);
+    if (view) ofProfile.duplicate.run(profileTarget(view, profile));
+  }
   /** The open profile's list is locked. */
   const listLocked = $derived(!!current?.profiles.find((p) => p.name === current!.game.profile)?.locked);
   // --- The Mod view (#101): a mod beside the open tab (lib/workbench/modcard.svelte.ts; ModWindow.svelte draws it too)
@@ -2116,6 +2117,7 @@
     edit: (command, args, target) => edit(command, args, target),
     createProfile: async (name) => (await profileChange('create_profile', { name }))?.game.profile ?? null,
     isLocked: listLock.isLocked,
+    duplicate: duplicateProfile,
     operations,
     installMods: (files, options) => installing.install(files, options),
     getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),

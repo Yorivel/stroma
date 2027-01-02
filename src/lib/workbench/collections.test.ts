@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const asked = vi.hoisted(() => ({ texts: [] as string[], chosen: null as number | null }));
+vi.mock('#lib/tauri.ts', () => ({
+  choose: async (message: string, detail: string) => (asked.texts.push(`${message}\n${detail}`), asked.chosen),
+}));
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, warn: () => {}, error: (m: string) => console.error(m) } }));
 
@@ -38,6 +42,7 @@ function host({
   revisions = {} as Record<number, CollectionMember[]>,
   failing = [] as number[],
   locked = false,
+  off = [] as string[],
 } = {}) {
   const log: string[] = [];
   const view = {
@@ -57,10 +62,13 @@ function host({
   const at = (t: Target) => `${t.game}|${t.profile}`;
   const h: CollectionsHost = {
     isLocked: () => locked,
+    duplicate: (target) => void log.push(`copy of ${target.profile}`),
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
       if (command === 'installed_collections') return structuredClone(records) as T;
       if (command === 'downloads') return view as T;
+      if (command === 'game_view')
+        return { entries: ['One', 'Three'].map((name) => ({ name, enabled: !off.includes(name) })) } as T;
       if (command === 'collection_plan') return plan as T;
       if (command === 'collection_revision') return (revisions[args!.revision as number] ?? null) as T;
       if (command !== 'record_collection') return null as T;
@@ -314,6 +322,30 @@ describe('Collections', () => {
       'Alba|Default clean Three,One',
     ]);
     expect(records).toEqual([record(2)]);
+  });
+
+  it('says what of the changes to the list an update would undo, and goes on only then', async () => {
+    const latest = details(2, [member(1, 10), member(3, 30)]);
+    for (const [chosen, then, starts] of [
+      [0, [], true],
+      [1, ['copy of Default'], false],
+      [null, [], false],
+    ] as [number | null, string[], boolean][]) {
+      asked.texts = [];
+      asked.chosen = chosen;
+      const revisions = { 1: [member(1, 10), member(3, 31)], 2: latest.members };
+      const { log, records, collections } = host({ records: [record(1)], revisions, off: ['Three'] });
+      await collections.loadInstalled();
+      await collections.readOld({ game: 'Alba', card: latest, details: latest });
+      await collections.update('Alba', latest);
+      expect(asked.texts).toHaveLength(1);
+      expect(asked.texts[0]).toContain(
+        "Update 'Night City' to revision 2? It undoes some of your changes to 'Default'.",
+      );
+      expect(asked.texts[0]).toContain('You turned it off, it comes on again:\nMod 3');
+      expect(log.filter((line) => !line.startsWith('info'))).toEqual(then);
+      expect(records[0].installing).toEqual(starts ? { revision: 2, mods: 1, waiting: [30] } : null);
+    }
   });
 
   it('offers no place in a locked list', async () => {
