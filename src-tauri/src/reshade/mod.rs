@@ -16,10 +16,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use stroma_vfs::launch::Mapping;
-use stroma_vfs::{Index, Layer};
+use stroma_vfs::{image, Index, Layer};
 
 use crate::error::Result;
 use crate::files::{self, Document, FolderName};
+use crate::games::taken_places::asked_at_start;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
@@ -187,11 +188,32 @@ pub fn hide_banner(setup: &GameSetup, name: &FolderName, its: &InMod, asi: Optio
 pub const DLLS: [&str; 7] =
     ["dxgi.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "opengl32.dll", "ddraw.dll"];
 
-/// The `ReShade` in the game's own `folder` that runs beside the one at `place`, by its path there. One of the same name doesn't:
-/// the mod stands in for it.
-pub fn in_game(folder: &Path, place: &InMod) -> Option<String> {
-    let all = DLLS.iter().map(|dll| place.with(dll)).filter(|path| !files::same_name(path, &place.file));
-    all.into_iter().find(|path| is_reshade(&folder.join(path)))
+/// A `ReShade` in the game's own folder, put there without Stroma.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct InGame {
+    /// Its path there.
+    pub path: String,
+    /// The game loads it in the place of the mod's. Else both run.
+    pub instead: bool,
+}
+
+/// The `ReShade` in the game's own `folder` that gets in the way of the one at `place`, whose DLL is `ours` once it is installed.
+/// One of the same name does where it is among what `exe` starts with: Windows has loaded it before the mods' files are there
+/// (`games/taken_places.rs`). Else the mod's stands in for it.
+pub fn in_game(folder: &Path, exe: &str, place: &InMod, ours: Option<&Path>) -> Option<InGame> {
+    let there = folder.join(&place.file);
+    let (_, name) = place.file.rsplit_once('\\').unwrap_or(("", &place.file));
+    let asks = || asked_at_start(&folder.join(exe)).contains(&name.to_lowercase());
+    let is_ours = || {
+        ours.and_then(|ours| image::build(ours).ok())
+            .is_some_and(|ours| image::build(&there).is_ok_and(|its| its == ours))
+    };
+    if is_reshade(&there) && asks() && !is_ours() {
+        return Some(InGame { path: place.file.clone(), instead: true });
+    }
+    let others = DLLS.iter().map(|dll| place.with(dll)).filter(|path| !files::same_name(path, &place.file));
+    let path = others.into_iter().find(|path| is_reshade(&folder.join(path)))?;
+    Some(InGame { path, instead: false })
 }
 
 /// The other mods among `layers` that have a `ReShade`, in the folder `beside` the game's exe.

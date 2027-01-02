@@ -44,6 +44,7 @@ ReShade shows a banner each time the game starts. Tick **Hide the banner at the 
 | Nothing opens in the game               | The tab says which key opens ReShade: a preset's mod can bring another one than `Home` |
 | A preset has a **!**                    | It needs effects you don't have. Point at it to see which                              |
 | An effect is in none of the collections | Look on the preset's page. Some are sold or offered by their author only               |
+| It says the game's folder has another   | Press **Check Game Files** there and take the old one out. Then yours is used          |
 | A mod's add-on does nothing             | Tick **Load add-ons**                                                                  |
 
 </details>

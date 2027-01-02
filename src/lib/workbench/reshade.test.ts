@@ -75,6 +75,13 @@ describe('ReShade', () => {
     expect(installQuestion('Alba', { ...VIEW, needsAddon: true }).default).toBe(1);
   });
 
+  it("says which ReShade runs when the game's folder has one", () => {
+    const detail = (instead: boolean) =>
+      installQuestion('Alba', { ...VIEW, inGame: { path: 'dxgi.dll', instead } }).detail;
+    expect(detail(true)).toContain("dxgi.dll. The game loads that one, and the mod's isn't used.");
+    expect(detail(false)).toContain('dxgi.dll. Both run at once.');
+  });
+
   it('is installed with its usual effects and what the presets need', async () => {
     const { reshade, log } = setUp({ view: { presets: [preset('Warm', { missing: ['LUT.fx'] })] }, chosen: 1 });
     await reshade.install();

@@ -86,6 +86,12 @@ export const missingOf = (presets: ReShadePreset[]): string[] => [
   ...new Map(presets.flatMap((p) => p.missing.map((effect) => [effect.toLowerCase(), effect]))).values(),
 ];
 
+/** What is wrong with a ReShade in the game's own folder. */
+export const inGameInWords = ({ path, instead }: NonNullable<ReShadeView['inGame']>): string =>
+  `The game's own folder has a ReShade too, put there without Stroma: ${path}. ${
+    instead ? "The game loads that one, and the mod's isn't used." : 'Both run at once.'
+  }`;
+
 /** What is asked before it is installed. */
 export function installQuestion(game: string, view: ReShadeView): Question {
   const key = keyInWords(view.key);
@@ -95,8 +101,7 @@ export function installQuestion(game: string, view: ReShadeView): Question {
       `${view.antiCheat[0].toUpperCase()}${view.antiCheat.slice(1)} protects this game online and may ban you for ReShade. The one with add-ons is the greater risk.`,
     view.others.length &&
       `${view.others.map((name) => `'${name}'`).join(', ')} ${view.others.length > 1 ? 'have a ReShade' : 'has a ReShade'} too. Turn ${view.others.length > 1 ? 'them' : 'it'} off, or two may run at once.`,
-    view.inGame &&
-      `The game's own folder has a ReShade too, put there without Stroma: ${view.inGame}. Take it out, or two run at once.`,
+    view.inGame && `${inGameInWords(view.inGame)} Check Game Files lets you take it out.`,
     view.needsAddon && 'Mods you have on bring add-ons for ReShade, which only the one with add-ons loads.',
   ];
   return {

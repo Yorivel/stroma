@@ -2,7 +2,8 @@
 //! game's exe asks for by itself, from the exe's folder first, before the mods' files are there (docs/VFS.md, "Root files and DLL
 //! loaders"): the copy lying there is used, whatever its version. Often it is one put there by hand before.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use stroma_game_api::{GamePlugin, ModFile, Start};
 use stroma_vfs::image;
@@ -21,7 +22,7 @@ pub(super) struct Taken {
 /// Those among `files` for the game installed in `folder` (none for a game whose folder gets the mods' files themselves). What
 /// can't be read is left out: the session's log says it once the game runs.
 pub(super) fn find(plugin: &dyn GamePlugin, folder: &Path, files: &[ModFile]) -> Vec<Taken> {
-    let system = std::env::var_os("SystemRoot").map(|windows| Path::new(&windows).join("System32"));
+    let system = system();
     let ours = plugin.folder_dll().map(|dll| dll.path);
     if ours.is_none() && matches!(plugin.start(), Start::Store) {
         return Vec::new();
@@ -50,10 +51,10 @@ fn find_for(
     if there.is_empty() {
         return Vec::new();
     }
-    let Ok(asked) = image::imports(&folder.join(exe)) else { return Vec::new() };
+    let asked = asked_by(&folder.join(exe), system, known);
     let taken = |file: &ModFile| {
         let name = &file.path[beside.len()..];
-        if !asked.iter().any(|dll| dll.eq_ignore_ascii_case(name)) {
+        if !asked.contains(&name.to_lowercase()) {
             return None;
         }
         // (what another mod manager left in the game's folder is often the very same DLL)
@@ -65,6 +66,36 @@ fn find_for(
         })
     };
     there.into_iter().filter_map(taken).collect()
+}
+
+/// The DLLs Windows loads for `exe` before any of the game's code runs, in lower case: those it asks for, those they ask for, and so
+/// on. The Witcher 3 gets `dxgi.dll` through a DLL beside its exe.
+pub fn asked_at_start(exe: &Path) -> HashSet<String> {
+    asked_by(exe, system().as_deref(), &crate::desktop::known_dlls())
+}
+
+/// Where Windows has its DLLs.
+fn system() -> Option<PathBuf> {
+    std::env::var_os("SystemRoot").map(|windows| Path::new(&windows).join("System32"))
+}
+
+/// [`asked_at_start`], each DLL looked for as Windows does: beside the exe, then in `system`, but one of its `known` ones only there.
+/// What can't be read asks for nothing.
+fn asked_by(exe: &Path, system: Option<&Path>, known: &[String]) -> HashSet<String> {
+    let (mut all, mut left) = (HashSet::new(), vec![exe.to_owned()]);
+    while let Some(file) = left.pop() {
+        for name in image::imports(&file).unwrap_or_default() {
+            let name = name.to_lowercase();
+            if all.contains(&name) {
+                continue;
+            }
+            let beside = (!known.iter().any(|dll| dll.eq_ignore_ascii_case(&name))).then(|| exe.with_file_name(&name));
+            let places = [beside, system.map(|system| system.join(&name))];
+            left.extend(places.into_iter().flatten().find(|place| place.is_file()));
+            all.insert(name);
+        }
+    }
+    all
 }
 
 #[cfg(test)]
@@ -126,6 +157,27 @@ mod tests {
         assert_eq!(find(&files), [taken("dsound.dll", true), taken("own.dll", false)]);
         std::fs::remove_file(game.join(r"bin\Game.exe")).unwrap();
         assert_eq!(find(&files), []);
+    }
+
+    #[test]
+    fn what_a_dll_asks_for_is_loaded_at_the_start_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, system) = (dir.path().join("game"), dir.path().join("system"));
+        let write = |root: &Path, name: &str, asks: &[&str]| {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join(name), image::made_up(1, asks)).unwrap();
+        };
+        write(&game, "Game.exe", &["Upscaler.dll", "known.dll"]);
+        write(&game, "upscaler.dll", &["DXGI.dll", "upscaler.dll"]);
+        write(&game, "dxgi.dll", &["of_system.dll"]);
+        write(&game, "known.dll", &["never.dll"]);
+        write(&game, "later.dll", &["later_too.dll"]);
+        write(&system, "known.dll", &["gone.dll"]);
+        write(&system, "of_system.dll", &["version.dll"]);
+        let asked = asked_by(&game.join("Game.exe"), Some(&system), &["Known.dll".to_owned()]);
+        let mut asked: Vec<_> = asked.iter().map(String::as_str).collect();
+        asked.sort_unstable();
+        assert_eq!(asked, ["dxgi.dll", "gone.dll", "known.dll", "of_system.dll", "upscaler.dll", "version.dll"]);
     }
 
     #[cfg(windows)]

@@ -564,8 +564,9 @@ export interface ReShadeView {
   needsAddon: boolean;
   /** The other mods that are on and have a ReShade. */
   others: string[];
-  /** The one in the game's own folder that would run beside Stroma's: its path there. */
-  inGame: string | null;
+  /** The one in the game's own folder that gets in the way of Stroma's: its path there, and whether the game loads it in the
+   *  place of Stroma's. Else both run. */
+  inGame: { path: string; instead: boolean } | null;
   presets: ReShadePreset[];
   /** What opens it in the game: a key's Windows code, then 1 for each of Ctrl, Shift and Alt that goes with it. */
   key: number[];

@@ -9052,6 +9052,7 @@
     {#snippet cardReShade()}
       <ReShadeTab
         {reshade}
+        oncheck={() => misfitsHost.checkFiles(view.game.id)}
         running={isRunning}
         profile={target.profile}
         onmod={(name) => {

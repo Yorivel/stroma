@@ -1,5 +1,6 @@
 //! Hides the banner `ReShade` shows over a game at its start and while it compiles effects ("`ReShade` 6.9.1 / Press 'Home' to
-//! open the configuration overlay."). It stays where it says that something is wrong: those lines are red or yellow.
+//! open the configuration overlay."). It stays where it says that something is wrong: that line
+//! is red. A yellow one only tells of an update, which Stroma does too, or that the mouse hasn't moved yet.
 //!
 //! An ASI mod, which Stroma loads after `ReShade`. It registers itself with `ReShade` as an add-on, which the standard build allows
 //! too (that one only doesn't load add-on files). On `ReShade`'s event `reshade_overlay`, after it built its windows and before they
@@ -38,8 +39,8 @@ const BANNER: &CStr = c"Splash Window";
 /// nothing and takes no input (no title bar, resizing, moving, scrollbar, collapsing, background, saved settings, mouse, focus or
 /// navigation).
 const FLAGS: c_int = 1 | 2 | 4 | 8 | 32 | 128 | 256 | 512 | 4096 | 1 << 16 | 1 << 17;
-/// The text colors of a banner with something to say, as `ImGui` keeps them: `ReShade`'s red and its yellow.
-const WARNINGS: [u32; 2] = [0xFF64_64F0, 0xFF00_CCCC];
+/// The text color of a banner that says something is wrong, as `ImGui` keeps it: `ReShade`'s red.
+const RED: u32 = 0xFF64_64F0;
 
 /// `ImGui`'s `ImVector`.
 #[repr(C)]
@@ -118,7 +119,7 @@ unsafe extern "C" fn on_overlay(_runtime: *mut c_void) {
     }
 }
 
-/// Whether the banner has a line in one of the colors for what is wrong.
+/// Whether the banner has a line in the color for what is wrong.
 unsafe fn warns(list: &DrawList) -> bool {
     let count = usize::try_from(list.vertices.size).unwrap_or(0);
     if count == 0 || list.vertices.data.is_null() {
@@ -126,7 +127,7 @@ unsafe fn warns(list: &DrawList) -> bool {
     }
     // SAFETY: an ImVector's `size` elements at its `data`.
     let vertices = unsafe { std::slice::from_raw_parts(list.vertices.data, count) };
-    vertices.iter().any(|vertex| WARNINGS.contains(&vertex.color))
+    vertices.iter().any(|vertex| vertex.color == RED)
 }
 
 /// The function `name` of `module`, as an `F`.

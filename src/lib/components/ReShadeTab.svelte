@@ -14,13 +14,14 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { TreeRow } from '#lib/tree.ts';
   import type { MenuEntry, ReShadePreset } from '#lib/types.ts';
-  import { keyInWords, missingOf, type ReShade } from '#lib/workbench/reshade.svelte.ts';
+  import { inGameInWords, keyInWords, missingOf, type ReShade } from '#lib/workbench/reshade.svelte.ts';
 
   let {
     reshade,
     running,
     profile,
     onmod,
+    oncheck,
   }: {
     reshade: ReShade;
     /** The game runs: ReShade has its settings open, and writes them as the game ends. */
@@ -29,6 +30,8 @@
     profile: string;
     /** Shows a mod. */
     onmod: (name: string) => void;
+    /** Checks the game's own files. */
+    oncheck: () => void;
   } = $props();
 
   interface PresetRow extends TreeRow {
@@ -178,8 +181,8 @@
       <p class="note">
         <span class="codicon codicon-warning" aria-hidden="true"></span>
         <span>
-          The game's own folder has a ReShade too, put there without Stroma: {view.inGame}. Take it out, or two run at
-          once.
+          {inGameInWords(view.inGame)}
+          <button class="link" onclick={oncheck}>Check Game Files</button> lets you take it out.
         </span>
       </p>
     {/if}

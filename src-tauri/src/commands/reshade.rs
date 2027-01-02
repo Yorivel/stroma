@@ -27,8 +27,8 @@ pub struct ReShadeView {
     needs_addon: bool,
     /// Other mods that are on and have a `ReShade` too.
     others: Vec<String>,
-    /// The one in the game's own folder that would run beside Stroma's: its path there.
-    in_game: Option<String>,
+    /// The one in the game's own folder that gets in the way of Stroma's.
+    in_game: Option<reshade::InGame>,
     /// The profile's presets, and those of its mods.
     presets: Vec<presets::Preset>,
     /// What opens it in the game: a key's Windows code, then whether Ctrl, Shift and Alt go with it.
@@ -118,7 +118,10 @@ pub async fn reshade_view(
         Ok(ReShadeView {
             needs_addon,
             others: reshade::others(&layers, name, &beside),
-            in_game: place.and_then(|place| reshade::in_game(&folder, &place)),
+            in_game: place.zip(managed.plugin()).and_then(|(place, plugin)| {
+                let dll = ours.as_ref().map(|(name, its)| managed.setup.mods_dir().join(name).join(&its.file));
+                reshade::in_game(&folder, plugin.game().exe, &place, dll.as_deref())
+            }),
             // (without the list no exe can be judged: that is no problem of the game's)
             problem: if installed.is_some() { None } else { unread.or(problem) },
             anti_cheat: risk.and_then(|app| crate::anticheat::risk(app.app_id, &folder)).map(|risk| risk.what),
