@@ -432,6 +432,8 @@ def split(window: Window) -> None:
     film.taken(700)
     film.on("[...document.querySelectorAll('main [role=tab]')][1]", 500, 0.4)
     film.press()
+    time.sleep(0.5)
+    window.settled()  # (the profile that came to the front has loaded)
     film.to(985, 320, 1000)
     film.taken(600)
     film.let_go()
