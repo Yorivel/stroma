@@ -1,0 +1,25 @@
+# The merging of script mods for the games whose scripts are `.ws` files: The Witcher 3's plugin uses it.
+[package]
+name = "stroma-red-scripts"
+version = "0.1.0"
+description = "The Witcher games' scripts for Stroma: several mods' copies of one made into one"
+authors = ["Yorivel"]
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+stroma-game-api = { path = "../../game-api" }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn" # every unsafe block says what makes it sound (#67)
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

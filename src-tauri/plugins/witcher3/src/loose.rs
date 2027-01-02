@@ -17,8 +17,8 @@ use stroma_game_api::{
     io, is_under, Clash, ClashSide, Clashes, Content, Made, Making, ModCopy, ModFile, Result, Settled,
 };
 
-use crate::merge::{merge_lines, Merged};
 use crate::tables::{as_in, is_sound};
+use stroma_red_scripts::merge::{merge_lines, Merged};
 
 const FOLDER: &str = r"bin\config";
 /// The game's own files there, by their folders.

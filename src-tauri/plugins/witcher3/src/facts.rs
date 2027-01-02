@@ -9,9 +9,9 @@ use std::time::SystemTime;
 use stroma_game_api::text::text_of;
 use stroma_game_api::{at_once, ModCopy, ModFile};
 
-use crate::functions;
 use crate::natives::imported;
 use crate::scripts::Names;
+use stroma_red_scripts::functions;
 
 /// A file as it was when it was read: its path, date and size.
 pub(crate) type Stamp = (PathBuf, Option<SystemTime>, u64);

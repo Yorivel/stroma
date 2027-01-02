@@ -150,6 +150,7 @@ wins, how it is started. The plugins are part of the program for now; one day St
   `plugins/witcher.toml` is The Witcher, `plugins/skyrimse.toml` Skyrim with SKSE, plugins and LOOT's list.
 - **A file and code:** `plugins/cyberpunk2077/` (REDmods), `plugins/witcher3/` (load order, merged scripts, menus and tables),
   `plugins/hogwarts/` (packed files in the list's order, script mods, `Engine.ini`).
+- **Shared by plugins:** `plugins/red-scripts/` puts several mods' copies of one `.ws` script together, for the Witcher games. It knows only texts.
 - **All code:** `plugins/crimson-desert/` (DMM's format, merged tables, and a loader inside the game for its packed files). Its README is written for
   copying.
 

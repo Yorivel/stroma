@@ -4365,6 +4365,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-red-scripts"
+version = "0.1.0"
+dependencies = [
+ "stroma-game-api",
+]
+
+[[package]]
 name = "stroma-vfs"
 version = "0.1.0"
 dependencies = [
@@ -4413,6 +4420,7 @@ dependencies = [
  "lz4_flex",
  "memchr",
  "stroma-game-api",
+ "stroma-red-scripts",
  "tempfile",
 ]
 

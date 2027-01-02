@@ -121,13 +121,13 @@ pub enum Remark {
 }
 
 /// A line as it is compared: what stands between its words doesn't count.
-pub(crate) fn plain(line: &str) -> String {
+pub fn plain(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Which items of `old` and `new` are the same, in order: first what is there once in both (such lines don't match by
 /// accident), then what lies between by the longest common run.
-pub(crate) fn matches<T: Copy + Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
+pub fn matches<T: Copy + Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut todo = vec![(0..old.len(), 0..new.len())];
     while let Some((mut a, mut b)) = todo.pop() {
@@ -256,7 +256,7 @@ fn meet(one: &Range<usize>, other: &Range<usize>) -> bool {
 }
 
 /// Which mod's version of a function is used where the mods' changes don't go together.
-pub(crate) trait Judge {
+pub trait Judge {
     /// Whether a function still has something of an earlier version of the game's that is there no more, by its text.
     fn is_stale(&self, _function: &str) -> bool {
         false
@@ -313,7 +313,7 @@ fn used(all: &[(usize, Hunk)], clashes: &[Clash], mods: usize) -> Vec<usize> {
 }
 
 /// [`merge`] for a file that is no script, line by line; None: what came of it isn't `sound`.
-pub(crate) fn merge_lines(game: &str, mods: &[&str], sound: impl Fn(&str) -> bool) -> Option<Merged> {
+pub fn merge_lines(game: &str, mods: &[&str], sound: impl Fn(&str) -> bool) -> Option<Merged> {
     let own: Vec<&str> = game.lines().collect();
     // (each line stands for itself: two that are changed one below the other are two changes)
     let mut all: Vec<(usize, Hunk)> = Vec::new();
@@ -395,7 +395,7 @@ fn join(parts: &mut Vec<(Range<usize>, Range<usize>)>, more: Vec<(Range<usize>, 
 
 /// [`merge`], with a judge for the functions in which the mods' changes don't go together; `installed`: the game's script as it
 /// is now, whose parts all stay.
-pub(crate) fn merge_by(game: &str, mods: &[&str], installed: &str, judge: &dyn Judge) -> Merged {
+pub fn merge_by(game: &str, mods: &[&str], installed: &str, judge: &dyn Judge) -> Merged {
     let own: Vec<&str> = game.lines().collect();
     merge_changes(game, mods, &changes(&own, mods, Kind::Script), installed, judge)
 }

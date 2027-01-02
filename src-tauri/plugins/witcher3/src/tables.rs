@@ -12,8 +12,8 @@ use stroma_game_api::{io, Clash, ClashSide, Content, Made, Making, ModFile, Resu
 use crate::bundles::{self, Stored};
 use stroma_game_api::text::text_of;
 
-use crate::merge::{merge_lines, Merged};
 use crate::order::{self, split, Folder, MERGED};
+use stroma_red_scripts::merge::{merge_lines, Merged};
 
 /// Where the game has its own.
 const OWN: &str = r"content\content0\bundles";

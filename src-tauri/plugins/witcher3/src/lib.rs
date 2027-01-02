@@ -2,7 +2,7 @@
 //! what a file can't say is here:
 //!
 //! - [`order`]: the mods' load order, given to the game for the run;
-//! - [`scripts`]: the scripts several mods change, made into one ([`merge`]), and those made for an earlier version of the
+//! - [`scripts`]: the scripts several mods change, made into one ([`stroma_red_scripts`]), and those made for an earlier version of the
 //!   game brought to this one ([`versions`]);
 //! - [`menus`]: the mods' keys in the game's own lists of keys;
 //! - [`loose`]: what mods change in the game's settings and menus that lie loose in its folder;
@@ -15,24 +15,17 @@ use stroma_game_api::described::{merge_into, Described, Own};
 use stroma_game_api::{io, subfolders, Clashes, Making, ModFile, ModOrder, Progress, Result, Unfit};
 
 pub mod bundles;
-mod by_words;
 pub mod caches;
-#[cfg(test)]
-mod cases;
 mod facts;
-pub mod functions;
 pub mod loose;
 pub mod menus;
-pub mod merge;
 pub mod natives;
 pub mod order;
 pub mod saves;
 pub mod scripts;
 pub mod settings;
 pub mod tables;
-mod together;
 pub mod versions;
-pub mod whole;
 
 /// The game's file.
 const FILE: &str = include_str!("../witcher3.toml");
@@ -360,7 +353,7 @@ mod tests {
         // (a mod's lines that the game's own script hasn't, and how many of them the merge has)
         let lines = |path: &Path| -> std::collections::HashSet<String> {
             let text = stroma_game_api::text::text_of(&std::fs::read(path).unwrap());
-            text.lines().map(merge::plain).filter(|line| line.len() > 3).collect()
+            text.lines().map(stroma_red_scripts::merge::plain).filter(|line| line.len() > 3).collect()
         };
         for file in files.iter().filter(|file| file.path.to_lowercase().contains(r"mod0000_mergedfiles\")) {
             let lower = file.path.to_lowercase();

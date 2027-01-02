@@ -17,9 +17,9 @@ use std::time::UNIX_EPOCH;
 
 use stroma_game_api::{io, packed::hash, Result};
 
-use crate::merge::{matches, merge_by, plain, Judge};
-use crate::whole::renamed;
 use stroma_game_api::text::text_of;
+use stroma_red_scripts::merge::{matches, merge_by, plain, Judge};
+use stroma_red_scripts::whole::renamed;
 
 /// The scripts that later versions changed, as they were in: 1.32 (the classic game), 4.04 (the last one before the Remaster)
 /// and 5.01 (October 2026). Most mods were made for one of the first two.
@@ -187,7 +187,7 @@ impl Versions {
         let known: HashSet<u32> = self.of(name).flatten().copied().collect();
         let games = copy.lines().filter(|line| known.contains(&number(line))).chain(old.lines());
         let games = games.collect::<Vec<_>>().join("\n");
-        let gone = crate::functions::called(&games).into_iter().filter(|name| !is_there(name)).collect();
+        let gone = stroma_red_scripts::functions::called(&games).into_iter().filter(|name| !is_there(name)).collect();
         let merged = merge_by(&old, &[&copy, own], own, &Update { is_there, gone });
         let (mut both, mut without) = (Vec::new(), Vec::new());
         for clash in merged.clashes {
@@ -226,11 +226,11 @@ struct Update<'a> {
 
 impl Judge for Update<'_> {
     fn is_stale(&self, function: &str) -> bool {
-        !self.gone.is_empty() && !crate::functions::called(function).is_disjoint(&self.gone)
+        !self.gone.is_empty() && !stroma_red_scripts::functions::called(function).is_disjoint(&self.gone)
     }
 
     fn fits(&self, function: &str) -> bool {
-        crate::functions::called(function).iter().all(|name| (self.is_there)(name))
+        stroma_red_scripts::functions::called(function).iter().all(|name| (self.is_there)(name))
     }
 }
 
@@ -428,7 +428,7 @@ mod tests {
         let old = std::env::var("STROMA_W3_OLD").unwrap();
         let text = |path: &Path| std::fs::read(path).map(|bytes| text_of(&bytes)).ok();
         let code = |text: &str| -> Vec<String> {
-            let lines = crate::functions::code_lines(text);
+            let lines = stroma_red_scripts::functions::code_lines(text);
             lines.iter().map(|line| plain(line)).filter(|line| !line.is_empty()).collect()
         };
         let mut all: std::collections::BTreeMap<String, Vec<(usize, Vec<u32>)>> = std::collections::BTreeMap::new();

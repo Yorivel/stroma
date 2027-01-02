@@ -19,11 +19,11 @@ use stroma_game_api::{at_once, io, mod_of, Clash, ClashSide, Clashes, Content, M
 use stroma_game_api::text::text_of;
 
 use crate::facts::{is_script, stamp, Of, Stamp};
-use crate::functions;
-use crate::merge::{merge, plain, Merged, Remark};
 use crate::order::{self, split, Folder, MERGED};
 use crate::versions::{self, Versions};
-use crate::whole::lacks_some;
+use stroma_red_scripts::functions;
+use stroma_red_scripts::merge::{merge, plain, Merged, Remark};
+use stroma_red_scripts::whole::lacks_some;
 
 /// Where the game has its own.
 const OWN: &str = r"content\content0\scripts";
