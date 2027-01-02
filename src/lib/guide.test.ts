@@ -187,11 +187,12 @@ describe("Stroma's own guide", () => {
     expect(wrong).toEqual([]);
   });
 
+  const sources = (folder: string) =>
+    readdirSync(folder, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.(ts|svelte|rs|toml|iss|isl)$/.test(file) && !file.includes('.test.'))
+      .map((file) => readFileSync(`${folder}/${file}`, 'utf8'));
+
   it('names buttons, menus and settings as the program does', () => {
-    const sources = (folder: string) =>
-      readdirSync(folder, { recursive: true, encoding: 'utf8' })
-        .filter((file) => /\.(ts|svelte|rs|toml|iss|isl)$/.test(file) && !file.includes('.test.'))
-        .map((file) => readFileSync(`${folder}/${file}`, 'utf8'));
     const program = ['src', 'src-tauri/src', 'src-tauri/plugins', 'src-tauri/game-api', 'tools/release']
       .flatMap(sources)
       .join('\n')
@@ -224,6 +225,25 @@ describe("Stroma's own guide", () => {
       .filter(({ name }) => !/^"|[.?!,]$/.test(name.replace('...', '')) && !NOT_NAMES.has(name))
       .filter(({ name }) => !name.split(' > ').every((part) => has(part.replace(/^Mods: |\.\.\.$/g, ''))));
     expect(unknown).toEqual([]);
+  });
+
+  it('names shortcuts as the program has them', () => {
+    const program = sources('src').join('\n').replaceAll('\\\\', '\\');
+    const bound = new Set([...program.matchAll(/'((?:Ctrl|Shift|Alt)\+[^'\n]+|F\d+)'/g)].map((m) => m[1]));
+    const text = files.map((file) => guidePage(file)!).join('\n');
+    const named = [...text.matchAll(/`((?:Ctrl|Shift|Alt)\+[^`]+|F\d+)`(?:, then `([^`]+)`)?/g)]
+      .map(([, first, then]) => (then ? `${first} ${then}` : first))
+      .map((keys) => keys.replace(/\b(Up|Down)$/, '$1Arrow'));
+    expect(named.length).toBeGreaterThan(40);
+    expect(named.filter((keys) => !bound.has(keys))).toEqual([]);
+    // (where a page says what it opens: the **Tools** view (`Ctrl+Shift+D`))
+    const opens = [...text.matchAll(/\*\*([^*\n]+)\*\*(?: view| list)?(?: \(|, )`((?:Ctrl|Shift|Alt)\+[^`]+)`\)/g)];
+    const commands = [...program.matchAll(/label: '([^'\n]+)',[^{}]*?keys: \[([^\]\n]+)\]/g)];
+    expect(opens.length).toBeGreaterThan(3);
+    const wrong = opens.filter(
+      ([, name, keys]) => !commands.some((c) => c[1].includes(name) && c[2].includes(`'${keys}'`)),
+    );
+    expect(wrong.map(([said]) => said)).toEqual([]);
   });
 
   it('knows the way to a page', () => {

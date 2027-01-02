@@ -164,7 +164,8 @@ acted on.
 - Buttons and menus by their exact names, in bold. Every step is read in the code or tried, never written from memory.
 - What is every game's stands in the general pages; what is one game's own in that game's guide.
 - A feature and its page change in the same commit. Pictures: `docs/GUIDE-MEDIA.md`; films stay small, as they are in the
-  download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere, and when a bold name isn't one of the program's.
+  download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere, and when a bold name or a
+  shortcut isn't one of the program's.
 
 ## The README
 
