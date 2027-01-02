@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   anchorOf,
@@ -11,7 +12,39 @@ import {
   readGuide,
   searchGuide,
 } from './guide';
-import { parse, type Block, type Inline } from './markdown';
+import { parse, plainText, type Block, type Inline } from './markdown';
+
+/**
+ * What the guide has in bold that is no name in Stroma: the start of a line that explains itself, a name in a game or another program.
+ * A new one that isn't a button, view, menu or setting goes here; one that is has to be called as the program calls it.
+ */
+const NOT_NAMES = new Set([
+  'A .zip dropped here',
+  'A drive you plug in',
+  'A new PC',
+  'BodySlide Output',
+  'Check the flags',
+  'Exit TexGen',
+  "Files in the game's own folder",
+  'Find a part',
+  'Going back',
+  'Green',
+  'How to make it happen again',
+  'Key Bindings',
+  "One file of Stroma's may stay in the game's folder",
+  'Saves made with mods may not load without them',
+  'Static Mesh Improvement Mod',
+  'Still on your PC',
+  'the lower mod wins',
+  'Untick',
+  'Yellow',
+  "You add a mod that isn't in it",
+  'You update or remove a mod that is in it',
+  'Your list stays as it is',
+  'Your mods in Stroma always win',
+  'Your save or settings',
+  'needs the .ucas and the .utoc',
+]);
 
 const FILES = {
   'SUMMARY.md':
@@ -149,6 +182,45 @@ describe("Stroma's own guide", () => {
     };
     read(parse(guidePage(file)!));
     expect(wrong).toEqual([]);
+  });
+
+  it('names buttons, menus and settings as the program does', () => {
+    const sources = (folder: string) =>
+      readdirSync(folder, { recursive: true, encoding: 'utf8' })
+        .filter((file) => /\.(ts|svelte|rs|toml|iss|isl)$/.test(file) && !file.includes('.test.'))
+        .map((file) => readFileSync(`${folder}/${file}`, 'utf8'));
+    const program = ['src', 'src-tauri/src', 'src-tauri/plugins', 'src-tauri/game-api', 'tools/release']
+      .flatMap(sources)
+      .join('\n')
+      .replace(/\\(['"])/g, '$1')
+      .replace(/&amp;/g, '&')
+      .replace(/&(?=\w)/g, '');
+    const inBold = (list: Inline[]): string[] =>
+      list.flatMap((run) =>
+        run.kind === 'bold' ? [plainText(run.text)] : run.kind === 'slanted' ? inBold(run.text) : [],
+      );
+    const read = (blocks: Block[]): string[] =>
+      blocks.flatMap((block) => {
+        if (block.kind === 'heading' || block.kind === 'paragraph') return inBold(block.text);
+        if (block.kind === 'list') return block.items.flatMap((item) => inBold(item.text));
+        if (block.kind === 'table') return [block.head, ...block.rows].flat().flatMap(inBold);
+        // (an example names mods, and its buttons are named above it too)
+        if (block.kind === 'fold') return plainText(block.summary) === 'Example' ? [] : read(block.blocks);
+        return block.kind === 'hint' ? read(block.blocks) : [];
+      });
+    // (made of parts: `Keep ${them} Aside`, and the setup's `Open links with %1`)
+    const made = [...program.matchAll(/`([^`\n]*\$\{[^`\n]*)`|^\w+=(.*%\d.*)$/gm)]
+      .map((found) => (found[1] ?? found[2]).replace(/\$\{[^}]*$/, '').split(/\$\{[^}]*\}|%\d/))
+      .filter((parts) => parts.join('').trim().length > 6)
+      .map((parts) => new RegExp(`^${parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}`));
+    const has = (name: string) => program.includes(name) || made.some((form) => form.test(name));
+    const unknown = files
+      .filter((file) => !/changelog|versions/.test(file))
+      .flatMap((file) => read(parse(guidePage(file)!)).map((name) => ({ file, name: name.replace(/:$/, '') })))
+      // (a sentence in bold isn't a name; `Mods: Turn On New Mods` is a setting with its group)
+      .filter(({ name }) => !/^"|[.?!,]$/.test(name.replace('...', '')) && !NOT_NAMES.has(name))
+      .filter(({ name }) => !name.split(' > ').every((part) => has(part.replace(/^Mods: |\.\.\.$/g, ''))));
+    expect(unknown).toEqual([]);
   });
 
   it('knows the way to a page', () => {
