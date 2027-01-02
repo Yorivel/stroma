@@ -114,6 +114,9 @@ pub struct UiState {
     /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
+    /// The `ReShade` version the user was told of last (#80).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reshade_told: Option<String>,
     /// When the reminder to update an outdated version last showed, in milliseconds since 1970 (VS Code's
     /// `update/outdatedBuildReminderLastShown`): it shows at most once in 30 days.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -166,6 +169,7 @@ impl Default for UiState {
             recent: Vec::new(),
             home_order: Vec::new(),
             last_version: None,
+            reshade_told: None,
             outdated_build_reminder_shown: None,
             notice_colors: BTreeMap::new(),
             notifications: NotificationsState::default(),
@@ -630,6 +634,7 @@ menu (game, outside, profile, updates, enabled, version, nexus-api, notification
 to the notification centre (the bell).",
         ),
         ("last-version", "The Stroma version that ran last (a newer one opens its release notes once)."),
+        ("reshade-told", "The newest ReShade version you were told of: each is told once."),
         (
             "outdated-build-reminder-shown",
             "When the reminder to update an outdated Stroma last showed (milliseconds since 1970): once a month at most.",
@@ -850,6 +855,7 @@ mod tests {
             recent: vec!["profile:dev/Game|Default".into()],
             home_order: vec!["dev/Game".into()],
             last_version: Some("0.1.0".into()),
+            reshade_told: Some("6.9.1".into()),
             outdated_build_reminder_shown: Some(1_765_000_000_000),
             notice_colors: BTreeMap::from([("text".to_owned(), "#ffffff".to_owned())]),
             notifications: NotificationsState { do_not_disturb: true },

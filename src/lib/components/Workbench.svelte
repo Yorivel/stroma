@@ -85,6 +85,7 @@
   import { isPossible, isWaiting, newVersion, POSSIBLE, updateLabel } from '#lib/updates.ts';
   import PossibleUpdate from '#lib/components/PossibleUpdate.svelte';
   import { ModUpdateCheck } from '#lib/workbench/modupdates.svelte.ts';
+  import { ReShade } from '#lib/workbench/reshade.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { bestFirst } from '#lib/filters.ts';
   import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
@@ -184,6 +185,7 @@
   import CardConflicts from '#lib/components/CardConflicts.svelte';
   import ModPlace from '#lib/components/ModPlace.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
+  import ReShadeTab from '#lib/components/ReShadeTab.svelte';
   import { ModCard } from '#lib/workbench/modcard.svelte.ts';
   import NexusTab from '#lib/components/NexusTab.svelte';
   import Panel from '#lib/components/Panel.svelte';
@@ -449,6 +451,7 @@
     get downloads() {
       return downloads;
     },
+    newerReShade: (mod) => reshade.newerFor(mod),
   };
   /** The groups of editor tabs (#165): lib/workbench/editorgroups.svelte.ts */
   const groups: EditorGroups = new EditorGroups((group) => new ShownList(listHost, () => listIdOf(group.shown, group)));
@@ -523,6 +526,8 @@
     'copy_saves',
     'save_action',
     'set_own_folders',
+    'update_reshade',
+    'reshade_preset',
   ]);
 
   /** The commands that may delete or replace saves: those are asked about before they go for good, each time. */
@@ -1067,6 +1072,9 @@
 
   /** "Update to ..." of a mod with an update (its window, its menu, its flag in the list); empty without one. */
   function modUpdate(name: string) {
+    const held = modOf(name);
+    const reshadeVersion = held && reshade.newerFor(held);
+    if (reshadeVersion) return [{ label: updateLabel(reshadeVersion), run: () => void reshade.update() }];
     const newer = downloads.updateOf(name);
     if (newer && isPossible(newer)) return [{ label: POSSIBLE, run: () => void downloads.askAbout([newer]) }];
     if (!newer || !isWaiting(newer)) return [];
@@ -5224,6 +5232,7 @@
       firstStart = !lastVersion;
       appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
       modUpdates.checked = ui['mod-updates'] ?? {};
+      reshade.told = ui['reshade-told'];
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
     // (games whose move was cut short and is done now: what was saved by their ids goes with them)
@@ -5302,6 +5311,7 @@
       'home-order': homeOrder,
       'page-names-offered': pageNamesOffered,
       'mod-updates': modUpdates.checked,
+      ...(reshade.told ? { 'reshade-told': reshade.told } : {}),
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(appUpdate.reminderShown !== undefined ? { 'outdated-build-reminder-shown': appUpdate.reminderShown } : {}),
       ...(ownTheme ? { 'notice-colors': noticeColors(ownTheme, valuesOfBuiltIn(colorTheme)) } : {}),
@@ -5836,6 +5846,51 @@
   $effect(() => {
     void [games.map((g) => `${g.id}|${g.nexusDomain}`).join(), settings['check-mod-updates'], runs.length];
     untrack(() => void modUpdates.look());
+  });
+
+  // --- ReShade (#80): lib/workbench/reshade.svelte.ts
+  const reshade: ReShade = new ReShade({
+    call,
+    core,
+    notify,
+    question: (question) => questions.ask(question),
+    lock: listLock,
+    get operations(): Operations {
+      return operations;
+    },
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get games() {
+      return games;
+    },
+    get running() {
+      return isRunning;
+    },
+    get playing() {
+      return runs.some((r) => !r.tool);
+    },
+    get looks() {
+      return restored && settings['check-mod-updates'];
+    },
+    takeView,
+    async show({ game, profile }) {
+      if (current?.game.id !== game || current.game.profile !== profile) return;
+      const mod = current.entries.find((e) => e.reshade);
+      if (mod) await openMod(mod, 'reshade');
+    },
+  });
+  $effect(() => reshade.start());
+  $effect(() => {
+    void [games.map((g) => g.id).join(), settings['check-mod-updates'], runs.length];
+    untrack(() => void reshade.look());
+  });
+  // (its tab: read as it shows, and again with the list, and once the game has ended)
+  const reshadeShown = $derived(viewShowing('mod') && modCard.tab === 'reshade' && !!modCard.mod?.reshade);
+  $effect(() => {
+    void [current?.entries, isRunning];
+    if (reshadeShown) untrack(() => void reshade.read());
   });
 
   /** A game picked on Home: the Home tab it was picked on becomes the game's, as a browser tab goes to a page; one open
@@ -6437,6 +6492,13 @@
       menuLabel: 'New Mod...',
       enabled: () => !!here && !isRunning,
       run: () => void showModList().then(() => modActions.newMod(null)),
+    },
+    {
+      id: 'install-reshade',
+      label: 'Mods: Install ReShade...',
+      menuLabel: 'Install ReShade...',
+      enabled: () => !!here && !isRunning && !here.entries.some((e) => e.reshade),
+      run: () => void reshade.install(),
     },
     {
       id: 'update-all-mods',
@@ -7282,6 +7344,7 @@
       '-',
       'install-mod',
       'new-mod',
+      'install-reshade',
       'check-mod-updates',
       'update-all-mods',
       'track-installed',
@@ -8979,6 +9042,7 @@
         {conflictMenu}
         onreveal={(rows) => revealInWindow(area, rows)}
         nexus={cardNexus.download && nexusDomain ? cardNexusPage : undefined}
+        reshade={mod.reshade ? cardReShade : undefined}
         ontext={area.openText}
         place={cardPlace}
         pairs={cardConflicts}
@@ -8986,6 +9050,17 @@
         onrename={(to) => modActions.rename(mod, to)}
       />
     </div>
+    {#snippet cardReShade()}
+      <ReShadeTab
+        {reshade}
+        running={isRunning}
+        profile={target.profile}
+        onmod={(name) => {
+          const other = modOf(name);
+          if (other) void openMod(other);
+        }}
+      />
+    {/snippet}
     {#snippet cardPlace()}
       <!-- (beside the list, that shows its place) -->
       {#if !listShown || sideParts.maximized}

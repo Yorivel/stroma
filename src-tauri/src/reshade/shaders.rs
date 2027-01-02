@@ -15,8 +15,9 @@ const HEADER: &str = "reshade.fxh";
 /// A collection of effects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
-    /// Its name.
+    /// Its name, and what its maker says of it.
     pub name: String,
+    pub about: String,
     /// Its archive.
     pub url: String,
     effects: Vec<String>,
@@ -25,6 +26,17 @@ pub struct Package {
     shaders: String,
     textures: String,
     required: bool,
+    /// The setup ticks it by itself: what a new `ReShade` starts with.
+    pub is_usual: bool,
+}
+
+impl Package {
+    /// Whether the game has all its effects already (`there`: as for [`for_effects`]).
+    pub fn is_in(&self, there: &BTreeSet<String>) -> bool {
+        let has = |effect: &String| there.iter().any(|path| path.rsplit('\\').next() == Some(&name_key(effect)));
+        let mut wanted = self.effects.iter().filter(|one| !self.denied.iter().any(|no| same_name(no, one))).peekable();
+        wanted.peek().is_some() && wanted.all(has)
+    }
 }
 
 /// The collections in the setup's `list`.
@@ -43,25 +55,28 @@ pub fn packages(list: &Ini) -> Vec<Package> {
         let url = keys.get("DownloadUrl").filter(|url| url.starts_with("https://"))?;
         Some(Package {
             name: keys.get("PackageName").unwrap_or(url).to_string(),
+            about: keys.get("PackageDescription").copied().unwrap_or_default().to_owned(),
             url: (*url).to_owned(),
             effects: names("EffectFiles"),
             denied: names("DenyEffectFiles"),
             shaders: place("InstallPath", r"reshade-shaders\Shaders")?,
             textures: place("TextureInstallPath", r"reshade-shaders\Textures")?,
             required: keys.get("Required") == Some(&"1"),
+            is_usual: keys.get("Required").or(keys.get("Enabled")) == Some(&"1"),
         })
     };
     list.sections().into_iter().filter_map(read).collect()
 }
 
-/// The collections of `all` to get for the `missing` effects, and those effects that none has. `there`: the files of
+/// The collections of `all` to get for the `missing` effects besides those already `chosen`, and the effects that none has. `there`: the files of
 /// `reshade-shaders` the game has ([`in_shaders`]).
 pub fn for_effects<'a>(
     all: &'a [Package],
+    chosen: Vec<&'a Package>,
     missing: &[String],
     there: &BTreeSet<String>,
 ) -> (Vec<&'a Package>, Vec<String>) {
-    let (mut get, mut unknown): (Vec<&Package>, Vec<String>) = (Vec::new(), Vec::new());
+    let (mut get, mut unknown) = (chosen, Vec::new());
     let named = |names: &[String], effect: &str| names.iter().any(|name| same_name(name, effect));
     for effect in missing {
         match all.iter().find(|one| named(&one.effects, effect) && !named(&one.denied, effect)) {
@@ -165,7 +180,7 @@ mod tests {
         let all = packages(&Ini::parse(LIST));
         assert_eq!(all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Standard", "Otis"]);
         let missing = ["dof.fx".to_owned(), "Haze.fx".to_owned()];
-        let (get, unknown) = for_effects(&all, &missing, &BTreeSet::new());
+        let (get, unknown) = for_effects(&all, Vec::new(), &missing, &BTreeSet::new());
         assert_eq!(
             get.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
             ["Otis", "Standard"],
@@ -173,7 +188,7 @@ mod tests {
         );
         assert_eq!(unknown, ["Haze.fx"]);
         let there = BTreeSet::from([r"reshade-shaders\shaders\reshade.fxh".to_owned()]);
-        assert_eq!(for_effects(&all, &missing, &there).0.len(), 1);
+        assert_eq!(for_effects(&all, Vec::new(), &missing, &there).0.len(), 1);
     }
 
     #[test]

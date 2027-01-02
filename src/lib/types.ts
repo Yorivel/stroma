@@ -541,8 +541,56 @@ export interface Entry {
   picture?: string | null;
   /** It was moved here from the game's own folder, and can go back there. */
   fromGame?: boolean;
+  /** It holds the game's ReShade, which Stroma installed (#80). */
+  reshade?: boolean;
   /** It lies in the game's own folder: not Stroma's, and not in the load order. */
   there?: GameMod;
+}
+
+/** ReShade's builds: the one its maker signs, and the one that loads add-ons. */
+export type ReShadeBuild = 'standard' | 'addon';
+
+/** A game's ReShade in a profile (core: commands/reshade.rs). */
+export interface ReShadeView {
+  installed: { name: string; version: string; build: ReShadeBuild; behind: boolean; bannerHidden: boolean } | null;
+  /** The newest version as far as it is known, and why it couldn't be asked for. */
+  newest: string | null;
+  failed: string | null;
+  /** Why Stroma can't install it for this game. */
+  problem: string | null;
+  /** The game's anti-cheat, which may ban for it. */
+  antiCheat: string | null;
+  /** A mod that is on has an add-on, which only that build loads. */
+  needsAddon: boolean;
+  /** The other mods that are on and have a ReShade. */
+  others: string[];
+  /** The game's own folder has one. */
+  inGame: boolean;
+  presets: ReShadePreset[];
+  /** What opens it in the game: a key's Windows code, then 1 for each of Ctrl, Shift and Alt that goes with it. */
+  key: number[];
+}
+
+/** A preset of the profile (`own`), or one of its mods that it has no copy of (core: reshade/presets.rs). */
+export interface ReShadePreset {
+  name: string;
+  /** Its path in the game's folder. */
+  path: string;
+  /** The mod it came with. */
+  from: string | null;
+  own: boolean;
+  used: boolean;
+  /** Its mod has a newer one than was copied. */
+  newer: boolean;
+  /** The effects it turns on that the game doesn't have. */
+  missing: string[];
+}
+
+/** A collection of effects for ReShade; `isIn`: the game has it. */
+export interface ReShadeCollection {
+  name: string;
+  about: string;
+  isIn: boolean;
 }
 
 /** A mod in the game's own folder (core: library/from_game.rs). */
@@ -696,7 +744,7 @@ export interface FileView {
 }
 
 /** A tab of a mod's window (ModWindow.svelte). */
-export type ModWindowTab = 'files' | 'conflicts' | 'nexus' | 'notes';
+export type ModWindowTab = 'files' | 'conflicts' | 'nexus' | 'reshade' | 'notes';
 /** What its Nexus Mods tab shows of the page (NexusTab.svelte). */
 export type NexusSubTab = 'description' | 'changelog' | 'downloads';
 
@@ -1190,6 +1238,8 @@ export interface UiState {
   'mod-updates'?: Record<string, ModUpdatesChecked>;
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
+  /** The newest ReShade version the user was told of. */
+  'reshade-told'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */
   'outdated-build-reminder-shown'?: number;
   /** What the user's own theme gives the notice beside a game (themes.ts noticeColors). */

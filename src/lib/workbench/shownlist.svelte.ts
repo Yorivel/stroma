@@ -13,6 +13,7 @@ import { anyIgnored, fileCount, IN_GAME_FOLD, OUTPUT, thereEntries, withoutIgnor
 import {
   openAsks,
   unmet,
+  type Entry,
   type GameView,
   type Misfits,
   type ModConflicts,
@@ -41,6 +42,8 @@ export interface ShownListHost {
   readonly state: ModListState;
   readonly sorts: Record<string, Sort>;
   readonly downloads: Pick<Downloads, 'game' | 'updates' | 'trackedIds' | 'endorsed'>;
+  /** The newer version of the mod that holds ReShade (#80). */
+  newerReShade(mod: Entry): string | undefined;
 }
 
 export class ShownList {
@@ -153,7 +156,7 @@ export class ShownList {
       if (e.isSeparator) continue;
       const newer = updates.get(e.name);
       flags[e.name] = {
-        update: newer && isWaiting(newer) ? newVersion(newer) : undefined,
+        update: newer && isWaiting(newer) ? newVersion(newer) : this.#host.newerReShade(e),
         possible: isPossible(newer),
         retired: newer?.update.kind === 'retired' && newer.updates !== 'ignore',
         check: !!e.updateNote || e.missing,

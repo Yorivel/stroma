@@ -103,7 +103,8 @@ export class ModCard {
     return this.area.open.tab;
   }
   set tab(tab) {
-    this.#tab = tab;
+    // (the one tab that only one mod has)
+    if (tab !== 'reshade') this.#tab = tab;
     this.area.open.tab = tab;
   }
 
@@ -217,7 +218,7 @@ export class ModCard {
     if (output) return this.area.turnTo(null, 'files');
     if (!mod) return;
     const tab = this.#tab === 'nexus' && mod.nexusId == null ? 'conflicts' : this.#tab;
-    this.area.turnTo(mod, tab);
+    this.area.turnTo(mod, mod.reshade ? 'reshade' : tab);
     void this.area.lookAtClipboard();
   }
 }

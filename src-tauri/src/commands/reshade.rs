@@ -277,15 +277,15 @@ pub fn hide_reshade_banner(state: State, game: String, profile: Option<String>, 
 }
 
 /// What can be done with a preset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PresetAction {
     /// `ReShade` uses it.
     Use,
     /// The one its mod has now takes its place.
     TakeNewer,
-    /// It goes to the Recycle Bin.
-    Delete,
+    /// It gets this name.
+    Rename(String),
     /// Explorer shows its file.
     Reveal,
 }
@@ -303,7 +303,27 @@ fn with_presets<T>(
     work(&presets::Presets { profile: &profile, beside: its.beside(), mods: (&index, &layers) })
 }
 
-/// Does `action` with the profile's preset at `path`.
+/// Changes the presets of the profile, which the game must not be using: `ReShade` writes its settings as the game ends.
+async fn change_presets<T: Send + 'static>(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+    work: impl FnOnce(&presets::Presets<'_>, &str) -> Result<T> + Send + 'static,
+) -> Answer<T> {
+    let (managed, folder) = answer(open_at(state, game, profile))?;
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let id = managed.id.to_string();
+        let _turn = alone(&id);
+        if crate::running::is_running(&id) {
+            return Err(Error::refused("presets", managed.name.as_str(), "it is running: use ReShade in the game"));
+        }
+        let (name, its) = its_mod(&managed)?;
+        with_presets(&managed, &folder, &its, |presets| work(presets, name.as_str()))
+    });
+    answer(done.await.map_err(|e| e.to_string())?)
+}
+
+/// Does `action` with the profile's preset at `path`; answers with its path then.
 #[tauri::command]
 pub async fn reshade_preset(
     state: State<'_>,
@@ -311,31 +331,132 @@ pub async fn reshade_preset(
     profile: Option<String>,
     path: String,
     action: PresetAction,
-) -> Answer<()> {
-    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
-    let file = tauri::async_runtime::spawn_blocking(move || -> Result<Option<std::path::PathBuf>> {
-        let _turn = alone(&managed.id.to_string());
-        let id = managed.id.to_string();
-        if action != PresetAction::Reveal && crate::running::is_running(&id) {
-            // (ReShade writes its settings as the game ends)
-            return Err(Error::refused(
-                "Game",
-                managed.name.as_str(),
-                "it is running: pick the preset in the game, or close it first",
-            ));
-        }
-        let (name, its) = its_mod(&managed)?;
-        with_presets(&managed, &folder, &its, |presets| match action {
-            PresetAction::Use => presets.pick(&path, name.as_str()).map(|()| None),
-            PresetAction::TakeNewer => presets.take_newer(&path).map(|()| None),
-            PresetAction::Delete => presets.delete(&path).map(|()| None),
-            PresetAction::Reveal => presets.file(&path).map(Some),
-        })
-    });
-    match answer(file.await.map_err(|e| e.to_string())?)? {
-        Some(file) => reveal_all(vec![file]).await,
-        None => Ok(()),
+) -> Answer<String> {
+    if action == PresetAction::Reveal {
+        let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+        let (_, its) = answer(its_mod(&managed))?;
+        let file = answer(with_presets(&managed, &folder, &its, |presets| presets.file(&path)))?;
+        return reveal_all(vec![file]).await.map(|()| path);
     }
+    change_presets(&state, &game, profile.as_deref(), move |presets, reshade| match &action {
+        PresetAction::Use => presets.pick(&path, reshade),
+        PresetAction::TakeNewer => presets.take_newer(&path).map(|()| path),
+        PresetAction::Rename(to) => presets.rename(&path, &FolderName::new(to)?, reshade),
+        PresetAction::Reveal => Ok(path),
+    })
+    .await
+}
+
+/// What came of something done to several: those it was done to, and those it couldn't be, each with why.
+#[derive(Debug, Serialize)]
+pub struct Several {
+    done: Vec<String>,
+    failed: Vec<(String, String)>,
+}
+
+fn each(all: Vec<String>, mut work: impl FnMut(&str) -> Result<String>) -> Several {
+    let mut several = Several { done: Vec::new(), failed: Vec::new() };
+    for one in all {
+        match work(&one) {
+            Ok(path) => several.done.push(path),
+            Err(e) => several.failed.push((one, e.to_string())),
+        }
+    }
+    several
+}
+
+/// Deletes the profile's own presets at `paths`, to the Recycle Bin.
+#[tauri::command]
+pub async fn delete_reshade_presets(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    paths: Vec<String>,
+) -> Answer<Several> {
+    change_presets(&state, &game, profile.as_deref(), move |presets, _| {
+        Ok(each(paths, |path| presets.delete(path).map(|()| path.to_owned())))
+    })
+    .await
+}
+
+/// "Add Preset...": Windows' file picker for presets.
+#[tauri::command]
+pub async fn pick_reshade_presets(window: tauri::WebviewWindow) -> Answer<Vec<std::path::PathBuf>> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let types = ("ReShade Presets", ["ini"].as_slice());
+    tauri::async_runtime::spawn_blocking(move || crate::desktop::pick_files(hwnd, "Add Presets", types, "&Add"))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Copies the presets at `paths` on the PC into the profile.
+#[tauri::command]
+pub async fn add_reshade_presets(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    paths: Vec<String>,
+) -> Answer<Several> {
+    change_presets(&state, &game, profile.as_deref(), move |presets, _| {
+        Ok(each(paths, |path| presets.add(std::path::Path::new(path))))
+    })
+    .await
+}
+
+/// A collection of effects on offer.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    name: String,
+    about: String,
+    /// The game has it.
+    is_in: bool,
+}
+
+/// The collections of effects there are for `ReShade`, and which of them the game has.
+#[tauri::command]
+pub async fn reshade_collections(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<Vec<Collection>> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let (name, its) = answer(its_mod(&managed))?;
+    let all = answer(app.state::<Tools>().reshade_effects().await)?;
+    let there = tauri::async_runtime::spawn_blocking(move || effect_files(&managed, &folder, &name, &its));
+    let there = answer(there.await.map_err(|e| e.to_string())?)?;
+    let one = |one: shaders::Package| Collection { is_in: one.is_in(&there), name: one.name, about: one.about };
+    Ok(all.into_iter().map(one).collect())
+}
+
+/// The files for effects that the game has or that the mod `name` holds, which may be off ([`shaders::in_shaders`]).
+fn effect_files(
+    managed: &ManagedGame,
+    folder: &std::path::Path,
+    name: &FolderName,
+    its: &InMod,
+) -> Result<std::collections::BTreeSet<String>> {
+    let (order, _) = managed.load_order()?;
+    let (index, _) = crate::session::compile(&managed.setup, &order, folder, managed.plugin())?;
+    let dir = managed.setup.mods_dir().join(name);
+    let own = files::files_in(&dir)?;
+    let own = own
+        .iter()
+        .filter_map(|(file, _)| shaders::in_shaders(its.beside(), &file.strip_prefix(&dir).ok()?.to_string_lossy()));
+    Ok(index.files().filter_map(|file| shaders::in_shaders(its.beside(), &file.path)).chain(own).collect())
+}
+
+/// Which effects to get.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wanted {
+    /// What the setup would: its usual collections.
+    Usual,
+    /// These collections.
+    Collections(Vec<String>),
+    /// The collections that have these effects.
+    Effects(Vec<String>),
 }
 
 /// What came of getting effects.
@@ -350,38 +471,29 @@ pub struct Got {
     unknown: Vec<String>,
 }
 
-/// Gets the collections with the `effects` that the game doesn't have, and puts them into `ReShade`'s mod.
+/// Gets the `wanted` collections that the game doesn't have, and puts them into `ReShade`'s mod.
 #[tauri::command]
 pub async fn get_reshade_effects(
     app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     profile: Option<String>,
-    effects: Vec<String>,
+    wanted: Wanted,
 ) -> Answer<Got> {
     let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
     let (name, its) = answer(its_mod(&managed))?;
-    let (setup, beside) = (managed.setup.clone(), its.beside().to_owned());
-    let (again, again_in, its_name) = (managed.clone(), folder.clone(), name.clone());
+    let (setup, again, again_in) = (managed.setup.clone(), managed.clone(), folder.clone());
+    let (its_name, place) = (name.clone(), its.clone());
     let tools = app.state::<Tools>();
     let all = answer(tools.reshade_effects().await)?;
-    let there = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
-        let (order, _) = managed.load_order()?;
-        let (index, _) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
-        // (the mod's own too: it may be off)
-        let dir = managed.setup.mods_dir().join(&name);
-        let own = files::files_in(&dir)?;
-        let own = own
-            .iter()
-            .filter_map(|(file, _)| shaders::in_shaders(&beside, &file.strip_prefix(&dir).ok()?.to_string_lossy()));
-        Ok(index
-            .files()
-            .filter_map(|file| shaders::in_shaders(&beside, &file.path))
-            .chain(own)
-            .collect::<std::collections::BTreeSet<_>>())
-    });
+    let there = tauri::async_runtime::spawn_blocking(move || effect_files(&managed, &folder, &name, &place));
     let mut there = answer(there.await.map_err(|e| e.to_string())?)?;
-    let (get, unknown) = shaders::for_effects(&all, &effects, &there);
+    let (chosen, effects) = match wanted {
+        Wanted::Usual => (all.iter().filter(|one| one.is_usual && !one.is_in(&there)).collect(), Vec::new()),
+        Wanted::Collections(names) => (all.iter().filter(|one| names.contains(&one.name)).collect(), Vec::new()),
+        Wanted::Effects(effects) => (Vec::new(), effects),
+    };
+    let (get, unknown) = shaders::for_effects(&all, chosen, &effects, &there);
     let mut done = Got { unknown, ..Got::default() };
     for package in get {
         let name = package.name.clone();

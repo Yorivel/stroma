@@ -15,7 +15,7 @@ use stroma_vfs::{Index, Layer};
 
 use super::ini::Ini;
 use crate::error::{io, Error, Result};
-use crate::files::{self, name_key, same_name, Document};
+use crate::files::{self, name_key, same_name, Document, FolderName};
 
 /// Its folder in a profile's.
 pub const FOLDER: &str = "ReShade";
@@ -339,9 +339,7 @@ impl Presets<'_> {
             return Ok(join(self.beside, &format!(r"{IN_GAME}\{name}")));
         }
         let whole = path.rsplit('\\').next().unwrap_or(path);
-        let (stem, end) = whole.rsplit_once('.').unwrap_or((whole, "ini"));
-        let names = (1..).map(|n| if n == 1 { whole.to_owned() } else { format!("{stem} ({n}).{end}") });
-        let name = names.into_iter().find(|name| !self.presets().join(name).exists()).unwrap_or_default();
+        let name = self.free_name(whole);
         let bytes = std::fs::read(&file.source).map_err(io("read", &file.source))?;
         files::create_dirs([self.presets()])?;
         files::write_atomic(&self.presets().join(&name), &bytes)?;
@@ -356,7 +354,8 @@ impl Presets<'_> {
     }
 
     /// `ReShade` uses the preset at `path` from now on; a mod's is copied into the profile first.
-    pub fn pick(&self, path: &str, reshade: &str) -> Result<()> {
+    /// Answers with the path of the one it uses.
+    pub fn pick(&self, path: &str, reshade: &str) -> Result<String> {
         self.settle(reshade)?;
         let own = match self.own_file(path) {
             Some(file) if file.is_file() => path.to_owned(),
@@ -367,7 +366,7 @@ impl Presets<'_> {
         ini.set("GENERAL", "PresetPath", &[self.named(&own)]);
         ini.write(&self.settings())?;
         log::info!("{}: ReShade uses the preset {own}", self.profile.display());
-        Ok(())
+        Ok(own)
     }
 
     /// The profile's preset at `path` becomes the one its mod has now; the changed one goes to the Recycle Bin.
@@ -394,6 +393,54 @@ impl Presets<'_> {
             copied.write(&self.dir().join("Presets.toml"))?;
         }
         Ok(())
+    }
+
+    /// Copies the preset `file` from elsewhere on the PC into the profile; answers with its path in the game's folder.
+    pub fn add(&self, file: &Path) -> Result<String> {
+        let whole = file.file_name().unwrap_or_default().to_string_lossy();
+        if !stroma_game_api::is_reshade_preset(file) {
+            return Err(Error::refused("file", whole, "it isn't a ReShade preset"));
+        }
+        files::create_dirs([self.presets()])?;
+        let name = self.free_name(&whole);
+        files::write_atomic(&self.presets().join(&name), &std::fs::read(file).map_err(io("read", file))?)?;
+        Ok(join(self.beside, &format!(r"{IN_GAME}\{name}")))
+    }
+
+    /// Gives the profile's own preset at `path` the name `to`; answers with its path then.
+    pub fn rename(&self, path: &str, to: &FolderName, reshade: &str) -> Result<String> {
+        self.settle(reshade)?;
+        let gone = || Error::not_found("preset", path);
+        let file = self.own_file(path).filter(|file| file.is_file()).ok_or_else(gone)?;
+        let end = file.extension().unwrap_or_default().to_string_lossy().into_owned();
+        let now = file.with_file_name(format!("{to}.{end}"));
+        if now.exists() && !same_name(&now.to_string_lossy(), &file.to_string_lossy()) {
+            return Err(Error::exists("preset", to.as_str()));
+        }
+        let inside = |file: &Path| file.strip_prefix(self.presets()).unwrap_or(file).to_string_lossy().into_owned();
+        let renamed = join(self.beside, &format!(r"{IN_GAME}\{}", inside(&now)));
+        files::rename(&file, &now).map_err(io("rename", &file))?;
+        let mut copied = self.copied();
+        if let Some(source) = copied.preset.remove(&name_key(&inside(&file))) {
+            copied.preset.insert(name_key(&inside(&now)), source);
+            copied.write(&self.dir().join("Presets.toml"))?;
+        }
+        if self.settings().is_file() {
+            let mut ini = Ini::read(&self.settings())?;
+            let used = ini.list("GENERAL", "PresetPath").first().and_then(|one| self.in_game(one));
+            if used.is_some_and(|used| same_name(&used, path)) {
+                ini.set("GENERAL", "PresetPath", &[self.named(&renamed)]);
+                ini.write(&self.settings())?;
+            }
+        }
+        Ok(renamed)
+    }
+
+    /// A name for a new preset of the profile: `whole`, or with a number where there is one already.
+    fn free_name(&self, whole: &str) -> String {
+        let (stem, end) = whole.rsplit_once('.').unwrap_or((whole, "ini"));
+        let mut names = (1..).map(|n| if n == 1 { whole.to_owned() } else { format!("{stem} ({n}).{end}") });
+        names.find(|name| !self.presets().join(name).exists()).unwrap_or_default()
     }
 
     /// The file of the preset at `path`, the profile's own or a mod's.
@@ -513,6 +560,23 @@ mod tests {
         assert!(!lab.on("A", |p| p.list()).unwrap()[0].newer);
         assert_eq!(std::fs::read_to_string(&own).unwrap(), "Techniques=LUT@LUT.fx\n");
         assert!(lab.on("A", |p| p.pick(r"bin\reshade-presets\..\..\x.ini", "ReShade")).is_err());
+    }
+
+    #[test]
+    fn a_preset_is_added_and_renamed() {
+        let lab = Lab::new();
+        let file = lab.tmp.path().join("Cold.ini");
+        std::fs::write(&file, LOOK).unwrap();
+        let first = lab.on("A", |p| p.add(&file)).unwrap();
+        assert_eq!(first, r"bin\reshade-presets\Cold.ini");
+        assert_eq!(lab.on("A", |p| p.add(&file)).unwrap(), r"bin\reshade-presets\Cold (2).ini");
+        assert!(lab.on("A", |p| p.add(&lab.tmp.path().join(r"Look\bin\other.ini"))).is_err(), "no preset");
+        lab.on("A", |p| p.pick(&first, "ReShade")).unwrap();
+        let named = |to: &str| lab.on("A", |p| p.rename(&first, &FolderName::new(to).unwrap(), "ReShade"));
+        assert!(named("Cold (2)").is_err(), "there is one already");
+        assert_eq!(named("cold").unwrap(), r"bin\reshade-presets\cold.ini");
+        let used: Vec<_> = lab.on("A", |p| p.list()).unwrap().into_iter().filter(|p| p.used).collect();
+        assert_eq!(used.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["cold"], "it stays the one in use");
     }
 
     #[test]

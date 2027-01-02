@@ -62,6 +62,7 @@
     conflictMenu,
     onreveal,
     nexus,
+    reshade,
     place,
     pairs,
     taken = [],
@@ -84,6 +85,8 @@
     tab: ModWindowTab;
     /** The Nexus Mods tab (NexusTab.svelte), for a mod that has a page there. */
     nexus?: Snippet;
+    /** The ReShade tab (ReShadeTab.svelte), for the mod that holds it. */
+    reshade?: Snippet;
     /** What stands under the header's buttons. */
     place?: Snippet;
     /** What the Conflicts tab shows when there are any. */
@@ -228,6 +231,7 @@
   const FILES: [ModWindowTab, string] = ['files', 'Files'];
   const CONFLICTS: [ModWindowTab, string] = ['conflicts', 'Conflicts'];
   const tabs: [ModWindowTab, string][] = $derived([
+    ...(reshade ? [['reshade', 'ReShade'] as [ModWindowTab, string]] : []),
     FILES,
     CONFLICTS,
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
@@ -323,9 +327,10 @@
   </PageHeader>
   <PageTabs {tabs} bind:value={() => tab, (to) => ((picked = true), (tab = to))} label={mod ? 'Mod' : 'Game Output'} />
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
+  {#if tab === 'reshade'}{@render reshade?.()}{/if}
   <div
     class={['content', { notes: tab === 'notes' }]}
-    hidden={tab === 'nexus'}
+    hidden={tab === 'nexus' || tab === 'reshade'}
     {@attach scrollbar()}
     {@attach takesDrops(takesFiles)}
     {@attach contextmenu((target) => (tab === 'files' && isBlank(target) ? blankMenu(show) : null))}

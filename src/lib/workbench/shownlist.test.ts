@@ -26,6 +26,7 @@ function two() {
     state: { columns: ['version'], folded: {}, 'hide-off': [], 'show-ignored-conflicts': false },
     sorts: {},
     downloads: { game: 'lib/Alba', updates: [], trackedIds: new Set([1]), endorsed: null },
+    newerReShade: () => undefined,
   } as unknown as ShownListHost & { state: ModListState; found: Record<string, unknown> };
   return { host, a: new ShownList(host, () => 'a'), b: new ShownList(host, () => 'b') };
 }
