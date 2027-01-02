@@ -12,6 +12,7 @@ or mod lists, private paths or unreleased matters of others in it.
   next is its tab, with the ways in, then plugins in it. **Then:** #165 (split view; VS Code is measured, the plan is in the issue), agreed by the user on 01-02 in its four steps. The order is agreed with the user. #154 is built (below). So is #156's web view that ends; its last point, a notice when Stroma runs as administrator, is built, but not seen yet: that needs Windows' question to be answered. Of #125 only parts that need the user are left: a real sign-in with a download after it, and Stroma started by a link. A web view that ends while work runs is done too (#156, below).
 - **Docs (a session of their own, branch `docs/vfs-current`, everything pushed):** the Nexus page's design is settled (the user) and its animated pictures play there. The developer pages are up to date but for `docs/SAVES.md` and `tools/live/README.md`. **In hand:** the guide. The names of its buttons are all checked against the program, its pages only in part; nothing in it is changed yet, and its pictures are from before the mod's page and the cards. **Waits for the user (12-31):** the docs are designed together with them from here on, so none of this goes on alone. **Then:** write `tools/media/guide_pictures.py` anew on the library of real Skyrim mods that `page_pictures.py` makes, so that one command takes every picture. Then real mods for the made-up ones in `mods/fix-files.md` and in the pages about Crimson Desert's mods and Cyberpunk 2077's and Skyrim's archives; then a test in `guide.test.ts` for the names of buttons. **After that:** README, the two developer pages left, the website (with an idea of its own, not the Nexus page's barrel again); at the end one pass over all of them together: links, names and looks, so that people feel at home going from one to the next. NOT run since `tools/live/live.py` was changed: `gameupdate.py`, `listimport.py`, `savelab_cyberpunk.py`. **Also waiting, for the same talk (from 01-02 on):** what the game tests found for `docs/VFS.md`, the guide and `tools/live/README.md` (#168).
 - **The Witcher 3's script merges** (unreleased, below) are done, on `main` and tried in the game. Nothing of it is left open; the games session has the plugin from here.
+- **The Witcher 2 as a game (#169), in hand:** step 1, the trial merge, is done (01-02, below). **Next:** a merged script seen in play, then the merger moved out of The Witcher 3's plugin for both games. Nothing of it is in Stroma yet.
 - **Games and tests, now (12-31, 23:00):** #126, #128, #158, #160 and #163 are done and closed, everything is pushed, nothing is in hand and nothing is switched off. **Next:** no agreed work is left here;
   what the docs need from it is in #168, not started. **Waits for the user:** whether the second part of #153 is dropped (recommended), and a small group of testers with other PCs, which would tell more about
   the virtual folder than further tests on this one. **NOT tried:** the window of #160's message while a game runs, hours of sleep, hibernation.
@@ -31,6 +32,12 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Nexus Mods (#32):** asked again on 12-27: the API key during the review, the Nexus Mods tab's full scan, the daily check. No answer yet. The daily scan is gone since (#108).
 - **Waits for the user:** the issues with `needs-user` (#44 and #156: things to see on the real screen; #10: Nexus Mods' answer); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
+
+## 2027-01-02, The Witcher 2's script mods can be merged (#169)
+
+- **TESTED**, outside of Stroma: The Witcher 3's merger, unchanged, on 33 real mods. Three of them come out as in the merge an author made by hand; 15 at once give 12 clashes, all real. The game compiles the
+  results as a user package. The numbers are in the issue.
+- NOT tried: the result in play, mods made for an earlier version of the game.
 
 ## 2026-12-31, the PC sleeps and wakes with a modded game open (#126)
 
