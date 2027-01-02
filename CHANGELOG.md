@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Highlights
+
+- **Two things side by side.** Drag a tab to the edge, and see two profiles, two games, or your mods and their conflicts at once
+- **Your mods with their pictures:** as rows, with icons or as tiles, each group on a card of its own
+- **The Witcher 2,** with its script mods merged, so that you can use several at once
+- **ReShade, set up for you,** with the effects your presets need and a look of its own for every profile
+- **A theme of your own.** Change a color, and the window shows it at once
+- **Coming from Mod Organizer 2?** Move your mods over without needing room for them twice, or just try Stroma out with the ones you have there
+- **A collection stays as its author made it.** Want to change it? Make a copy, and compare the two any time
+
 ### Added
 
 - **A collection's mod list is locked** (#147), so it stays as its author made it. A new profile made for a collection gets the lock once all its mods are in. You can play and use its saves, settings and notes as before. If you try to change the list, Stroma asks what you want: **Edit This List** or **Make a Copy...**. New versions come with the collection's next revision, not mod by mod. Profiles you already have stay as they are. **Lock This List** in a profile's right-click menu locks any of them

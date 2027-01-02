@@ -205,7 +205,9 @@ play there (seen on 2026-12-31).
 Before it: every page and picture that shows something changed since the last release is brought up to date (`docs/GUIDE-MEDIA.md`
 for the pictures, taken with the build to be released).
 
-1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,
+1. Look over `### Highlights` on top of the `## [Unreleased]` lines: three to eight things that somebody who plays would be
+   glad about, each in one line without numbers. The release's page, Stroma's release notes and the guide's page of all
+   versions start with them. Then move the lines under `## [x.y.z] - <date>` and set the version in `package.json`,
    `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `python tools/release/releases.py --history` puts it on the guide's
    page of all versions. Collect small fixes into one release instead of publishing each; once Stroma is officially out on Nexus
    Mods, releases come less often still.
