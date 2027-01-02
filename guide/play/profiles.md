@@ -36,6 +36,8 @@ Is a setup just right? Right-click its profile and choose **Lock This List**. It
 
 Right-click one profile and choose **Select for Compare**, then the other and **Compare with Selected**. Both lists are side by side then, and what is the same is folded:
 
+![Two profiles compared: some mods are only on the left, others are in another place](../.gitbook/assets/compare-profiles.webp)
+
 | Color     | The mod is                                                  |
 | --------- | ----------------------------------------------------------- |
 | **Red**   | Only on the left                                            |

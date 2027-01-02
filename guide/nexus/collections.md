@@ -6,7 +6,7 @@ description: A whole list of mods, set up by someone who knows them
 
 A collection is a list of mods that someone put together and tested. Stroma installs all of it, in their order and with their choices.
 
-![A collection](../.gitbook/assets/collections.png)
+![The page of a collection, with its mods and a button for each](../.gitbook/assets/collections.webp)
 
 ## Install One
 

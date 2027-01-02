@@ -6,7 +6,7 @@ description: On and off, order, separators, saving, undo and flags
 
 One list, one simple rule: **the lower mod wins**. When two mods change the same file, the game gets it from the one further down.
 
-![The mod list](../.gitbook/assets/mod-list.png)
+![A Skyrim profile: its mods in groups, with marks for who wins and what has an update](../.gitbook/assets/mod-list.webp)
 
 ## On and Off
 
@@ -16,7 +16,7 @@ Tick a mod to use it, untick it to leave it out. Nothing is installed or removed
 
 Drag a mod to where you want it. A line shows where it lands. Pick several first with `Ctrl` or `Shift` and a click, and they move together.
 
-![Order by dragging](../.gitbook/assets/order.gif)
+![Three mods are picked and dragged into another group. Ctrl+Z puts them back](../.gitbook/assets/order.webp)
 
 | Without dragging    | How                                                                           |
 | ------------------- | ----------------------------------------------------------------------------- |
@@ -71,6 +71,8 @@ Groups show while the list is sorted by **Priority**.
 ## Change How It Looks
 
 The **View** button is at the right above the list.
+
+![The same list with pictures, as tiles, and as plain rows again](../.gitbook/assets/views.webp)
 
 | Choose                      | To                                                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

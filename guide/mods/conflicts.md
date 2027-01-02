@@ -6,7 +6,7 @@ description: Two mods, one file. Who wins, and how to change it
 
 A conflict isn't an error. It only means that two mods bring the same file, and the game can use one of them. Often that's exactly what you want.
 
-![Conflicts](../.gitbook/assets/conflicts.png)
+![Skyland is clicked. In the list, the mods it loses to are green and the ones it wins over red](../.gitbook/assets/conflicts.webp)
 
 ## See Who Wins
 
@@ -90,7 +90,7 @@ Some games pack mods' files into archives of their own, and there the game's own
 
 Is it a text file, like a settings file? Right-click it and choose **Compare with** the other mod. You see both side by side, with the differences marked.
 
-![Two mods, one text file](../.gitbook/assets/compare.png)
+![One settings file as two mods have it, side by side, with the differences marked](../.gitbook/assets/compare.webp)
 
 ## Ignore What Doesn't Matter
 

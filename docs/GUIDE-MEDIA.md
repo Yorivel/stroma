@@ -1,47 +1,74 @@
-# Pictures to take
+# The pictures
 
-For the agent on the PC: every picture of the guide and of the Nexus Mods page, once. Each has a placeholder in
-`guide/.gitbook/assets/` that says what belongs there. Put the real one in its place under the same name; pages need no change.
+Every picture of Stroma in the guide, in the README and on the Nexus Mods page is taken by a script: the real program with real mods, on a desktop
+nobody sees. After a change to the interface, one command takes them all again, so none has to be older than the release it is shown with.
 
-**Left out** (2026-12-26, the user's decision for 0.51.0): five that need the real screen or a running game. Their placeholders and their lines in
-the pages are gone; with the picture, its line comes back into the pages named here. The Nexus page keeps its older `outside-start.png`.
+## Take them
 
-Rules for all of them:
+```
+python tools/media/guide_pictures.py <Stroma.exe> <mods folder> <Skyrim's folder>
+python tools/media/page_pictures.py <Stroma.exe> <mods folder> <Skyrim's folder>
+```
 
-- The real Stroma, the build that is going to be released, theme Dark+, window at 1600 x 900 (GIFs 1200 wide, under 10 MB).
-- A throwaway setup where files are changed or deleted, never the user's own mods or saves.
-- Not in the picture: names, email, API key, paths with the Windows user's name, private notes (hide the Notes column), adult titles or
-  pictures.
-- Real mods, and conflicts they really have. The made-up ones in `guide_pictures.py` (Neon Streets, Better Rain, HD Roads) go with the
-  next retake: Static Mesh Improvement Mod, Skyland Bits and Bobs and Rally's Barrels share Skyrim's `barrel01.nif`.
-- True colours: a capture comes in the screen's own, so it goes through `true_colours` in `guide_pictures.py`, each frame of a GIF too. Right when
-  the top of Stroma's logo is 31, 156, 240 in the saved file. `order.gif`, `themes.gif` and the Nexus page's `app-*.webp` are still duller than that.
-- Look at the result before committing it: sharp, the right thing in it, no tooltip or notification in the way.
-- Set State to done here in the same commit.
+The first takes the guide's and the README's, the second the Nexus Mods page's. Both use the mods named in `tools/media/real_app.py`. With names behind
+it, `guide_pictures.py` takes only those: `... mod-list order`.
 
-| File                     | Shows                                                                                                                                       | How                                                                                                    | Used by                                   | State    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------- | -------- |
-| `mod-list.png`           | A Cyberpunk 2077 profile with 30 or more mods, two or three separators (one folded), and flags for an update, a conflict and a changed mod. | Nothing selected. Side bar on Mods, panel closed.                                                      | Guide: Home, The Mod List. Nexus          | done     |
-| `first-start.png`        | "Welcome to Stroma" with the games found on the PC, as covers.                                                                              | Get Started in the Help menu opens it again.                                                           | Guide: Quick Setup                        | done     |
-| `install-from-nexus.gif` | Mod Manager Download on a mod's page, the download in Stroma, Install, and the mod ticked in the list.                                      | Browser and Stroma side by side. Under 15 seconds; cut the waiting. No account name in the browser.    | Guide: Quick Setup                        | left out |
-| `running.png`            | The card that locks Stroma, with the profile's name and what loaded.                                                                        | Launch Profile, then take it once the mods are in.                                                     | Guide: Quick Setup, Start the Game. Nexus | left out |
-| `home.png`               | Four games as covers, one with the plug lit, one with updates.                                                                              | Order: played last. No private paths in the status bar.                                                | Nexus                                     | done     |
-| `order.gif`              | Three mods picked with Ctrl, dragged together under a separator, then Ctrl+Z puts them back.                                                | Pointer visible. Under 10 seconds.                                                                     | Guide: The Mod List. Nexus                | done     |
-| `drop-archive.gif`       | A .zip dragged from Windows Explorer between two mods; the line shows the place, and the mod lands there.                                   | A small archive without an installer.                                                                  | Guide: Install Mods. Nexus                | left out |
-| `conflicts.png`          | A file picked in the Conflicts view: its two mods in red and green in the list, and who wins and why on the mod's page.                     | `tools/media/guide_pictures.py`.                                                                       | Guide: Conflicts. Nexus                   | done     |
-| `compare.png`            | Compare with ...: two versions of a settings file side by side with the differences marked.                                                 | Any .ini or .json that two mods have. No keys or names in it.                                          | Guide: Conflicts. Nexus                   | done     |
-| `mod-window.png`         | A mod's page beside the list, on Files, with folders open and the letters M, A and R on changed files.                                      | `tools/media/guide_pictures.py`.                                                                       | Guide: A Mod's Page. Nexus                | done     |
-| `files-from-windows.gif` | A file dragged from Windows Explorer onto a folder in a mod's window; the folder lights up, the label names it, the file appears.           | A test mod. Under 8 seconds.                                                                           | Guide: A Mod's Window. Nexus              | left out |
-| `text-files.png`         | A mod's settings file open in a tab, with syntax colours, the mod's page beside it.                                                         | `tools/media/guide_pictures.py`.                                                                       | Guide: A Mod's Page. Nexus                | done     |
-| `downloads.png`          | The Downloads view with pictures, and one mod's page open beside the list, on Nexus Mods.                                                   | `tools/media/guide_pictures.py`. It needs the Nexus Mods account.                                      | Guide: Account & Downloads. Nexus         | done     |
-| `nexus-mods.png`         | A game's Nexus Mods tab with its cards and the Show, Filter and Sort buttons.                                                               | Scroll until no adult title or picture is in sight.                                                    | Guide: Browse, Track & Endorse. Nexus     | done     |
-| `collections.png`        | A collection's page with mods installed, downloaded and still to get.                                                                       | As it comes.                                                                                           | Guide: Collections. Nexus                 | done     |
-| `outside-start.png`      | The notice in the corner of the screen: which profile plays and what loaded.                                                                | Mods Outside Stroma on, start from Steam. Only the corner, 1600 x 500, nothing private on the desktop. | Guide: Start It Outside Stroma. Nexus     | left out |
-| `tools.png`              | The Tools view with three or four tools, and where one writes its files.                                                                    | As it comes.                                                                                           | Guide: Tools. Nexus                       | done     |
-| `plugins.png`            | The Plugins view with a load order and one plugin whose master is missing.                                                                  | Only with the version that brings Skyrim.                                                              | Guide: Skyrim Special Edition. Nexus      | done     |
-| `layout.gif`             | Output dragged from the panel to the right side bar and back.                                                                               | Under 8 seconds.                                                                                       | Guide: The Window. Nexus                  | done     |
-| `themes.gif`             | The four themes previewed one after the other in the theme list.                                                                            | Under 8 seconds.                                                                                       | Guide: The Window. Nexus                  | done     |
-| `supported-games.webp`   | The covers of the games Stroma starts with mods, without words. The Witcher 2's goes in with its release.                                   | Made by `tools/media/supported_games.py`.                                                              | Guide: Choose Your Game. README           | done     |
+- **They need** Python with `pillow`, `psutil` and `websocket-client`; the `mods` folder of a Mod Organizer 2 setup that has these mods and their downloads
+  (the list Nordic Souls has them); Skyrim's folder, which is only read; the covers that Steam keeps on this PC; and a Stroma that is signed in to Nexus Mods.
+- **It takes** about five minutes for all of them. The first run copies some 6,000 small files as well.
+- **The guide's** land in `testing/runs/guide/pictures`. Look at each one, then put it into `guide/.gitbook/assets`. `src/lib/guide.test.ts` says when a page
+  names one that isn't there.
+- **The README's** are seven of the same, taken with the released build, in `assets/app`. So they stay as they are when the guide on `main` moves on.
+- **The Nexus Mods page's** go straight into `docs/nexus`. Look at them too, then run `nexus_page.py` ([RULES.md](RULES.md), "The Nexus Mods page").
 
-The README's artwork (`assets/layers-*.svg`, and the card GitHub shows for a shared link) is made by `tools/media/readme_art.py`. The Nexus Mods page's own artwork is made from `docs/nexus/art.html`
-(`docs/RULES.md`, "The Nexus Mods page").
+## Rules
+
+- **Real mods, and what they really do.** Stroma works out by itself who wins, what has an update and what is missing. Nothing is drawn in but the
+  films' mouse pointer.
+- **Nothing private:** no account name or picture, no key, no folder with the Windows user's name (so never the Output view's lines), and nothing that
+  Nexus Mods marks as adult content.
+- **One look:** Dark+, a window of 1020 x 600 taken at twice its size, saved as WebP. A film is a WebP too. It ends as it began where it can, and stays
+  under 600 KB, as the guide is in the download.
+- **True colors:** a capture comes in the screen's own, and `true_colours` in `real_app.py` turns it into what everybody sees. Right when the top of
+  Stroma's logo is 31, 156, 240 in the saved file.
+- **A new picture is a scene in the script,** not taken by hand. Each scene opens the window anew in the same state, so none depends on another.
+
+## What each one shows
+
+| Picture            | Shows                                                                                   | Used by                                 |
+| ------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
+| `mod-list`         | Skyrim with its mods in groups, who wins, and what has an update                        | Guide: first page, The Mod List. README |
+| `order` (film)     | Three mods picked, dragged into another group, and back with `Ctrl+Z`                   | Guide: The Mod List. README             |
+| `views` (film)     | The same list with pictures, as tiles, and as plain rows                                | Guide: The Mod List                     |
+| `conflicts`        | Skyland clicked in the list, beside the Conflicts view: those it wins over and loses to | Guide: Conflicts. README                |
+| `compare`          | Two mods' `po3_MoonMod.ini` side by side                                                | Guide: Conflicts                        |
+| `installer`        | Immersive Sounds - Compendium asks which bow sounds to put in                           | Guide: Install Mods                     |
+| `mod-window`       | TrueHUD's page on **Files**, with a file that was changed and one that was added        | Guide: A Mod's Page                     |
+| `text-files`       | Its settings file, open in a tab                                                        | Guide: A Mod's Page                     |
+| `tools`            | SSEEdit, DynDOLOD and BodySlide, and what a tool's menu has                             | Guide: Tools                            |
+| `plugins`          | `BSHeartland.esm`, whose master is in a mod that is off, and the menu that turns it on  | Guide: Skyrim's Plugins. README         |
+| `downloads`        | Every download with its picture, two of them to install                                 | Guide: Account & Downloads. README      |
+| `nexus-mods`       | A search in Skyrim's mods on Nexus Mods                                                 | Guide: Browse, Track & Endorse          |
+| `collections`      | A collection's page with its mods                                                       | Guide: Collections                      |
+| `first-start`      | The card of the first start, with five games found                                      | Guide: Quick Setup                      |
+| `compare-profiles` | Two profiles side by side, with what differs                                            | Guide: Profiles, Saves & Settings       |
+| `split` (film)     | A tab dragged to the right edge                                                         | Guide: The Window                       |
+| `layout` (film)    | A mod's page dragged from the right to the left                                         | Guide: The Window                       |
+| `themes` (film)    | Stroma's four themes, one after the other                                               | Guide: The Window. README               |
+| `theme-designer`   | The colors of a theme of one's own                                                      | Guide: Your Own Theme                   |
+| `home`             | The games as covers, one of them with the plug for mods outside Stroma                  | README                                  |
+
+Made by other scripts: `supported-games.webp` (`tools/media/supported_games.py`), the README's film and the card for shared links
+(`tools/media/readme_art.py`), and the Nexus Mods page's artwork (`docs/nexus/art.html`).
+
+## Not taken yet
+
+These need the real screen or a running game. With the picture, its line goes into the page:
+
+| Picture              | Would show                                                                           | For                                |
+| -------------------- | ------------------------------------------------------------------------------------ | ---------------------------------- |
+| `install-from-nexus` | **Mod Manager Download** in the browser, the download in Stroma, the mod in the list | Guide: Quick Setup                 |
+| `drop-archive`       | A `.zip` dragged from Windows between two mods                                       | Guide: Install Mods                |
+| `files-from-windows` | A file dragged from Windows into a folder on a mod's page                            | Guide: A Mod's Page                |
+| `running`            | The card while the game runs: the profile's name and what loaded                     | Guide: Quick Setup, Start the Game |
+| `outside-start`      | The notice in the corner after a start from Steam                                    | Guide: Start It Outside Stroma     |

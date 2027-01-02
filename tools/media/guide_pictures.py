@@ -1,237 +1,471 @@
-"""Takes the guide's pictures of a mod's page, a text file, the downloads and the conflicts, in the real Stroma on a desktop nobody sees.
+"""Takes the guide's and the README's pictures: the real Stroma with real mods, on a desktop nobody sees.
 
-    python tools/media/guide_pictures.py <Stroma.exe> [library's game folder]
+    python tools/media/guide_pictures.py <Stroma.exe> <the mods folder of a Mod Organizer 2 setup> <Skyrim's folder> [picture ...]
 
-The first time, the folder of a Cyberpunk 2077 library is needed: the mods named below are copied out of it into
-`testing/data/guide` (not committed), with three made-up ones that overlap. Later runs start from that copy. The pictures go into
-`testing/runs/guide`; look at each before it takes its place in `guide/.gitbook/assets` (docs/GUIDE-MEDIA.md).
+Without names it takes all of them. They go into `testing/runs/guide/pictures`: look at each, nothing private may be in them, then it takes its
+place in `guide/.gitbook/assets` (docs/GUIDE-MEDIA.md). The mods are `real_app.py`'s and a few more that the pictures tell about. Skyrim is a
+copy of its plugins in a Steam of the pictures' own, as the version those mods are made for; the covers come from this PC's Steam.
 """
-import io
-import json
+import os
 import re
 import shutil
+import struct
 import sys
 import time
+import winreg
 from pathlib import Path
 
-from PIL import Image, ImageCms
+from real_app import GAME, ID, LIBRARY, ORDER, SKYLAND, STEAM_APP, Film, Window, about, copied, grown, installed, library, listed, named, noted
+from live import RUNS, Live, made_steam, on_hidden_desktop
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools' / 'live'))
-from live import DATA, RUNS, Live, made_library, on_hidden_desktop  # noqa: E402
-
-GAME, LIBRARY = 'Cyberpunk 2077', '00112233445566778899aabbccddeeff'
-SET, OUT = DATA / 'guide', RUNS / 'guide'
-INSTALL = Path(r'C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077')
-LARGEST = 60_000_000  # (a download larger than this isn't copied)
-ORDER = {
-    'Frameworks': ['RED4ext', 'redscript', 'Cyber Engine Tweaks', 'ArchiveXL', 'TweakXL', 'Codeware', 'Input Loader', 'Mod Settings', 'Native Settings UI',
-                   'Equipment-EX', 'Virtual Atelier', 'VendorsXL'],
-    'Interface': ['Better Minimap', 'Stats Bar UI Fix', 'Crafting recipe owned and iconic labels',
-                  'Preem Menu (Background Blur  -  Pause Menu  -  Animated Snow)'],
-    'Night City': ['Neon Streets', 'Better Rain', 'HD Roads'],
-    'Gameplay': ['Enemy Quickhack Fixes', 'NCPD Fixes', 'NCR Config', 'Metro System', "Missing Persons - Fixer's Hidden Gems", 'Vehicle Combat',
-                 'Senkoh LX Bolt Fix'],
-    'Clothes & Looks': ['Comfy Leggings - Fem V - Main File', 'Military Combat Pants - ArchiveXL (2.0)', 'Zenitex FM12 Respirator',
-                        'NEON GENESIS Atacama - Traditional or non-REDmod', 'Head Cyberware CCXL', 'AlliekatAXLEyeshadowsUnleashed'],
+OUT = RUNS / 'guide'
+PICTURES, STEAM = OUT / 'pictures', OUT / 'steam'
+HUD, BRUMA, ASSETS = 'TrueHUD - HUD Additions', 'Beyond Skyrim - Bruma SE', 'Beyond Skyrim - Assets'
+MOONS, RUDY = 'Moons And Stars - Sky Overhaul SKSE', 'Rudy ENB Obsidian Weathers - Required Files'
+BODYSLIDE, BUILT = 'BodySlide and Outfit Studio', 'BodySlide Output'
+NEW = ['JS Instruments of Skyrim SE', 'JS Knapsacks SE', 'JS Shrines of the Divines SE']
+MODS = ORDER | {
+    'Light & Weather': ['Lux Orbis', 'Lux', 'Lux - Via', 'Obsidian Weathers and Seasons', 'Embers XD - CS', MOONS, RUDY],
+    'New Lands & Friends': [ASSETS, *ORDER['New Lands & Friends']],
+    'Tools': [BODYSLIDE],
+    'New': NEW,
 }
-NOT_INSTALLED = ['Machete Finisher Kill Fix', 'Stiletto Platform Heels']  # (only their downloads are there)
+# A second setup of the same mods, to compare the first with.
+TEST = MODS | {
+    'Interface': ['SkyUI', HUD],
+    'Clutter': ['Ruins Clutter Improved SE', SKYLAND, 'Static Mesh Improvement Mod', "Rally's Barrels", "Rally's SMIM Chests", NEW[2]],
+    'New': [],
+}
+WAITING = ['Immersive Sounds - Compendium', 'Mysticism - A Magic Overhaul']  # (downloaded, not installed; the first is opened)
+# The tools that are mods: their page on Nexus Mods, their version and their programs.
+TOOL_MODS = {'SSEEdit': (164, '4.1.5f', ['SSEEdit.exe', 'SSEEditQuickAutoClean.exe']), 'DynDOLOD': (68518, '3.00', ['TexGenx64.exe', 'DynDOLODx64.exe'])}
+TOOLS = rf"""
+[[tool]]
+name = "SSEEdit"
+exe = 'Mods\SSEEdit\SSEEdit.exe'
+arguments = '-sse -D:"%GAME%\Data"'
 
-WEATHER = """; Weather for Night City
-; Every value can be changed while the game is closed.
+[[tool]]
+name = "SSEEdit Quick Auto Clean"
+exe = 'Mods\SSEEdit\SSEEditQuickAutoClean.exe'
+arguments = '-sse -D:"%GAME%\Data"'
 
-[Rain]
-; How often it rains, from 0.0 (never) to 1.0 (always)
-Chance = {rain}
-; Seconds from the first drops to the heaviest rain
-BuildUp = 90
-Puddles = true
+[[tool]]
+name = "TexGen"
+exe = 'Mods\DynDOLOD\TexGenx64.exe'
+arguments = '-sse'
 
-[Fog]
-Density = {fog}
-; Metres above the street where the fog ends
-Height = 40
+[[tool]]
+name = "DynDOLOD"
+exe = 'Mods\DynDOLOD\DynDOLODx64.exe'
+arguments = '-sse'
 
-[Sky]
-Clouds = 0.6
-Stars = true
+[[tool]]
+name = "BodySlide"
+exe = 'Mods\{BODYSLIDE}\Data\CalienteTools\BodySlide\BodySlide x64.exe'
+output = "{BUILT}"
 """
-MADE_UP = {
-    'Neon Streets': ('1.1', 'More light in the side streets', {
-        'r6/tweaks/BetterRain/rain.yaml': 'Weather.Rain:\n  intensity: 1.0\n  puddles: true\n  neon: true\n'}),
-    'Better Rain': ('1.4', 'Heavier rain, and puddles that stay', {
-        'engine/config/platform/pc/weather.ini': WEATHER.format(rain='0.35', fog='0.20'),
-        'r6/tweaks/BetterRain/rain.yaml': 'Weather.Rain:\n  intensity: 1.4\n  puddles: true\n',
-        'r6/tweaks/BetterRain/puddles.yaml': 'Weather.Puddles:\n  dryAfter: 600\n',
-        'r6/tweaks/BetterRain/thunder.yaml': 'Weather.Thunder:\n  chance: 0.2\n',
-        'r6/scripts/BetterRain/rain.reds': '// Longer rain\nmodule BetterRain\n\npublic func RainMinutes() -> Int32 = 25\n'}),
-    'HD Roads': ('2.0', 'Sharper streets, wet and dry', {
-        'engine/config/platform/pc/weather.ini': WEATHER.format(rain='0.50', fog='0.05'),
-        'r6/tweaks/HDRoads/roads.yaml': 'Roads.Asphalt:\n  detail: 4\n'}),
+MAIN, SECOND = f'profile:{ID}|Main', f'profile:{ID}|Test'
+# What the pictures' own Steam has: each game's folder, its number there, its program, and how many hours ago it was played.
+GAMES = {
+    GAME: (STEAM_APP, 'SkyrimSE.exe', 3),
+    'Cyberpunk 2077': (1091500, 'bin/x64/Cyberpunk2077.exe', 50),
+    'The Witcher 3': (292030, 'bin/x64/witcher3.exe', 220),
+    'Crimson Desert': (3321460, 'bin64/CrimsonDesert.exe', 400),
+    'Hogwarts Legacy': (990080, 'Phoenix/Binaries/Win64/HogwartsLegacy.exe', 0),
+    'The Witcher': (20900, 'System/witcher.exe', 0),
+    'The Witcher 2': (20920, 'bin/witcher2.exe', 0),
 }
-def true_colours(picture: Image.Image) -> Image.Image:
-    """A capture of the app in the colours everybody sees. It comes in this screen's own and with its profile, which a WebP or a GIF
-    doesn't keep: Stroma's blue turned dull on the Nexus page."""
-    profile = picture.info.get('icc_profile')
-    if not profile:
-        return picture
-    return ImageCms.profileToProfile(picture, ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile('sRGB'))
+# The mods of the other games on Home, which counts them.
+OTHERS = {
+    'Cyberpunk 2077': ['Cyber Engine Tweaks', 'RED4ext', 'redscript', 'ArchiveXL', 'TweakXL', 'Codeware', 'Input Loader', 'Mod Settings',
+                       'Native Settings UI', 'Equipment-EX', 'Virtual Atelier', 'Metro System', 'Better Vehicle Handling', 'Virtual Car Dealer'],
+    'The Witcher 3': ['Unification Patch', 'HD Reworked Project NextGen Edition', 'Fast Travel from Anywhere', 'Auto Apply Oils', 'Friendly HUD',
+                      'Preparations', 'Indestructible Items', 'Over 9000 - Weight limit mod', 'Increased Creature Loot'],
+    'Crimson Desert': ['Outfit Manager', 'Mouse & Window Fixes'],
+}
 
 
-# No notification in the way, and no account's picture.
-CLEAN = """(() => { const s = document.createElement('style'); s.textContent = '.notifications-toasts { display: none !important }'; document.head.append(s);
-    const plain = () => document.querySelectorAll('img.accounts-avatar').forEach(i => { const c = document.createElement('span'); c.className = 'codicon codicon-account'; i.replaceWith(c); });
-    plain(); new MutationObserver(plain).observe(document.body, { subtree: true, childList: true }); })()"""
-ROWS = "[...document.querySelectorAll('[data-part=sidebar] [role=treeitem], [data-part=sidebar] [role=option]')]"
+# --- What the pictures show
+
+def older(exe: bytes, *version: int) -> bytes:
+    """A program that says it is another version."""
+    at = exe.index(b'\xbd\x04\xef\xfe') + 8  # (VS_FIXEDFILEINFO: the file's version, then the product's)
+    a, b, c, d = version
+    return exe[:at] + struct.pack('<2I', a << 16 | b, c << 16 | d) * 2 + exe[at + 16:]
 
 
-def collected(source: Path) -> None:
-    """The mods and their downloads out of a library, without what is private in them (notes, where they came from)."""
-    part = SET.with_name('guide.part')
-    shutil.rmtree(part, ignore_errors=True)
-    (part / 'Downloads').mkdir(parents=True)
-    for mod in [m for group in ORDER.values() for m in group if m not in MADE_UP] + NOT_INSTALLED:
-        shutil.copytree(source / 'Mods' / mod, part / 'Mods' / mod)
-        note = part / 'Mods' / mod / 'Mod.toml'
-        text = note.read_text(encoding='utf-8')
-        archive = re.search(r"^source = '(.*)'", text, re.M)
-        text = re.sub(r'^(source|notes) = .*\n', '', text, flags=re.M)
-        file = source / 'Downloads' / Path(archive[1]).name if archive else None
-        if file and file.is_file() and file.stat().st_size < LARGEST:
-            for one in (file, file.with_name(file.name + '.meta')):
-                if one.is_file():
-                    shutil.copy2(one, part / 'Downloads')
-            text = text.replace('\ninstalled = ', f"\nsource = 'DOWNLOADS\\{file.name}'\ninstalled = ", 1)
-        else:
-            print('no download:', mod)
-        note.write_text(text, encoding='utf-8', newline='\n')
-        if mod in NOT_INSTALLED:
-            shutil.rmtree(note.parent)
-    part.rename(SET)
+def steam(game: Path) -> None:
+    """The Steam the pictures are taken with: its games are empty but for Skyrim, and have their covers."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam') as key:
+        art = Path(winreg.QueryValueEx(key, 'SteamPath')[0]) / 'appcache/librarycache'
+    for name, (app, exe, hours) in GAMES.items():
+        made_steam(STEAM, name, app, exe)
+        shutil.copytree(art / str(app), STEAM / 'appcache/librarycache' / str(app))
+        if hours:
+            manifest = STEAM / f'steamapps/appmanifest_{app}.acf'
+            manifest.write_text(manifest.read_text(encoding='utf-8').replace('"buildid"', f'"LastPlayed" "{int(time.time()) - hours * 3600}" "buildid"'),
+                                encoding='utf-8')
+    there, manifest = STEAM / 'steamapps/common' / GAME, STEAM / f'steamapps/appmanifest_{STEAM_APP}.acf'
+    (there / 'SkyrimSE.exe').write_bytes(older((game / 'SkyrimSE.exe').read_bytes(), 1, 6, 1170, 0))
+    manifest.write_text(manifest.read_text(encoding='utf-8').replace('"buildid" "1"', '"buildid" "13253505"'), encoding='utf-8')
+    shutil.copyfile(game / 'Skyrim.ccc', there / 'Skyrim.ccc')
+    for plugin in (game / 'Data').glob('*.es[mlp]'):
+        copied(plugin, there / 'Data' / plugin.name)
 
 
-def prepared() -> Path:
-    """A library made anew from the copy; its user data."""
-    shutil.rmtree(OUT, ignore_errors=True)
-    setup = made_library(OUT, GAME, 1091500, INSTALL, LIBRARY)
-    for folder in ('Mods', 'Downloads'):
-        shutil.copytree(SET / folder, setup / folder, dirs_exist_ok=True)
-    for note in (setup / 'Mods').glob('*/Mod.toml'):
-        note.write_text(note.read_text(encoding='utf-8').replace('DOWNLOADS\\', f'{setup}\\Downloads\\'), encoding='utf-8', newline='\n')
-    for mod, (version, what, files) in MADE_UP.items():
-        for path, text in files.items():
-            file = setup / 'Mods' / mod / path
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(text, encoding='utf-8', newline='\n')
-        (setup / 'Mods' / mod / 'Mod.toml').write_text(
-            f'version = "{version}"\nauthor = "Example"\ndescription = "{what}"\ninstalled = 2026-12-20T18:00:00Z\n', encoding='utf-8', newline='\n')
+def profile(setup: Path, name: str, groups: dict[str, list[str]], off: tuple[str, ...] = (), plugins: str = '') -> None:
+    (setup / 'Profiles' / name).mkdir(parents=True, exist_ok=True)
     entries = []
-    for group, mods in ORDER.items():
-        entries += [f'[[entry]]\nseparator = "{group}"\n'] + [f'[[entry]]\nmod = "{m}"\nenabled = true\n' for m in mods]
-    (setup / 'Profiles/Default/Load order.toml').write_text('\n'.join(entries), encoding='utf-8', newline='\n')
-    state = OUT / 'user/User/State.toml'
-    version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
-    text = re.sub('last-version = .*', f'last-version = "{version}"', state.read_text(encoding='utf-8'))
-    state.write_text(f'page-names-offered = ["{LIBRARY}/{GAME}"]\n{text}', encoding='utf-8')  # (no offer over the list)
-    return OUT / 'user'
+    for group, inside in groups.items():
+        entries += [f'[[entry]]\nseparator = "{group}"\n'] * bool(inside)
+        entries += [f'[[entry]]\nmod = "{mod}"\nenabled = {str(mod not in off).lower()}\n' for mod in inside]
+    (setup / 'Profiles' / name / 'Load order.toml').write_text('\n'.join(entries) + plugins, encoding='utf-8', newline='\n')
 
 
-def pictures(stroma: Live) -> None:
-    page, game = stroma.page, f'{LIBRARY}/{GAME}'
-    page.send('Emulation.setDeviceMetricsOverride', width=1600, height=900, deviceScaleFactor=1, mobile=False)
+def tools_in(setup: Path) -> None:
+    """The tools, of which only their programs' names show, and a mod that one of them made."""
+    known = about([page for page, _, _ in TOOL_MODS.values()])
+    for name, (page, version, programs) in TOOL_MODS.items():
+        folder = setup / 'Mods' / name
+        folder.mkdir()
+        for program in programs:
+            (folder / program).touch()
+        noted(folder, page, version, known[page], 30, tool='own')
+    (setup / 'Mods' / BUILT / 'Data/meshes/armor/iron/f').mkdir(parents=True)
+    for file in ('cuirassheavy_0.nif', 'cuirassheavy_1.nif'):
+        (setup / 'Mods' / BUILT / 'Data/meshes/armor/iron/f' / file).touch()
+    (setup / 'Mods' / BUILT / 'Mod.toml').write_text('[made-with]\nmade-by = "BodySlide"\nmods = {}\n', encoding='utf-8', newline='\n')
+    (setup / 'Tools.toml').write_text(TOOLS, encoding='utf-8', newline='\n')
 
-    def until(expression: str, seconds: float = 20):
-        end = time.time() + seconds
-        while not (found := page.js(expression)):
-            if time.time() > end:
-                page.capture().save(OUT / 'failed.png')
-                raise SystemExit(f'not there (failed.png): {expression[:120]}')
-            time.sleep(0.1)
-        return found
 
-    def at(element: str) -> list[float]:
-        if asked := page.js("document.querySelector('.monaco-dialog-box')?.innerText"):
-            page.capture().save(OUT / 'failed.png')
-            raise SystemExit(f'a question is in the way (failed.png): {asked[:80]}')
-        page.js(f"{element}?.scrollIntoView({{ block: 'nearest' }})")
-        return until(f"(e => {{ if (!e) return null; const r = e.getBoundingClientRect(); return r.width && [r.x + Math.min(r.width / 2, 150), r.y + Math.min(r.height / 2, 20)]; }})({element})")
+def downloads_in(setup: Path, mods: Path) -> None:
+    """Every mod's archive, all but one without what is in it: its name, its size, and the note of which file on Nexus Mods it is. (The mods don't say that
+    they came from them: Stroma would read all of it to find out which file each is.)"""
+    chosen = re.search(r'(?m)^download_directory=(.*)', (mods.parent / 'ModOrganizer.ini').read_text(encoding='utf-8', errors='replace'))
+    downloads = Path(chosen[1].strip()) if chosen else mods.parent / 'downloads'
+    for day, name in enumerate([mod for group in MODS.values() for mod in group] + WAITING):
+        about_it = (mods / name / 'meta.ini').read_text(encoding='utf-8', errors='replace')
+        archive = downloads / re.search(r'(?mi)^installationFile=(.*)', about_it)[1].strip()
+        if not archive.is_file():  # (the setup was made with another of its files)
+            page = re.search(r'(?mi)^modid=(\d+)', about_it)[1]
+            archive = next(file for file in downloads.glob(f'*-{page}-*') if file.suffix != '.meta')
+        there, notes = setup / 'Downloads' / archive.name, archive.with_name(f'{archive.name}.meta').read_text(encoding='utf-8')
+        if name == WAITING[0]:
+            shutil.copyfile(archive, there)
+        else:
+            with there.open('wb') as file:
+                grown(file, archive.stat().st_size)
+        os.utime(there, (installed(day).timestamp(),) * 2)
+        page, number = (int(re.search(rf'(?mi)^{key}=(\d+)', notes)[1]) for key in ('modID', 'fileID'))
+        there.with_name(f'{there.name}.meta').write_text(f'[General]\nmodID={page}\nfileID={number}\n', encoding='utf-8', newline='\n')
 
-    def twice(element: str) -> None:
-        x, y = at(element)
-        for count in (1, 2):
-            for kind in ('mousePressed', 'mouseReleased'):
-                page.send('Input.dispatchMouseEvent', type=kind, x=x, y=y, button='left', buttons=1 if kind == 'mousePressed' else 0, clickCount=count)
-        time.sleep(1)
 
-    def view(name: str) -> None:
-        button = f"document.querySelector('[data-part=activity] [data-view-id={name}]')"
-        if page.js(f"{button}.ariaSelected") != 'true':
-            page.click(*at(button), settle=1)
+def others_in(games: Path) -> None:
+    """The library's other games. The made-up Steam's folder of Cyberpunk 2077 may get Stroma's DLL: that one loads its mods outside Stroma too."""
+    for name, mods in OTHERS.items():
+        setup = games / name
+        for folder in ('Game Output', 'Generated', 'Downloads', *(f'Mods/{mod}' for mod in mods)):
+            (setup / folder).mkdir(parents=True)
+        profile(setup, 'Main', {'Mods': mods})
+        (setup / 'Game.toml').write_text(f'store = "steam"\napp-id = {GAMES[name][0]}\nprofile = "Main"\n'
+                                         f'mods-outside-stroma = {str(name.startswith("Cyber")).lower()}\n', encoding='utf-8', newline='\n')
+        with (OUT / 'user/User/Games.toml').open('a', encoding='utf-8', newline='\n') as known:
+            known.write(f"[games.\"{LIBRARY}/{name}\"]\ninstall = '{STEAM / 'steamapps/common' / name}'\n")
 
-    def wide(part: str, to: float) -> None:
-        """The side bar's or the page's width, by dragging its edge."""
-        edge = page.js(f"(r => [r.left, r.right, r.top + r.height / 2])(document.querySelector('[data-part={part}]').getBoundingClientRect())")
-        x, aim = (edge[1], edge[0] + to) if part == 'sidebar' else (edge[0], edge[1] - to)
-        page.drag([(x, edge[2]), ((x + aim) / 2, edge[2]), (aim, edge[2])])
 
-    def snap(name: str) -> None:
-        page.move(700, 3, 0.8)
-        true_colours(page.capture()).save(OUT / f'{name}.png')
-        print('saved', name, flush=True)
+def prepare(mods: Path, game: Path) -> None:
+    setup = library(OUT, mods, game, MODS, anew=(HUD,), install=STEAM / 'steamapps/common' / GAME)
+    steam(game)
+    PICTURES.mkdir()
+    tools_in(setup)
+    downloads_in(setup, mods)
+    others_in(setup.parent)
+    plugins = re.search(r'\n\[\[plugin]].*', (setup / 'Profiles/Default/Load order.toml').read_text(encoding='utf-8'), re.S)[0]
+    shutil.rmtree(setup / 'Profiles/Default')
+    made = {'Tools': [*TOOL_MODS, BODYSLIDE, BUILT]}
+    profile(setup, 'Main', MODS | made, (ASSETS,), plugins)
+    profile(setup, 'Test', TEST | made, (ASSETS, 'Wyrmstooth'), plugins)
+    for file in (setup / 'Game.toml', OUT / 'user/User/State.toml'):
+        file.write_text(re.sub(r'(?<=[|"])Default(?=")', 'Main', file.read_text(encoding='utf-8')), encoding='utf-8', newline='\n')
 
-    mod = lambda name: f"[...document.querySelectorAll('main [role=treeitem]')].find(e => e.dataset.name === {json.dumps(name)} && !e.closest('.sticky'))"  # noqa: E731
-    tab = lambda name: f"[...document.querySelectorAll('.mod-view .navbar *')].find(e => !e.children.length && e.textContent.trim().toLowerCase() === {json.dumps(name)})"  # noqa: E731
-    until("!!document.querySelector('main [role=treeitem][data-name]')", 40)
-    if [g['id'] for g in stroma.ask('games')] != [game]:
-        raise SystemExit('another library than the pictures\' own is open: nothing was clicked')
-    rain = dict(game=game, name='Better Rain')
-    tweaks = 'r6\\tweaks\\BetterRain\\'  # (as the window itself names it: the letters go by the exact path)
-    was = stroma.ask('mod_text', path=tweaks + 'rain.yaml', **rain)
-    stroma.ask('save_mod_text', path=tweaks + 'rain.yaml', text=was['text'].replace('1.4', '1.8'), encoding=was.get('encoding'), stamp=was.get('stamp'), **rain)
-    stroma.ask('new_mod_file', path=tweaks + 'my changes.yaml', folder=False, **rain)
-    stroma.ask('rename_mod_file', path=tweaks + 'thunder.yaml', to='storm.yaml', **rain)
-    page.js('location.reload()')
-    time.sleep(3)
-    page.js(CLEAN)
-    twisty = mod('Frameworks')
-    page.click(*at(twisty), settle=0.8)
 
-    view('mods')
-    twice(mod('Better Rain'))
-    until("!!document.querySelector('.mod-view h1')")
-    page.click(*at(tab('files')), settle=1.5)
-    snap('mod-window')
+# --- The pictures, each from the same start
 
-    file = "[...document.querySelectorAll('.mod-view [role=treeitem]')].find(e => e.innerText.includes('weather.ini'))"
-    twice(file)
-    until("!!document.querySelector('main .monaco-editor .view-line')")
+SIDE, PAGE, MENU = '[data-part=sidebar] [role=treeitem]', '.mod-view [role=treeitem]', '[role=menu] [role^=menuitem]'
+
+
+# (neither the line for a first conflict nor what Nexus Mods lets this account ask)
+SETTLED = {'tabs': [MAIN], 'active_tab': MAIN, 'explained': ['launch', 'conflict-order'], 'status_bar': {'hidden-items': ['nexus-api']}}
+
+
+def ready(window: Window, **state) -> None:
+    window.opened(**SETTLED | state)
+    window.settled()
+
+
+def mod_list(window: Window) -> None:
+    ready(window)
+    window.saved(PICTURES / 'mod-list.webp')
+
+
+def conflicts(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='conflicts', side_bar_width=380)
+    window.click(listed(SKYLAND), right=True, settle=0.5)
+    window.click(named('Show Conflicts', MENU), settle=1.5)
+    window.click(listed(SKYLAND))
+    window.on_top(listed('Interface'), 6)
+    window.saved(PICTURES / 'conflicts.webp')
+
+
+def compare(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='conflicts', side_bar_width=380)
+    window.click(listed(RUDY), right=True, settle=0.5)
+    window.click(named('Show Conflicts', MENU), settle=1.5)
+    window.click(named('po3_MoonMod.ini', SIDE), right=True, settle=0.5)
+    window.click(named('Compare with', MENU), settle=2)
+    window.saved(PICTURES / 'compare.webp')
+
+
+HUD_SETTINGS = r'Data\SKSE\Plugins\TrueHUD\TrueHUD_base.ini'
+
+
+def hud_files(window: Window) -> None:
+    """TrueHUD's page with its files: one that was changed, one that was added."""
+    ask, the_mod = window.stroma.ask, {'game': ID, 'profile': 'Main', 'name': HUD}
+    settings = ask('mod_text', **the_mod, path=HUD_SETTINGS)
+    giants = 'Race = Skyrim.esm:0x0131F9'
+    if f'; {giants}' in settings['text']:
+        ask('save_mod_text', **the_mod, path=HUD_SETTINGS, text=settings['text'].replace(f'; {giants}', giants),
+            encoding=settings['encoding'], stamp=settings['stamp'])
+        ask('new_mod_file', **the_mod, path=HUD_SETTINGS.replace('TrueHUD_base', 'My bosses'), folder=False)
+    ready(window, secondary_side_bar={'visible': True, 'width': 430})
+    window.twice(listed(HUD))
+    window.click(window.tab_of_page('Files'), settle=1.5)
+    for folder in ('Interface', 'MCM', 'Scripts'):
+        window.click(named(folder, PAGE), settle=0.4)
+
+
+def mod_window(window: Window) -> None:
+    hud_files(window)
+    window.click(named('TrueHUD_base.ini', PAGE))
+    window.saved(PICTURES / 'mod-window.webp')
+
+
+def text_files(window: Window) -> None:
+    hud_files(window)
+    window.twice(named('TrueHUD_base.ini', PAGE))
+    window.until("!!document.querySelector('main .monaco-editor .view-line')")
+    time.sleep(1)
+    window.saved(PICTURES / 'text-files.webp')
+
+
+def tools(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='tools', side_bar_width=380)
+    window.click(named('BodySlide', SIDE), right=True, settle=0.5)
+    window.saved(PICTURES / 'tools.webp')
+
+
+def plugins(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='plugins', side_bar_width=430)
+    window.on_top(named('Lux - Resources.esp', SIDE))
+    window.click(named('BSHeartland.esm', SIDE), right=True, settle=0.5)
+    window.saved(PICTURES / 'plugins.webp')
+
+
+def downloads(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='downloads', side_bar_width=380)
+    window.until("[...document.querySelectorAll('[data-part=sidebar] img')].filter(i => i.complete && i.naturalWidth).length > 5")
+    window.saved(PICTURES / 'downloads.webp')
+
+
+def installer(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='downloads', side_bar_width=380)
+    window.click("[...document.querySelectorAll('[data-part=sidebar] button')].find(b => b.textContent.trim() === 'Install')")
+    window.until("!!document.querySelector('.choices .choice')", 60)
+    for _ in range(2):  # (its first step has one choice, its third is about bows)
+        window.click(named('Next', 'button'))
+    window.until("[...document.querySelectorAll('.shown img')].some(i => i.complete && i.naturalWidth)")
+    window.saved(PICTURES / 'installer.webp')
+    window.page.keys('Escape', 0.8)
+    window.click(named('Stop Installing', 'button'))
+
+
+def nexus_mods(window: Window) -> None:
+    ready(window)
+    window.page.keys('Ctrl+Shift+N', 2)
+    window.click("document.querySelector('main input')")
+    window.page.send('Input.insertText', text='skyland')
+    time.sleep(1)
+    window.until("[...document.querySelectorAll('main img')].filter(i => i.complete && i.naturalWidth).length > 7")
     time.sleep(1.5)
-    snap('text-files')
-    page.keys('Ctrl+w', 1)
+    window.saved(PICTURES / 'nexus-mods.webp')
 
-    view('conflicts')
-    wide('sidebar', 400)
-    until(f'{ROWS}.length')
-    page.click(*at(f"{ROWS}.find(e => e.ariaLevel === '3' && e.innerText.includes('weather.ini'))"), settle=1.5)
-    snap('conflicts')
 
-    view('downloads')
-    until(f"{ROWS}.some(e => e.innerText.includes('ArchiveXL'))")
-    time.sleep(8)  # (its pictures and versions come from Nexus Mods)
-    twice(f"{ROWS}.find(e => e.innerText.trim().startsWith('ArchiveXL'))")
-    time.sleep(6)
-    snap('downloads')
+def collections(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='collections', side_bar_width=300)
+    window.click("document.querySelector('[data-part=sidebar] input')")
+    window.page.send('Input.insertText', text='essential mods')
+    time.sleep(2)
+    window.twice(named('Essential Mods for Skyrim', f'{SIDE}, [data-part=sidebar] [role=option]'))
+    window.until("[...document.querySelectorAll('main img')].some(i => i.complete && i.naturalWidth)")
+    time.sleep(1)
+    window.on_top("document.querySelector('main h1')", 10)
+    window.saved(PICTURES / 'collections.webp')
+
+
+def home(window: Window) -> None:
+    window.opened(**SETTLED | {'tabs': ['home', MAIN], 'active_tab': 'home'})
+    time.sleep(2)
+    window.saved(PICTURES / 'home.webp')
+
+
+def command(window: Window, name: str) -> None:
+    window.page.keys('Ctrl+Shift+P', 0.6)
+    window.page.send('Input.insertText', text=name)
+    time.sleep(0.5)
+    window.page.keys('Enter', 0.8)
+
+
+# A PC with five of the games, on which nothing was set up yet: no other mod manager's setup is found, and Stroma has none of them.
+NEW_HERE = """Object.assign(window.answers, { other_setups: () => [], game_candidates: games => games.filter(game => !/Witcher( 2)?$/.test(game.name))
+    .map(game => ({ ...game, managed: false })) }); 0"""
+
+
+def first_start(window: Window) -> None:
+    ready(window)
+    window.page.js(NEW_HERE)
+    command(window, 'Help: Get Started')
+    window.until("[...document.querySelectorAll('.first-start .cover img')].filter(i => i.complete && i.naturalWidth).length > 4")
+    window.saved(PICTURES / 'first-start.webp')
+
+
+def compare_profiles(window: Window) -> None:
+    ready(window)
+    command(window, 'Compare Profiles...')
+    for _ in range(2):  # (the left one, then the right one)
+        window.page.keys('Enter', 0.8)
+    time.sleep(1)
+    window.saved(PICTURES / 'compare-profiles.webp')
+
+
+def theme_designer(window: Window) -> None:
+    ready(window)
+    command(window, 'Preferences: Open Theme Designer')
+    window.click("document.querySelector('.theme-designer .primary')", settle=1.5)
+    window.saved(PICTURES / 'theme-designer.webp')
+
+
+# --- The films: what shows at the end shows at the start, so that they go round
+
+def order(window: Window) -> None:
+    others = [group for group in MODS if group not in ('Clutter', 'New')]
+    ready(window, mod_list={'folded': {MAIN: others}})
+    window.on_top(listed('Clutter'), 6)
+    film = Film(window)
+    film.at(760, 300)
+    film.taken(600)
+    for place, name in enumerate(NEW):
+        film.on(listed(name), 600 if not place else 240)
+        film.click(200, ctrl=place > 0)
+    film.press()
+    x, y, width, height = window.box(listed("Rally's SMIM Chests"))
+    film.to(x + 200, y + height * 0.9, 900)
+    film.taken(500)
+    film.let_go()
+    time.sleep(0.8)
+    film.taken(1500)
+    film.keys('Ctrl+z', milliseconds=1500)
+    film.saved(PICTURES / 'order.webp')
+
+
+def views(window: Window) -> None:
+    ready(window)
+    film = Film(window)
+    film.at(760, 300)
+    film.taken(900)
+    for name in ('View as List with Icons', 'View as Grid', 'View as List'):
+        film.on("document.querySelector('.list-view-button')", 500)
+        film.click(350)
+        film.on(named(name, MENU), 300)
+        film.press()
+        film.let_go()
+        time.sleep(1)
+        film.taken(1500)
+    film.saved(PICTURES / 'views.webp')
+
+
+def themes(window: Window) -> None:
+    ready(window)
+    window.page.move(700, 3, 0.8)
+    film = Film(window)
+    film.taken(700)
+    film.keys('Ctrl+k', 'Ctrl+t', milliseconds=900)
+    for key, milliseconds in (('Up', 1100), ('Down', 300), ('Down', 1100), ('Down', 1100), ('Escape', 300)):
+        film.keys(key, milliseconds=milliseconds)
+    film.saved(PICTURES / 'themes.webp')
+
+
+def split(window: Window) -> None:
+    ready(window, tabs=[MAIN, SECOND])
+    film = Film(window)
+    film.at(400, 300)
+    film.taken(700)
+    film.on("[...document.querySelectorAll('main [role=tab]')][1]", 500, 0.4)
+    film.press()
+    film.to(985, 320, 1000)
+    film.taken(600)
+    film.let_go()
+    time.sleep(1.5)
+    film.taken(2000)
+    film.saved(PICTURES / 'split.webp')
+
+
+def layout(window: Window) -> None:
+    ready(window, side_bar_visible=True, side_bar_view='mods', side_bar_width=240, secondary_side_bar={'visible': True, 'width': 300})
+    window.twice(listed(SKYLAND))
+    window.page.move(700, 3, 0.8)
+    film = Film(window)
+    film.at(480, 250)
+    film.taken(900)
+    film.on("document.querySelector('[data-part=secondary] [role=tab]')", 700)
+    film.press()
+    x, y, width, height = window.box("document.querySelector('[data-part=sidebar] .panes')")
+    film.to(x + width / 2, y + height * 0.6, 1100)
+    film.taken(700)
+    film.let_go()
+    time.sleep(1.5)
+    film.taken(2500)
+    film.saved(PICTURES / 'layout.webp')
+
+
+SCENES = {'mod-list': mod_list, 'conflicts': conflicts, 'compare': compare, 'mod-window': mod_window, 'text-files': text_files, 'tools': tools,
+          'plugins': plugins, 'downloads': downloads, 'installer': installer, 'nexus-mods': nexus_mods, 'collections': collections, 'home': home, 'first-start': first_start,
+          'compare-profiles': compare_profiles, 'order': order, 'views': views, 'themes': themes, 'split': split, 'layout': layout,
+          'theme-designer': theme_designer}
 
 
 def main() -> None:
-    if len(sys.argv) < 2 or not (SET.is_dir() or len(sys.argv) > 2):
-        sys.exit(__doc__)
-    on_hidden_desktop(110)
-    if not SET.is_dir():
-        collected(Path(sys.argv[2]))
-    stroma = Live(Path(sys.argv[1]), prepared())
+    wanted = sys.argv[4:] or list(SCENES)
+    if len(sys.argv) < 4 or not set(wanted) <= set(SCENES):
+        sys.exit(f'{__doc__}\nThe pictures: {", ".join(SCENES)}')
+    on_hidden_desktop(150 + 15 * len(wanted), before=lambda: prepare(Path(sys.argv[2]), Path(sys.argv[3])))
+    # (this PC's Mod Organizer 2 and Vortex aren't theirs)
+    hidden = {name: str(OUT / 'user/AppData' / name) for name in ('LOCALAPPDATA', 'APPDATA')}
+    for folder in hidden.values():
+        Path(folder).mkdir(parents=True)
+    stroma = Live(Path(sys.argv[1]), OUT / 'user', STROMA_STEAM=str(STEAM), **hidden)
     try:
-        pictures(stroma)
+        window = Window(stroma, OUT)
+        window.sized(1020, 600)
+        window.started()
+        # (which mods have an update takes Nexus Mods up to a minute: asked now, it shows at once in each picture)
+        window.page.js(f"window.__TAURI_INTERNALS__.invoke('download_updates', {{ game: '{ID}', fresh: false }}).finally(() => window.asked = true); 0")
+        window.until('window.asked', 90)
+        for name in wanted:
+            begun = time.time()
+            SCENES[name](window)
+            print(f'{name}: {time.time() - begun:.1f} s', flush=True)
     finally:
         print(stroma.close())
 

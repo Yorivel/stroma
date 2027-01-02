@@ -6,7 +6,7 @@ description: Stroma — a mod manager that works like VS Code and leaves your ga
 
 Not sure where to start? [Quick Setup](start/quick-setup.md) takes you from the download to a running game with its first mod.
 
-![Stroma's mod list](.gitbook/assets/mod-list.png)
+![A Skyrim profile in Stroma: its mods in groups, with marks for who wins and what has an update](.gitbook/assets/mod-list.webp)
 
 Every mod stays in a folder of its own, and Stroma lays them over the game while it runs. Turn a mod off and the next start is without it. Nothing to clean up, nothing to reinstall.
 

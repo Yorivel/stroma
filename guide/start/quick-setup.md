@@ -19,7 +19,7 @@ Download [StromaSetup.exe](https://github.com/Yorivel/stroma/releases/latest/dow
 
 The first time, Stroma shows the games it found on your PC. Click the one you want to mod first; you can add the others at any time with **Add a Game...** on Home. Did you use Mod Organizer 2 or Vortex before? Then **Bring My Mods Over** stands above them.
 
-![The games Stroma found, as covers](../.gitbook/assets/first-start.png)
+![The first start: the games Stroma found, as covers](../.gitbook/assets/first-start.webp)
 
 Your game's mod list opens, still empty. It shows where your mods live, with **Change...** if you want them somewhere else.
 

@@ -6,7 +6,7 @@ description: A game's mods in a tab of their own
 
 Press `Ctrl+Shift+N` for the open game's mods on Nexus Mods, in a tab beside your list.
 
-![The Nexus Mods tab](../.gitbook/assets/nexus-mods.png)
+![A search for Skyland among Skyrim's mods on Nexus Mods](../.gitbook/assets/nexus-mods.webp)
 
 ## Find Something
 

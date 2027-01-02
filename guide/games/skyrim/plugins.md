@@ -4,7 +4,7 @@ description: The order of .esp, .esm and .esl files
 
 # Plugins
 
-![The Plugins view](../../.gitbook/assets/plugins.png)
+![A plugin that needs one which is off, and the menu that turns it on](../../.gitbook/assets/plugins.webp)
 
 Many mods bring plugins: `.esp`, `.esm` and `.esl` files. The game loads them one after the other, and a later one wins. They have a view of their own, **Plugins**.
 

@@ -6,7 +6,7 @@ description: Look inside a mod, change its files, keep notes
 
 Double-click a mod, or press `Enter`. Its page opens on the right, and your list stays where it is.
 
-![A mod's page](../.gitbook/assets/mod-window.png)
+![TrueHUD's page beside the list, on Files: one file was changed, one was added](../.gitbook/assets/mod-window.webp)
 
 | Tab            | What it's for                               |
 | -------------- | ------------------------------------------- |
@@ -56,7 +56,7 @@ Your changes survive an update, if you want them to. See [Update Mods](update.md
 
 Many mods keep their settings in a text file. Double-click one in **Files**: it opens in a tab of its own. Change it and save with `Ctrl+S`.
 
-![Text files](../.gitbook/assets/text-files.png)
+![TrueHUD's settings file, open in a tab beside the mod's page](../.gitbook/assets/text-files.webp)
 
 {% hint style="warning" %}
 **Close the game first.** While it runs, its mods' files can't be changed.

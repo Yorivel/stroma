@@ -19,11 +19,13 @@ The side bar closes on tabs that aren't about a game, like Home. Open it there w
 
 Drag views to where you want them, or use **Customize Layout**.
 
-![Your own layout](../.gitbook/assets/layout.gif)
+![A mod's page is dragged from the right to the left](../.gitbook/assets/layout.webp)
 
 ## Two Things Side by Side
 
 Drag a tab to the right edge of the list. A shaded area shows where it will go; let go, and you have two halves. You can drag a profile from the side bar or a file from the Explorer in the same way.
+
+![A tab is dragged to the right edge, and two profiles are side by side](../.gitbook/assets/split.webp)
 
 Or press `Ctrl+\`. The same tab then shows twice: click one half and open what you want to see in it, like another profile, the conflicts, even another game.
 
@@ -61,7 +63,7 @@ To change one, press `Ctrl+K`, then `Ctrl+S`.
 
 Press `Ctrl+K`, then `Ctrl+T`, and go through the list with the arrow keys. You see each theme right away.
 
-![Themes](../.gitbook/assets/themes.gif)
+![Stroma's four themes, one after the other](../.gitbook/assets/themes.webp)
 
 <details>
 <summary>Something isn't right</summary>

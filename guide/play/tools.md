@@ -6,7 +6,7 @@ description: Programs that need to see your mods
 
 Save editors, body sliders, load order sorters: some programs only work when they see the game **with** your mods. Start them from the **Tools** view (`Ctrl+Shift+D`), and they do.
 
-![Tools](../.gitbook/assets/tools.png)
+![The Tools view with SSEEdit, DynDOLOD and BodySlide, and BodySlide's menu](../.gitbook/assets/tools.webp)
 
 ## Add One
 

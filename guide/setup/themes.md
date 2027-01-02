@@ -8,6 +8,8 @@ Click the gear at the bottom left, then **Theme Designer**, and **Create Theme**
 
 ## Change Colors
 
+![The Theme Designer with the colors of each part of the window](../.gitbook/assets/theme-designer.webp)
+
 Each part of the window has a few main colors. Click one to choose another, or type it, like `#1a2230`. The other colors of that part follow, and no other part changes.
 
 - **Point at a color** to see where it is used: Stroma frames every place in the window. What isn't on the screen, like a menu, has a sample beside its colors

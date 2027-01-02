@@ -31,6 +31,8 @@ Some mods ask what you want before they go in:
 - **Variants** — pick one. The others stay in the mod, so you can switch without installing again
 - **An installer** — some authors include their own steps, with pictures and choices. Go through them and press **Install**
 
+![Immersive Sounds - Compendium asks which bow sounds you want, with a picture](../.gitbook/assets/installer.webp)
+
 To change modules or variants later, press the gear beside the mod's name.
 
 ## Saved Games

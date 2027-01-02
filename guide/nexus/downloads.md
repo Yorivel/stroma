@@ -22,7 +22,7 @@ Not signed in yet? Stroma asks you at your first download, then goes on with it.
 
 The **Downloads** view has a row for every mod you downloaded, with its picture and author. An eye marks the ones you track. Double-click a mod to read its page beside your list: description, changelog, files and requirements. While the page is open, a click on another download is enough.
 
-![Downloads](../.gitbook/assets/downloads.png)
+![The Downloads view: two mods to install, and the installed ones below](../.gitbook/assets/downloads.webp)
 
 | You want to        | Do this                                                        |
 | ------------------ | -------------------------------------------------------------- |
