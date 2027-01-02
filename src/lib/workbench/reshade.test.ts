@@ -16,7 +16,13 @@ const VIEW: ReShadeView = {
   ...{ others: [], inGame: null, presets: [], key: [36, 0, 0, 0] },
 };
 
-function setUp({ view = {} as Partial<ReShadeView>, chosen = 0 as number | null, has = false, locked = false } = {}) {
+function setUp({
+  view = {} as Partial<ReShadeView>,
+  chosen = 0 as number | null,
+  has = false,
+  locked = false,
+  fails = [] as string[],
+} = {}) {
   const log: string[] = [];
   const actions: (() => void)[] = [];
   const entries = has ? [{ name: 'ReShade', version: '6.9.0', reshade: true } as Entry] : [];
@@ -24,6 +30,7 @@ function setUp({ view = {} as Partial<ReShadeView>, chosen = 0 as number | null,
   const answer = async (command: string, args: Record<string, unknown> = {}) => {
     const { game: _, profile: __, ...rest } = args;
     log.push(`${command} ${JSON.stringify(rest)}`);
+    if (fails[0] === command) throw `no ${fails.shift()}`;
     if (command === 'reshade_view') return { ...VIEW, ...view };
     if (command === 'get_reshade_effects') return { putIn: [], failed: [], unknown: [] };
     if (command.endsWith('_presets')) return { done: args.paths, failed: [] };
@@ -92,6 +99,18 @@ describe('ReShade', () => {
       'get_reshade_effects {"wanted":{"effects":["LUT.fx"]}}',
       'shown',
     ]);
+  });
+
+  it('is installed also when its effects fail, and Retry gets only those', async () => {
+    const { reshade, log, actions } = setUp({ fails: ['get_reshade_effects'] });
+    await reshade.install();
+    expect(log).toContain('! ReShade is installed for Alba, but without its effects: no get_reshade_effects');
+    expect(log).toContain('shown');
+    log.length = 0;
+    actions[0]();
+    await vi.waitFor(() => expect(log.at(-1)).toContain('reshade_view'));
+    expect(log[0]).toBe('get_reshade_effects {"wanted":"usual"}');
+    expect(log.some((l) => l.startsWith('install_reshade'))).toBe(false);
   });
 
   it('says why it cannot be installed, and asks nothing', async () => {

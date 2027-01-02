@@ -260,7 +260,19 @@ pub fn for_launch(
     }
     let stand_in = stand_in_of(setup);
     profile_folders::stand_in(plugin, profile, &stand_in)?;
+    copy_reshade(profile, &stand_in)?;
     Ok((order, stand_in))
+}
+
+/// Gives the stand-in the profile's `ReShade` settings and presets, if it has some: the game looks as it does when played, and
+/// a fault that comes with a preset is there to be found.
+fn copy_reshade(profile: &Path, stand_in: &Path) -> Result<()> {
+    let of = |profile: &Path| profile.join(crate::reshade::presets::FOLDER);
+    if of(profile).is_dir() {
+        crate::files::copy_dir(&of(profile), &of(stand_in))
+    } else {
+        Ok(())
+    }
 }
 
 /// The start of the search in the profile at `profile` was played: it can be answered now.
@@ -378,6 +390,19 @@ mod tests {
             }
             search.answer(!now.out.iter().any(|name| name == fault));
         }
+    }
+
+    #[test]
+    fn a_start_has_the_profiles_reshade() {
+        let dir = tempfile::tempdir().unwrap();
+        let (profile, stand_in) = (dir.path().join("Default"), dir.path().join("Stand-in"));
+        std::fs::create_dir_all(&stand_in).unwrap();
+        copy_reshade(&profile, &stand_in).unwrap();
+        assert!(!stand_in.join("ReShade").exists(), "none where the profile has none");
+        std::fs::create_dir_all(profile.join(r"ReShade\Presets")).unwrap();
+        std::fs::write(profile.join(r"ReShade\Presets\Warm.ini"), "Techniques=\n").unwrap();
+        copy_reshade(&profile, &stand_in).unwrap();
+        assert!(stand_in.join(r"ReShade\Presets\Warm.ini").is_file());
     }
 
     #[test]

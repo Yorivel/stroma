@@ -199,17 +199,37 @@ export class ReShade {
       async (tell) => {
         const made = await host.core<GameView>('install_reshade', { ...target, build, hideBanner, above: null });
         await host.takeView(made);
-        // (what the setup would bring, and what the presets of the mods need: both are there when the game starts)
         tell('Effects');
-        const { presets } = await host.core<ReShadeView>('reshade_view', { ...target, again: false });
-        await this.#get(target, 'usual');
-        const missing = missingOf(presets);
-        if (missing.length) await this.#get(target, { effects: missing });
+        // (ReShade is in: what goes wrong from here on is the effects' alone)
+        await this.#firstEffects(target).catch((e) =>
+          host.notify('error', `ReShade is installed for ${game}, but without its effects: ${String(e)}`, '', {
+            label: 'Retry',
+            run: () => void this.#effectsAgain(target, game),
+          }),
+        );
         return made;
       },
     );
     if (!view) return;
     await host.show(target);
+    await this.read();
+  }
+
+  /** What the setup would bring, and what the presets of the mods need: both are there when the game starts. */
+  async #firstEffects(target: Target): Promise<void> {
+    await this.#get(target, 'usual');
+    const { presets } = await this.#host.core<ReShadeView>('reshade_view', { ...target, again: false });
+    const missing = missingOf(presets);
+    if (missing.length) await this.#get(target, { effects: missing });
+  }
+  async #effectsAgain(target: Target, game: string): Promise<void> {
+    const again = () => void this.#effectsAgain(target, game);
+    const id = `reshade:${target.game}`;
+    if (this.#host.operations.runs(id)) return;
+    await this.#host.operations.run(
+      { id, title: `Getting effects for ${game}`, failed: `Couldn't get ReShade's effects for ${game}`, again },
+      () => this.#firstEffects(target),
+    );
     await this.read();
   }
 

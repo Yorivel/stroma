@@ -25,6 +25,9 @@ pub const SETTINGS: &str = "ReShade.ini";
 const PRESETS: &str = "Presets";
 /// What that folder is called in the game, beside `ReShade`'s DLL.
 pub const IN_GAME: &str = "reshade-presets";
+/// Goes before the path of a mod's preset that lies in a folder of that name itself: the game gets the profile's there, so it
+/// is only to be had as a copy. (No path has a colon.)
+const COVERED: &str = "mod:";
 /// The preset `ReShade` makes when it has none.
 const FIRST: &str = "ReShadePreset.ini";
 /// The keys of `ReShade.ini` that name presets.
@@ -66,7 +69,7 @@ impl Document for Copied {
 pub struct Preset {
     /// Its name.
     pub name: String,
-    /// Its path in the game's folder: what it is picked by.
+    /// Its path in the game's folder ([`COVERED`]): what it is picked by.
     pub path: String,
     /// The mod it comes with, or came with.
     pub from: Option<String>,
@@ -190,9 +193,17 @@ impl Presets<'_> {
             let path = join(self.beside, SETTINGS);
             let (_, layers) = self.mods;
             let its = |layer: &&Layer| layer.dir.join(&path).is_file();
-            let used = layers.iter().rev().filter(its).find(|layer| layer.name != reshade);
-            let Some(from) = used.or_else(|| layers.iter().rev().find(its)) else { return Ok(()) };
-            let mut ini = Ini::read(&from.dir.join(&path))?;
+            let of_others = layers.iter().rev().filter(its).filter(|layer| layer.name != reshade);
+            let of_reshade = layers.iter().rev().filter(its).filter(|layer| layer.name == reshade);
+            // (a mod's that can't be read is no reason to have none)
+            let readable = |layer: &Layer| match Ini::read(&layer.dir.join(&path)) {
+                Ok(ini) => Some((layer.name.clone(), ini)),
+                Err(e) => {
+                    log::warn!("ReShade's settings of {} aren't used: {e}", layer.name);
+                    None
+                }
+            };
+            let Some((from, mut ini)) = of_others.chain(of_reshade).find_map(readable) else { return Ok(()) };
             let named = ini.list("GENERAL", "PresetPath").first().and_then(|one| self.in_game(one));
             let preset = named.and_then(|path| self.mods.0.file(&path));
             let first = match preset {
@@ -202,7 +213,7 @@ impl Presets<'_> {
             ini.set("GENERAL", "PresetPath", &[self.named(&first)]);
             look_everywhere(&mut ini);
             ini.write(&at)?;
-            log::info!("{}: ReShade's settings are its own now, from {}", self.profile.display(), from.name);
+            log::info!("{}: ReShade's settings are its own now, from {from}", self.profile.display());
         }
         let mut ini = Ini::read(&at)?;
         let before = ini.clone();
@@ -239,9 +250,19 @@ impl Presets<'_> {
         ])
     }
 
+    /// The mods' file that the profile's copy `source` was made of, as it is now. Another mod's at the same path isn't it, unless
+    /// it is the same preset still (its mod was renamed).
+    fn origin(&self, source: &Source) -> Option<&stroma_vfs::Provided> {
+        let (index, layers) = self.mods;
+        let file = index.file(&source.path)?;
+        let is_its = same_name(crate::session::owner(&layers[file.winner]), &source.from)
+            || hash(&file.source).is_ok_and(|now| now == source.original);
+        is_its.then_some(file)
+    }
+
     /// The presets there are: the profile's own, then those of its mods that it has no copy of.
     pub fn list(&self) -> Result<Vec<Preset>> {
-        let (index, layers) = self.mods;
+        let (_, layers) = self.mods;
         let copied = self.copied();
         let settings = files::missing_ok(std::fs::metadata(self.settings())).map_err(io("read", self.settings()))?;
         let settings = if settings.is_some() { Ini::read(&self.settings())? } else { Ini::default() };
@@ -257,6 +278,8 @@ impl Presets<'_> {
             file.rsplit_once('.').map_or(file, |(name, _)| name).to_owned()
         };
         let mut all = Vec::new();
+        // (the mods' that the profile has a copy of)
+        let mut taken: Vec<&str> = Vec::new();
         for (file, _) in if self.presets().is_dir() { files::files_in(&self.presets())? } else { Vec::new() } {
             if !stroma_game_api::is_reshade_preset(&file) {
                 continue;
@@ -264,7 +287,8 @@ impl Presets<'_> {
             let inside = file.strip_prefix(self.presets()).unwrap_or(&file).to_string_lossy().into_owned();
             let path = join(self.beside, &format!(r"{IN_GAME}\{inside}"));
             let source = copied.preset.get(&name_key(&inside));
-            let original = source.and_then(|source| index.file(&source.path));
+            let original = source.and_then(|source| self.origin(source));
+            taken.extend(original.map(|file| file.path.as_str()));
             let newer = source.zip(original).is_some_and(|(s, o)| hash(&o.source).is_ok_and(|now| now != s.original));
             all.push(Preset {
                 name: name(&inside),
@@ -276,16 +300,16 @@ impl Presets<'_> {
                 path,
             });
         }
-        let taken: Vec<&String> = copied.preset.values().map(|source| &source.path).collect();
-        for file in self.mods_presets().filter(|file| !taken.iter().any(|path| same_name(path, &file.path))) {
+        for file in self.mods_presets().filter(|file| !taken.contains(&file.path.as_str())) {
+            let covered = self.own_file(&file.path).is_some();
             all.push(Preset {
                 name: name(&file.path),
-                used: is_used(&file.path),
+                used: !covered && is_used(&file.path),
                 own: false,
                 newer: false,
                 from: Some(crate::session::owner(&layers[file.winner]).to_owned()),
                 missing: missing(&file.source),
-                path: file.path.clone(),
+                path: if covered { format!("{COVERED}{}", file.path) } else { file.path.clone() },
             });
         }
         all.sort_by_key(|preset| (!preset.own, preset.name.to_lowercase()));
@@ -329,12 +353,11 @@ impl Presets<'_> {
     /// Copies the mods' preset at `path` into the profile; answers with the copy's path in the game's folder.
     fn copy(&self, path: &str) -> Result<String> {
         let (index, layers) = self.mods;
+        let path = path.strip_prefix(COVERED).unwrap_or(path);
         let file = index.file(path).ok_or_else(|| Error::not_found("preset", path))?;
         let mut copied = self.copied();
-        let known = copied
-            .preset
-            .iter()
-            .find(|(name, source)| same_name(&source.path, path) && self.presets().join(name).is_file());
+        let is_of_it = |source: &Source| self.origin(source).is_some_and(|origin| origin.path == file.path);
+        let known = copied.preset.iter().find(|(name, source)| is_of_it(source) && self.presets().join(name).is_file());
         if let Some((name, _)) = known {
             return Ok(join(self.beside, &format!(r"{IN_GAME}\{name}")));
         }
@@ -376,7 +399,7 @@ impl Presets<'_> {
         let name = name_key(&file.strip_prefix(self.presets()).unwrap_or(&file).to_string_lossy());
         let mut copied = self.copied();
         let source = copied.preset.get_mut(&name).ok_or_else(gone)?;
-        let original = self.mods.0.file(&source.path).ok_or_else(gone)?;
+        let original = self.origin(source).ok_or_else(gone)?;
         let now = hash(&original.source)?;
         files::copy_in_place_of(&original.source, &file)?;
         source.original = now;
@@ -406,6 +429,11 @@ impl Presets<'_> {
         files::create_dirs([self.presets()])?;
         let name = self.free_name(&whole);
         files::write_atomic(&self.presets().join(&name), &std::fs::read(file).map_err(io("read", file))?)?;
+        // (one of that name that came from a mod was deleted outside Stroma: this isn't it)
+        let mut copied = self.copied();
+        if copied.preset.remove(&name_key(&name)).is_some() {
+            copied.write(&self.dir().join("Presets.toml"))?;
+        }
         Ok(join(self.beside, &format!(r"{IN_GAME}\{name}")))
     }
 
@@ -429,9 +457,16 @@ impl Presets<'_> {
         }
         if self.settings().is_file() {
             let mut ini = Ini::read(&self.settings())?;
-            let used = ini.list("GENERAL", "PresetPath").first().and_then(|one| self.in_game(one));
-            if used.is_some_and(|used| same_name(&used, path)) {
-                ini.set("GENERAL", "PresetPath", &[self.named(&renamed)]);
+            let before = ini.clone();
+            for (section, key) in NAMING {
+                let values = ini.list(section, key);
+                let is_it = |one: &String| self.in_game(one).is_some_and(|named| same_name(&named, path));
+                if values.iter().any(is_it) {
+                    let now = values.iter().map(|one| if is_it(one) { self.named(&renamed) } else { one.clone() });
+                    ini.set(section, key, &now.collect::<Vec<_>>());
+                }
+            }
+            if ini != before {
                 ini.write(&self.settings())?;
             }
         }
@@ -448,7 +483,8 @@ impl Presets<'_> {
     /// The file of the preset at `path`, the profile's own or a mod's.
     pub fn file(&self, path: &str) -> Result<PathBuf> {
         let own = self.own_file(path).filter(|file| file.is_file());
-        own.or_else(|| Some(self.mods.0.file(path)?.source.clone())).ok_or_else(|| Error::not_found("preset", path))
+        let of_mod = || Some(self.mods.0.file(path.strip_prefix(COVERED).unwrap_or(path))?.source.clone());
+        own.or_else(of_mod).ok_or_else(|| Error::not_found("preset", path))
     }
 
     /// Has `ReShade` look for effects wherever the downloaded ones are.
@@ -504,6 +540,11 @@ mod tests {
             let layers = vec![layer("Look"), layer("ReShade")];
             let index = Index::compile(&tmp.path().join("game"), &layers).unwrap();
             Self { tmp, index, layers }
+        }
+
+        /// The mods as they are by now.
+        fn compile(&mut self) {
+            self.index = Index::compile(&self.tmp.path().join("game"), &self.layers).unwrap();
         }
 
         fn on<T>(&self, profile: &str, f: impl FnOnce(Presets) -> T) -> T {
@@ -562,6 +603,84 @@ mod tests {
         assert!(!lab.on("A", |p| p.list()).unwrap()[0].newer);
         assert_eq!(std::fs::read_to_string(&own).unwrap(), "Techniques=LUT@LUT.fx\n");
         assert!(lab.on("A", |p| p.pick(r"bin\reshade-presets\..\..\x.ini", "ReShade")).is_err());
+    }
+
+    #[test]
+    fn a_mods_preset_in_the_folder_the_profile_has_is_to_be_had() {
+        let mut lab = Lab::new();
+        let at = lab.tmp.path().join(r"Look\bin\reshade-presets\Night.ini");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, LOOK).unwrap();
+        lab.compile();
+        let file = lab.tmp.path().join("Night.ini");
+        std::fs::write(&file, LOOK).unwrap();
+        lab.on("A", |p| p.add(&file)).unwrap();
+        let nights = |lab: &Lab| {
+            let all = lab.on("A", |p| p.list()).unwrap();
+            all.into_iter().filter(|p| p.name.starts_with("Night")).map(|p| (p.path, p.own)).collect::<Vec<_>>()
+        };
+        let covered = r"mod:bin\reshade-presets\Night.ini";
+        assert_eq!(nights(&lab), [(r"bin\reshade-presets\Night.ini".into(), true), (covered.into(), false)]);
+        assert_eq!(lab.on("A", |p| p.file(covered)).unwrap(), at);
+        assert!(lab.on("A", |p| p.delete(covered)).is_err(), "a mod's stays");
+        let copy = lab.on("A", |p| p.pick(covered, "ReShade")).unwrap();
+        assert_eq!(copy, r"bin\reshade-presets\Night (2).ini");
+        assert!(nights(&lab).iter().all(|(_, own)| *own));
+    }
+
+    #[test]
+    fn a_copy_is_of_one_mod_and_only_while_it_is_there() {
+        let mut lab = Lab::new();
+        lab.on("A", |p| p.pick(r"bin\Warm.ini", "ReShade")).unwrap();
+        // (another mod with a preset at that path, over the first)
+        let other = lab.tmp.path().join(r"Other\bin\Warm.ini");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, "Techniques=LUT@LUT.fx\n").unwrap();
+        let layer = Layer { name: "Other".into(), dir: lab.tmp.path().join("Other"), ..lab.layers[0].clone() };
+        lab.layers.push(layer);
+        lab.compile();
+        let all = lab.on("A", |p| p.list()).unwrap();
+        let seen: Vec<_> = all.iter().map(|p| (p.from.as_deref(), p.own, p.newer)).collect();
+        assert_eq!(seen, [(Some("Look"), true, false), (Some("Other"), false, false)]);
+        assert!(lab.on("A", |p| p.take_newer(&all[0].path)).is_err());
+        lab.on("A", |p| p.pick(r"bin\Warm.ini", "ReShade")).unwrap();
+        // (both deleted in File Explorer: the mod's is there to pick again, and a new one of the name isn't the mod's)
+        let presets = lab.tmp.path().join(r"Profiles\A\ReShade\Presets");
+        for name in ["Warm.ini", "Warm (2).ini"] {
+            std::fs::remove_file(presets.join(name)).unwrap();
+        }
+        assert_eq!(lab.on("A", |p| p.list()).unwrap().len(), 1);
+        let file = lab.tmp.path().join("Warm.ini");
+        std::fs::write(&file, LOOK).unwrap();
+        lab.on("A", |p| p.add(&file)).unwrap();
+        assert_eq!(lab.on("A", |p| p.list()).unwrap()[0].from, None);
+    }
+
+    #[test]
+    fn a_mods_settings_that_cant_be_read_are_passed_over() {
+        let lab = Lab::new();
+        std::fs::write(lab.tmp.path().join(r"Look\bin\ReShade.ini"), b"[GENERAL]\nmine=\xFC\n").unwrap();
+        lab.on("A", |p| p.pick(r"bin\Warm.ini", "ReShade")).unwrap();
+        let ini = Ini::read(&lab.tmp.path().join(r"Profiles\A\ReShade\ReShade.ini")).unwrap();
+        assert_eq!(ini.get("GENERAL", "mine"), None);
+    }
+
+    #[test]
+    fn every_setting_that_names_a_preset_follows_its_new_name() {
+        let lab = Lab::new();
+        let own = lab.on("A", |p| p.pick(r"bin\Warm.ini", "ReShade")).unwrap();
+        let at = lab.tmp.path().join(r"Profiles\A\ReShade\ReShade.ini");
+        let mut ini = Ini::read(&at).unwrap();
+        let named = |names: &[&str]| names.iter().map(|n| format!(r".\reshade-presets\{n}.ini")).collect::<Vec<_>>();
+        ini.set("GENERAL", "PresetPath", &named(&["Cold"]));
+        ini.set("GENERAL", "StartupPresetPath", &named(&["Warm"]));
+        ini.set("GENERAL", "PresetShortcutPaths", &named(&["Cold", "Warm"]));
+        ini.write(&at).unwrap();
+        lab.on("A", |p| p.rename(&own, &FolderName::new("Hot").unwrap(), "ReShade")).unwrap();
+        let ini = Ini::read(&at).unwrap();
+        assert_eq!(ini.list("GENERAL", "PresetPath"), named(&["Cold"]));
+        assert_eq!(ini.list("GENERAL", "StartupPresetPath"), named(&["Hot"]));
+        assert_eq!(ini.list("GENERAL", "PresetShortcutPaths"), named(&["Cold", "Hot"]));
     }
 
     #[test]
