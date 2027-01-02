@@ -219,9 +219,9 @@ export function revealIn(layout: Layout, index: number, scrollTop: number, viewH
 
 /** Where to scroll so row `index`, which the user came to from elsewhere, is in the middle with what is around it; it stays
  *  where it is when it shows already (the Explorer's reveal: explorerView.ts selectResource, 0.5). */
-export function centredTop(index: number, scrollTop: number, viewHeight: number): number {
-  if (revealTop(index, scrollTop, viewHeight) === scrollTop) return scrollTop;
-  return Math.max(0, index * ROW_HEIGHT - (viewHeight - ROW_HEIGHT) / 2);
+export function centredTop(index: number, scrollTop: number, viewHeight: number, rowHeight = ROW_HEIGHT): number {
+  if (revealTop(index, scrollTop, viewHeight, rowHeight) === scrollTop) return scrollTop;
+  return Math.max(0, index * rowHeight - (viewHeight - rowHeight) / 2);
 }
 
 /** Type to jump (TypeNavigationController): letters typed within {@link TYPE_AHEAD_MS} make a prefix. */

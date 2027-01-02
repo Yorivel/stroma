@@ -719,6 +719,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (fileCommands.ts COMPARE_RESOURCE_COMMAND_ID; the file compared with at the left). The right one is the row's mod's
   and can be changed and saved, as in VS Code; Next / Previous Change (Alt+F5, Shift+Alt+F5) are in its menu.
 
+## Comparing two profiles (#166)
+
+Model: the diff editor, measured live 2026-12-31 (two text lists in its sandbox). `comparelines.ts`, `ComparePage.svelte`, `comparetabs.svelte.ts`.
+
+- The same: the tab's name `Left ↔ Right`; two sides that scroll as one, or one list with the left's line above the right's; `diffEditor.removedLineBackground` and
+  `insertedLineBackground`, what differs in a line a second time over it; hatching (`diagonalFill`: 8 px, the text's color at a fifth) where a side has nothing; minus and plus signs; High
+  Contrast's dashed outlines; a strip at the right edge with the left's changes on its left half and the right's on its right half, a press on it goes there.
+- The same buttons beside the tabs, in the same order: Previous Change, Next Change (`Shift+Alt+F5`, `Alt+F5`; lines that stand together are one change; past the last it begins again), Swap Left and
+  Right Side, collapse, one list. The last two are kept for all comparisons, as its settings are.
+- The same ways in: Compare with Selected above Select for Compare, the first only once another profile of the game is selected. The right side is the one the window shows beside the tab, as the right file is the edited one.
+- Folding as `hideUnchangedRegions`: 3 lines stay around a change, fewer than 3 aren't folded. **Differs:** it is on from the start, as only a few of hundreds of mods differ; the separator a change
+  stands under stays too; a press opens the whole fold, not 20 lines of it.
+- **Differs:** a mod that moved is blue with an arrow and `to 20` / `from 11`, in one list only where it is now. VS Code has it as removed and added, or boxes and lines with its moved code setting. Only the mods that really moved are marked.
+- **Differs:** one list by itself under 640 px, not 900: a mod's name and version need less room than code, and Stroma's own window size leaves about 850.
+- Stroma's own: the line with how many differences of each kind, the profiles' names over the sides (a press opens the profile), Enter or a double click shows the mod in its list. Lines are selected as in every list.
+- No check of its own in `tools/parity/checks` yet: it comes with the arrow that takes a change over (step 2).
+
 ## Find widget
 
 - 419 wide (443 with the funnel), 33 high (findWidget.ts:87, 833 sets it inline over the CSS's 34), `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides

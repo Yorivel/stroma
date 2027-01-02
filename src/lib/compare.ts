@@ -5,21 +5,27 @@
  */
 import { byName } from './format';
 import { sameRule } from './rules';
-import type { Choice, Entry, GameView, Rule } from './types';
+import type { Choice, Entry, GameView, PluginFile, Rule } from './types';
 
+/** What of a mod, separator or plugin file is compared and shown. */
+export type Listed = Pick<Entry, 'name' | 'isSeparator' | 'enabled' | 'priority' | 'version' | 'parts' | 'nexusId'>;
 /** What of a profile is compared. */
-export type Side = Pick<GameView, 'entries' | 'rules'>;
+export interface Side extends Pick<GameView, 'rules'> {
+  entries: Listed[];
+}
 
 /** How a mod differs: on in the left only, on in the right only, another place, another version, other modules. */
 export type Difference = 'left' | 'right' | 'moved' | 'version' | 'parts';
 
 /** A line of the comparison: a mod or separator as each side has it. */
 export interface Row {
-  left?: Entry;
-  right?: Entry;
+  left?: Listed;
+  right?: Listed;
   differs: Difference[];
   /** One of the two lines of a mod that moved: where it was in the left, or where it is in the right. */
   place?: 'from' | 'to';
+  /** Of such a line: the mod as the other side has it. */
+  other?: Listed;
 }
 
 export interface Comparison {
@@ -34,8 +40,8 @@ export interface Comparison {
 
 /** One mod on both sides, by the name each side has it under. */
 interface Pair {
-  left: Entry;
-  right: Entry;
+  left: Listed;
+  right: Listed;
 }
 
 const key = (name: string) => name.toLowerCase();
@@ -68,6 +74,22 @@ export function compare(left: Side, right: Side): Comparison {
   };
 }
 
+/**
+ * The plugin files of two profiles compared, by the order the game loads them in. Each side has only those of its own mods, so
+ * one the other doesn't have counts as off there.
+ */
+export function comparePlugins(left: PluginFile[], right: PluginFile[]): Comparison {
+  const listed = ({ name, enabled }: PluginFile, at: number): Listed => ({
+    ...{ name, enabled, isSeparator: false, priority: at + 1, version: null, parts: null },
+  });
+  const side = (own: PluginFile[], other: PluginFile[]): Side => {
+    const has = new Set(own.map((p) => key(p.name)));
+    const lacks = other.filter((p) => !has.has(key(p.name)));
+    return { entries: [...own.map(listed), ...lacks.map((p) => listed({ ...p, enabled: false }, 0))] };
+  };
+  return compare(side(left, right), side(right, left));
+}
+
 const isOnInBoth = ({ left, right }: Pair) => left.enabled && right.enabled;
 
 function differences(pair: Pair, moved: boolean): Difference[] {
@@ -89,8 +111,8 @@ const sameChoice = (a?: Choice, b?: Choice) => {
 };
 
 /** The mods of both sides, each with itself; two versions of one, where each side has another of them on, together. */
-function pairsOf(left: Entry[], right: Entry[]): Pair[] {
-  const mods = (entries: Entry[]) => entries.filter((e) => !e.isSeparator);
+function pairsOf(left: Listed[], right: Listed[]): Pair[] {
+  const mods = (entries: Listed[]) => entries.filter((e) => !e.isSeparator);
   const there = new Map(mods(right).map((e) => [key(e.name), e]));
   const same = mods(left).flatMap((l) => {
     const r = there.get(key(l.name));
@@ -98,7 +120,7 @@ function pairsOf(left: Entry[], right: Entry[]): Pair[] {
   });
   const onlyLeft = same.filter((p) => p.left.enabled && !p.right.enabled);
   const onlyRight = same.filter((p) => !p.left.enabled && p.right.enabled);
-  const isVersionOf = (a: Entry, b: Entry) =>
+  const isVersionOf = (a: Listed, b: Listed) =>
     plain(a.name) === plain(b.name) && (a.nexusId ?? null) === (b.nexusId ?? null);
   const taken = new Set<Pair>();
   const versions = onlyLeft.flatMap((l) => {
@@ -133,8 +155,8 @@ export function longestRising<T>(items: T[], place: (item: T) => number): T[] {
 }
 
 interface Known {
-  byLeft: Map<Entry, Pair>;
-  byRight: Map<Entry, Pair>;
+  byLeft: Map<Listed, Pair>;
+  byRight: Map<Listed, Pair>;
   stayed: Set<Pair>;
   found: Map<Pair, Difference[]>;
 }
@@ -143,13 +165,13 @@ interface Known {
  * Both lists as one: the mods that stayed hold it together, and between two of them stand first the left's own lines, then
  * the right's. A mod that is on in one side only stands where that side has it.
  */
-function rowsOf(left: Entry[], right: Entry[], { byLeft, byRight, stayed, found }: Known): Row[] {
+function rowsOf(left: Listed[], right: Listed[], { byLeft, byRight, stayed, found }: Known): Row[] {
   const rows: Row[] = [];
-  const labels = (entries: Entry[]) => new Set(entries.filter((e) => e.isSeparator).map((e) => key(e.name)));
+  const labels = (entries: Listed[]) => new Set(entries.filter((e) => e.isSeparator).map((e) => key(e.name)));
   const [here, there] = [labels(left), labels(right)];
   let l = 0;
   /** The left's own lines up to its entry `end`. */
-  const leftUpTo = (end?: Entry) => {
+  const leftUpTo = (end?: Listed) => {
     for (; l < left.length && left[l] !== end; l++) {
       const entry = left[l];
       const pair = byLeft.get(entry);
@@ -157,12 +179,13 @@ function rowsOf(left: Entry[], right: Entry[], { byLeft, byRight, stayed, found 
       // (one that both have stands at its place in the right)
       if (entry.isSeparator && !there.has(key(entry.name))) rows.push({ left: entry, differs: [] });
       else if (differs?.includes('left')) rows.push({ ...pair, differs });
-      else if (differs?.includes('moved')) rows.push({ left: entry, differs, place: 'from' });
+      else if (pair && differs?.includes('moved'))
+        rows.push({ left: entry, differs, place: 'from', other: pair.right });
     }
   };
   /** The right's own lines since the last one that both have. */
   let own: Row[] = [];
-  const both = (row: Row, end: Entry) => {
+  const both = (row: Row, end: Listed) => {
     leftUpTo(end);
     l++;
     rows.push(...own, row);
@@ -181,7 +204,7 @@ function rowsOf(left: Entry[], right: Entry[], { byLeft, byRight, stayed, found 
     else {
       const differs = pair && found.get(pair);
       if (differs?.includes('right')) own.push({ ...pair, differs });
-      else if (differs?.includes('moved')) own.push({ right: entry, differs, place: 'to' });
+      else if (pair && differs?.includes('moved')) own.push({ right: entry, differs, place: 'to', other: pair.left });
     }
   }
   leftUpTo();

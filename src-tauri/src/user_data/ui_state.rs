@@ -64,6 +64,8 @@ pub struct UiState {
     pub activity_bar: ActivityBarState,
     /// The mod list's columns and folded separators.
     pub mod_list: ModListState,
+    /// How two profiles are compared (#166).
+    pub compare: CompareState,
     /// The Nexus Mods tab's choices (#87), by game id: what it shows, its filters and sort, the mods hidden from it.
     pub nexus_browse: BTreeMap<String, NexusBrowseState>,
     /// How many mods a page of it has, in every game's; 0: no limit.
@@ -139,6 +141,7 @@ impl Default for UiState {
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
             mod_list: ModListState::default(),
+            compare: CompareState::default(),
             nexus_browse: BTreeMap::new(),
             nexus_per_page: 80,
             page_names_offered: Vec::new(),
@@ -203,6 +206,16 @@ pub struct ModListState {
     pub column_headers: bool,
     /// The profiles that hide the mods that are off (#167), by tab id.
     pub hide_off: Vec<String>,
+}
+
+/// The tab that compares two profiles, every one of them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct CompareState {
+    /// Both in one list, not side by side.
+    pub one_list: bool,
+    /// The mods that are the same show too.
+    pub unchanged: bool,
 }
 
 impl Default for ModListState {
@@ -544,6 +557,11 @@ looks: rows, rows with the mods' pictures or tiles (view: list, icons, grid), ea
 mods on a card (groups-on-cards), titles over the columns (column-headers).",
         ),
         (
+            "compare",
+            "The tab that compares two profiles: both in one list instead of side by side (one-list), and whether
+the mods that are the same show too (unchanged).",
+        ),
+        (
             "nexus-browse",
             "Each game's Nexus Mods tab, by game: the source it shows (show: all, updates, tracked, endorsed,
 history), its filters (only: notInstalled, installed, hasUpdate, required), its order (sort:
@@ -754,6 +772,7 @@ mod tests {
                 column_headers: false,
                 hide_off: vec!["profile:a".into()],
             },
+            compare: CompareState { one_list: true, unchanged: true },
             nexus_browse: BTreeMap::from([(
                 "dev/Game".to_owned(),
                 NexusBrowseState {

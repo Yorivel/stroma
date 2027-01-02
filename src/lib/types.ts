@@ -1085,6 +1085,11 @@ export interface ModListState {
   'hide-off': string[];
 }
 
+export interface CompareState {
+  'one-list': boolean;
+  unchanged: boolean;
+}
+
 /** What the Downloads view is sorted by (its "..." menu). */
 export type DownloadsSort = 'name' | 'newest' | 'size';
 
@@ -1119,6 +1124,8 @@ export interface UiState {
   'panel-height': number;
   'panel-maximized': boolean;
   'mod-list': ModListState;
+  /** How two profiles are compared (#166): in one list, and with the mods that are the same. */
+  compare: CompareState;
   /** The Nexus Mods tab's choices, by game id (#87). */
   'nexus-browse'?: Record<string, NexusBrowseState>;
   /** How many mods a page of it has, in every game's; 0: no limit. */

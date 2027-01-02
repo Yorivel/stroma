@@ -88,6 +88,10 @@ export interface ProfileCommandsHost {
   rename(profile: ProfileTarget): void;
   delete(profile: ProfileTarget): void;
   setLocked(profile: ProfileTarget, locked: boolean): void;
+  selectForCompare(profile: ProfileTarget): void;
+  /** Whether another profile of its game was chosen with Select for Compare. */
+  canCompare(profile: ProfileTarget): boolean;
+  compareWithSelected(profile: ProfileTarget): void;
 }
 
 export interface ProfileCommands {
@@ -97,6 +101,8 @@ export interface ProfileCommands {
   delete: TargetCommand<ProfileTarget>;
   lock: TargetCommand<ProfileTarget>;
   unlock: TargetCommand<ProfileTarget>;
+  selectForCompare: TargetCommand<ProfileTarget>;
+  compareWithSelected: TargetCommand<ProfileTarget>;
 }
 
 export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => ({
@@ -106,8 +112,20 @@ export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => (
   delete: { label: 'Delete Profile...', enabled: (p) => !p.only, run: (p) => host.delete(p) },
   lock: { label: 'Lock This List', enabled: (p) => !p.locked, run: (p) => host.setLocked(p, true) },
   unlock: { label: 'Edit This List', enabled: (p) => p.locked, run: (p) => host.setLocked(p, false) },
+  selectForCompare: { label: 'Select for Compare', enabled: (p) => !p.only, run: (p) => host.selectForCompare(p) },
+  compareWithSelected: {
+    label: 'Compare with Selected',
+    enabled: (p) => host.canCompare(p),
+    run: (p) => host.compareWithSelected(p),
+  },
 });
 
 /** Its lock, for a menu: the one of the two that can be done. */
 export const lockEntry = (c: ProfileCommands, profile: ProfileTarget): MenuEntry =>
   entryOf(profile.locked ? c.unlock : c.lock, profile);
+
+/** Comparing it with another (#166), for a menu: as for a file in VS Code, the second entry only once one is selected. */
+export const compareProfileEntries = (c: ProfileCommands, profile: ProfileTarget): MenuEntry[] => [
+  ...(c.compareWithSelected.enabled?.(profile) ? [entryOf(c.compareWithSelected, profile)] : []),
+  entryOf(c.selectForCompare, profile),
+];

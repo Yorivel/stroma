@@ -36,6 +36,7 @@
   import { menuButton } from '#lib/menubutton.ts';
   import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
   import DragLabel from './DragLabel.svelte';
+  import ComparePage from '#lib/components/ComparePage.svelte';
   import EditorTabs from '#lib/components/EditorTabs.svelte';
   import KeyboardShortcutsEditor from '#lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '#lib/components/Modal.svelte';
@@ -93,6 +94,14 @@
   import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
+  import {
+    CompareTabs,
+    pairOf,
+    renamed as comparedAs,
+    tabId as compareTabId,
+    type ComparedPair,
+  } from '#lib/workbench/comparetabs.svelte.ts';
+  import { differences, type Line } from '#lib/comparelines.ts';
   import { ConflictTabs, tabId as conflictTabId } from '#lib/workbench/conflicttabs.svelte.ts';
   import {
     againstInWords,
@@ -231,6 +240,7 @@
   import {
     gameCommands,
     playEntries,
+    compareProfileEntries,
     lockEntry,
     profileCommands,
     vanillaEntries,
@@ -260,6 +270,8 @@
   } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    CompareState,
+    PluginsList,
     CutMove,
     LaunchOptions,
     CleanedUp,
@@ -639,7 +651,11 @@
    *  undefined: of none (Home, Release Notes, the guide, Stroma's own files). */
   function gameOfTab(tab: string): string | undefined {
     const file = fileTabs.tabs[tab]?.file;
-    const of = profileOf(tab)?.game ?? collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : undefined);
+    const of =
+      profileOf(tab)?.game ??
+      pairOf(tab)?.game ??
+      collections.tabs[tab]?.game ??
+      (file && 'game' in file ? file.game : undefined);
     return (
       of ??
       games.find((g) =>
@@ -650,6 +666,12 @@
   /** The profile that comes along with a tab of another game than the shown one, as the active editor's repository does in
    *  VS Code (scmViewService.ts): the game's last one shown. */
   function profileFor(tab: string): string | null {
+    // (a comparison's right side, as the file a diff editor edits is its right one)
+    const pair = pairOf(tab);
+    if (pair) {
+      const right = profileTabId(pair.game, pair.right);
+      return right === profileTab ? null : right;
+    }
     const of = gameOfTab(tab);
     const game = games.find((g) => g.id === of);
     if (!game || profileOf(profileTab)?.game === game.id) return null;
@@ -1477,8 +1499,111 @@
 
   // --- The Conflicts tab (#89, lib/conflicttab.ts)
   const conflictTabs = new ConflictTabs();
-  /** The tab whose document Save, Revert and Undo are for: a Conflicts tab changes the mod list it shows. */
-  const documentTab = () => (conflictTabs.tabs[activeTab] ? profileTab : activeTab);
+  /** The tab whose document Save, Revert and Undo are for: a Conflicts tab changes the mod list it shows, a comparison
+   *  its right one. */
+  const documentTab = () => (conflictTabs.tabs[activeTab] || pairOf(activeTab) ? profileTab : activeTab);
+
+  // --- Comparing two profiles (#166): lib/workbench/comparetabs.svelte.ts
+  const compareTabs = new CompareTabs({
+    readView: (game, profile) => invoke<GameView>('game_view', { game, profile }),
+    readPlugins: async (game, profile) =>
+      (await invoke<PluginsList | null>('plugin_files', { game, profile }))?.plugins ?? null,
+  });
+  /** Its buttons beside the tabs, in the diff editor's order. */
+  const COMPARE_ACTIONS = ['previous-change', 'next-change', 'swap-compared', 'collapse-unchanged', 'compare-one-list'];
+  let comparePage = $state<ReturnType<typeof ComparePage>>();
+  let compareState = $state<CompareState>({ 'one-list': false, unchanged: false });
+  /** The two profiles the open tab compares. */
+  const compared = $derived(pairOf(activeTab));
+  const comparison = $derived(compared && valueOf(compareTabs.read[activeTab] ?? READING));
+  // (`views` is new with every change to a profile of the shown game: so is what the tab shows)
+  $effect(() => {
+    const tab = activeTab;
+    void views;
+    if (!loading && pairOf(tab)) untrack(() => void compareTabs.load(tab));
+  });
+  /** The comparison just opened: it takes the keyboard once both profiles are read. */
+  let compareOpened = $state<string | null>(null);
+  function openCompare(pair: ComparedPair) {
+    openTab(compareTabs.tab(pair, games));
+    compareOpened = compareTabId(pair);
+  }
+  $effect(() => {
+    if (!compareOpened || (compareOpened === activeTab && !comparison)) return;
+    const shows = compareOpened === activeTab;
+    compareOpened = null;
+    if (shows) void tick().then(() => focusContent());
+  });
+  /** Swap Left and Right Side: in the same tab, unless the two are open that way round already. */
+  function swapCompared() {
+    if (!compared) return;
+    const [from, swapped] = [activeTab, { ...compared, left: compared.right, right: compared.left }];
+    const to = compareTabId(swapped);
+    if (isOpen(to)) return void (activeTab = to);
+    renameTabs(
+      (id) => (id === from ? to : id),
+      (id) => (id === to ? compareTabs.tab(swapped, games) : {}),
+    );
+  }
+  /** Compare Profiles...: the left one (the open one is offered first), then the right one. */
+  function pickCompared() {
+    if (!current) return;
+    const { game, profiles } = current;
+    const pick = (placeholder: string, names: string[], then: (name: string) => void) => {
+      quick = {
+        placeholder,
+        items: names.map((name) => ({
+          ...{ id: name, label: name, icon: 'layers' },
+          description: profiles.find((p) => p.name === name)?.main ? 'Main' : undefined,
+        })),
+        onpick: ({ id }) => then(id),
+      };
+    };
+    const all = profiles.map((p) => p.name);
+    const first = [game.profile, ...all.filter((name) => name !== game.profile)];
+    pick('Select the profile for the left side', first, (left) =>
+      pick(
+        `Select the profile to compare '${left}' with`,
+        all.filter((name) => name !== left),
+        (right) => openCompare({ game: game.id, left, right }),
+      ),
+    );
+  }
+  /** Shows what a line of the comparison is about, in the profile of one side. */
+  async function showCompared(line: Line, side: 'left' | 'right') {
+    if (!compared) return;
+    const { game } = compared;
+    const profile = compared[side];
+    const name = (line[side] ?? line.left ?? line.right)?.name;
+    if (!name) return;
+    const id = profileTabId(game, profile);
+    openProfile(game, profile);
+    if (!views[id]) await showView(viewOf(id), id);
+    await tick();
+    if (line.section === 'mods') return showInModList(name);
+    if (line.section === 'rules') return openConflicts('rules');
+    await plugins.load({ game, profile }, () => profileTab === id);
+    void showPlugin(name);
+  }
+  /** The menu of a comparison's lines. */
+  function compareMenu(line: Line, picked: Line[]): MenuEntry[] {
+    if (!compared) return [];
+    const show = (['left', 'right'] as const).flatMap((side): MenuEntry[] =>
+      // (a mod is in every list, if only off; a plugin or rule just where it shows)
+      line[side] || line.section === 'mods'
+        ? [{ label: `Show in '${compared[side]}'`, run: () => void showCompared(line, side) }]
+        : [],
+    );
+    return [
+      ...(picked.length === 1 && line.kind === 'pair' ? [...show, 'separator' as const] : []),
+      {
+        label: picked.length > 1 ? 'Copy Names' : 'Copy Name',
+        keybinding: 'Ctrl+C',
+        run: () => void copyText(picked.map((l) => l.label).join('\r\n')),
+      },
+    ];
+  }
+
   /** Opens the shown game's Conflicts tab, with `search` typed in it. */
   function openConflicts(show: ConflictShow = 'all', search = '') {
     if (!current) return;
@@ -3481,6 +3606,10 @@
     rename: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.renameProfile(p.name))),
     delete: (p) => void withGame(p, () => void deleteProfile(p.name)),
     setLocked: ({ game, name }, locked) => void listLock.set({ game: game.id, profile: name }, locked),
+    selectForCompare: ({ game, name }) => (compareTabs.selected = { game: game.id, profile: name }),
+    canCompare: ({ game, name }) => compareTabs.canCompare(game.id, name),
+    compareWithSelected: ({ game, name }) =>
+      compareTabs.selected && openCompare({ game: game.id, left: compareTabs.selected.profile, right: name }),
   });
   const openTarget = () => here && profileTarget(here);
   /** A profile of `view`'s game, for its commands. */
@@ -3818,6 +3947,8 @@
       entryOf(ofProfile.duplicate, target),
       entryOf(ofProfile.rename, target),
       entryOf(ofProfile.delete, target),
+      'separator',
+      ...compareProfileEntries(ofProfile, target),
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       storage.openFolderEntry(game.id),
@@ -4178,6 +4309,7 @@
     listState['hide-off'] = listState['hide-off'].map(to);
     recentProfiles = recentProfiles.map(to);
     renamePlaces(to);
+    compareTabs.follow(to);
     tabs = tabs.map((t) => {
       const id = to(t.id);
       return id === t.id ? t : { ...t, id, ...describe?.(id) };
@@ -4199,6 +4331,7 @@
       const p = profileOf(tab);
       if (tab === browseTabId(old)) return browseTabId(id);
       if (tab === conflictTabId(old)) return conflictTabId(id);
+      if (pairOf(tab)) return comparedAs(tab, old, { to: id });
       if (tab === importReportTabId(old)) return importReportTabId(id);
       if (tab === lootTabId(old)) return lootTabId(id);
       if (tab === restoreTabId(old)) return restoreTabId(id);
@@ -4207,6 +4340,7 @@
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
     conflictTabs.moved(old, id);
+    compareTabs.gameMoved(old, id);
     importReports.moved(old, id);
     restores.moved(old, id);
     archiveChecks.moved(old, id);
@@ -4229,13 +4363,24 @@
     const view = await inTurn(command, { game, ...args });
     if (!view) return;
     if (old) operations.failures.forget(game, old);
+    if (old) compareTabs.profileChanged(game, old, renamed);
     const before = old && profileTabId(game, old);
     if (before && renamed) {
-      renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));
+      renameTabs(
+        (id) => (id === before ? profileTabId(game, renamed) : comparedAs(id, game, { old, name: renamed })),
+        (id) => {
+          const pair = pairOf(id);
+          return pair ? compareTabs.tab(pair, games) : {};
+        },
+      );
       fileTabs.renameProfile(game, old, renamed);
     } else if (before) {
       closeTab(before);
       for (const id of fileTabs.settingsOf(game, old)) closeTab(id);
+      for (const { id } of tabs) {
+        const pair = pairOf(id);
+        if (pair?.game === game && [pair.left, pair.right].includes(old!)) closeTab(id);
+      }
       recentProfiles = recentProfiles.filter((r) => r !== before);
       const { [before]: _, ...others } = listState.folded;
       listState.folded = others;
@@ -4909,6 +5054,7 @@
       homeOrder = ui['home-order'];
       pageNamesOffered = ui['page-names-offered'] ?? [];
       listState = ui['mod-list'];
+      compareState = ui.compare;
       browse.restore(ui['nexus-browse'], ui['nexus-per-page']);
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
       if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
@@ -4966,6 +5112,7 @@
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
       'mod-list': $state.snapshot(listState),
+      compare: $state.snapshot(compareState),
       'nexus-browse': browse.saved(),
       'nexus-per-page': browse.perPage,
       sections,
@@ -5121,6 +5268,7 @@
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
           conflictTabs.restored(id, games) ??
+          compareTabs.restored(id, games) ??
           importReports.restored(id, games) ??
           restores.restored(id, games) ??
           loot.restored(id, games) ??
@@ -5161,7 +5309,7 @@
     untrack(() =>
       tabs
         .filter((t) => {
-          const game = profileOf(t.id)?.game;
+          const game = profileOf(t.id)?.game ?? pairOf(t.id)?.game;
           return game !== undefined && !ids.has(game);
         })
         .forEach((t) => closeTab(t.id)),
@@ -5194,6 +5342,7 @@
   const hasGameStill = ({ id }: Tab) => {
     const game =
       profileOf(id)?.game ??
+      pairOf(id)?.game ??
       collections.tabs[id]?.game ??
       browse.tabs[id] ??
       conflictTabs.tabs[id] ??
@@ -5902,6 +6051,62 @@
     { id: 'edit-list', label: 'Edit This List', icon: 'unlock', ...onTarget(ofProfile.unlock, openTarget) },
     { id: 'rename-profile', label: 'Rename Profile...', ...onTarget(ofProfile.rename, openTarget) },
     { id: 'delete-profile', label: 'Delete Profile...', ...onTarget(ofProfile.delete, openTarget) },
+    {
+      id: 'compare-profiles',
+      label: 'Compare Profiles...',
+      also: 'Diff',
+      icon: 'diff',
+      enabled: () => !!here && here.profiles.length > 1,
+      run: pickCompared,
+    },
+    // (diffEditor.commands.ts and its contribution: the same words and keys)
+    {
+      id: 'next-change',
+      label: 'Compare: Next Change',
+      menuLabel: 'Next Change',
+      keys: ['Alt+F5'],
+      icon: 'arrow-down',
+      enabled: () => !!comparison && differences(comparison.lists) > 0,
+      run: () => comparePage?.goToChange(1),
+    },
+    {
+      id: 'previous-change',
+      label: 'Compare: Previous Change',
+      menuLabel: 'Previous Change',
+      keys: ['Shift+Alt+F5'],
+      icon: 'arrow-up',
+      enabled: () => !!comparison && differences(comparison.lists) > 0,
+      run: () => comparePage?.goToChange(-1),
+    },
+    {
+      id: 'swap-compared',
+      label: 'Compare: Swap Left and Right Side',
+      menuLabel: 'Swap Left and Right Side',
+      icon: 'arrow-swap',
+      enabled: () => !!compared,
+      run: swapCompared,
+    },
+    {
+      id: 'collapse-unchanged',
+      label: 'Compare: Toggle Collapse Unchanged Mods',
+      menuLabel: 'Collapse Unchanged Mods',
+      icon: 'fold',
+      enabled: () => !!compared,
+      checked: () => !compareState.unchanged,
+      run: () => {
+        compareState.unchanged = !compareState.unchanged;
+        compareTabs.open[activeTab] = [];
+      },
+    },
+    {
+      id: 'compare-one-list',
+      label: 'Compare: Toggle One List', // (Toggle Inline View)
+      menuLabel: 'One List',
+      icon: 'list-flat',
+      enabled: () => !!compared,
+      checked: () => compareState['one-list'],
+      run: () => (compareState['one-list'] = !compareState['one-list']),
+    },
     {
       id: 'open-mod-list',
       label: 'Open Mod List',
@@ -7367,6 +7572,8 @@
             entryOf(ofProfile.setMain, target),
             lockEntry(ofProfile, target),
             'separator',
+            ...compareProfileEntries(ofProfile, target),
+            'separator',
             entryOf(ofProfile.rename, target, 'F2'),
             entryOf(ofProfile.delete, target, 'Del'),
             ...(profileOwnEntries(name).length ? ['separator' as const, ...profileOwnEntries(name)] : []),
@@ -7442,6 +7649,22 @@
                   </button>
                 </div>
                 <FoldButton groups={!!listFolds.length} folded={allFolded} onfold={foldAll} />
+              {:else if compared}
+                {#each COMPARE_ACTIONS.map(command) as action (action.id)}
+                  {const label = $derived(action.menuLabel ?? action.label)}
+                  {const key = $derived(keyOf(action.id))}
+                  {const on = $derived(action.checked?.())}
+                  <button
+                    class={['icon-button', { checked: on }]}
+                    aria-label={label}
+                    aria-pressed={on}
+                    disabled={!(action.enabled?.() ?? true)}
+                    {@attach hover({ text: key ? `${label} (${key})` : label })}
+                    onclick={() => action.run()}
+                  >
+                    <span class="codicon codicon-{action.icon}"></span>
+                  </button>
+                {/each}
               {/if}
             {/snippet}
           </EditorTabs>
@@ -7698,6 +7921,23 @@
             />
           {:else}
             <LoadState of={listRead?.read ?? READING} what="the conflicts" />
+          {/if}
+        {:else if !loading && compared}
+          <LoadState of={compareTabs.read[activeTab] ?? READING} what="the two profiles" />
+          {#if comparison}
+            {#key activeTab}
+              <ComparePage
+                bind:this={comparePage}
+                {...comparison}
+                oneList={compareState['one-list']}
+                unchanged={compareState.unchanged}
+                bind:open={() => compareTabs.open[activeTab] ?? [], (open) => (compareTabs.open[activeTab] = open)}
+                menu={compareMenu}
+                onopen={(line) => void showCompared(line, line.right ? 'right' : 'left')}
+                onside={(side) => compared && openProfile(compared.game, compared[side])}
+                place={`compare|${activeTab}`}
+              />
+            {/key}
           {/if}
         {:else if !loading && loot.tabs[activeTab]}
           {#if current?.game.id !== loot.tabs[activeTab] || !plugins.list}
