@@ -37,7 +37,7 @@ or mod lists, private paths or unreleased matters of others in it.
 
 - Done: groups of tabs as VS Code's. Split by the button, the tab's menu, View > Editor Layout and keys; lines that are dragged, double-clicked and meet at corners; go to, join, move, duplicate, maximize, lock, close. Each group has a list, a comparison or Home of its own. Two lists of one profile follow each other, and an open file is one text in both. What was measured, and where Stroma differs on purpose: `docs/VSCODE-PARITY.md`, "Groups of tabs".
 - Found by the new check `groups_bg`: VS Code's new tabs aren't dimmed in a group that isn't active, whatever the theme's colors say. So no colors of their own for them.
-- `modlist_bg` opens the folder's section in the test VS Code itself now: an earlier check had left it folded.
+- Two checks were put right: `modlist_bg` opens the folder's section in the test VS Code itself, and `layout_bg` really moves Stroma's panel again. It had left the command palette open, which spoiled the checks after it.
 - TESTED hidden in the real program, on test data: everything above, with two profiles, two games, one file twice and two comparisons. Eleven parity checks. `drag_bg` still fails right after `modlist_bg`, by itself it runs.
 - NOT tried: a mod dropped from Downloads into the other group's list, a screen reader, two lists of over 1,000 mods, a running game's files with two groups, High Contrast.
 

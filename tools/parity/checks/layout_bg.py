@@ -207,7 +207,7 @@ def positions(page, name):
     out = {}
     for where in ('Left', 'Right', 'To Top', 'To Bottom'):
         page.keys('Ctrl+Shift+P', settle=0.6)
-        text = ('>' if name == 'code' else '') + f'View: Move Panel {where}'
+        text = f'>View: Move Panel {where}'
         page.js(f"(i => {{ i.value = {json.dumps(text)}; i.dispatchEvent(new Event('input', {{ bubbles: true }})); }})(document.querySelector('.quick-input-box input'))")
         time.sleep(0.8)
         page.keys('Enter', settle=1.2)
