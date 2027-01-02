@@ -350,6 +350,8 @@
     /** The mods on their way to a place in it. */
     arriving: Arriving[];
   } = $props();
+  /** Its rows' ids begin with it: two lists can show side by side. */
+  const uid = $props.id();
 
   /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
   const FIND_ROOM = 41;
@@ -1311,7 +1313,7 @@
       const mods = dragged.every((d) => !d.isSeparator);
       const count = mods ? plural(dragged.length, 'mod') : `${dragged.length} selected`;
       return {
-        dragged: { kind: 'entries', entries: dragged },
+        dragged: { kind: 'entries', of: list, entries: dragged },
         label: dragged.length === its.length ? row.entry.name : count,
       };
     });
@@ -1350,6 +1352,8 @@
     over(dragged, { x, y, element }) {
       landing = null;
       if ((dragged.kind !== 'entries' && dragged.kind !== 'mods') || showsAvailable || adding) return null;
+      // (taking a mod over from another profile is the comparison's: #166)
+      if (dragged.kind === 'entries' && dragged.of !== list) return { accept: false };
       // (files are installed while the game runs too, at the end)
       if (locked) return dragged.kind === 'mods' && dragged.files ? null : { accept: false, says: locked };
       // (files without an archive among them are of no game: the window says why they can't be installed)
@@ -1410,14 +1414,14 @@
     void rows;
     untrack(() => {
       const { dragged } = drag;
-      if (dragged?.kind !== 'entries') return void drag.again();
+      if (dragged?.kind !== 'entries' || dragged.of !== list) return void drag.again();
       const there = new Set(entries.map(keyOf));
       if (dragged.entries.every((e) => there.has(keyOf(e)))) void tick().then(() => drag.again());
       else drag.end(false);
     });
   });
   // (a drag of its rows ends with the list)
-  $effect(() => () => drag.dragged?.kind === 'entries' && drag.end(false));
+  $effect(() => () => drag.dragged?.kind === 'entries' && drag.dragged.of === list && drag.end(false));
 
   /** The landing line at row `i` ({@link landingEdge}); none while the drag goes into a group. */
   function dropEdge(i: number): 'before' | 'after' | null {
@@ -1819,7 +1823,7 @@
   {const files = $derived(row.page?.files)}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    id={pinned ? undefined : `row-${row.key}`}
+    id={pinned ? undefined : `${uid}-row-${row.key}`}
     class={[
       'monaco-list-row',
       {
@@ -1955,7 +1959,9 @@
           onfocusin={onfocus}
           aria-label="Mod list"
           aria-multiselectable="true"
-          aria-activedescendant={shownRows.some((r) => r.key === list.focused) ? `row-${list.focused}` : undefined}
+          aria-activedescendant={shownRows.some((r) => r.key === list.focused)
+            ? `${uid}-row-${list.focused}`
+            : undefined}
           tabindex="0"
           bind:this={tree}
           onkeydown={treeKeydown}

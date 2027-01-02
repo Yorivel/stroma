@@ -11,8 +11,8 @@
    * the wheel scrolls the strip sideways; the open tab alone is a Tab stop (1930). Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group). A tab's context menu (right-click,
    * Shift+F10) has VS Code's Close, Close Others, Close to the Right and Close All, and Keep Open on a preview
-   * (editorCommands.ts; Close Saved, Pin, Split and the window moves have no counterpart: every tab is saved and the
-   * window is one). A preview tab's label is italic (the only mark this VS Code gives it); a double-click keeps it.
+   * (editorCommands.ts; Pin and the window moves have no counterpart), and the group's Split entries (`splitMenu`), which
+   * the strip's empty part has too. A preview tab's label is italic (the only mark this VS Code gives it); a double-click keeps it.
    * `pane`: a pane's view tabs (the panel's), as Modern UI's connected pane tabs draw them (connectedPaneTabs.css):
    * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
@@ -31,6 +31,7 @@
   let {
     tabs = $bindable(),
     active = $bindable(),
+    used = $bindable([]),
     actions,
     pane = false,
     keyOf = () => undefined,
@@ -38,11 +39,15 @@
     dropping = false,
     tabActions,
     onnew,
+    splitMenu,
     canClose,
     onclosed,
+    onempty,
   }: {
     tabs: Tab[];
     active: string;
+    /** Most recently used first, for which tab opens when the open one closes. */
+    used?: string[];
     /** Buttons at the strip's right end (VS Code's editor actions). */
     actions?: Snippet;
     /** A pane's view tabs (the panel's): no close buttons, VS Code's pane tab padding and colours. */
@@ -57,10 +62,14 @@
     /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
      *  Reveal in File Explorer): a profile tab's game. */
     tabActions?: (id: string) => MenuEntry[];
+    /** Splitting the group with a tab, at the end of its menu; with the one shown, where no tab is (null). */
+    splitMenu?: (id: string | null) => MenuEntry[];
     /** Before tabs close: whether they may (a tab with unsaved changes asks first, as VS Code's editors do). */
     canClose?: (ids: string[]) => Promise<boolean>;
     /** Tabs were closed, each with its place (for Reopen Closed Editor). */
     onclosed?: (closed: { tab: Tab; at: number }[]) => void;
+    /** The last one was closed. */
+    onempty?: () => void;
     /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while there
      *  is one. */
     onnew?: () => void;
@@ -74,8 +83,6 @@
     return over.target === id ? (over.before ? 'before' : 'after') : null;
   }
 
-  /** Most recently used first, for which tab opens when the open one closes. */
-  let used = $state<string[]>([]);
   $effect(() => {
     if (active && used[0] !== active) used = [active, ...used.filter((id) => id !== active)];
   });
@@ -97,49 +104,49 @@
     tabs = tabs.filter((t) => !ids.includes(t.id));
     used = used.filter((u) => !ids.includes(u));
     if (ids.includes(active)) active = next ?? used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
+    if (!tabs.length) onempty?.();
   }
   const close = (id: string) => void closeTabs([id]);
 
   /** Keeps a preview tab open: it is no longer replaced by the next preview (workbench.action.keepEditor). */
-  export function keep(id = active) {
+  function keep(id: string) {
     if (tabs.some((t) => t.id === id && t.preview))
       tabs = tabs.map((t) => (t.id === id ? { ...t, preview: false } : t));
   }
 
-  /** Close Editor (Ctrl+F4) and Close All Editors (Ctrl+K Ctrl+W), the window's commands. */
+  /** Close Editor (Ctrl+F4), the window's command. */
   export const closeActive = () => active && close(active);
-  export const closeAll = () => void closeTabs(tabs.map((t) => t.id));
+  const closeAll = () => void closeTabs(tabs.map((t) => t.id));
 
   /** The tabs, the one shown last first, those not shown yet at the end (Ctrl+Tab). */
   export const recent = (): Tab[] => {
     const shown = used.flatMap((id) => tabs.find((t) => t.id === id) ?? []);
     return [...shown, ...tabs.filter((t) => !shown.includes(t))];
   };
-  /** Opens the tab at place `i`, or the next (1) or previous (-1) one, going round. */
+  /** Opens the tab at place `i`. */
   export const openAt = (i: number) => tabs[i] && void open(tabs[i].id);
-  export function openNext(by: -1 | 1) {
-    const at = tabs.findIndex((t) => t.id === active);
-    if (at >= 0) openAt((at + by + tabs.length) % tabs.length);
-  }
 
   /** A tab's context menu (VS Code's: the group's tab menu, editorCommands.ts). */
   function tabMenu(target: Element): MenuEntry[] | null {
+    if (pane) return null;
     const id = (target.closest('.tab') as HTMLElement | null)?.dataset.id;
     const at = tabs.findIndex((t) => t.id === id);
-    if (pane || !id || at < 0) return null;
+    if (!id || at < 0) return splitMenu?.(null) ?? null;
     const others = tabs.filter((t) => t.id !== id).map((t) => t.id);
     const right = tabs.slice(at + 1).map((t) => t.id);
     const entries: MenuEntry[] = [
       { label: 'Close', keybinding: keyOf('close-editor'), run: () => close(id) },
       { label: 'Close Others', disabled: !others.length, run: () => void closeTabs(others, id) },
       { label: 'Close to the Right', disabled: !right.length, run: () => void closeTabs(right, id) },
-      { label: 'Close All', keybinding: keyOf('close-all-editors'), run: closeAll },
+      { label: 'Close All', keybinding: keyOf('close-group-editors'), run: closeAll },
     ];
     const own = tabActions?.(id) ?? [];
     if (own.length) entries.push('separator', ...own);
     // (VS Code's next group: Keep Open on a preview, then Pin, which has no counterpart)
     if (tabs[at].preview)
       entries.push('separator', { label: 'Keep Open', keybinding: keyOf('keep-editor'), run: () => keep(id) });
+    const splits = splitMenu?.(id) ?? [];
+    if (splits.length) entries.push('separator', ...splits);
     return entries;
   }
 
@@ -261,8 +268,9 @@
     bind:this={scroller}
     onwheel={wheel}
     {@attach scrollbar({ horizontal: true, size: 3, top: true, shadow: false })}
+    {@attach contextmenu(tabMenu)}
   >
-    <div class="tabs-container" {@attach contextmenu(tabMenu)}>
+    <div class="tabs-container">
       <!-- (New Tab, beside them in the strip, is a button and no tab) -->
       <div class="tablist" role="tablist" aria-label={pane ? 'Active View Switcher' : 'Open editors'}>
         {#each shown as t, i (t.id)}

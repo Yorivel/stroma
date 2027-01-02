@@ -46,6 +46,7 @@ const NAMES: Record<string, string> = {
   // --- tabs
   'tab-hover-bg': 'Tab under the pointer',
   'tab-fg': 'Text of the other tabs',
+  'group-border': 'Line between groups of tabs',
   'tab-drop-border': 'Where a dragged tab lands',
   'breadcrumb-fg': 'Path',
   'breadcrumb-focus-fg': 'Path under the pointer',

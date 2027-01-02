@@ -21,6 +21,21 @@ Drag views to where you want them, or use **Customize Layout**.
 
 ![Your own layout](../.gitbook/assets/layout.gif)
 
+## Two Things Side by Side
+
+Press `Ctrl+\`, or the **Split Editor Right** button at the right of the tabs. The same tab now shows twice. Click one half, then open what you want to see in it: another profile, the conflicts, a file, even another game.
+
+- What you open, and the side bar, follow the half you clicked last
+- Both halves show one profile? A change in one shows in the other
+- Drag the line between them to make one wider. Double-click it and both are the same size
+- Close the last tab of a half, and the other one gets its room back
+
+For more than two, or one below the other: **View**, then **Editor Layout**.
+
+{% hint style="info" %}
+After a restart all tabs are back, in one group again.
+{% endhint %}
+
 ## Everything Is a Command
 
 Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like "theme" or "backup". The list shows the shortcut beside each command, and pages of this guide when they fit what you typed.
@@ -37,6 +52,7 @@ Don't know where something is? Press `Ctrl+Shift+P` and type what you want, like
 | `Ctrl+Shift+N`     | Browse Nexus Mods                                      |
 | `Ctrl+Shift+E`     | Explorer: the game's folder with your mods in it       |
 | `Ctrl+B`, `Ctrl+J` | Hide or show the side bar, the panel                   |
+| `Ctrl+\`           | Split: two things side by side                         |
 | `Ctrl+=`, `Ctrl+-` | Bigger, smaller                                        |
 | `Ctrl+,`           | Settings                                               |
 

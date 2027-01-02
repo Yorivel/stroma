@@ -1,28 +1,135 @@
 /*
  * The editor's groups of tabs (#165), as VS Code's (workbench/browser/parts/editor/editorPart.ts): each has its tabs and
- * the one it shows, and one group is the active one. What its tab is of is what the whole window shows. There is one
- * group so far.
+ * the one it shows, and one group is the active one. What its tab is of is what the whole window shows. How they lie is
+ * in lib/grouplayout.ts.
  */
+import {
+  ARRANGEMENTS,
+  evened,
+  filled,
+  groupsOf,
+  neighbour,
+  splitAt,
+  turned,
+  without,
+  type Arrangement,
+  type Layout,
+  type Side,
+} from '#lib/grouplayout.ts';
+import { leavePlaces } from '#lib/place.ts';
 import type { Tab } from '#lib/types.ts';
+import type { ShownList } from './shownlist.svelte.ts';
 
 export class EditorGroup {
   tabs = $state<Tab[]>([]);
   /** The tab it shows ('': none, Home shows). */
   shown = $state('');
+  /** Its tabs as they were shown, the last one first. */
+  used = $state<string[]>([]);
+  /** What is opened goes to another group, unless this one has it already. */
+  locked = $state(false);
+  /** What it shows of a profile's mod list. */
+  readonly list: ShownList;
 
-  constructor(readonly id: number) {}
+  constructor(
+    readonly id: number,
+    makeList: (group: EditorGroup) => ShownList,
+  ) {
+    this.list = makeList(this);
+  }
 
   has(tab: string): boolean {
     return this.tabs.some((t) => t.id === tab);
   }
+
+  /** Takes a tab in (at place `at`, else right of the one shown: workbench.editor.openPositioning) and shows it. A
+   *  `preview` takes the place of the preview tab there is; opened as no preview, one that is open is kept. */
+  open(tab: Tab, preview = false, at?: number) {
+    if (this.has(tab.id)) {
+      if (!preview) this.keep(tab.id);
+      if (at !== undefined) this.#place(tab.id, at);
+    } else {
+      const next = this.tabs.toSpliced(at ?? this.tabs.findIndex((t) => t.id === this.shown) + 1, 0, {
+        ...tab,
+        preview,
+      });
+      this.tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
+    }
+    this.shown = tab.id;
+  }
+  #place(tab: string, at: number) {
+    const from = this.tabs.findIndex((t) => t.id === tab);
+    this.tabs = this.tabs.toSpliced(from, 1).toSpliced(from < at ? at - 1 : at, 0, this.tabs[from]);
+  }
+
+  /** A preview stays: the next one doesn't take its place any more. */
+  keep(tab: string) {
+    if (this.tabs.some((t) => t.id === tab && t.preview))
+      this.tabs = this.tabs.map((t) => (t.id === tab ? { ...t, preview: false } : t));
+  }
+
+  /** Takes tabs out; with the one shown gone, the one shown before it shows. */
+  drop(tabs: string[]) {
+    this.tabs = this.tabs.filter((t) => !tabs.includes(t.id));
+    this.used = this.used.filter((id) => this.has(id));
+    if (!this.has(this.shown)) this.shown = this.used[0] ?? this.tabs.at(-1)?.id ?? '';
+  }
 }
 
 export class EditorGroups {
-  /** In the order they lie. */
-  all = $state.raw<EditorGroup[]>([new EditorGroup(1)]);
-  #active = $state(1);
+  #makeList: (group: EditorGroup) => ShownList;
+  #groups = $state.raw<EditorGroup[]>([]);
+  #layout = $state.raw<Layout>(1);
+  /** The number of the last group made: none is used twice, as places are kept by it (lib/place.ts). */
+  #made = 1;
+  /** The groups' ids, the one active last first. */
+  #recent = $state.raw([1]);
+  #maximized = $state<number | null>(null);
 
-  readonly active: EditorGroup = $derived.by(() => this.all.find((g) => g.id === this.#active) ?? this.all[0]);
+  /** `makeList`: called for each group as it is made. */
+  constructor(makeList: (group: EditorGroup) => ShownList) {
+    this.#makeList = makeList;
+    this.#groups = [new EditorGroup(1, makeList)];
+  }
+
+  /** In the order they lie, left to right and top to bottom. */
+  readonly all: EditorGroup[] = $derived.by(() => groupsOf(this.#layout).map((id) => this.#byId(id)));
+  readonly active: EditorGroup = $derived.by(() => this.#byId(this.#recent[0]));
+  /** The others, the one active last first. */
+  readonly others: EditorGroup[] = $derived.by(() => this.#recent.slice(1).map((id) => this.#byId(id)));
+  #byId(id: number): EditorGroup {
+    return this.#groups.find((g) => g.id === id)!;
+  }
+  find(id: number | undefined): EditorGroup | undefined {
+    return this.#groups.find((g) => g.id === id);
+  }
+  get several(): boolean {
+    return this.all.length > 1;
+  }
+
+  get layout(): Layout {
+    return this.#layout;
+  }
+  /** The same groups, lying otherwise. */
+  set layout(layout: Layout) {
+    this.#layout = layout;
+  }
+  /** The group that fills the whole room, the others out of sight behind it. */
+  get maximized(): EditorGroup | null {
+    return this.find(this.#maximized ?? undefined) ?? null;
+  }
+  set maximized(group: EditorGroup | null) {
+    if (group) this.activate(group);
+    this.#maximized = group && this.several ? group.id : null;
+  }
+
+  /** Makes a group the active one; another one maximized ends that. */
+  activate(group: EditorGroup) {
+    if (group.id !== this.#recent[0]) this.#recent = [group.id, ...this.#recent.filter((id) => id !== group.id)];
+    if (this.#maximized !== group.id) this.#maximized = null;
+  }
+
+  // --- Their tabs
 
   /** The tabs of every group. */
   get tabs(): Tab[] {
@@ -39,14 +146,38 @@ export class EditorGroups {
       if (next !== group.tabs) group.tabs = next;
     }
   }
+  /** A preview stays, wherever it is open. */
+  keep(tab: string) {
+    for (const group of this.all) group.keep(tab);
+  }
 
-  /** Closes a tab wherever it is open; where it showed, the last one shows. */
+  /** Opens a tab in the active group. Locked without that tab, it leaves it to the one active before it that isn't, or to
+   *  a new one at its right (editorGroupFinder.ts). */
+  open(tab: Tab, preview = false) {
+    const { active } = this;
+    const takes = (g: EditorGroup) => !g.locked || g.has(tab.id);
+    const group = takes(active) ? active : (this.others.find((g) => !g.locked) ?? this.add('right'));
+    group.open(tab, preview);
+    this.activate(group);
+  }
+  /** Shows a tab that is open: in the active group, else where it was last. */
+  show(tab: string, first?: EditorGroup) {
+    const group = [first, this.active, ...this.others].find((g) => g?.has(tab));
+    if (!group) return;
+    group.shown = tab;
+    this.activate(group);
+  }
+
+  /** Closes a tab wherever it is open; a group left with none goes. */
   close(tab: string) {
-    for (const group of this.all) {
-      if (!group.has(tab)) continue;
-      group.tabs = group.tabs.filter((t) => t.id !== tab);
-      if (group.shown === tab) group.shown = group.tabs.at(-1)?.id ?? '';
+    for (const group of this.all.filter((g) => g.has(tab))) {
+      group.drop([tab]);
+      this.emptied(group);
     }
+  }
+  /** A group's last tab may have closed: then it goes, unless it is the only one. */
+  emptied(group: EditorGroup) {
+    if (!group.tabs.length) this.remove(group);
   }
 
   /** Tab `old` goes by another id now; in a group that has that one too, `old` goes. */
@@ -69,5 +200,135 @@ export class EditorGroups {
       });
       group.shown = to(group.shown);
     }
+  }
+
+  /** The tab beside the one shown, going on into the next group and round (editorActions.ts OpenNextEditor). */
+  step(by: -1 | 1) {
+    const { active, all } = this;
+    const own = active.tabs[active.tabs.findIndex((t) => t.id === active.shown) + by];
+    if (own) return void (active.shown = own.id);
+    const at = all.indexOf(active);
+    for (let i = 1; i <= all.length; i++) {
+      const group = all[(at + by * i + all.length * i) % all.length];
+      const tab = group.tabs.at(by > 0 ? 0 : -1);
+      if (tab) return this.show(tab.id, group);
+    }
+  }
+
+  // --- The groups themselves
+
+  /** A new, empty group at a side of `of`. It isn't the active one yet. */
+  add(side: Side, of: EditorGroup = this.active): EditorGroup {
+    const group = new EditorGroup(++this.#made, this.#makeList);
+    this.#groups = [...this.#groups, group];
+    this.#recent = [...this.#recent, group.id];
+    this.#layout = splitAt(this.#layout, of.id, side, group.id);
+    this.#maximized = null;
+    return group;
+  }
+
+  /** A group goes, its tabs with it. The only one stays, empty. */
+  remove(group: EditorGroup) {
+    const layout = without(this.#layout, group.id);
+    if (layout === null) return group.drop(group.tabs.map((t) => t.id));
+    this.#layout = layout;
+    this.#recent = this.#recent.filter((id) => id !== group.id);
+    this.#groups = this.#groups.filter((g) => g !== group);
+    this.#maximized = null;
+  }
+
+  /** Puts a tab of `from` into `to` as well (`copy`), or there instead; it is kept there (editorGroupView.ts
+   *  doMoveOrCopyEditorAcrossGroups), and `to` is the active group. */
+  put(tab: string, from: EditorGroup, to: EditorGroup, { copy = false, at }: { copy?: boolean; at?: number } = {}) {
+    const its = from.tabs.find((t) => t.id === tab);
+    leavePlaces(from.id);
+    if (its) to.open(its, false, at);
+    this.activate(to);
+    if (!its || copy || from === to) return;
+    from.drop([tab]);
+    this.emptied(from);
+  }
+
+  /** Split Editor: a new group at that side with a copy of the tab shown (`move`: with the tab itself). */
+  split(side: Side, { tab, of = this.active, move = false }: { tab?: string; of?: EditorGroup; move?: boolean } = {}) {
+    this.put(tab ?? of.shown, of, this.add(side, of), { copy: !move });
+  }
+
+  /** The group at that side of `of`. */
+  beside(side: Side, of = this.active): EditorGroup | undefined {
+    return this.find(neighbour(this.#layout, of.id, side) ?? undefined);
+  }
+  /** The next group, or the one before (`round`: after the last comes the first). */
+  next(by: -1 | 1, round = true): EditorGroup | undefined {
+    const at = this.all.indexOf(this.active) + by;
+    return round ? this.all[(at + this.all.length) % this.all.length] : this.all[at];
+  }
+  /** Goes to the `n`th group (0: the first); the one after the last is made (editorActions.ts: Ctrl+1 to Ctrl+8). */
+  goTo(n: number) {
+    const { all } = this;
+    const group = n === all.length ? this.add('right', all.at(-1)) : all[n];
+    if (group) this.activate(group);
+  }
+
+  /** All tabs of `from` go to the end of `to`, which shows what the active one of the two did. */
+  join(from: EditorGroup, to: EditorGroup) {
+    if (from === to) return;
+    const goes = this.active === from;
+    leavePlaces(from.id);
+    const shown = (goes && from.shown) || to.shown || from.shown;
+    to.tabs = [...to.tabs, ...from.tabs.filter((t) => !to.has(t.id)).map((t) => ({ ...t, preview: false }))];
+    to.shown = shown;
+    this.remove(from);
+    if (goes) this.activate(to);
+  }
+  joinAll() {
+    for (const group of this.others) this.join(group, this.active);
+  }
+
+  /** The active group changes places: to that side of the group there; with none there, of one that lies the other way
+   *  (editorActions.ts AbstractMoveCopyGroupAction). */
+  move(side: Side) {
+    const { active } = this;
+    const aside: Side[] = side === 'left' || side === 'right' ? ['up', 'down'] : ['left', 'right'];
+    const target = [side, ...aside].map((s) => this.beside(s)).find((g) => g);
+    const rest = target && without(this.#layout, active.id);
+    if (!target || rest === null || rest === undefined) return;
+    this.#layout = splitAt(rest, target.id, side, active.id);
+    this.#maximized = null;
+  }
+
+  /** The active group a second time, at that side of it. */
+  duplicate(side: Side) {
+    const { active } = this;
+    const group = this.add(side);
+    leavePlaces(active.id);
+    group.tabs = active.tabs.map((t) => ({ ...t, preview: false }));
+    group.shown = active.shown;
+    this.activate(group);
+  }
+
+  /** A ready-made layout: groups it has no place for join the last one, missing ones are made, empty. */
+  arrange(how: Arrangement) {
+    const layout = ARRANGEMENTS[how];
+    const places = groupsOf(layout).length;
+    const was = this.active;
+    const last = this.all[places - 1];
+    for (const group of this.all.slice(places)) this.join(group, last);
+    while (this.all.length < places) this.add('right', this.all.at(-1));
+    this.#layout = filled(
+      layout,
+      this.all.map((g) => g.id),
+    );
+    this.activate(this.find(was.id) ?? last);
+  }
+  /** Every group of a branch the same size again. */
+  even() {
+    this.#layout = evened(this.#layout);
+    this.#maximized = null;
+  }
+  /** Beside each other becomes below each other. */
+  turn() {
+    this.#layout = turned(this.#layout);
+    this.#maximized = null;
   }
 }

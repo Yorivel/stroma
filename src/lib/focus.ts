@@ -9,16 +9,19 @@ import { attachment } from './attach';
 
 /** The mark {@link takesFocus} leaves. */
 const TAKES = 'data-takes-focus';
+const GROUP = '[data-group]';
+/** A group of tabs that isn't the active one: the keyboard goes there only when the user does. */
+export const OTHER_GROUP = '[data-group]:not([data-active])';
 /** What holds a view or a window: focused itself while what is in it is still being read. */
 const FRAME = '[aria-modal="true"], [data-view-frame]';
 
 /** Whether `at` can have the keyboard: hidden in its place (the title bar's search box) it can't either. */
 const canFocus = (at: Element) => at.checkVisibility({ visibilityProperty: true });
 
-/** Whether no part of the window has the keyboard: what had it is gone or hidden. */
+/** Whether no part of the window has the keyboard: what had it is gone or hidden, or it waits in an empty group. */
 export function nothingFocused(): boolean {
   const at = document.activeElement;
-  return !at || at === document.body || !canFocus(at);
+  return !at || at === document.body || at.matches(GROUP) || !canFocus(at);
 }
 
 /** Puts the focus into the open tab: on what its content marked with {@link takesFocus}. A window that is open over it
@@ -27,9 +30,10 @@ export function focusContent(closing?: Element | null): void {
   const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].findLast((m) => m !== closing);
   if (modal?.contains(document.activeElement)) return;
   const content = [...(modal ?? document).querySelectorAll<HTMLElement>(`[${TAKES}]`)].find(
-    (e) => e.checkVisibility() && (modal || !e.closest(FRAME)),
+    (e) => e.checkVisibility() && (modal || !e.closest(`${FRAME}, ${OTHER_GROUP}`)),
   );
-  (content ?? modal)?.focus({ preventScroll: true });
+  // (a group with nothing for it yet has it itself: no keys go to the one before)
+  (content ?? modal ?? document.querySelector<HTMLElement>(`${GROUP}[data-active]`))?.focus({ preventScroll: true });
 }
 
 /** Puts the focus on what takes it in the view `inside` is in; on the view itself while that is still being read. */

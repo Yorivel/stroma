@@ -3,6 +3,8 @@
  * rows. VS Code keeps the same for every editor (editorWithViewState.ts) and leaves its hidden views alive; Stroma's are
  * taken out of the page, so their place is kept here, for as long as Stroma runs. A place's name is the view and what it
  * shows, with `|` between them ("saves|<the profile's tab>", "downloads|<game>|Installed").
+ * What several groups of tabs can show at once (#165) ends with {@link inGroup}: each has its own place, and one that hasn't
+ * been there yet starts where it was left last.
  */
 import { attachment } from './attach';
 
@@ -18,15 +20,28 @@ const folds = new Map<string, Record<string, boolean>>();
 const scrolled = new Map<string, number>();
 const finds = new Map<string, unknown>();
 
-export const listPlace = (name: string): ListPlace | undefined => lists.get(name);
-export const keepListPlace = (name: string, place: ListPlace) => void lists.set(name, place);
+/** The end of a place's name for a group of tabs. */
+export const inGroup = (group: number) => `|group:${group}`;
+/** The place whatever the group. */
+const anyGroup = (name: string) => name.replace(/\|group:\d+$/, '');
+const placeIn = <T>(places: Map<string, T>, name: string) => places.get(name) ?? places.get(anyGroup(name));
+const keepIn = <T>(places: Map<string, T>, name: string, place: T) =>
+  void places.set(name, place).set(anyGroup(name), place);
+/** A tab of this group opens in another one too: it starts there where it is here. */
+export function leavePlaces(group: number) {
+  for (const places of [lists, scrolled, finds] as Map<string, unknown>[])
+    for (const [name, place] of [...places]) if (name.endsWith(inGroup(group))) places.set(anyGroup(name), place);
+}
+
+export const listPlace = (name: string): ListPlace | undefined => placeIn(lists, name);
+export const keepListPlace = (name: string, place: ListPlace) => keepIn(lists, name, place);
 
 export const foldsOf = (name: string): Record<string, boolean> => folds.get(name) ?? {};
 export const keepFolds = (name: string, folded: Record<string, boolean>) => void folds.set(name, folded);
 
 /** What a list's find box looks for, as its list has it. */
-export const findOf = <T>(name: string) => finds.get(name) as T | undefined;
-export const keepFind = (name: string, find: unknown) => void finds.set(name, find);
+export const findOf = <T>(name: string) => placeIn(finds, name) as T | undefined;
+export const keepFind = (name: string, find: unknown) => keepIn(finds, name, find);
 
 /** What a place shows goes by another name (a profile renamed, a game moved to another library); `to`: a tab's or a
  *  game's new id, or its own. */
@@ -58,13 +73,13 @@ export const keepsScroll = attachment((node: HTMLElement, name: string) => {
     if (node.scrollTop >= wanted - 1) wanted = null;
   }
   const start = () => {
-    wanted = scrolled.get(current) ?? 0;
+    wanted = placeIn(scrolled, current) ?? 0;
     restore();
   };
   const scroll = () => {
     if (wanted !== null && node.scrollTop === put) return;
     wanted = null;
-    scrolled.set(current, node.scrollTop);
+    keepIn(scrolled, current, node.scrollTop);
   };
   const taken = () => (wanted = null);
 

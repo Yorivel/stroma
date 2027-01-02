@@ -178,6 +178,12 @@ subprocess.run([str(sandbox.EXE), '--user-data-dir', str(sandbox.HOME / 'data'),
 time.sleep(2)
 code = sandbox.page
 code.keys('Ctrl+Shift+E', settle=0.8)
+# (the folder's section alone open: folded by an earlier check, or low between others, it has too few rows in the page)
+code.js("""document.querySelectorAll('.part.sidebar .pane').forEach(pane => {
+  const header = pane.querySelector('.pane-header'), folder = !!pane.querySelector('.explorer-folders-view');
+  if (header && (header.getAttribute('aria-expanded') === 'true') !== folder) header.click();
+})""")
+time.sleep(0.5)
 code.js("""document.querySelectorAll('.explorer-folders-view .monaco-list-row[aria-expanded="true"]').forEach(r => r.querySelector('.monaco-tl-twistie').dispatchEvent(new MouseEvent('click', {bubbles: true})))""")
 
 # Stroma: the Parity profile

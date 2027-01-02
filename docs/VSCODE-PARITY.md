@@ -360,9 +360,34 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   tab's full height in `tab.dragAndDropBorder` (`#FFFFFF`), between two tabs 3 px left of the next one's edge, at the
   first tab's left edge, 2 px past the last; the dragged tab's own edges count; a tab rested on opens after 1500 ms; the strip scrolls with the pointer near its ends;
   only the editor's strip takes it (a view's tab shows "no" there). Measured live 2026-12-13 against three untitled
-  editors. Not yet: VS Code's drop overlay over the editor (splitting into groups: one group in Stroma).
+  editors. Not yet: VS Code's drop overlay over the editor and dropping into another group (#165, step 3).
 - Checked in the background (`tools/parity/checks/tabs_bg.py`, 2026-11-15): strip, fills, hover pill `#39393A`, divider,
   seam, close button (box, hover `#434445`), label colours, text rows and width to the subpixel, pointers, keys.
+
+## Groups of tabs (#165)
+
+VS Code's editor groups (`editorPart.ts`, `editorGroupView.ts`, `editorCommands.ts`; measured live in the sandbox
+2027-01-02). `lib/grouplayout.ts` has the tree and its sizes, `workbench/editorgroups.svelte.ts` the groups,
+`workbench/groupcommands.ts` the commands and menus. Side by side: `tools/parity/checks/groups_bg.py`.
+
+- Splitting: the button at the right of the tabs (Split Editor Right, with Alt held Down), Ctrl+\ and Ctrl+K Ctrl+\, the tab's
+  menu (Split Up, Down, Left, Right; Split & Move), View > Editor Layout. The new group has the same tab and is active.
+- The line between two groups is 1 px `editorGroup.border`, what takes the mouse 4 px; a group is at least 220 × 70;
+  a double click makes the two beside the line even. Where two lines meet, both can be dragged at once.
+- Only the active group shows its buttons; the others keep "More Actions...". Its tabs look the same:
+  the Modern UI points its `unfocused` tab colours at the active group's (measured), whatever `tab.unfocused*` says.
+- Keys: Ctrl+1 to Ctrl+8 go to a group, one past the last makes a new one; Ctrl+K Ctrl+M maximizes; Ctrl+Alt+Left / Right
+  moves the tab; Ctrl+PageUp / PageDown go through the tabs of all groups; Ctrl+W closes an empty group.
+- A locked group takes no tab that is opened elsewhere.
+- The group closes with its last tab. A tab already open in the active group is shown there, else a second one opens, as
+  VS Code does without `workbench.editor.revealIfOpen`.
+- Two lists of one profile, or of two profiles of a game, are read again after a change in either.
+- One file in two groups is one text with one undo, and is asked about only when its last tab closes.
+- **Ours, on purpose:** an empty group shows Home and keeps its title row (VS Code: a watermark). Profiles' names stand on the tabs as soon as two of a game
+  are open in any group. Title, side bar and status bar follow the active tab's game, and keep the other group's
+  game while Home is active, so nothing moves away under the pointer. A row dragged from one list isn't taken by
+  the other. Groups come after each other for the keyboard and screen readers in the order they were made.
+- Not yet: dragging tabs between groups (step 3), the groups after a restart (step 4: all tabs come back in one).
 
 ## Breadcrumbs
 
@@ -1308,7 +1333,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   item highlighted; one menu at a time, drawn by the page with the shared `Menu`; the focus goes back where it was.
   Checked by `contextmenus_bg.py` (1.150, 2026-12-12) and live by keyboard and pointer.
 - Entries, VS Code's that apply: editor tab Close (Ctrl+F4), Close Others, Close to the Right, Close All (Ctrl+K
-  Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); a
+  Ctrl+W) (Keep Open and the splits: "Groups of tabs"; Reopen Editor With, Pin and the window moves have no counterpart); a
   profile tab adds its game where a file's tab has Copy Path and Reveal in File Explorer (checked live 2026-12-15):
   Launch '<profile>' (Ctrl+F5 on the open game's), Play Without Mods, Check Game Files, Load Mods When Started Outside Stroma | the side
   bar's profile actions on that profile (Set as Main Profile, Duplicate Profile..., Rename Profile..., Delete Profile...; the

@@ -116,6 +116,7 @@
   --panel-bg: #ffffff;
   --tab-drop-border: #333333;
   --tab-active-fg: #616161;
+  --group-border: #e7e7e7;
   --tab-divider: #f3f3f3;
   --breadcrumb-fg: rgba(97, 97, 97, 0.8);
   --breadcrumb-focus-fg: #4e4e4e;
@@ -297,6 +298,7 @@
   --panel-bg: #000000;
   --tab-drop-border: #f38518;
   --tab-active-fg: #ffffff;
+  --group-border: #6fc3df;
   --tab-divider: #6fc3df;
   --breadcrumb-fg: rgba(255, 255, 255, 0.8);
   --breadcrumb-focus-fg: #ffffff;
@@ -478,6 +480,7 @@
   --panel-bg: #ffffff;
   --tab-drop-border: #006bbd;
   --tab-active-fg: #292929;
+  --group-border: #0f4a85;
   --tab-divider: #0f4a85;
   --breadcrumb-fg: rgba(41, 41, 41, 0.8);
   --breadcrumb-focus-fg: #2d2d2d;

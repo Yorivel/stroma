@@ -13,8 +13,8 @@ import type { Entry, LibraryView, ListPlace } from './types';
 
 /** What is dragged. */
 export type Dragged =
-  /** Mods and separators of the mod list. */
-  | { kind: 'entries'; entries: Entry[] }
+  /** Mods and separators of a mod list, which only that one takes (`of`: two can show side by side). */
+  | { kind: 'entries'; of: object; entries: Entry[] }
   /** Mods from elsewhere for the list of `game` (downloads, cards, archives): `put` installs them there, or moves those
    *  that are installed. `files`: the paths of files from Windows (not only archives: `game` is empty without one), which
    *  the whole window takes, and a mod's files. */
@@ -82,6 +82,9 @@ class Drag {
   y = $state(0);
   /** What the target under the pointer says. */
   reaction = $state.raw<Reaction | null>(null);
+
+  /** Before `target` takes what is dropped on it: its group of tabs becomes the active one. */
+  onbeforedrop: (target: Element) => void = () => {};
 
   #stop: (() => void) | null = null;
   /** The innermost target under the pointer. */
@@ -217,7 +220,10 @@ class Drag {
     if (!dragged) return;
     this.dragged = null; // (what a drop opens isn't dragged over)
     document.documentElement.classList.remove('dragging-view', 'drop-here');
-    if (drop && this.#takes) places.get(this.#takes)?.drop(dragged);
+    if (drop && this.#takes) {
+      this.onbeforedrop(this.#takes);
+      places.get(this.#takes)?.drop(dragged);
+    }
     this.#takes = null;
     this.#leave();
     this.reaction = null;

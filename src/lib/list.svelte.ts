@@ -62,7 +62,12 @@ export class ListState {
       const name = options.place?.();
       if (name === undefined) return;
       untrack(() => this.#restore(name));
-      return () => keepListPlace(name, { focused: this.focused, selected: [...this.selection], anchor: this.anchor });
+    });
+    // (at once, not as it goes: the same list may open in another group of tabs meanwhile)
+    $effect(() => {
+      const name = options.place?.();
+      const place = { focused: this.focused, selected: [...this.selection], anchor: this.anchor };
+      if (name !== undefined) keepListPlace(name, place);
     });
     $effect(() => {
       const keys = options.keys();

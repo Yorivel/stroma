@@ -112,7 +112,7 @@ export const PARTS: readonly Part[] = [
       background: ['tab-hover-bg'],
       active: [],
       text: ['tab-fg', 'tab-drop-border', 'breadcrumb-fg', 'breadcrumb-focus-fg'],
-      border: ['tab-divider'],
+      border: ['tab-divider', 'group-border'],
     },
     reads: [
       ['tab-active-fg', 'editor-bg'],

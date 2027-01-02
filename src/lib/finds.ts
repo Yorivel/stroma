@@ -4,6 +4,7 @@
  * asks {@link findHere}.
  */
 import { attachment } from './attach';
+import { OTHER_GROUP } from './focus';
 
 /** What a part's Find does: opens it, and with matches to go through goes to the next (1) or the one before (-1). */
 type Finds = (() => void) | { open: () => void; next: (by: -1 | 1) => void };
@@ -26,7 +27,9 @@ function partHere(steps: boolean): Finds | null {
       part.checkVisibility() && (!modal || modal.contains(part)) && (!steps || typeof finds !== 'function'),
   );
   const found =
-    shown.find(([part]) => part.contains(at)) ?? shown.find(([part]) => part.closest('main')) ?? shown.at(0);
+    shown.find(([part]) => part.contains(at)) ??
+    shown.find(([part]) => part.closest('main') && !part.closest(OTHER_GROUP)) ??
+    shown.at(0);
   return found?.[1] ?? null;
 }
 

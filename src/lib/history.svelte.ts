@@ -12,6 +12,8 @@ import { untrack } from 'svelte';
 export interface Place {
   tab: string;
   mod: string | null;
+  /** The group of tabs it was in. */
+  group?: number;
 }
 
 export class TabHistory {
@@ -23,13 +25,13 @@ export class TabHistory {
    *  selection passes (`passing`) only the last is kept; closing the Mod view (no mod any more, the tab the same) takes the
    *  mods out: going back is among the tabs again. `covered`: the Mod view is open but doesn't show (another view is in
    *  front of it, or its mod is gone), which is no closing. */
-  visit({ tab, mod }: Place, passing = false, covered = false): void {
+  visit({ tab, mod, group }: Place, passing = false, covered = false): void {
     untrack(() => {
       if (!tab) return;
       const now = this.#visited[this.#at];
       // (another tab, the mod still the one shown before: it wasn't picked there, so the one picked there takes its place)
-      const place = { tab, mod, passing: passing || (now?.tab !== tab && now?.mod === mod) };
-      if (now?.tab === tab) {
+      const place = { tab, mod, group, passing: passing || (now?.tab !== tab && now?.mod === mod) };
+      if (now?.tab === tab && now.group === group) {
         if (mod === null || mod === now.mod || (covered && now.mod !== null)) return;
         if (now.mod === null || (passing && now.passing))
           return void (this.#visited = this.#visited.with(this.#at, place));
@@ -53,7 +55,8 @@ export class TabHistory {
   /** Changes every place; those that are the same as the one before them then are one. */
   #change(to: (place: Place & { passing: boolean }) => Place & { passing: boolean }) {
     const places = this.#visited.map(to);
-    const same = (i: number) => i > 0 && places[i].tab === places[i - 1].tab && places[i].mod === places[i - 1].mod;
+    const same = (i: number) =>
+      i > 0 && (['tab', 'mod', 'group'] as const).every((of) => places[i][of] === places[i - 1][of]);
     this.#at -= places.filter((_, i) => i <= this.#at && same(i)).length;
     this.#visited = places.filter((_, i) => !same(i));
   }
@@ -67,6 +70,11 @@ export class TabHistory {
       }
     }
     return null;
+  }
+
+  /** The place gone to is in this group now: its own has closed, or doesn't have the tab any more. */
+  isIn(group: number): void {
+    untrack(() => (this.#visited = this.#visited.map((p, i) => (i === this.#at ? { ...p, group } : p))));
   }
 
   /** Whether going back (-1) or forward (1) would find a place. */

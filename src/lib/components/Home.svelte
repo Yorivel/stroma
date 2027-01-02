@@ -112,6 +112,8 @@
     /** The Explorer's keys on a game; whether it was one. */
     onkey: (e: KeyboardEvent, game: HomeGame) => boolean;
   } = $props();
+  /** Its rows' ids begin with it: two groups of tabs can show Home. */
+  const uid = $props.id();
 
   const ART: Record<View, Art> = { banners: 'hero', covers: 'cover', list: 'header' };
 
@@ -416,7 +418,7 @@
         class={[`games list-rows ${view}`, { dragging: from >= 0, 'element-focused': model.focused !== null }]}
         role="listbox"
         aria-label="Games"
-        aria-activedescendant={model.focused === null ? undefined : `game-${model.focused}`}
+        aria-activedescendant={model.focused === null ? undefined : `${uid}-${model.focused}`}
         tabindex="0"
         bind:this={list}
         onkeydown={keydown}
@@ -426,7 +428,7 @@
         {#each games as g, i (g.game.id)}
           <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
           <div
-            id="game-{g.game.id}"
+            id="{uid}-{g.game.id}"
             class={[
               'card',
               {

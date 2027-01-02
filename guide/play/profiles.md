@@ -22,7 +22,7 @@ Right-click in the **Profiles** section of the side bar:
 - **New Profile...** starts with every mod off
 - **Duplicate Profile...** starts as a copy of the one you clicked
 
-Each profile opens in a tab of its own, so you can switch between them with a click.
+Each profile opens in a tab of its own, so you can switch between them with a click. To see two at once, [put them side by side](../setup/window.md#two-things-side-by-side).
 
 {% hint style="info" %}
 **One of them is the main profile.** Home's **Launch** and a start from Steam play that one. Right-click another and choose **Set as Main Profile** to change it.

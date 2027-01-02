@@ -145,6 +145,7 @@
   --tabs-border: #303031; /* editorGroupHeader.tabsBorder: outline and shoulders (invisible in Dark+) */
   --tab-fg: #a6a6a6; /* tab.inactiveForeground */
   --tab-active-fg: #cccccc;
+  --group-border: #444444; /* editorGroup.border: the line between two groups */
   --tab-drop-border: #ffffff; /* tab.dragAndDropBorder: where a dragged editor tab lands */
   --pane-tab-fg: rgba(231, 231, 231, 0.6); /* panelTitle.inactiveForeground: the panel's inactive view tabs */
   --pane-tab-active-fg: #e7e7e7; /* panelTitle.activeForeground: a mod page's open tab */

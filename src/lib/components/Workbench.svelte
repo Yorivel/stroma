@@ -13,7 +13,7 @@
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import { placeView, viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '#lib/viewdrag.svelte.ts';
   import {
     containerOf,
@@ -100,6 +100,9 @@
   import { differences, type Line } from '#lib/comparelines.ts';
   import { needsMod, takeOver, takingSays } from '#lib/takeover.ts';
   import { EditorGroups, type EditorGroup } from '#lib/workbench/editorgroups.svelte.ts';
+  import { groupCommands, groupMenu, LAYOUT_MENU, splitEntries, type GroupHost } from '#lib/workbench/groupcommands.ts';
+  import { draggedTo, laidOut, resized, type GroupLine, type Rect } from '#lib/grouplayout.ts';
+  import GroupActions from './GroupActions.svelte';
   import {
     NOT_FOUND_YET,
     ShownList,
@@ -136,7 +139,7 @@
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { ACCOUNT_PAGE, API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
-  import { renamePlaces } from '#lib/place.ts';
+  import { inGroup, renamePlaces } from '#lib/place.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
   import { Links } from '#lib/workbench/links.svelte.ts';
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
@@ -202,7 +205,7 @@
   import RestorePage from '#lib/components/RestorePage.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
   import { GetStarted } from '#lib/workbench/getstarted.svelte.ts';
-  import { focusContent, nothingFocused, takesFocus } from '#lib/focus.ts';
+  import { focusContent, nothingFocused, OTHER_GROUP, takesFocus } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import FoldButton from '#lib/components/FoldButton.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
@@ -425,16 +428,41 @@
   /** The profile shown: the active tab's, or the last one shown while another kind of tab is in front (the side bar
    *  and the status bar keep showing its game). */
   let profileTab = $state('');
+  /** What the lists take from the window: lib/workbench/shownlist.svelte.ts */
+  const listHost: ShownListHost = {
+    get views() {
+      return views;
+    },
+    get found() {
+      return foundConflicts;
+    },
+    get state() {
+      return listState;
+    },
+    get sorts() {
+      return sorts;
+    },
+    get downloads() {
+      return downloads;
+    },
+  };
   /** The groups of editor tabs (#165): lib/workbench/editorgroups.svelte.ts */
-  const groups = new EditorGroups();
+  const groups: EditorGroups = new EditorGroups((group) => new ShownList(listHost, () => listIdOf(group.shown, group)));
   /** The active group's open tab ('': none, Home shows). */
   const activeTab = $derived(groups.active.shown);
   /** The shown profile's mod list, or null while no game is set up. */
   const current = $derived<GameView | null>(views[profileTab] ?? null);
-  /** The game the window shows: `current`, while the open tab is of a game (#102). On Home, Release Notes and the like it
+  /** The tab whose game the window shows: the open one, else one of a game that shows in a group beside it, the one active
+   *  last. Going over to the guide or Home there doesn't clear the side bar, nor move what was pressed. */
+  const gameTab = $derived(
+    [activeTab, ...(groups.maximized ? [] : groups.others.map((g) => g.shown))].find(
+      (tab) => gameOfTab(tab) !== undefined,
+    ),
+  );
+  /** The game the window shows: `current`, while a tab of a game is open to see (#102). On Home, Release Notes and the like it
    *  is null, and `current` stays the last game for the work that runs and the way back to it. What is shown, and what a
    *  command acts on, goes by this one. */
-  const here = $derived(gameOfTab(activeTab) === undefined ? null : current);
+  const here = $derived(gameTab === undefined ? null : current);
   /** Whether a game is set up (not with every edit or tab, as `current` changes). */
   const hasGame = $derived(games.length > 0);
   let loading = $state(true);
@@ -571,30 +599,63 @@
   }
 
   /** Shows the core's answer with a game's view in profile tab `tab` (the shown one; its id follows the answer's
-   *  profile, as after a rename); a failure (already notified) keeps what shows. */
-  async function showView(answer: Promise<GameView | null>, tab = profileTab) {
+   *  profile, as after a rename); a failure (already notified) keeps what shows. `changed`: the game's other lists that
+   *  show follow, as profiles share their mods. */
+  async function showView(answer: Promise<GameView | null>, tab = profileTab, changed = true) {
     const asked = ++viewsAsked;
     const view = await answer;
     if (!view) return;
+    const id = keepView(tab, view);
+    checkUpdate(view.game);
+    if (asked !== viewsAsked) return;
+    profileTab = id;
+    void loadConflicts(view.game.id, view.game.profile);
+    if (changed) void readBeside((of) => of !== id && profileOf(of)?.game === view.game.id);
+    void tools.load(view.game.id, () => asked === viewsAsked);
+    void plugins.load({ game: view.game.id, profile: view.game.profile }, () => asked === viewsAsked);
+  }
+
+  /** Keeps a view under its profile's tab, which was `tab` until now. */
+  function keepView(tab: string, view: GameView): string {
     const id = profileTabId(view.game.id, view.game.profile);
     const { [tab]: _old, ...others } = views;
     views = { ...(id === tab ? views : others), [id]: view };
     // (a profile is open in one tab of a group at most: with one already, this tab goes)
     if (id !== tab) groups.becomes(tab, id);
-    checkUpdate(view.game);
-    if (asked !== viewsAsked) return;
-    profileTab = id;
-    void loadConflicts(view.game.id, view.game.profile, asked);
-    void tools.load(view.game.id, () => asked === viewsAsked);
-    void plugins.load({ game: view.game.id, profile: view.game.profile }, () => asked === viewsAsked);
+    return id;
   }
+
+  /** The lists the groups beside the active one show, and how often each was asked for. */
+  const besideLists = $derived([
+    ...new Set(groups.others.map((g) => g.list.id).filter((id) => id && id !== profileTab && profileOf(id))),
+  ]);
+  const besideAsked: Record<string, number> = {};
+  /** Reads those of them again that `which` says. */
+  async function readBeside(which: (id: string) => boolean) {
+    for (const id of besideLists.filter(which)) {
+      const asked = (besideAsked[id] = (besideAsked[id] ?? 0) + 1);
+      const view = await viewOf(id);
+      if (!view || asked !== besideAsked[id]) continue;
+      keepView(id, view);
+      void loadConflicts(view.game.id, view.game.profile);
+    }
+  }
+  // (those not read yet: a group that came back with the start, a tab gone to while its game is another)
+  const besideUnread = $derived(JSON.stringify(besideLists.filter((id) => !views[id])));
+  $effect(() => {
+    const ids: string[] = loading ? [] : JSON.parse(besideUnread);
+    if (ids.length) untrack(() => void readBeside((id) => ids.includes(id)));
+  });
 
   /** Takes a profile's view the core gave for work that may have been started a while ago: shown when that profile is
    *  the one shown, else kept for its tab. */
   async function takeView(view: GameView) {
     const id = profileTabId(view.game.id, view.game.profile);
     if (id === profileTab) await showView(Promise.resolve(view), id);
-    else if (views[id]) views = { ...views, [id]: view };
+    else if (views[id]) {
+      views = { ...views, [id]: view };
+      if (besideLists.includes(id)) void loadConflicts(view.game.id, view.game.profile);
+    }
   }
 
   /** The games whose update check ran this session (Refresh runs it again: Steam may have updated one meanwhile). */
@@ -634,15 +695,16 @@
     if (views[id]) return call<GameView>('game_view', { game: p.game });
     // (nothing to show in the tab meanwhile: the tab says why itself)
     const read = await load(`game ${p.game}`, () => invoke<GameView>('game_view', { game: p.game }), retry);
-    listRead = { id, read };
+    listReads = { ...listReads, [id]: read };
     return valueOf(read);
     function retry() {
-      listRead = null;
-      void showView(viewOf(id), id);
+      listReads = { ...listReads, [id]: READING };
+      if (besideLists.includes(id)) void readBeside((of) => of === id);
+      else void showView(viewOf(id), id);
     }
   }
-  /** How reading a profile tab's list stands, while it has none to show. */
-  let listRead = $state.raw<{ id: string; read: Loaded<GameView> } | null>(null);
+  /** How reading a profile tab's list stands, by its id, while it has none to show. */
+  let listReads = $state.raw<Record<string, Loaded<GameView>>>({});
 
   /** Opens a game's profile in its tab (switching to it when it is open, as VS Code does with a file); a `preview`
    *  takes the preview tab's place. */
@@ -685,24 +747,25 @@
   // The active tab a profile's, or another of a game's: that game is the one shown. As it was last until it is read
   // again: what changed meanwhile in another of the game's tabs (a new profile, an installed mod) is in it too.
   $effect(() => {
-    const tab = activeTab;
+    const tab = gameTab ?? activeTab;
     untrack(() => {
       const id = profileOf(tab) ? tab : profileFor(tab);
       if (!id || id === profileTab) return;
       if (views[id]) profileTab = id;
-      void showView(viewOf(id), id);
+      void showView(viewOf(id), id, false);
     });
   });
 
   // The tabs' titles: the game's name, and the profile after it (dimmed) when the game has another tab open (as VS
-  // Code tells files of the same name apart).
+  // Code tells files of the same name apart), in whichever group.
   $effect(() => {
+    const open = groups.tabs;
     const titled = (tabs: Tab[]) => {
       const now = tabs.map((t) => {
         const p = profileOf(t.id);
         if (!p) return t;
         const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
-        const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
+        const twin = open.some((o) => o.id !== t.id && profileOf(o.id)?.game === p.game);
         const locked = views[t.id]?.profiles.some((of) => of.name === p.profile && of.locked)
           ? 'Locked mod list'
           : undefined;
@@ -736,28 +799,14 @@
   let sorts = $state<Record<string, Sort>>({});
   /** What a page on Nexus Mods is called, once it was read. */
   const pageNames = (id: number) => downloads.pages[id]?.name;
-  /** What the lists take from the window: lib/workbench/shownlist.svelte.ts */
-  const listHost: ShownListHost = {
-    get views() {
-      return views;
-    },
-    get found() {
-      return foundConflicts;
-    },
-    get state() {
-      return listState;
-    },
-    get sorts() {
-      return sorts;
-    },
-    get downloads() {
-      return downloads;
-    },
-  };
-  /** The profile a group's tab shows, or the one that comes along with it (the last one shown, for a tab of no game). */
-  const listOf = (tab: string) => (profileOf(tab) ? tab : (profileFor(tab) ?? profileTab));
-  /** The shown profile's list: what the side bar, the menus and the keys go by. */
-  const list = new ShownList(listHost, () => profileTab);
+  /** The profile a group's tab shows, or the one that comes along with it (the last one shown, for a tab of no game); the
+   *  active group's stays the window's until the new one is read. */
+  function listIdOf(tab: string, group: EditorGroup): string {
+    const id = profileOf(tab) ? tab : (profileFor(tab) ?? profileTab);
+    return views[id] || group !== groups.active ? id : profileTab;
+  }
+  /** The active group's list: what the side bar, the menus and the keys go by. */
+  const list = $derived(groups.active.list);
   const conflictsRead = $derived(list.conflictsRead);
   const allConflicts = $derived(list.allConflicts);
   const conflicts = $derived(list.conflicts);
@@ -1081,7 +1130,12 @@
   // List" is the one that leaves; in the mod list itself the mod is selected there.
   /** Brings the open profile's mod list to the front. */
   async function showModList() {
-    if (current) openProfile(current.game.id, current.game.profile);
+    if (!current) return;
+    // (a group beside that shows it does; else it opens in the active one)
+    const id = profileTabId(current.game.id, current.game.profile);
+    const beside = activeTab !== id && groups.others.find((g) => g.shown === id);
+    if (beside) groups.activate(beside);
+    else openProfile(current.game.id, current.game.profile);
     await tick();
   }
   /** "Show in Mod List", "Go to Mod List": the mod selected in the mod list. */
@@ -1458,7 +1512,8 @@
   });
   /** Its buttons beside the tabs, in the diff editor's order. */
   const COMPARE_ACTIONS = ['previous-change', 'next-change', 'swap-compared', 'collapse-unchanged', 'compare-one-list'];
-  let comparePage = $state<ReturnType<typeof ComparePage>>();
+  const comparePages = $state<Record<number, ReturnType<typeof ComparePage>>>({});
+  const comparePage = $derived<ReturnType<typeof ComparePage> | undefined>(comparePages[groups.active.id]);
   let compareState = $state<CompareState>({ 'one-list': false, unchanged: false });
   /** The two profiles the open tab compares. */
   const compared = $derived(pairOf(activeTab));
@@ -1486,7 +1541,7 @@
     if (!compared) return;
     const [from, swapped] = [activeTab, { ...compared, left: compared.right, right: compared.left }];
     const to = compareTabId(swapped);
-    if (isOpen(to)) return void (groups.active.shown = to);
+    if (groups.active.has(to)) return void (groups.active.shown = to);
     renameTabs(
       (id) => (id === from ? to : id),
       (id) => (id === to ? compareTabs.tab(swapped, games) : {}),
@@ -1821,7 +1876,7 @@
   $effect(() =>
     unlisten(
       listen('packed-names', () => {
-        if (current) void loadConflicts(current.game.id, current.game.profile, viewsAsked);
+        if (current) void loadConflicts(current.game.id, current.game.profile);
       }),
     ),
   );
@@ -1837,8 +1892,9 @@
   let conflictsReading = $state(false);
   let turned = $state(false);
   let conflictsLoading: Promise<void> = Promise.resolve();
-  const loadConflicts = (game: string, profile: string, asked: number) =>
-    (conflictsLoading = readConflicts(game, profile, asked));
+  const loadConflicts = (game: string, profile: string) => (conflictsLoading = readConflicts(game, profile));
+  /** How often each profile's were asked for: only the last answer counts. */
+  const conflictsAsked: Record<string, number> = {};
   /** Answers once no edit is at work and the conflicts are those of the list as it is. */
   async function conflictsEnded() {
     for (let last; last !== conflictsLoading;) {
@@ -1849,13 +1905,14 @@
   }
   /** Keeps what was found in the profile whose tab is `of`, beside that of the other profiles that show. */
   function takeConflicts(of: string, found: FoundConflicts) {
-    const shown = new Set(groups.all.map((g) => listOf(g.shown)));
+    const shown = new Set(groups.all.map((g) => g.list.id));
     const others = Object.entries(foundConflicts).filter(([id]) => shown.has(id));
     foundConflicts = { ...Object.fromEntries(others), [of]: found };
   }
-  async function readConflicts(game: string, profile: string, asked: number) {
+  async function readConflicts(game: string, profile: string) {
     const of = profileTabId(game, profile);
-    conflictsReading = true;
+    const asked = (conflictsAsked[of] = (conflictsAsked[of] ?? 0) + 1);
+    if (of === profileTab) conflictsReading = true;
     // (the same profile's stay until the answer; those of profiles that no longer show go)
     const before = foundConflicts[of];
     takeConflicts(
@@ -1864,23 +1921,24 @@
     );
     const uninstalled = games.find((g) => g.id === game && !g.install);
     if (uninstalled) {
-      conflictsReading = false;
+      if (of === profileTab) conflictsReading = false;
       return takeConflicts(of, { ...foundConflicts[of], read: notInstalled(uninstalled) });
     }
     const found = await load(
       `conflicts of ${game}`,
       () => invoke<ConflictsFound>('conflicts', { game, profile }),
-      () => void loadConflicts(game, profile, viewsAsked),
+      () => void loadConflicts(game, profile),
     );
-    if (asked !== viewsAsked) return;
-    conflictsReading = turned = false;
+    if (asked !== conflictsAsked[of]) return;
+    if (of === profileTab) conflictsReading = turned = false;
     if (found.state === 'there') {
       const { mods, unread, unfit, outdated, scripts } = found.value;
       const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
-      const retry = () => void loadConflicts(game, profile, viewsAsked);
+      const retry = () => void loadConflicts(game, profile);
       const read = { state: 'there' as const, value: mods, missing: why ? { why, retry } : undefined };
       takeConflicts(of, { read, misfits: unfit, outdated, scripts });
     } else takeConflicts(of, { ...foundConflicts[of], read: found });
+    if (of !== profileTab) return;
     checkRules(of);
     explainScripts({ game, profile });
   }
@@ -2195,13 +2253,15 @@
     const there = (id: string) => games.some((g) => g.id === profileOf(id)?.game);
     for (const t of groups.tabs) if (profileOf(t.id) && !there(t.id)) closeTab(t.id);
     const shown = there(profileTab) ? profileTab : '';
-    views = shown && views[shown] ? { [shown]: views[shown] } : {};
+    const shows = new Set([shown, ...besideLists]);
+    views = Object.fromEntries(Object.entries(views).filter(([id]) => shows.has(id) && there(id)));
     if (shown) await showView(viewOf(shown), shown);
     else if (games.length) await showView(call<GameView>('game_view', { game: games[0].id }), '');
     else {
       viewsAsked++;
       profileTab = '';
     }
+    void readBeside((id) => profileOf(id)?.game !== profileOf(profileTab)?.game);
     loading = false;
   }
 
@@ -2274,7 +2334,7 @@
       return isRunning;
     },
     takeView: (view) => takeView(view),
-    keepProfileTab: (target) => editorTabs?.keep(profileTabId(target.game, target.profile)),
+    keepProfileTab: (target) => groups.keep(profileTabId(target.game, target.profile)),
     get needed(): NeededMods {
       return needed;
     },
@@ -2733,7 +2793,7 @@
     const allowed = listLock.allows(command, args, target);
     if (allowed !== true && !(await allowed)) return null;
     const tab = profileTabId(target.game, target.profile);
-    editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
+    groups.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     notifications.clear(UNDO_NOTICE);
     if (command === 'move_entries') {
       const entries = args.entries as { name: string; separator: boolean }[];
@@ -4570,7 +4630,7 @@
   }
   const gameParts = $state<SideParts>({ sidebar: true, secondary: false, maximized: null });
   const plainParts = $state<SideParts>({ sidebar: false, secondary: false, maximized: null });
-  const sideParts = $derived(gameOfTab(activeTab) === undefined ? plainParts : gameParts);
+  const sideParts = $derived(gameTab === undefined ? plainParts : gameParts);
   /** The side bar's open container (src/lib/views.ts). */
   let sideView = $state('mods');
   /** The side bar's width: VS Code's default 300 and minimum 170 (sidebarPart.ts, layout.ts). */
@@ -5167,9 +5227,9 @@
       explained,
       'zoom-level': zoomLevel,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
-      tabs: tabs.map((t) => shownIn(t.id)),
+      tabs: [...new Set(groups.tabs.map((t) => shownIn(t.id)))],
       'active-tab': shownIn(activeTab),
-      'tab-names': Object.fromEntries(tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
+      'tab-names': Object.fromEntries(groups.tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
@@ -5271,6 +5331,11 @@
   const tabs = $derived(groups.active.tabs);
   /** The mod list is the open tab. */
   const listShown = $derived(!!current && activeTab === profileTab);
+  // (another group is the active one, by a command or going back: the keyboard goes along)
+  $effect(() => {
+    void groups.active;
+    void tick().then(() => document.activeElement?.closest(OTHER_GROUP) && focusContent());
+  });
   // (what had the focus went with the tab before: the one shown now gets it)
   $effect(() => {
     void activeTab;
@@ -5367,25 +5432,69 @@
     );
   });
 
-  /** Shows a tab, opening it again if it was closed: right of the open one (VS Code's workbench.editor.openPositioning
-   *  "right"). A `preview` takes the place of the preview tab there is (closing it); opened as no preview, an open
-   *  preview is kept. */
   /** The file tab opened by a click in the Explorer: it shows without taking the focus. */
   let quietTab = $state<string | null>(null);
   $effect(() => {
     if (activeTab !== quietTab) quietTab = null;
   });
+  /** Shows a tab, opening it if it isn't: which group takes it, and where, is the groups'. */
   function openTab(tab: Tab, preview = false) {
     quietTab = null;
-    if (isOpen(tab.id)) {
-      if (!preview) editorTabs?.keep(tab.id);
-    } else {
-      const at = tabs.findIndex((t) => t.id === activeTab) + 1 || tabs.length;
-      const next = [...tabs.slice(0, at), { ...tab, preview }, ...tabs.slice(at)];
-      groups.active.tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
-    }
-    groups.active.shown = tab.id;
+    groups.open(tab, preview);
   }
+
+  // --- Where the groups lie (lib/grouplayout.ts), in whole pixels; null: one fills the room
+  let [editorWidth, editorHeight] = $state([0, 0]);
+  const groupPlaces = $derived.by(() => {
+    if (!groups.several || groups.maximized || !editorWidth || !editorHeight) return null;
+    const room = { x: 0, y: 0, width: editorWidth, height: editorHeight };
+    const { groups: rects, lines } = laidOut(groups.layout, room);
+    const whole = ({ x, y, width, height }: Rect): Rect => {
+      const [left, top] = [Math.round(x), Math.round(y)];
+      return { x: left, y: top, width: Math.round(x + width) - left, height: Math.round(y + height) - top };
+    };
+    const sum = (of: number[]) => of.reduce((all, n) => all + n, 0);
+    const key = (path: number[], after: number) => [...path, after].join('.');
+    return {
+      groups: new Map([...rects].map(([id, rect]) => [id, whole(rect)])),
+      lines: lines.map((line) => {
+        const { path, after, sizes, mins } = line;
+        // (the lines of the branch around it, which it ends on)
+        const [around, at] = [path.slice(0, -1), path.at(-1) ?? 0];
+        return {
+          ...line,
+          rect: whole(line.rect),
+          key: key(path, after),
+          start: key(around, at - 1),
+          end: key(around, at),
+          at: Math.round(sum(sizes.slice(0, after + 1))),
+          min: Math.min(sum(sizes), sum(mins.slice(0, after + 1))),
+          max: Math.max(0, sum(sizes) - sum(mins.slice(after + 1))),
+        };
+      }),
+    };
+  });
+  const groupSashes = $state<Record<string, HTMLElement | undefined>>({});
+  /** The lines that are dragged (two at a corner) as they were before: what one pushed comes back when it is dragged back. */
+  const linesFrom = new Map<string, GroupLine>();
+  function dragLine(line: GroupLine & { key: string }, to: number) {
+    const from = linesFrom.get(line.key) ?? line;
+    linesFrom.set(line.key, from);
+    const sizes = draggedTo(from, to);
+    const all = sizes.reduce((sum, n) => sum + n, 0);
+    groups.layout = resized(
+      groups.layout,
+      line.path,
+      sizes.map((n) => n / all),
+    );
+  }
+  // (what is dropped on a group is for what it shows)
+  drag.onbeforedrop = (target) => {
+    const group = groups.find(Number(target.closest<HTMLElement>('[data-group]')?.dataset.group));
+    if (!group || group === groups.active) return;
+    groups.activate(group);
+    flushSync();
+  };
 
   /** The tabs the user closed, the last one last (historyService.ts recentlyClosedEditors: at most 20). */
   let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
@@ -5413,6 +5522,49 @@
     groups.active.shown = tab.id;
     void tick().then(() => focusContent());
   }
+  /** Open Next and Previous Editor: on into the next group at the end of one. */
+  function nextTab(by: -1 | 1) {
+    groups.step(by);
+    void tick().then(() => focusContent());
+  }
+
+  /** Whether tabs may close in these groups: what isn't saved, and isn't open in another one, is asked about. */
+  const mayClose = (ids: string[], from: EditorGroup[]) => {
+    const last = ids.filter((id) => !groups.all.some((g) => !from.includes(g) && g.has(id)));
+    return leaveTexts(joined([fileTabs.unsavedTexts(last), modLists.unsavedTexts(last)]));
+  };
+  const keepClosed = (gone: { tab: Tab; at: number }[]) =>
+    (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))]);
+  const groupHost: GroupHost = {
+    groups,
+    closeGroups: (which, saved) => void closeGroups(which, saved),
+    focus: () => void tick().then(() => focusContent()),
+  };
+  /** Closes groups with their tabs, or only their `saved` tabs: {@link GroupHost}. */
+  async function closeGroups(which: EditorGroup[], saved = false) {
+    const goes = (t: Tab) => !saved || !t.dirty;
+    const ids = [...new Set(which.flatMap((g) => g.tabs.filter(goes).map((t) => t.id)))];
+    if (!(await mayClose(ids, which))) return;
+    for (const group of which) {
+      keepClosed(group.tabs.flatMap((tab, at) => (goes(tab) ? [{ tab, at }] : [])));
+      group.drop(group.tabs.filter(goes).map((t) => t.id));
+      groups.emptied(group);
+    }
+    groupHost.focus();
+  }
+  /** Show Opened Editors: the active group's tabs to pick from, the one shown last first. */
+  function pickOpened() {
+    quick = {
+      placeholder: 'Search open tabs by name',
+      items: tabItems(editorTabs?.recent() ?? []),
+      onpick: (item) => {
+        groups.active.shown = item.id;
+        groupHost.focus();
+      },
+    };
+  }
+  const tabItems = (of: Tab[]) =>
+    of.map((t) => ({ id: t.id, label: t.label, description: t.description, icon: t.icon ?? 'home' }));
   /** Ctrl+Tab: the tabs in a list, the one shown before active, until Ctrl is let go; pressed again it moves on
    *  (editorActions.ts QuickAccessLeastRecentlyUsedEditorInGroupAction). */
   function recentTabs(by: -1 | 1) {
@@ -5424,7 +5576,7 @@
       title: 'Recent Tabs',
       hideInput: true,
       whileCtrl: true,
-      items: recent.map((t) => ({ id: t.id, label: t.label, description: t.description, icon: t.icon ?? 'home' })),
+      items: tabItems(recent),
       active: (by > 0 ? recent[1] : recent.at(-1))?.id,
       onpick: (item) => {
         groups.active.shown = item.id;
@@ -5505,7 +5657,7 @@
     void { ...fileTabs.dirty };
     untrack(() => {
       // (a preview typed in is kept, as VS Code's)
-      for (const [id, dirty] of Object.entries(fileTabs.dirty)) if (dirty) editorTabs?.keep(id);
+      for (const [id, dirty] of Object.entries(fileTabs.dirty)) if (dirty) groups.keep(id);
       groups.change((tabs) => fileTabs.dotted(tabs));
     });
   });
@@ -5527,7 +5679,8 @@
   let homeOrder = $state<string[]>([]);
   /** The games whose mods were offered their Nexus pages' names (once each). */
   let pageNamesOffered = $state<string[]>([]);
-  const homeShown = $derived(!loading && (isHome(activeTab) || !tabs.length));
+  const showsHome = (group: EditorGroup) => !loading && (isHome(group.shown) || !group.tabs.length);
+  const homeShown = $derived(groups.all.some(showsHome));
   const homeList = $derived(homeGames && ordered(homeGames, settings['home-order'], homeOrder));
 
   async function loadHome() {
@@ -5619,9 +5772,11 @@
     const last = recentProfiles.find((id) => profileOf(id)?.game === game.id && isOpen(id));
     const id = (!profile && last) || profileTabId(game.id, profile ?? game.profile);
     const tab: Tab = { id, label: game.name, icon: 'layers' };
-    const home = isHome(activeTab) && isOpen(activeTab) ? activeTab : null;
+    const home = isHome(activeTab) && groups.active.has(activeTab) ? activeTab : null;
     if (!home) return openTab(tab);
-    groups.active.tabs = isOpen(id) ? tabs.filter((t) => t.id !== home) : tabs.map((t) => (t.id === home ? tab : t));
+    groups.active.tabs = groups.active.has(id)
+      ? tabs.filter((t) => t.id !== home)
+      : tabs.map((t) => (t.id === home ? tab : t));
     groups.active.shown = id;
   }
 
@@ -5726,7 +5881,7 @@
     const open = modCard.opened && partVisible(partOf('mod'));
     const shown = open && viewShowing('mod') && (modCard.output || !!(modCard.mod ?? openDownload));
     const mod = waits ? null : shown ? modCard.place : '';
-    history.visit({ tab: shownIn(activeTab), mod }, modCard.passing, open && !shown);
+    history.visit({ tab: shownIn(activeTab), mod, group: groups.active.id }, modCard.passing, open && !shown);
   });
   const canGoBack = $derived(history.can(-1, isShown));
   const canGoForward = $derived(history.can(1, isShown));
@@ -5737,7 +5892,8 @@
     const { tab } = place;
     const mod = place.mod && !modCard.has(place.mod) ? '' : place.mod;
     if (tab.startsWith(GUIDE_ROW)) guide = { file: tab.slice(GUIDE_ROW.length), to: null };
-    groups.active.shown = tabOf(tab);
+    groups.show(tabOf(tab), groups.find(place.group));
+    history.isIn(groups.active.id);
     if (mod === null) return;
     modCard.passing = false;
     if (mod) {
@@ -6487,8 +6643,9 @@
       label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
       menuLabel: 'Close Editor',
       keys: ['Ctrl+F4', 'Ctrl+W'],
-      enabled: () => tabs.length > 0,
-      run: () => editorTabs?.closeActive(),
+      enabled: () => tabs.length > 0 || groups.several,
+      // (an empty group goes itself: workbench.action.closeGroup's keys there)
+      run: () => (tabs.length ? editorTabs?.closeActive() : closeGroups([groups.active])),
     },
     {
       id: 'reopen-closed-editor',
@@ -6503,15 +6660,15 @@
       id: 'next-editor',
       label: 'View: Open Next Editor',
       keys: ['Ctrl+PageDown'],
-      enabled: () => tabs.length > 1,
-      run: () => editorTabs?.openNext(1),
+      enabled: () => groups.tabs.length > 1,
+      run: () => nextTab(1),
     },
     {
       id: 'previous-editor',
       label: 'View: Open Previous Editor',
       keys: ['Ctrl+PageUp'],
-      enabled: () => tabs.length > 1,
-      run: () => editorTabs?.openNext(-1),
+      enabled: () => groups.tabs.length > 1,
+      run: () => nextTab(-1),
     },
     {
       id: 'recent-editor',
@@ -6580,15 +6737,23 @@
       label: 'View: Keep Editor', // (workbench.action.keepEditor; the tab menu's "Keep Open")
       keys: ['Ctrl+K Enter'],
       enabled: () => tabs.some((t) => t.id === activeTab && t.preview),
-      run: () => editorTabs?.keep(),
+      run: () => groups.active.keep(activeTab),
     },
     {
       id: 'close-all-editors',
       label: 'View: Close All Editors', // (workbench.action.closeAllEditors)
       keys: ['Ctrl+K Ctrl+W'],
-      enabled: () => tabs.length > 0,
-      run: () => editorTabs?.closeAll(),
+      enabled: () => groups.tabs.length > 0 || groups.several,
+      run: () => closeGroups(groups.all),
     },
+    {
+      id: 'show-opened-editors',
+      label: 'View: Show Opened Editors in Group', // (workbench.action.showEditorsInActiveGroup)
+      menuLabel: 'Show Opened Editors',
+      enabled: () => tabs.length > 0,
+      run: pickOpened,
+    },
+    ...groupCommands(groupHost),
     {
       id: 'explorer',
       label: 'View: Show Explorer', // (workbench.view.explorer; the View menu's "Explorer")
@@ -7075,6 +7240,7 @@
         'zoom-out',
         'zoom-reset',
       ]),
+      submenu('Editor Layout', LAYOUT_MENU),
       '-',
       'home',
       'explorer',
@@ -7140,27 +7306,40 @@
 </script>
 
 <!-- A group of tabs and what its open one shows (#165); `shown`: the profile's list that comes with it. -->
-{#snippet editorGroup(group: EditorGroup, shown: ShownList)}
+{#snippet editorGroup(group: EditorGroup)}
   {const tab = $derived(group.shown)}
+  {const shown = $derived(group.list)}
+  {const isActive = $derived(group === groups.active)}
   {const view = $derived(shown.view)}
+  <!-- (what the window reads of one game at a time: sizes, downloads on their way, marks) -->
+  {const isCurrent = $derived(!!view && view.game.id === current?.game.id)}
+  {const runs = $derived(!!view && running.includes(view.game.id))}
   {const compared = $derived(pairOf(tab))}
   {const comparison = $derived(compared && valueOf(compareTabs.read[tab] ?? READING))}
-  <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-  {#if group.tabs.length}<Guard what="The tabs">
+  <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256; of several
+     it keeps its actions, where VS Code puts a toolbar of its own) -->
+  {#if group.tabs.length || groups.several}<Guard what="The tabs">
       <EditorTabs
         bind:this={tabStrips[group.id]}
         bind:tabs={group.tabs}
         bind:active={group.shown}
+        bind:used={group.used}
         {keyOf}
-        dropPart="editor"
+        dropPart={isActive ? 'editor' : undefined}
         {tabActions}
         onnew={newTab}
-        canClose={(ids) => leaveTexts(joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]))}
-        onclosed={(gone) =>
-          (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
+        splitMenu={(of) => splitEntries(groupHost, group, of, keyOf('split-editor'))}
+        canClose={(ids) => mayClose(ids, [group])}
+        onclosed={keepClosed}
+        onempty={() => {
+          groups.emptied(group);
+          groupHost.focus();
+        }}
       >
         {#snippet actions()}
-          {#if view && tab === shown.id}
+          {#if !isActive}
+            <!-- (only "More Actions...", as VS Code's groups that aren't the active one) -->
+          {:else if view && tab === shown.id}
             <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
                chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
                game runs, as Run is while debugging) -->
@@ -7208,6 +7387,18 @@
               </button>
             {/each}
           {/if}
+          <GroupActions
+            {group}
+            {groups}
+            {keyOf}
+            menuOpen={contextMenu.open?.from === `group-${group.id}`}
+            onsplit={(side) => (groups.split(side), groupHost.focus())}
+            onclose={() => void closeGroups([group])}
+            onmenu={(button, keyboard) => {
+              groups.activate(group);
+              contextMenu.toggle(`group-${group.id}`, button, keyboard, () => groupMenu(command, bindings));
+            }}
+          />
         {/snippet}
       </EditorTabs>
     </Guard>{/if}
@@ -7294,14 +7485,14 @@
         ontogglefiles={modActions.toggleFiles}
         filesMenu={(group) => modActions.filesMenu(group)}
         onupdatefiles={modActions.updateFiles}
-        place={`mods|${shown.id}`}
+        place={`mods|${shown.id}${inGroup(group.id)}`}
         onnudge={(entries, by) => void modActions.nudge(entries, by)}
         onmove={(entries, above) => void modActions.move(entries, above)}
         onundo={(redo) => void modActions.undo(redo)}
-        locked={isRunning ? `${view.game.name} is running` : shown.locked ? 'The mod list is locked' : undefined}
+        locked={runs ? `${view.game.name} is running` : shown.locked ? 'The mod list is locked' : undefined}
         mayedit={() => listLock.mayChange(targetOf(view))}
         game={view.game.id}
-        arriving={downloads.arriving}
+        arriving={isCurrent ? downloads.arriving : []}
         onparts={(name, choice) => edit('choose_parts', { name, choice })}
         onconfigure={(e) => installing.configureParts(e)}
         menu={(at, selected) => modActions.menu(at, selected)}
@@ -7320,10 +7511,10 @@
         onactive={(mod) => void (mod ? modCard.follow(mod) : modCard.showOutput(true))}
         output={view.output}
         {outputMenu}
-        ondeleteoutput={() => !isRunning && void modCard.area.deleteOutput([])}
+        ondeleteoutput={() => !runs && void modCard.area.deleteOutput([])}
         flags={shown.flags}
         conflicts={shown.conflicts}
-        looked={lookedAt?.marks}
+        looked={shown.id === list.id ? lookedAt?.marks : undefined}
         onfocus={stopLooking}
         columns={listColumns}
         widths={listState.widths}
@@ -7346,13 +7537,13 @@
         oncollapsed={(folded) => shown.fold(folded)}
         hideoff={shown.hidesOff}
         onhideoff={(hides) => shown.hideOff(hides)}
-        sizes={modSizes}
-        available={downloads.availableMods}
+        sizes={isCurrent ? modSizes : {}}
+        available={isCurrent ? downloads.availableMods : []}
         availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
         getLabel={downloads.getLabel}
         doing={downloads.doing}
         onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
-        under={getStarted.ready && !isRunning ? readyToPlay : undefined}
+        under={getStarted.ready && isActive && !runs ? readyToPlay : undefined}
       >
         {#snippet empty()}
           {#if view}
@@ -7363,7 +7554,7 @@
               folder={`${game.library}\\${game.name}`}
               oncollections={nexusDomain ? () => void showCollections() : undefined}
               onfolder={() => command('open-mods-folder').run()}
-              onplace={isRunning ? undefined : () => void storage.changePlace(game.id)}
+              onplace={runs ? undefined : () => void storage.changePlace(game.id)}
             />
           {/if}
         {/snippet}
@@ -7381,7 +7572,7 @@
             { label: 'Got It', run: cameOverExplained },
           ]}
         />
-      {:else if losesFirst}
+      {:else if losesFirst && isActive}
         {const loser = $derived(losesFirst)}
         <Banner
           below
@@ -7398,7 +7589,7 @@
           ]}
         />
       {/if}
-    {:else if homeShown}
+    {:else if showsHome(group)}
       <Home
         games={homeList}
         {candidates}
@@ -7457,17 +7648,17 @@
           onopen={(row) => openConflictRow(row)}
           onactive={(row) => void look(row, 'tab')}
           onkey={conflictPageKey}
-          place={`conflictpage|${shown.id}`}
+          place={`conflictpage|${shown.id}${inGroup(group.id)}`}
         />
       {:else}
-        <LoadState of={listRead?.read ?? READING} what="the conflicts" />
+        <LoadState of={listReads[profileFor(tab) ?? profileTab] ?? READING} what="the conflicts" />
       {/if}
     {:else if !loading && compared}
       <LoadState of={compareTabs.read[tab] ?? READING} what="the two profiles" />
       {#if comparison}
         {#key tab}
           <ComparePage
-            bind:this={comparePage}
+            bind:this={comparePages[group.id]}
             {...comparison}
             oneList={compareState['one-list']}
             unchanged={compareState.unchanged}
@@ -7477,7 +7668,7 @@
             onside={(side) => compared && openProfile(compared.game, compared[side])}
             ontake={(lines) => void takeCompared(lines)}
             onundo={undoCompared}
-            place={`compare|${tab}`}
+            place={`compare|${tab}${inGroup(group.id)}`}
           />
         {/key}
       {/if}
@@ -7573,7 +7764,7 @@
         />
       {/if}
     {:else if profileOf(tab)}
-      <LoadState of={listRead?.id === tab ? listRead.read : READING} what="the mod list" />
+      <LoadState of={listReads[tab] ?? READING} what="the mod list" />
     {:else if !loading && tab === RELEASE_NOTES.id && releaseNotes}
       <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
     {:else if !loading && tab === GUIDE_TAB.id}
@@ -7595,7 +7786,7 @@
       <FileEditor
         text={file.text}
         active={tab === id}
-        quiet={quietTab === id}
+        quiet={quietTab === id || !isActive}
         readOnly={file.readOnly}
         note={file.note}
         onlink={openLink}
@@ -8140,9 +8331,64 @@
       start={crossing('s1', 'start')}
       end={crossing('s1', 'end')}
     />
-    <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || sideParts.maximized }]}>
+    <main
+      data-part="editor"
+      class={['editor', { hidden: (panelVisible && panelMaximized) || sideParts.maximized }]}
+      bind:clientWidth={editorWidth}
+      bind:clientHeight={editorHeight}
+    >
       <div class={['drop-overlay', { dropping: !!drag.reaction?.sheet }]}><span>{sheet}</span></div>
-      {@render editorGroup(groups.active, list)}
+      <!-- (in the order they were made: one that is moved in the page loses its scroll place) -->
+      {#each groups.all.toSorted((a, b) => a.id - b.id) as group (group.id)}
+        {const at = $derived(groupPlaces?.groups.get(group.id))}
+        <div
+          class={[
+            'editor-group',
+            {
+              'line-left': at && at.x > 0,
+              'line-top': at && at.y > 0,
+              hidden: groups.maximized && groups.maximized !== group,
+            },
+          ]}
+          role="group"
+          aria-label={groups.several ? `Editor Group ${groups.all.indexOf(group) + 1}` : undefined}
+          data-group={group.id}
+          tabindex="-1"
+          data-active={group === groups.active ? '' : undefined}
+          style={at && `left:${at.x}px;top:${at.y}px;width:${at.width}px;height:${at.height}px`}
+          onpointerdowncapture={() => groups.activate(group)}
+          onfocusin={() => groups.activate(group)}
+        >
+          {@render editorGroup(group)}
+        </div>
+      {/each}
+      {#each groupPlaces?.lines ?? [] as line (line.key)}
+        <div
+          class={['group-sash', { across: line.across }]}
+          style="left:{line.rect.x}px;top:{line.rect.y}px;{line.across
+            ? `height:${line.rect.height}px`
+            : `width:${line.rect.width}px`}"
+        >
+          <Sash
+            part={line.across ? 'left' : 'above'}
+            bind:size={() => line.at, (to) => dragLine(line, to)}
+            min={line.min}
+            max={line.max}
+            label="editor groups"
+            grip={false}
+            bind:node={groupSashes[line.key]}
+            start={groupSashes[line.start]}
+            end={groupSashes[line.end]}
+            onend={() => linesFrom.clear()}
+            onreset={() =>
+              (groups.layout = resized(
+                groups.layout,
+                line.path,
+                line.sizes.map(() => 1 / line.sizes.length),
+              ))}
+          />
+        </div>
+      {/each}
     </main>
     {#if panelVisible}
       {#if !panelMaximized && panelAcross}
@@ -8766,7 +9012,8 @@
   .body > :global([aria-label='Resize secondary side bar']) {
     grid-area: s2;
   }
-  .editor.hidden {
+  .editor.hidden,
+  .editor-group.hidden {
     display: none;
   }
   .panel-place {
@@ -8864,6 +9111,48 @@
     border: 1px solid var(--surface-border);
     border-radius: var(--radius-l);
     overflow: hidden;
+  }
+  /* A group of tabs, in the order of the page over the whole room until there are several. A line of 1 px at its near edges
+     parts it from the ones before it (splitview.css .separator-border, editorGroup.border; measured live, 1.150). */
+  .editor-group {
+    position: absolute;
+    outline: none;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .editor-group.line-left::before,
+  .editor-group.line-top::after {
+    content: '';
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    left: 0;
+    background: var(--group-border);
+    pointer-events: none;
+  }
+  .editor-group.line-left::before {
+    width: 1px;
+    height: 100%;
+  }
+  .editor-group.line-top::after {
+    width: 100%;
+    height: 1px;
+  }
+  .group-sash {
+    --corner-at: calc(var(--gutter) * -1);
+    position: absolute;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    height: 4px;
+    margin-top: -2px;
+  }
+  .group-sash.across {
+    flex-direction: row;
+    width: 4px;
+    margin: 0 0 0 -2px;
   }
   /* The Explorer: the game's folder, and Found Files under it with their sash (as ViewPanes'). */
   .explorer-folder {

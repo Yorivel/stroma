@@ -31,6 +31,7 @@
     end,
     grip = true,
     onend,
+    onreset,
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -57,6 +58,8 @@
     grip?: boolean;
     /** A drag ended, at `size`. */
     onend?: (size: number) => void;
+    /** A double-click, where there is no `defaultSize` to go back to. */
+    onreset?: () => void;
   } = $props();
 
   const horizontal = $derived(part === 'below' || part === 'above');
@@ -103,7 +106,7 @@
   }
 
   function reset() {
-    if (defaultSize === undefined) return;
+    if (defaultSize === undefined) return onreset?.();
     if (collapsed) oncollapse?.(false);
     size = clamp(defaultSize);
   }
@@ -190,7 +193,8 @@
     transition-duration: 0.3s;
   }
   /* Corners (sash.css' orthogonal-drag-handle): 8 px squares centred where it meets the crossing sash, which lies
-     against its end (measured live: centred on the crossing). Above both sashes. */
+     against its end (measured live: centred on the crossing). Above both sashes. `--corner-at`: where the two cross without a
+     gap between what they part. */
   .corner {
     position: absolute;
     z-index: 1;
@@ -202,19 +206,19 @@
     left: calc(var(--gutter) * -0.5);
   }
   .sash:not(.horizontal) > .corner.start {
-    top: calc(var(--gutter) * -1.5);
+    top: var(--corner-at, calc(var(--gutter) * -1.5));
   }
   .sash:not(.horizontal) > .corner.end {
-    bottom: calc(var(--gutter) * -1.5);
+    bottom: var(--corner-at, calc(var(--gutter) * -1.5));
   }
   .sash.horizontal > .corner {
     top: calc(var(--gutter) * -0.5);
   }
   .sash.horizontal > .corner.start {
-    left: calc(var(--gutter) * -1.5);
+    left: var(--corner-at, calc(var(--gutter) * -1.5));
   }
   .sash.horizontal > .corner.end {
-    right: calc(var(--gutter) * -1.5);
+    right: var(--corner-at, calc(var(--gutter) * -1.5));
   }
   @media (prefers-reduced-motion: reduce) {
     .sash::before,
