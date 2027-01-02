@@ -6,6 +6,7 @@
    *
    * Keys as VS Code's: Escape, the close button or a press on the backdrop close it (only when `closable`); Tab stays
    * inside; every other key stays in the card (the window's shortcuts wait). The window's own buttons stay above it.
+   * A dialog that was open waits below it, as it was: a game can start while the user picks mods from a list.
    *
    * Its classes (`onboarding-a-*`, VS Code's names) are global, so the pages' own markup inside takes them: the
    * buttons (`onboarding-a-btn` with `-primary` or `-secondary`), the titles, and the sign-in step's layout (a large
@@ -13,7 +14,7 @@
    */
   import type { Snippet } from 'svelte';
   import { trapTab } from '#lib/dom.ts';
-  import { holdFocus } from '#lib/focus.ts';
+  import { coverDialogs, holdFocus } from '#lib/focus.ts';
 
   let {
     label,
@@ -49,12 +50,14 @@
 
   // Fades in on the next frame (VS Code: "entering", then "visible"); focus moves back on closing.
   const giveBack = holdFocus();
+  const uncover = coverDialogs();
   $effect(() => {
     document.documentElement.dataset.onboarding = '';
     const own = card;
     requestAnimationFrame(() => (visible = true));
     return () => {
       delete document.documentElement.dataset.onboarding;
+      uncover();
       giveBack(own);
     };
   });

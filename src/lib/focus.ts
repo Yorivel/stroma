@@ -71,6 +71,19 @@ export function holdWindow(): () => void {
   };
 }
 
+/** Puts the dialogs that are open below a card that comes over the whole window, which has the keyboard from then on; the
+ *  answer brings them back up. One that opens later lies over the card, as always. */
+export function coverDialogs(): () => void {
+  const open = [...document.querySelectorAll<HTMLElement>('.monaco-dialog-modal-block')];
+  const count = (dialog: HTMLElement, by: number) => {
+    const covers = Number(dialog.dataset.covered ?? 0) + by;
+    if (covers) dialog.dataset.covered = String(covers);
+    else delete dialog.dataset.covered;
+  };
+  for (const dialog of open) count(dialog, 1);
+  return () => open.forEach((dialog) => count(dialog, -1));
+}
+
 /** `{@attach takesFocus()}`: this is what the keyboard uses in what a tab, a window or a view shows (its list, or the page
  *  to scroll). It takes the focus as it shows: in a window or a view when that has it itself, in a tab when nothing has. */
 export const takesFocus = attachment((node: HTMLElement) => {

@@ -33,6 +33,11 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44 and #156: things to see on the real screen; #10: Nexus Mods' answer); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2027-01-02, a card open while a game starts (#129)
+
+- Fixed: the lock for a running game came up under an open dialog, but had the keyboard, so Enter could press an Unlock nobody saw. A card over the whole window (`OnboardingCard`) now puts the dialogs that are open below it (`coverDialogs`, `lib/focus.ts`) and brings them back as they were; one that opens later lies over it, as before.
+- TESTED hidden, with a made-up run: a list with ticks while the game starts, runs and ends, with the lock on and off; closing the window then (the question about unsaved lists comes over the card). That a running game refuses the deletion itself is the core's (`change_files`), read in the code.
+
 ## 2027-01-02, the review of ReShade, the report and Play Without Mods
 
 - Nine points, all fixed. The report: what is packed is the reading that shows, also when an older one ends later; a folder with a dot in its name (`Jane Doe v1.2`) is no file, so it isn't named. ReShade's presets (`reshade/presets.rs`): a mod's preset inside `reshade-presets` can be picked (as a copy); a copy belongs to its mod, not to whatever lies at that path; one deleted outside Stroma doesn't hide the mod's; a new name goes into every setting that names the preset; a mod's unreadable `ReShade.ini` is passed over. Installing ReShade holds when only its effects fail, and Retry gets those. The search for the faulty mod plays with the profile's ReShade.

@@ -253,6 +253,10 @@
     background: rgba(0, 0, 0, 0.5);
     animation: dialog-dim 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
+  /* (below a card that came over the window: coverDialogs) */
+  .monaco-dialog-modal-block:global([data-covered]) {
+    z-index: 942;
+  }
   /* The card: colours, corners, shadow, margins and fade are the sign-in's (OnboardingCard.svelte). */
   .monaco-dialog-box {
     --side: 28px;
