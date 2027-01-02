@@ -36,18 +36,41 @@ pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
     merged
 }
 
-/// What each of `children` is known by.
-pub(crate) fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
-    let named = |id: Id, by: &[&'static str]| by.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())));
+/// The first of the attributes `by` that `id` has, and its value.
+fn named(doc: &Doc, id: Id, by: &[&'static str]) -> Option<(&'static str, String)> {
+    by.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())))
+}
+
+/// The tags whose elements [`NAMING_IF_UNIQUE`] doesn't name in the game's list, and in a mod's copy of it: what two have one name of
+/// in the game's, or in the copy's where the game has none. All who look at the list go by this: when a mod adds a second one of a
+/// name, the game's keeps it, and that one counts as the second.
+pub(crate) fn shared<'a>((game, its): (&'a Doc, &[Id]), (copy, mods): (&'a Doc, &[Id])) -> HashSet<&'a str> {
+    let has: HashSet<&str> = its.iter().map(|&id| game.name(id)).collect();
+    let mut all = shared_in(game, its);
+    all.extend(shared_in(copy, mods).into_iter().filter(|tag| !has.contains(tag)));
+    all
+}
+
+fn shared_in<'a>(doc: &'a Doc, children: &[Id]) -> HashSet<&'a str> {
     let mut uses: HashMap<_, usize> = HashMap::new();
     for &id in children {
-        *uses.entry((doc.name(id), named(id, &NAMING_IF_UNIQUE))).or_default() += 1;
+        *uses.entry((doc.name(id), named(doc, id, &NAMING_IF_UNIQUE))).or_default() += 1;
     }
-    let shared: HashSet<&str> = uses.iter().filter(|(_, uses)| **uses > 1).map(|((tag, _), _)| *tag).collect();
+    uses.into_iter().filter(|(_, uses)| *uses > 1).map(|((tag, _), _)| tag).collect()
+}
+
+/// What each of `children` may be known by, whichever of its names count ([`shared`]).
+pub(crate) fn all_keys(doc: &Doc, children: &[Id]) -> Vec<[Key; 2]> {
+    let all: HashSet<&str> = children.iter().map(|&id| doc.name(id)).collect();
+    keys(doc, children, &HashSet::new()).into_iter().zip(keys(doc, children, &all)).map(|(a, b)| [a, b]).collect()
+}
+
+/// What each of `children` is known by, those with the tags `shared` not by [`NAMING_IF_UNIQUE`].
+pub(crate) fn keys(doc: &Doc, children: &[Id], shared: &HashSet<&str>) -> Vec<Key> {
     let mut seen = HashMap::new();
     let key = |&id: &Id| {
-        let by_other = || named(id, &NAMING_IF_UNIQUE).filter(|_| !shared.contains(doc.name(id)));
-        let naming = named(id, &NAMING).or_else(by_other);
+        let by_other = || named(doc, id, &NAMING_IF_UNIQUE).filter(|_| !shared.contains(doc.name(id)));
+        let naming = named(doc, id, &NAMING).or_else(by_other);
         let count: &mut usize = seen.entry((doc.name(id).to_owned(), naming.clone())).or_default();
         *count += 1;
         (doc.name(id).to_owned(), naming, *count)
@@ -75,11 +98,12 @@ pub(crate) fn takes_out(copy: &Doc, key: &Key, game: &[Key]) -> bool {
 /// without those of what is in such an element.
 pub(crate) fn kept(game: &Doc, copy: &Doc, merged: &Doc) -> Vec<String> {
     fn look((game, g): (&Doc, Id), (copy, m): (&Doc, Id), (merged, r): (&Doc, Id), out: &mut Vec<String>) {
-        let (game_keys, mod_keys) = (keys(game, game.children(g)), keys(copy, copy.children(m)));
+        let shared = shared((game, game.children(g)), (copy, copy.children(m)));
+        let (game_keys, mod_keys) = (keys(game, game.children(g), &shared), keys(copy, copy.children(m), &shared));
         if is_other_list(&game_keys, &mod_keys) {
             return;
         }
-        let merged_keys = keys(merged, merged.children(r));
+        let merged_keys = keys(merged, merged.children(r), &shared);
         let in_mod: HashMap<&Key, Id> = mod_keys.iter().zip(copy.children(m).iter().copied()).collect();
         let in_merged: HashMap<&Key, Id> = merged_keys.iter().zip(merged.children(r).iter().copied()).collect();
         for (key, &was) in game_keys.iter().zip(game.children(g)) {
@@ -113,7 +137,8 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
         merged.set_text(r, copy.text(m));
     }
     let (game_list, mod_list) = (game.children(g), copy.children(m));
-    let (game_keys, mod_keys) = (keys(game, game_list), keys(copy, mod_list));
+    let shared = shared((game, game_list), (copy, mod_list));
+    let (game_keys, mod_keys) = (keys(game, game_list, &shared), keys(copy, mod_list, &shared));
     if is_other_list(&game_keys, &mod_keys) {
         for child in merged.children(r).to_vec() {
             merged.remove(child);
@@ -126,7 +151,8 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
     let in_mod: HashMap<&Key, Id> = mod_keys.iter().zip(mod_list.iter().copied()).collect();
     let in_game: HashMap<&Key, Id> = game_keys.iter().zip(game_list.iter().copied()).collect();
     let here = merged.children(r).to_vec();
-    let mut in_merged: HashMap<Key, Id> = keys(merged, &here).into_iter().zip(here).collect();
+    let merged_keys = keys(merged, &here, &shared);
+    let mut in_merged: HashMap<Key, Id> = merged_keys.into_iter().zip(here).collect();
     for (key, &was) in game_keys.iter().zip(game_list) {
         let Some(&now) = in_merged.get(key) else { continue }; // (an earlier mod removed it)
         match in_mod.get(key) {
@@ -170,6 +196,18 @@ fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_to_an_entry_stays_beside_another_mods_second_one_of_its_name() {
+        let read = |text: &str| Doc::parse(text.as_bytes()).unwrap();
+        let game = read("<L><P PartName='Bow' In='Back'/><P PartName='Axe' In='Hip'/></L>");
+        let adds = read("<L><P PartName='Bow' In='Back'/><P PartName='Bow' In='Hip'/><P PartName='Axe' In='Hip'/></L>");
+        let changes =
+            read("<L><P PartName='Bow' In='Spine'/><P PartName='Axe' In='Hip'/><P PartName='New' In='Arm'/></L>");
+        let text = merge(&game, &[adds, changes]).write().replace(['\n', '\t'], "").replace('"', "'");
+        let bows = "<P PartName='Bow' In='Spine'/><P PartName='Bow' In='Hip'/>";
+        assert_eq!(text, format!("<L>{bows}<P PartName='Axe' In='Hip'/><P PartName='New' In='Arm'/></L>"));
+    }
 
     #[test]
     fn what_a_copy_is_too_old_for_stays() {

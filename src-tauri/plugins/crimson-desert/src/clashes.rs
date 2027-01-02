@@ -24,7 +24,7 @@ use serde_json::Value;
 use stroma_game_api::{Clash, ClashSide, Clashes, Content, Making, ModCopy, ModFile, Result, Settled};
 
 use crate::make::{self, Does, Places, Target};
-use crate::merge::{keys, Key};
+use crate::merge::{all_keys, keys, shared, Key};
 use crate::packs::Packed;
 use crate::partial;
 use crate::tables::{self, info, record, Change};
@@ -445,7 +445,8 @@ fn changes((game, g): (&Doc, Option<Id>), (copy, m): (&Doc, Id), at: &mut Vec<Ke
         edit(at, What::Text(copy.text(m).to_owned()));
     }
     let (game_list, mod_list) = (g.map_or(&[][..], |g| game.children(g)), copy.children(m));
-    let (game_keys, mod_keys) = (keys(game, game_list), keys(copy, mod_list));
+    let shared = shared((game, game_list), (copy, mod_list));
+    let (game_keys, mod_keys) = (keys(game, game_list, &shared), keys(copy, mod_list, &shared));
     // (where the game has none, each can be told)
     let other_list = !game_keys.is_empty() && crate::merge::is_other_list(&game_keys, &mod_keys);
     if let Some(g) = g.filter(|_| other_list) {
@@ -487,10 +488,10 @@ struct Last {
     lists: HashMap<Id, HashMap<Key, Id>>,
 }
 
-/// The elements in `id` without a name.
-fn nameless(doc: &Doc, id: Id) -> Vec<Id> {
+/// The elements in `id` without a name (`shared`: the tags that have none here, [`shared`]).
+fn nameless(doc: &Doc, id: Id, shared: &HashSet<&str>) -> Vec<Id> {
     let all = doc.children(id);
-    keys(doc, all).iter().zip(all).filter(|(key, _)| key.1.is_none()).map(|(_, &id)| id).collect()
+    keys(doc, all, shared).iter().zip(all).filter(|(key, _)| key.1.is_none()).map(|(_, &id)| id).collect()
 }
 
 impl Last {
@@ -504,7 +505,8 @@ impl Last {
         for (depth, key) in at.iter().enumerate() {
             let list = self.lists.entry(id).or_insert_with(|| {
                 let children = self.doc.children(id);
-                keys(&self.doc, children).into_iter().zip(children.iter().copied()).collect()
+                let all = all_keys(&self.doc, children).into_iter().zip(children);
+                all.flat_map(|(keys, &child)| keys.map(|key| (key, child))).collect()
             });
             id = *list.get(key).ok_or(depth)?;
         }
@@ -531,7 +533,9 @@ impl Last {
             What::Gone => false,
             What::List(m, g) => {
                 // (what the mod adds is there, and what it takes out isn't, whatever else another mod adds)
-                let (now, its, was) = (nameless(doc, id), nameless(&step.doc, *m), nameless(step.base, *g));
+                let shared = shared((step.base, step.base.children(*g)), (&step.doc, step.doc.children(*m)));
+                let (now, its, was) =
+                    (nameless(doc, id, &shared), nameless(&step.doc, *m, &shared), nameless(step.base, *g, &shared));
                 let many =
                     |all: &[Id], of: &Doc, like: &Doc, one: Id| all.iter().filter(|&&a| of.same(a, like, one)).count();
                 its.iter().all(|&one| {
@@ -543,10 +547,11 @@ impl Last {
                 })
             }
             What::Order(order) => {
-                let now = keys(doc, doc.children(id));
-                let there: HashSet<&Key> = now.iter().collect();
+                let now = all_keys(doc, doc.children(id));
+                let there: HashSet<&Key> = now.iter().flatten().collect();
                 let asked: HashSet<&Key> = order.iter().collect();
-                now.iter().filter(|k| asked.contains(k)).eq(order.iter().filter(|k| there.contains(k)))
+                let now = now.iter().filter_map(|keys| keys.iter().find(|key| asked.contains(key)));
+                now.eq(order.iter().filter(|k| there.contains(k)))
             }
         };
         if is {
@@ -944,6 +949,10 @@ mod tests {
         assert_eq!(left(game, &lists), ["0<1 L the winner's list/the loser's"]);
         let fit = ["<L><p v='3'/><p v='2'/></L>", "<L><p v='1'/><p v='4'/></L>"];
         assert_eq!(left(game, &fit), [""; 0]);
+        // (one adds a second of a name, the other changes the first)
+        let places = Some("<L><p PartName='a' v='1'/></L>");
+        let both = ["<L><p PartName='a' v='1'/><p PartName='a' v='2'/></L>", "<L><p PartName='a' v='3'/></L>"];
+        assert_eq!(left(places, &both), [""; 0]);
         // (one adds to the list, the other changes one with a name in it)
         let mixed = Some("<L><p v='1'/><i Name='a' v='1'/></L>");
         let both = ["<L><p v='1'/><i Name='a' v='1'/><p v='3'/></L>", "<L><p v='1'/><i Name='a' v='2'/></L>"];
