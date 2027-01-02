@@ -586,6 +586,10 @@
     font-size: 11px;
     color: var(--fg-description);
   }
+  /* (the selected row's text color: quickInput.css .monaco-list-row.focused .quick-input-list-separator) */
+  .row.focused .separator {
+    color: inherit;
+  }
   .label {
     margin-left: 5px;
     overflow: hidden;
