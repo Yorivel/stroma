@@ -21,12 +21,12 @@ updates. All are built. Of M7, games from outside Stroma, only the first step is
   Personal API Key stands in, which is only meant for test versions and goes with the sign-in.
 - **Every game, every way to start it, for hours** ([#126](https://github.com/Yorivel/stroma/issues/126)), and Skyrim with very large lists
   ([#116](https://github.com/Yorivel/stroma/issues/116)).
-- **Other stores than Steam,** or after it: not decided ([#162](https://github.com/Yorivel/stroma/issues/162)). Nothing is built for them yet.
 
 ## Planned
 
 In no fixed order:
 
+- **Other stores than Steam,** after the official release, GOG first ([#162](https://github.com/Yorivel/stroma/issues/162)). Until then a game has to come from Steam.
 - **Lists stay as their author made them** ([#147](https://github.com/Yorivel/stroma/issues/147)) until you edit or copy them: collections, and lists
   that Wabbajack installed ([#63](https://github.com/Yorivel/stroma/issues/63)).
 - **Offline Mode** ([#68](https://github.com/Yorivel/stroma/issues/68)) for single-player games with an online part.
