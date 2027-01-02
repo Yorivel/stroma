@@ -298,7 +298,13 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **The session log's first line** (`access::began`) is written once the file calls are hooked, before the program's own
   code runs, so a program that runs on without one has no mods in it. `running.rs` counts only a log written since the
   run began, waits ten seconds of the running program, and says so in the card and at the end. When the DLL gives up (no
-  list, a damaged one, an updated game) it writes why (`loader-failed`).
+  list, a damaged one, an updated game, a hook that can't go in) it writes why (`loader-failed`).
+- **All the hooks it needs, or none** (#172, `vfs-hook/src/hooks.rs`): opening, listing, reading, writing and closing. Where a
+  security program or an unknown build of Windows keeps one out, the others are taken out again and the game runs without mods, as
+  half of them could let it write over its own files. A function only newer versions of Windows have may be missing, but not
+  refused. Without the hooks for starting programs and asking for a path the mods' files still come in; the log says what doesn't
+  work then. The detours go through until all are in (`STATE` is set last). The test makes a function that can't be hooked:
+  `vfs-probe`'s `guard:`.
 - **While the game mounts its mods** the session log says how far that is (`access::step`, the plugin's loader's `part`
   and `mounted`), each line written through a handle of its own, as Windows tells of a write only when the file is closed.
   `access::Mounting` reads them for both that show it: the window's card (`running.rs`, `GameRunning.svelte`) and the

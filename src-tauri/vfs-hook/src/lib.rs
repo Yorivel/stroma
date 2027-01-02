@@ -35,6 +35,7 @@ mod child;
 mod cow;
 mod deletes;
 mod details;
+mod hooks;
 mod journal;
 mod listing;
 mod maps;
@@ -50,6 +51,7 @@ use std::ffi::c_void;
 use std::io::Write as _;
 use std::sync::{Mutex, OnceLock};
 
+use hooks::{Hook, Need};
 use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use stroma_vfs::stored::Stored;
 use windows::core::{s, w, BOOL};
@@ -124,14 +126,14 @@ fn give_up(why: &str) {
 }
 
 /// Tells the session log that the file system is in this program, and which it is.
-fn say_in() {
-    let Some(state) = STATE.get() else { return };
+fn say_in(state: &State) {
     let program = std::env::current_exe().ok();
     let program = program.as_deref().and_then(std::path::Path::file_name).map(std::ffi::OsStr::to_string_lossy);
     state.log(&stroma_vfs::access::began(&program.unwrap_or_default()));
 }
 
-/// Reads the index and hooks the file calls (nothing when the variables aren't set or the index can't be read).
+/// Reads the index and hooks the file calls (nothing when the variables aren't set, the index can't be read or a hook it needs
+/// doesn't go in).
 fn start() {
     let (Some(index), Some(game)) = (std::env::var_os(INDEX_VAR), std::env::var_os(GAME_VAR)) else { return };
     let bytes = match std::fs::read(&index) {
@@ -170,63 +172,28 @@ fn start() {
     if let Some(output) = &state.output {
         output::preload(std::path::Path::new(&String::from_utf16_lossy(output)), &session());
     }
-    if STATE.set(state).is_err() {
-        return;
-    }
     let own = own_place();
+    // SAFETY: each detour has its function's exact signature, and goes through while `STATE` isn't set.
+    let without = match unsafe { hooks(own.0.is_some()).and_then(|hooks| hooks::put_in(&hooks)) } {
+        Ok(without) => without,
+        Err(why) => {
+            return give_up(&format!(
+                "Windows or a security program kept Stroma from adding its mods, so it ran without them: {why}"
+            ));
+        }
+    };
+    dll_dir_on_path();
+    say_in(&state); // (before the next, which may say already that all is in: who follows the log stops there)
+    for what in &without {
+        state.log(&stroma_vfs::access::loader(false, what));
+    }
+    asi::hook_first_call(game);
     if let Some(place) = &own.0 {
         names::set_own_path(place);
     }
-    dll_dir_on_path();
-    // SAFETY: the targets are ntdll's exports, found by name; the detours have their exact signatures; the
-    // trampolines are stored before the hooks are enabled, so a detour never runs without its original.
-    unsafe {
-        let Ok(ntdll) = GetModuleHandleW(w!("ntdll.dll")) else { return };
-        let hook_in = |module, name: windows::core::PCSTR, detour: *mut c_void, original: &OnceLock<usize>| {
-            if let Some(target) = GetProcAddress(module, name) {
-                if let Ok(trampoline) = minhook::MinHook::create_hook(target as *mut c_void, detour) {
-                    let _ = original.set(trampoline as usize);
-                }
-            }
-        };
-        let hook = |name, detour, original: &OnceLock<usize>| hook_in(ntdll, name, detour, original);
-        if let Ok(kernelbase) = GetModuleHandleW(w!("kernelbase.dll")) {
-            let detour = child::create_process_internal_w as *mut c_void;
-            hook_in(kernelbase, s!("CreateProcessInternalW"), detour, &child::CREATE_PROCESS_INTERNAL_W);
-            hook(s!("NtCreateUserProcess"), place::nt_create_user_process as *mut _, &place::NT_CREATE_USER_PROCESS);
-            let detour = names::get_final_path_name_by_handle_w as *mut c_void;
-            hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
-            if own.0.is_some() {
-                let (wide, ansi) = (names::get_module_file_name_w as *mut _, names::get_module_file_name_a as *mut _);
-                hook_in(kernelbase, s!("GetModuleFileNameW"), wide, &names::GET_MODULE_FILE_NAME_W);
-                hook_in(kernelbase, s!("GetModuleFileNameA"), ansi, &names::GET_MODULE_FILE_NAME_A);
-            }
-        }
-        hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
-        hook(s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE);
-        hook(s!("NtQueryAttributesFile"), nt_query_attributes_file as *mut c_void, &NT_QUERY_ATTRIBUTES_FILE);
-        hook(
-            s!("NtQueryFullAttributesFile"),
-            nt_query_full_attributes_file as *mut c_void,
-            &NT_QUERY_FULL_ATTRIBUTES_FILE,
-        );
-        hook(
-            s!("NtQueryInformationByName"),
-            nt_query_information_by_name as *mut c_void,
-            &NT_QUERY_INFORMATION_BY_NAME,
-        );
-        hook(s!("NtQueryDirectoryFile"), nt_query_directory_file as *mut c_void, &NT_QUERY_DIRECTORY_FILE);
-        hook(s!("NtQueryDirectoryFileEx"), nt_query_directory_file_ex as *mut c_void, &NT_QUERY_DIRECTORY_FILE_EX);
-        hook(s!("NtClose"), nt_close as *mut c_void, &NT_CLOSE);
-        for (name, detour, original) in on_handles() {
-            hook(name, detour, original);
-        }
-        if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
-            let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
-        }
-        say_in(); // (before the next, which may say already that all is in: who follows the log stops there)
-        asi::hook_first_call(game);
-        let _ = minhook::MinHook::enable_all_hooks();
+    // (from here on the hooks do their work)
+    if STATE.set(state).is_err() {
+        return;
     }
     // (through the hooks: the folder may be there only through the mods)
     if let Some(dir) = own.1 {
@@ -234,8 +201,82 @@ fn start() {
     }
 }
 
-/// The hooks of the calls on an open file: each function of ntdll's, its detour and where its trampoline goes.
-fn on_handles() -> [(windows::core::PCSTR, *mut c_void, &'static OnceLock<usize>); 11] {
+/// All the hooks, and what it means when one doesn't go in (`is_from_a_mod`: this program is a mod's, run as if in the
+/// game's folder).
+fn hooks(is_from_a_mod: bool) -> Result<Vec<Hook>, String> {
+    // SAFETY: NUL-terminated names; both DLLs are in every program for as long as it runs.
+    let module = |name| unsafe { GetModuleHandleW(name) }.map_err(|e| e.message());
+    let (ntdll, kernelbase) = (module(w!("ntdll.dll"))?, module(w!("kernelbase.dll"))?);
+    let of_ntdll = |name, detour, original, need| Hook { module: ntdll, name, detour, original, need };
+    let of_windows =
+        |name, detour, original, what| Hook { module: kernelbase, name, detour, original, need: Need::Without(what) };
+    let started = "the programs it starts run without the mods' files";
+    let from_mods = "programs that only mods have can't be started by their place in the game's folder";
+    let named = "a program that asks for a mod file's full path gets its real place, and may not accept it";
+    let beside = "a program of a mod's looks for its files beside its real place";
+    let mut hooks = vec![
+        of_windows(
+            s!("CreateProcessInternalW"),
+            child::create_process_internal_w as *mut c_void,
+            &child::CREATE_PROCESS_INTERNAL_W,
+            started,
+        ),
+        of_windows(
+            s!("GetFinalPathNameByHandleW"),
+            names::get_final_path_name_by_handle_w as *mut c_void,
+            &names::GET_FINAL_PATH_NAME_BY_HANDLE_W,
+            named,
+        ),
+        of_ntdll(
+            s!("NtCreateUserProcess"),
+            place::nt_create_user_process as *mut c_void,
+            &place::NT_CREATE_USER_PROCESS,
+            Need::Without(from_mods),
+        ),
+        of_ntdll(
+            s!("NtQueryInformationByName"),
+            nt_query_information_by_name as *mut c_void,
+            &NT_QUERY_INFORMATION_BY_NAME,
+            Need::WhereWindowsHasIt,
+        ),
+        of_ntdll(
+            s!("NtQueryDirectoryFileEx"),
+            nt_query_directory_file_ex as *mut c_void,
+            &NT_QUERY_DIRECTORY_FILE_EX,
+            Need::WhereWindowsHasIt,
+        ),
+    ];
+    if is_from_a_mod {
+        let (wide, ansi) = (names::get_module_file_name_w as *mut c_void, names::get_module_file_name_a as *mut c_void);
+        hooks.push(of_windows(s!("GetModuleFileNameW"), wide, &names::GET_MODULE_FILE_NAME_W, beside));
+        hooks.push(of_windows(s!("GetModuleFileNameA"), ansi, &names::GET_MODULE_FILE_NAME_A, beside));
+    }
+    let needed = by_name().into_iter().chain(on_handles());
+    hooks.extend(needed.map(|(name, detour, original)| of_ntdll(name, detour, original, Need::Always)));
+    // SAFETY: as above.
+    if let Some(matcher) = unsafe { GetProcAddress(ntdll, s!("RtlIsNameInExpression")) } {
+        let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
+    }
+    Ok(hooks)
+}
+
+/// A function of ntdll's, its detour and where its trampoline goes.
+type Call = (windows::core::PCSTR, *mut c_void, &'static OnceLock<usize>);
+
+/// The calls that open, ask for, list and close a file.
+fn by_name() -> [Call; 6] {
+    [
+        (s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE),
+        (s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE),
+        (s!("NtQueryAttributesFile"), nt_query_attributes_file as *mut c_void, &NT_QUERY_ATTRIBUTES_FILE),
+        (s!("NtQueryFullAttributesFile"), nt_query_full_attributes_file as *mut c_void, &NT_QUERY_FULL_ATTRIBUTES_FILE),
+        (s!("NtQueryDirectoryFile"), nt_query_directory_file as *mut c_void, &NT_QUERY_DIRECTORY_FILE),
+        (s!("NtClose"), nt_close as *mut c_void, &NT_CLOSE),
+    ]
+}
+
+/// The calls on an open file.
+fn on_handles() -> [Call; 11] {
     [
         (s!("NtReadFile"), nt_read_file as *mut c_void, &NT_READ_FILE),
         (s!("NtWriteFile"), nt_write_file as *mut c_void, &NT_WRITE_FILE),
@@ -1074,7 +1115,7 @@ unsafe extern "system" fn nt_set_information_file(
     class: u32,
 ) -> NTSTATUS {
     let mut remapped = None;
-    if matches!(class, 10 | 65) && !info.is_null() {
+    if matches!(class, 10 | 65) && !info.is_null() && STATE.get().is_some() {
         // SAFETY: `info` is the caller's, `length` readable bytes (NtSetInformationFile's contract).
         let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
         remapped = maps::rename_info(bytes);

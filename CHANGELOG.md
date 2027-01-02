@@ -58,6 +58,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - **A game that starts while a dialog is open locks the window over it** (#129). The dialog waits underneath as you left it, ticks included. Before, it stayed in front while the keys went to the lock behind it
+- **No half set of mods where Windows or a security program blocks a part of Stroma** (#172). The game could run with some of the mods' files only, or write into its own files, while the log said that it had started with its mods. Now it runs without mods then, and Stroma says why
 - **The label at the end of a selected row can be read in Light+** (#177), such as **recently used** in the command palette
 - **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help. Work that was running then, such as an import, is stopped as with Cancel, and downloads are paused, so nothing goes on unseen
 - **A tool kept as a mod finds the game's own files better**: it gets the DLLs that lie in the game's folder, and tools that look for their files by their command line find them. Before, the Creation Kit installed as a mod didn't start, or couldn't find its settings

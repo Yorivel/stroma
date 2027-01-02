@@ -1677,3 +1677,58 @@ fn short_names_reach_the_mods_files() {
     let seen = probe_at(&short_game, &game, &["Real Data Folder\\new.txt"], Some(&index_path));
     assert_eq!(seen[&("std".into(), "Real Data Folder\\new.txt".into())], "new");
 }
+
+/// #172: a function that can't be hooked, as where a security program guards it.
+#[test]
+fn a_hook_that_cant_go_in_keeps_the_mods_out_whole() {
+    use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
+    for (exe, machine) in probes().iter().zip([Machine::X64, Machine::X86]) {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let (game, index) = game_and_mod(root, &[("data\\own.txt", "own")], &[("data\\new.txt", "new")]);
+        let load = format!("vfs:{}", dll_dir().join(machine.dll()).display());
+        let run = |guarded: &str| {
+            let (out, log) = (root.join("Out.txt"), root.join("Access.log"));
+            let _ = std::fs::remove_file(&log);
+            let guard = format!("guard:{guarded}");
+            let ways = (!guarded.is_empty()).then_some(guard.as_str()).into_iter();
+            let ways = ways.chain([load.as_str(), "relread:data\\new.txt", "write:data\\made.txt"]);
+            let ran = std::process::Command::new(exe)
+                .args([out.as_os_str(), game.as_os_str()])
+                .args(ways)
+                .current_dir(&game)
+                .envs([(INDEX_VAR, &index), (GAME_VAR, &game), (LOG_VAR, &log), (OUTPUT_VAR, &root.join("Output"))])
+                .status();
+            assert!(ran.expect("(it runs)").success(), "{guarded}");
+            let lines = std::fs::read_to_string(&out).expect("(the probe wrote its lines)");
+            let log = std::fs::read_to_string(&log).expect("(the DLL wrote its log)");
+            eprintln!("{guarded}:\n{lines}{log}");
+            assert!(!lines.contains("failed"), "{guarded}: {lines}");
+            let made_in_game = std::fs::remove_file(game.join("data\\made.txt")).is_ok();
+            (lines.contains("relread\tdata\\new.txt\tnew"), made_in_game, log)
+        };
+        let said = |log: &str| -> Vec<String> {
+            let events = stroma_vfs::access::read(log).into_iter();
+            events.filter_map(|e| if let Event::Loader { ok: false, text } = e { Some(text) } else { None }).collect()
+        };
+
+        let (sees, made_in_game, log) = run("");
+        assert!(sees && !made_in_game && said(&log).is_empty(), "all in");
+        assert_eq!(stroma_vfs::access::arrived(&log), Some(true));
+
+        // (the program uses neither: one is needed, the other only where Windows has it, which this one does)
+        for guarded in ["NtLockFile", "NtQueryInformationByName"] {
+            let (sees, made_in_game, log) = run(guarded);
+            assert!(!sees && made_in_game, "{guarded}: as without Stroma, not half of it");
+            assert_eq!(stroma_vfs::access::arrived(&log), Some(false), "{guarded}");
+            let said = said(&log);
+            assert!(said.len() == 1 && said[0].contains(guarded) && said[0].contains("ran without them"), "{said:?}");
+            assert!(log.ends_with(&stroma_vfs::access::step(0, 0, "")), "who follows the log stops there");
+        }
+
+        let (sees, made_in_game, log) = run("NtCreateUserProcess");
+        assert!(sees && !made_in_game, "the mods are in without it");
+        assert_eq!(stroma_vfs::access::arrived(&log), Some(true));
+        assert!(said(&log).iter().any(|text| text.contains("NtCreateUserProcess")), "and the log says what isn't");
+    }
+}

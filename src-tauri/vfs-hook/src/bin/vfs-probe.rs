@@ -37,6 +37,9 @@
 //! file gets; each prints what the file has. `cut:<path>` ends the program in the middle of the first write's copy, and
 //! `work:<folder>` does random work on files in it, by the numbers its name gives. `again:<folder>` uses its files thousands of
 //! times, and says by how many KB the program grew.
+//!
+//! `guard:<function>` makes a function of ntdll's one that can't be hooked, as a security program may (#172), and `vfs:<path>` loads
+//! the DLL at the full path into the running program.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -172,6 +175,38 @@ fn printed(folder: &str, path: &str) -> Option<String> {
     }
     let name = path.strip_prefix("env:")?;
     Some(format!("env\t{name}\t{}", std::env::var(name).unwrap_or_else(|_| "unset".to_owned())))
+}
+
+/// What `way` does with the DLL `target` (with ntdll's function of that name: `guard`).
+fn on_dll(way: &str, target: &str) -> windows::core::Result<()> {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+    let name: Vec<u16> = target.encode_utf16().chain([0]).collect();
+    let name = PCWSTR(name.as_ptr());
+    match way {
+        // SAFETY: a NUL-terminated name, alive for the call.
+        "module" => unsafe { GetModuleHandleW(name) }.map(drop),
+        // SAFETY: as above.
+        "vfs" => unsafe { LoadLibraryW(name) }.map(drop),
+        _ => guard(target),
+    }
+}
+
+/// Writes a return and a byte no compiler leaves after one over the start of ntdll's `name`: too short to be hooked.
+/// Nothing calls it meanwhile.
+fn guard(name: &str) -> windows::core::Result<()> {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE, PAGE_PROTECTION_FLAGS};
+    let name = format!("{name}\0");
+    // SAFETY: NUL-terminated names; the function's first two bytes, its page made writable before.
+    unsafe {
+        let ntdll = GetModuleHandleW(windows::core::w!("ntdll.dll"))?;
+        let function = GetProcAddress(ntdll, windows::core::PCSTR(name.as_ptr()))
+            .ok_or_else(windows::core::Error::from_thread)? as *mut [u8; 2];
+        let mut old = PAGE_PROTECTION_FLAGS::default();
+        VirtualProtect(function.cast(), 2, PAGE_EXECUTE_READWRITE, &raw mut old)?;
+        function.write([0xC3, 0xAA]);
+        VirtualProtect(function.cast(), 2, old, &raw mut old)
+    }
 }
 
 /// The path Windows names `target` (in `folder`) by when opened: relative to the folder when inside it, else where it
@@ -494,13 +529,7 @@ fn main() {
                 "rmdir" => std::fs::remove_dir(&full),
                 "rmtree" => std::fs::remove_dir_all(&full),
                 "child" | "childenv" | "childof" => run_child(way, out, folder, target, &mut lines),
-                "module" => {
-                    let name: Vec<u16> = target.encode_utf16().chain([0]).collect();
-                    // SAFETY: a NUL-terminated name, alive for the call.
-                    unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR(name.as_ptr())) }
-                        .map(drop)
-                        .map_err(std::io::Error::other)
-                }
+                "module" | "vfs" | "guard" => on_dll(way, target).map_err(std::io::Error::other),
                 "import" => imports_from(&full).map_err(std::io::Error::other),
                 "header" => directories_unchanged()
                     .then_some(())
