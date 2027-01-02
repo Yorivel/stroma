@@ -654,6 +654,14 @@
     const ids: string[] = loading ? [] : JSON.parse(besideUnread);
     if (ids.length) untrack(() => void readBeside((id) => ids.includes(id)));
   });
+  // (one read before whose conflicts went while it didn't show: its tab was behind the one dragged out beside it, #178)
+  const besideUnfound = $derived(JSON.stringify(besideLists.filter((id) => views[id] && !foundConflicts[id])));
+  $effect(() => {
+    const ids: string[] = JSON.parse(besideUnfound);
+    untrack(() => {
+      for (const { game, profile } of ids.map(profileOf).filter((p) => !!p)) void loadConflicts(game, profile);
+    });
+  });
 
   /** Takes a profile's view the core gave for work that may have been started a while ago: shown when that profile is
    *  the one shown, else kept for its tab. */
