@@ -50,6 +50,8 @@
   - [Cyberpunk 2077 Problems](games/cyberpunk-2077/problems.md)
 - [The Witcher](games/the-witcher/README.md)
   - [The Witcher Problems](games/the-witcher/problems.md)
+- [The Witcher 2](games/the-witcher-2/README.md)
+  - [The Witcher 2 Problems](games/the-witcher-2/problems.md)
 - [The Witcher 3](games/the-witcher-3/README.md)
   - [Scripts & Load Order](games/the-witcher-3/scripts.md)
   - [The Witcher 3 Problems](games/the-witcher-3/problems.md)

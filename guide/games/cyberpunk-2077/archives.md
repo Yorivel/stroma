@@ -16,10 +16,10 @@ The game goes by whole archives, so only a rule for **All files** counts here, n
 <details>
 <summary>Example</summary>
 
-You have two mods that change the same jacket: `a_red_jacket.archive` and `b_blue_jacket.archive`.
+**Apartment Cats - Corpo Plaza** brings a cat into the apartment, and **Apartment Cats - Custom Cats** gives it another coat. Both have the file that says how the cat looks.
 
-- As it is → the jacket is red, because the game reads **a** before **b**
-- **Always Win Over...** on the blue one, with the red one as the other → it is blue
+- As it is → it has the new coat, because the game reads `#ApartmentCatsCustoms_Corpo_BlackAndWhite.archive` before `#CorpoCat.archive`
+- **Always Win Over...** on **Corpo Plaza**, with **Custom Cats** as the other → it has its first coat again
 
 </details>
 

@@ -50,15 +50,16 @@ Each game has a guide of its own: how to start, what its mods need, and what to 
 
 ## Supported Games
 
-| Game                                                         | Starts with mods | Keeps and sorts mods |
-| ------------------------------------------------------------ | ---------------- | -------------------- |
-| [Crimson Desert](games/crimson-desert/README.md)             | Yes              | Yes                  |
-| [Cyberpunk 2077](games/cyberpunk-2077/README.md)             | Yes              | Yes                  |
-| [The Witcher: Enhanced Edition](games/the-witcher/README.md) | Yes              | Yes                  |
-| [The Witcher 3: Wild Hunt](games/the-witcher-3/README.md)    | Yes              | Yes                  |
-| [Skyrim Special Edition](games/skyrim/README.md)             | Yes              | Yes                  |
-| [Hogwarts Legacy](games/hogwarts-legacy/README.md)           | Yes              | Yes                  |
-| Any other Steam game                                         | Not yet          | Yes                  |
+| Game                                                               | Starts with mods | Keeps and sorts mods |
+| ------------------------------------------------------------------ | ---------------- | -------------------- |
+| [Crimson Desert](games/crimson-desert/README.md)                   | Yes              | Yes                  |
+| [Cyberpunk 2077](games/cyberpunk-2077/README.md)                   | Yes              | Yes                  |
+| [The Witcher: Enhanced Edition](games/the-witcher/README.md)       | Yes              | Yes                  |
+| [The Witcher 2: Assassins of Kings](games/the-witcher-2/README.md) | Yes              | Yes                  |
+| [The Witcher 3: Wild Hunt](games/the-witcher-3/README.md)          | Yes              | Yes                  |
+| [Skyrim Special Edition](games/skyrim/README.md)                   | Yes              | Yes                  |
+| [Hogwarts Legacy](games/hogwarts-legacy/README.md)                 | Yes              | Yes                  |
+| Any other Steam game                                               | Not yet          | Yes                  |
 
 ## Requirements
 

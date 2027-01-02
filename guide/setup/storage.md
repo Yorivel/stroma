@@ -6,6 +6,8 @@ description: Where mods live, how to move them and how to back them up
 
 A library is a folder that holds your games' mods, profiles and downloads. Usually it's `StromaLibrary` on the game's drive. Choose **Storage** in the File menu to see them all, and what takes up space.
 
+In the same menu, **Add Library...** makes one in a folder you pick, for example on a bigger drive. Did you install Windows again? **Find Libraries** brings back the ones on your drives.
+
 ## Move a Game's Mods
 
 Drag the game onto another library, or right-click it and choose **Move to Library...**. The game itself stays where Steam put it.

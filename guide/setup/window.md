@@ -10,8 +10,8 @@ Know VS Code? Then you know this already. If not, here is all you need.
 
 | Part                              | What it's for                                                       |
 | --------------------------------- | ------------------------------------------------------------------- |
-| **Activity bar**, at the far left | Icons for the views: Mods, Explorer, Conflicts, Downloads and so on |
-| **Side bar**, beside it           | The view you picked                                                 |
+| **Activity Bar**, at the far left | Icons for the views: Mods, Explorer, Conflicts, Downloads and so on |
+| **Side Bar**, beside it           | The view you picked                                                 |
 | **Tabs**, in the middle           | Your profiles, mods' pages, Nexus Mods                              |
 | **Panel**, at the bottom          | Output: what Stroma and your game did                               |
 

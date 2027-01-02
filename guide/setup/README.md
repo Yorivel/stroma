@@ -18,6 +18,10 @@ Everything about Stroma itself, not about one mod.
 [Settings](settings.md)
 {% endcontent-ref %}
 
+{% content-ref url="themes.md" %}
+[Your Own Theme](themes.md)
+{% endcontent-ref %}
+
 {% content-ref url="update-uninstall.md" %}
 [Update & Uninstall Stroma](update-uninstall.md)
 {% endcontent-ref %}

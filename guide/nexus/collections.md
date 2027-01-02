@@ -33,6 +33,8 @@ You can still play, save, change the game's settings and write notes. If you try
 
 New versions of single mods don't show here. They come with the collection's next revision.
 
+A copy gets none of the collection's updates, and starts with saves of its own. Stroma offers to copy the ones you have. To see what you have changed since, right-click the copy and choose **Compare with Original**.
+
 {% hint style="info" %}
 **Your other profiles can use the same mods.** Update one there, and the collection keeps its old version. Change or delete one there, and Stroma asks you first.
 {% endhint %}
@@ -46,6 +48,8 @@ The collection's page says how many mods are in. **Continue** goes on with the r
 ## A Newer Revision
 
 When the collection changes, **Update** appears beside it. The page then shows which mods are **New**, **Changed** or **Removed** before you press **Update to Revision**. Your old mods stay on until the new ones are in.
+
+Did you edit the list? Then Stroma says first what the update would undo: mods you turned off or took out, versions you chose yourself, and the order. You can make a copy of the profile before you update.
 
 <details>
 <summary>Something isn't right</summary>

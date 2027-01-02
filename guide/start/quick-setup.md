@@ -13,7 +13,7 @@ description: From the download to a running game with its first mod
 Download [StromaSetup.exe](https://github.com/Yorivel/stroma/releases/latest/download/StromaSetup.exe) and run it. No administrator rights needed. Leave these two boxes ticked:
 
 - **Open Nexus Mods download links with Stroma** — _Mod Manager Download_ on Nexus Mods then goes straight to Stroma
-- **Add "Install with Stroma" to the right-click menu** — for `.zip`, `.7z` and `.rar` files you already have
+- **Add "Install with Stroma" to the right-click menu of .zip, .7z and .rar archives** — for mods you already have on your PC
 
 ## 2. Pick your game
 

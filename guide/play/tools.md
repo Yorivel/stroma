@@ -10,10 +10,11 @@ Save editors, body sliders, load order sorters: some programs only work when the
 
 ## Add One
 
-| The program is              | Do this                                                   |
-| --------------------------- | --------------------------------------------------------- |
-| Somewhere on your PC        | Press **Add Tool...** and pick its `.exe`                 |
-| Part of a mod you installed | Right-click the mod, then **Files** and **Use as a Tool** |
+| The program is                            | Do this                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Somewhere on your PC                      | Press **Add Tool...** and pick its `.exe`                                                   |
+| Part of a mod you installed               | Right-click the mod, then **Files**, **Use as a Tool** and **Run from Its Own Folder**      |
+| One that has to sit beside the game's exe | The same, with **Run from the Game's Folder**. The game sees its files then, like any mod's |
 
 Then press its play button, or right-click it and choose **Run**.
 

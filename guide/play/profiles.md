@@ -32,6 +32,20 @@ Each profile opens in a tab of its own, so you can switch between them with a cl
 
 Is a setup just right? Right-click its profile and choose **Lock This List**. Its mods and their order can't change by accident then. **Edit This List** takes the lock off again. Profiles made for a collection are locked by themselves: see [Collections](../nexus/collections.md#the-list-is-locked).
 
+## Compare Two
+
+Right-click one profile and choose **Select for Compare**, then the other and **Compare with Selected**. Both lists are side by side then, and what is the same is folded:
+
+| Colour    | The mod is                                                  |
+| --------- | ----------------------------------------------------------- |
+| **Red**   | Only on the left                                            |
+| **Green** | Only on the right                                           |
+| **Blue**  | In both, at another place. It says where from, and where to |
+
+Two versions of one mod, its options, conflict rules and Skyrim's plugins are compared too. `Alt+F5` goes to the next difference.
+
+Want one of them in the other list as well? Press the arrow beside it, and the list on the right gets it. `Ctrl+Z` takes it back.
+
 ## Saves of Its Own
 
 Normally all profiles use the game's saves. Right-click a profile and tick **Own Saves** to give it its own. Stroma asks how they start:

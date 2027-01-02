@@ -15,11 +15,11 @@ The **Conflicts** view shows all of them. Right-click a file that should win, an
 <details>
 <summary>Example</summary>
 
-Two mods change the same sword. **Old Steel** has it as a loose file, **Bright Blades** in its `.bsa`.
+**SkyUI** has its menus in `SkyUI_SE.bsa`. **Dear Diary Dark Mode** gives them another look and brings the same files loose.
 
-- As it is → the game uses **Old Steel**'s, wherever the two are in your list
-- Moving **Bright Blades** lower changes nothing, because loose files win
-- Turn **Old Steel** off → the game uses **Bright Blades**'s
+- As it is → you see Dear Diary's, wherever the two are in your list
+- Moving **SkyUI** lower changes nothing, because loose files win
+- Turn **Dear Diary Dark Mode** off → SkyUI's own look is back
 
 </details>
 

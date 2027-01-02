@@ -42,6 +42,13 @@ One file may have to move: if another program's file is where Stroma's own goes,
 
 If something doesn't work later, clean up first.
 
+## A Mod's File Isn't Used
+
+Sometimes the folder wins over a mod: if it has another version of a mod's DLL, the game takes that one, and the mod seems broken. Most often it's a copy somebody once put there by hand. Stroma marks the mod in the list and asks before the start:
+
+- **Check Game Files** shows what isn't from Steam, so you can take the old copy out
+- **Play Anyway** starts the game as it is. You aren't asked about this file again
+
 ## Get Files Back
 
 What was moved out is in **Found Files**, at the bottom of the **Explorer** view. It's folded at first, and only there if there is something in it. Double-click a text file to read it. For the rest, right-click a file, or a whole clean-up:

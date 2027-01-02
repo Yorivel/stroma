@@ -35,6 +35,10 @@ Pick mods with `Ctrl` or `Shift` and a click, then right-click one of them. What
 
 Right-click the list and choose **New Mod...**, or a mod and **New Mod Above...**. Type its name in the new row. It starts empty. Open it to add files, or let a [tool](../play/tools.md) write into it.
 
+## Names
+
+`F2` renames a mod. Are some called after their file, like "Main File"? **Rename Mods to Their Nexus Pages...** in the Mods menu lists them with their pages' names. Untick the ones that should stay as they are.
+
 ## Separators
 
 A separator is a heading you can fold. Right-click the list and choose **New Separator...**, or a mod and **New Separator Above...**, and drag mods under it.
