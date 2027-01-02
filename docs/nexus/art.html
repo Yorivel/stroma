@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8" />
-<!-- The artwork of the Nexus page. Each <section> is one picture on a transparent ground; tools/media/nexus_page.py copies this page to its
+<!-- The artwork of the Nexus page, and the card GitHub shows for a shared link (social: tools/media/readme_art.py). Each <section> is one picture on a transparent ground; tools/media/nexus_page.py copies this page to its
      work folder, with what it names, and takes them one by one (?piece=name&from=n&count=n).
 
      The page is one surface, Nexus Mods' own. Before adding anything:
@@ -202,6 +202,49 @@
     width: 22px;
     z-index: 3;
     filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5));
+  }
+
+  /* the card for a shared link: Stroma's logo, opened into its layers (drawn by readme_art.py) */
+  #social {
+    background:
+      radial-gradient(44% 78% at 74% 50%, rgb(0 120 212 / 0.3), rgb(0 120 212 / 0.08) 60%, transparent), #1b1b1e;
+  }
+  #social .sheets {
+    position: absolute;
+    right: 104px;
+    top: 46px;
+    height: 548px;
+  }
+  #social h1 {
+    position: absolute;
+    left: 72px;
+    top: 150px;
+    font-size: 118px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+  }
+  #social h1 img {
+    height: 0.82em;
+    margin-right: 0.22em;
+    vertical-align: -0.08em;
+  }
+  #social h2 {
+    position: absolute;
+    left: 78px;
+    top: 302px;
+    font-size: 41px;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: #c4c4c9;
+  }
+  #social p {
+    position: absolute;
+    left: 79px;
+    top: 436px;
+    font-size: 25px;
+    color: var(--soft);
   }
 
   /* buttons */
@@ -482,6 +525,8 @@
 <section id="tile" class="outside" data-width="960" data-height="540" data-scale="2" data-bleeds></section>
 <section id="banner" class="outside" data-width="800" data-height="225" data-scale="2" data-bleeds></section>
 
+<section id="social" data-width="1280" data-height="640" data-bleeds></section>
+
 <script src="numbers.js"></script>
 <script>
   const q = new URLSearchParams(location.search);
@@ -542,6 +587,8 @@
     ['skyland', 'Skyland Bits and Bobs'],
     ['rally', "Rally's Barrels"],
   ];
+  $('#social').innerHTML = `<img class="sheets" src="sheets.svg"><h1><img src="logo-small.svg">Stroma</h1>
+    <h2>Your game. Your mods.<br>Never mixed.</h2><p>A free mod manager for PC games</p>`;
   const pointer = ([x, y], press) =>
     `<svg class="pointer" style="left:${x}px;top:${y}px;transform:scale(${press ? 0.84 : 1})" viewBox="0 0 22 30"><path d="M2 2v21l5.2-4.7 3.5 8.2 3.9-1.7-3.5-8H18.6z" fill="#fff" stroke="#1b1b1d" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   const films = {
@@ -633,5 +680,9 @@
       e.clientWidth && (e.scrollWidth > e.clientWidth || (e === piece && e.scrollHeight > e.clientHeight));
     if (!('bleeds' in piece.dataset) && [piece, ...all('*', piece)].some(tight))
       all('section.on').forEach((e) => e.classList.remove('on'));
+    // (the script takes the picture once this is set)
+    return Promise.all([...document.images].map((image) => image.decode().catch(() => {}))).then(
+      () => (document.documentElement.dataset.drawn = 'yes'),
+    );
   });
 </script>

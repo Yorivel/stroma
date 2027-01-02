@@ -15,10 +15,12 @@
 
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/banner.png" alt="Stroma Mod Manager: mods layered over the game, never copied into it">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/layers-light.svg">
+  <img src="assets/layers-dark.svg" alt="Stroma Mod Manager. Its logo opens into three layers: your game, whose own files are never replaced, your mods, and on top what you play, both as one while the game runs. Untick a mod, and only the two upper layers change.">
+</picture>
 
-**A mod manager for PC games that looks and works like VS Code.**<br>
-Your mods stay in their own folders and are layered over the game while it runs, so its own files are never replaced.
+**A free mod manager for PC games that looks and works like VS Code.**
 
 [![Download for Windows 11](assets/button-download.svg)](https://github.com/Yorivel/stroma/releases/latest/download/StromaSetup.exe) &nbsp;
 [![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
@@ -41,16 +43,23 @@ Your mods stay in their own folders and are layered over the game while it runs,
 
 ## Why Stroma
 
-- **Your game's own files are never replaced.** Turn a mod off and the next start is without it. Nothing to clean up.
-- **Files beside the game's exe work like any other mod.** Script extenders and ReShade need no extra plugin.
-- **Conflicts you can see.** Who wins and who loses, file by file, also inside `.bsa` and `.archive` files.
-- **Bring your setup along** from Mod Organizer 2 or Vortex. The other manager's files stay as they are.
-- **Built around Nexus Mods:** downloads, updates, requirements and collections.
-- **Hard to break.** `Ctrl+Z` undoes changes to your mod list, and deleted mods go to the Recycle Bin.
+- **See who wins before you play.** Click a mod: green ones win over it, red ones lose to it, also inside `.bsa` and `.archive` files. Not how you want it? Drag it somewhere else, or let one mod win a single file.
+- **Untick a mod and it's out.** The game's own file is back, because it never left.
+- **Start the game as you always do.** From Stroma, from Steam or from your desktop: your mods are there.
+- **Skyrim was updated. Now what?** Before it starts, Stroma says which mods don't fit the new version, and why.
+- **Which mod breaks my game?** Stroma [finds it with you](guide/help/faulty-mod.md): about 7 starts for 40 mods.
+- **Old save, other mods?** Your newest saves are [copied](guide/play/profiles.md) before you play them with other mods.
+- **SKSE, ReShade and whatever else goes beside the game's exe** install like any mod. No extra plugin needed.
+- **Nexus Mods is built in:** downloads, updates, requirements and collections.
+- **Bring your setup along** from Mod Organizer 2 or Vortex. [The old one stays as it is](guide/start/coming-from.md).
 
-## Games
+## Six games, each one learned by heart
 
-![The games Stroma starts with mods: Crimson Desert, Cyberpunk 2077, The Witcher, The Witcher 3, Skyrim Special Edition and Hogwarts Legacy](guide/.gitbook/assets/supported-games.png)
+Skyrim wants its plugins in order, The Witcher 3 its scripts merged, and Cyberpunk 2077 hides conflicts in packed files. Stroma learns a game's ways first. That's why there are six, and not sixty.
+
+![The covers of Skyrim Special Edition, Cyberpunk 2077, The Witcher 3, Crimson Desert, Hogwarts Legacy and The Witcher](guide/.gitbook/assets/supported-games.webp)
+
+What it does for each one: [Skyrim Special Edition](guide/games/skyrim/README.md), [Cyberpunk 2077](guide/games/cyberpunk-2077/README.md), [The Witcher 3](guide/games/the-witcher-3/README.md), [Crimson Desert](guide/games/crimson-desert/README.md), [Hogwarts Legacy](guide/games/hogwarts-legacy/README.md), [The Witcher](guide/games/the-witcher/README.md).
 
 **Your game isn't here?** Stroma can already install and organise mods for any Steam game.
 [Ask for it](https://github.com/Yorivel/stroma/issues/new?template=game.yml) to be started with them too, or [add it yourself](#add-a-game-or-help-out).
@@ -90,6 +99,14 @@ Your mods stay in their own folders and are layered over the game while it runs,
 - **It never asks for your Nexus Mods or Steam password,** and you never have to turn off your antivirus for it. If your antivirus reports something, stop and [tell us](https://github.com/Yorivel/stroma/issues).
 - **Windows may say "unknown publisher",** as Stroma has no paid code signing certificate yet. Check where your file came from before you go on.
 - **You can check it yourself.** From 0.66.0 on, GitHub builds each release from the public code and signs a record of it. With [GitHub's command line](https://cli.github.com): `gh attestation verify StromaSetup.exe --repo Yorivel/stroma`
+
+## How it works
+
+Your mods stay in folders of their own. When a game starts, Stroma shows it the game's folder with your mods' files laid over it, and where two mods have the same file, the lower one in your list lies on top. What the game writes goes to a folder of its own too. So there is never anything to put back.
+
+In the game's folder there are only two small files of Stroma's own, through which your mods load when you start the game from Steam. You can turn that off, and they are gone.
+
+The file system behind this is Stroma's own, in Rust: [what it does, and how it compares with the ways of Mod Organizer 2 and Vortex](docs/VFS.md).
 
 ## Add a game, or help out
 

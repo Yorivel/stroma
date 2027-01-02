@@ -8,12 +8,15 @@ page.bbcode is the source: {{name}} is filled from numbers.toml, [art]name[/art]
 to stand in front of a line), [shot]file[/shot] one of the guide's. It all goes to testing/nexus-page/: preview.html to look at, description.bbcode and
 summary.txt for Nexus Mods, and media/ for the `nexus` branch, where the page loads its pictures from: they show on Nexus Mods only once they are
 there. The covers come from Steam's own cache, so the games have to be in your library.
+
+It needs Pillow and Playwright with a browser of its own (pip install pillow playwright, then playwright install chromium): never one that is
+in use on the PC.
 """
 import html
+import io
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -22,6 +25,7 @@ from itertools import pairwise
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter
+from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE, OUT = ROOT / "docs" / "nexus", ROOT / "testing" / "nexus-page"
@@ -29,7 +33,6 @@ GUIDE_PAGES = ROOT / "guide"
 SHOTS = GUIDE_PAGES / ".gitbook" / "assets"
 ICONS = ROOT / "node_modules" / "@vscode" / "codicons" / "dist"
 STEAM = Path(r"C:\Program Files (x86)\Steam\appcache\librarycache")
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 MEDIA = "https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/"
 GUIDE = "https://github.com/Yorivel/stroma/blob/main/guide/"
 TAGS = {"b", "i", "center", "size", "color", "url", "img", "list", "*", "line", "spoiler"}
@@ -128,13 +131,14 @@ def work_folder(folder: Path) -> None:
 def picture(piece: str, size: tuple[int, int, int], first: int, count: int, folder: Path) -> Image.Image:
     """One picture, or `count` frames of a film from `first` on, below each other. `size`: width, height, and how much larger it is taken."""
     width, height, scale = size
-    to = folder / f"{piece}{first}.png"
-    address = (folder / "art.html").as_uri() + f"?piece={piece}&from={first}&count={count}"
-    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", f"--user-data-dir={folder / f'profile-{piece}{first}'}", "--no-first-run",
-                    "--allow-file-access-from-files", "--hide-scrollbars", "--default-background-color=00000000", f"--force-device-scale-factor={scale}",
-                    f"--window-size=1200,{height * count}", "--virtual-time-budget=4000", f"--screenshot={to}", address], check=True, capture_output=True, timeout=60)
-    with Image.open(to) as image:
-        return image.convert("RGBA").crop((0, 0, width * scale, height * scale * count))
+    with sync_playwright() as play:
+        browser = play.chromium.launch(args=["--allow-file-access-from-files"])
+        page = browser.new_page(viewport={"width": 1300, "height": height * count}, device_scale_factor=scale)
+        page.goto((folder / "art.html").as_uri() + f"?piece={piece}&from={first}&count={count}")
+        page.wait_for_function("document.documentElement.dataset.drawn", timeout=30_000)
+        taken = page.screenshot(omit_background=True)
+        browser.close()
+    return Image.open(io.BytesIO(taken)).convert("RGBA").crop((0, 0, width * scale, height * scale * count))
 
 
 def steady(frames: list[Image.Image]) -> list[Image.Image]:
