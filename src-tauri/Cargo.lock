@@ -4413,6 +4413,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-witcher2"
+version = "0.1.0"
+
+[[package]]
 name = "stroma-witcher3"
 version = "0.1.0"
 dependencies = [
