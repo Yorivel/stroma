@@ -4,7 +4,7 @@ description: A guide of its own for every game
 
 # Choose Your Game
 
-![Supported games](../.gitbook/assets/supported-games.png)
+![The covers of the games Stroma starts with mods](../.gitbook/assets/supported-games.webp)
 
 The rest of this guide is the same for every game. What is special about yours is here: how to start, what its mods need, who wins, and what to do when something isn't right.
 
