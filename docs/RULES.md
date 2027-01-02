@@ -164,7 +164,16 @@ acted on.
 - Buttons and menus by their exact names, in bold. Every step is read in the code or tried, never written from memory.
 - What is every game's stands in the general pages; what is one game's own in that game's guide.
 - A feature and its page change in the same commit. Pictures: `docs/GUIDE-MEDIA.md`; GIFs stay small, as they are in the
-  download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere.
+  download. `src/lib/guide.test.ts` fails when a link or picture leads nowhere, and when a bold name isn't one of the program's.
+
+## The README
+
+- It says only what the latest release has: people read it beside the download. What `main` has beyond that goes in with the release, as
+  do its games and pictures.
+- The same words, numbers and look as the Nexus Mods page, with a story of its own: Stroma's logo opens into your game, your mods and what you
+  play. `tools/media/readme_art.py` draws that film, and the card for shared links; `supported_games.py` the row of covers; the pictures of the
+  app are the guide's.
+- It stands on GitHub's dark and its light ground: look at both after a change.
 
 ## The Nexus Mods page
 
