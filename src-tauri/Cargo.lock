@@ -4285,6 +4285,7 @@ dependencies = [
  "stroma-game-api",
  "stroma-hogwarts",
  "stroma-vfs",
+ "stroma-witcher2",
  "stroma-witcher3",
  "tauri",
  "tauri-build",

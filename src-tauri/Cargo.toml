@@ -33,6 +33,7 @@ stroma-game-api = { path = "game-api" }
 stroma-game-api = { path = "game-api" }
 stroma-crimson-desert = { path = "plugins/crimson-desert" }
 stroma-cyberpunk2077 = { path = "plugins/cyberpunk2077" }
+stroma-witcher2 = { path = "plugins/witcher2" }
 stroma-witcher3 = { path = "plugins/witcher3" }
 stroma-hogwarts = { path = "plugins/hogwarts" }
 # The virtual file system's index: what wins each path, compiled at every launch (session.rs)

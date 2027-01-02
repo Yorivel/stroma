@@ -29,7 +29,7 @@ pub const LOOSE: &str = r"CookedPC\scripts";
 const ORIGINAL: u64 = 0xddef_f36a_cfd6_3833;
 
 /// Whether `name` is a script's.
-fn is_script(name: &str) -> bool {
+pub fn is_script(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, end)| end.eq_ignore_ascii_case("ws"))
 }
 

@@ -16,7 +16,12 @@ const DESCRIBED: &[&str] = &[include_str!("../plugins/witcher.toml"), include_st
 static INSTALLED: LazyLock<Vec<Box<dyn GamePlugin + Send>>> = LazyLock::new(|| {
     let mut all: Vec<Box<dyn GamePlugin + Send>> = vec![Box::new(stroma_crimson_desert::CrimsonDesert)];
     let described = DESCRIBED.iter().map(|text| Described::read(text));
-    let own = [stroma_cyberpunk2077::plugin(), stroma_witcher3::plugin(), stroma_hogwarts::plugin()];
+    let own = [
+        stroma_cyberpunk2077::plugin(),
+        stroma_witcher2::plugin(),
+        stroma_witcher3::plugin(),
+        stroma_hogwarts::plugin(),
+    ];
     for game in described.chain(own) {
         match game {
             Ok(game) => all.push(Box::new(game)),
@@ -53,9 +58,10 @@ mod tests {
             Described::read(text).unwrap();
         }
         stroma_cyberpunk2077::plugin().unwrap();
+        stroma_witcher2::plugin().unwrap();
         stroma_witcher3::plugin().unwrap();
         stroma_hogwarts::plugin().unwrap();
-        assert_eq!(installed().count(), 4 + DESCRIBED.len());
+        assert_eq!(installed().count(), 5 + DESCRIBED.len());
         assert_eq!(names().len(), installed().count());
         assert!(names().contains(&"Skyrim Special Edition"), "by what Stroma calls it");
     }

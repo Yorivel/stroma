@@ -1,0 +1,65 @@
+# The Witcher 2 (the Enhanced Edition) for Stroma: what goes where. What is in this file is explained in
+# src-tauri\game-api\src\described.rs; the merging of the scripts is in src\.
+
+[game]
+name = "The Witcher 2: Assassins of Kings Enhanced Edition"
+called = "The Witcher 2"
+steam-app-id = 20920
+exe = 'bin\witcher2.exe'
+# Its name in Nexus Mods' addresses (nexusmods.com/witcher2), and its number there.
+nexus-mods = "witcher2"
+nexus-mods-id = 153
+
+# Its exe is 32-bit and wrapped in Steam's DRM, as The Witcher's: the mods come in through Stroma's folder DLL, as this DLL, which
+# the exe imports and no mod takes (mods use d3d9.dll, dinput8.dll, xinput1_3.dll).
+[start]
+folder-dll = 'bin\dbghelp.dll'
+# With 32 threads or more it runs, but never shows its window.
+most-processors = 31
+
+# The game's folders that mods add to: CookedPC (the game's packages, its texts, and single files that win over the packed ones),
+# bin (its programs and DLLs) and data. A mod with a file in none of them needs fixing.
+[mods]
+folders = ["CookedPC", "bin", "data"]
+
+# Files that lie loose in a mod's archive, and the folder they belong in.
+[mods.loose-files]
+"*.dzip" = 'CookedPC'
+"*.w2strings" = 'CookedPC'
+"*.w2speech" = 'CookedPC'
+# (unpacked scripts: the game reads none of them, Stroma merges them in)
+"*.ws" = 'CookedPC\scripts'
+# Programs' DLLs and their settings.
+"*.dll" = 'bin'
+"*.asi" = 'bin'
+"*dgvoodoo.conf" = 'bin'
+"*reshade.ini" = 'bin'
+"*reshadepreset.ini" = 'bin'
+
+# Folders at a mod's top that belong further in: those the game has in CookedPC.
+[mods.top-folders]
+characters = 'CookedPC\characters'
+environment = 'CookedPC\environment'
+environment_levels = 'CookedPC\environment_levels'
+fx = 'CookedPC\fx'
+game = 'CookedPC\game'
+globals = 'CookedPC\globals'
+items = 'CookedPC\items'
+levels = 'CookedPC\levels'
+movies = 'CookedPC\movies'
+sounds = 'CookedPC\sounds'
+speedtree = 'CookedPC\speedtree'
+templates = 'CookedPC\templates'
+user_speech = 'CookedPC\user_speech'
+reshade-shaders = 'bin\reshade-shaders'
+
+# Where it keeps its saves and its settings (a profile can have its own of each).
+[profile-folders]
+saves = ['%DOCUMENTS%\Witcher 2\gamesaves']
+settings = ['%DOCUMENTS%\Witcher 2\Config']
+# A save is one of these files, with its picture.
+save-files = ['*.sav', '*.bmp']
+
+# What the game itself writes into its folder.
+[official]
+written = ['CookedPC\compiledscripts.w2scripts', 'bin\settings.sav']
