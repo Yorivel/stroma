@@ -1,4 +1,5 @@
-//! The Witcher 2's packages (`.dzip`), as far as its scripts need them: read whole and written whole.
+//! The Witcher 2's packages (`.dzip`), as far as Stroma needs them: those with scripts are read and written
+//! whole, of the others the list of their files and single ones ([`list`], [`content`]).
 //!
 //! A header of 32 bytes (`DZIP`, the version, the number of files, a number the packer left, where the table is, a checksum of
 //! the table), the files, then the table. A file is packed in blocks of 64 KiB, each by itself with LZF; before them stands where
@@ -8,7 +9,8 @@
 //! byte is the character of its number ([`text`], [`bytes`]).
 
 use std::fmt;
-use std::io::Read;
+use std::hash::{DefaultHasher, Hasher};
+use std::io::{self, Read, Seek};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -110,6 +112,74 @@ pub fn checksum_of(path: &Path) -> Option<u64> {
     checksum(&header)
 }
 
+/// Where a package has a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its path, in lowercase.
+    pub name: String,
+    /// Its size unpacked.
+    pub size: u64,
+    at: u64,
+    packed: u64,
+}
+
+/// What the package at `path` lists. Of the rest, which can have gigabytes, nothing is read.
+///
+/// # Errors
+/// It can't be read, or it is no whole package (`InvalidData`).
+pub fn list(path: &Path) -> io::Result<Vec<Listed>> {
+    /// The game's own, with 30,000 files, has 4 MB.
+    const LARGEST_TABLE: u64 = 1 << 28;
+    let damaged = || io::Error::new(io::ErrorKind::InvalidData, "it is damaged, or no package of the game's");
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    let mut header = [0; HEADER];
+    if length < HEADER as u64 {
+        return Err(damaged());
+    }
+    file.read_exact(&mut header)?;
+    let numbers = header.strip_prefix(MAGIC).map(|left| Reader { left });
+    let numbers = numbers.and_then(|mut all| Some((all.u32()?, all.u32()?, all.u32()?, all.u64()?)));
+    let (_, count, _, at) = numbers.filter(|all| all.0 == VERSION).ok_or_else(damaged)?;
+    let size = length.checked_sub(at).filter(|size| *size <= LARGEST_TABLE).ok_or_else(damaged)?;
+    let mut table = Vec::new();
+    file.seek(io::SeekFrom::Start(at))?;
+    file.take(size).read_to_end(&mut table)?;
+    let mut table = Reader { left: &table };
+    let mut next = || {
+        let name = table.number().map(u16::from_le_bytes).and_then(|length| table.take(length.into()))?;
+        let name = text(name.strip_suffix(&[0]).unwrap_or(name)).to_lowercase();
+        let (_, size, at, packed) = (table.u64()?, table.u64()?, table.u64()?, table.u64()?);
+        (at.checked_add(packed)? <= length).then_some(Listed { name, size, at, packed })
+    };
+    (0..count).map(|_| next().ok_or_else(damaged)).collect()
+}
+
+/// A number for what the file at `path` has in it, or for what the package there has as `packed`: the same one for the same content.
+///
+/// # Errors
+/// It can't be read, or the package is damaged (`InvalidData`).
+pub fn content(path: &Path, packed: Option<&Listed>) -> io::Result<u64> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = DefaultHasher::new();
+    let Some(Listed { size, at, packed, .. }) = packed else {
+        loop {
+            let mut block = Vec::new();
+            if file.by_ref().take(BLOCK as u64).read_to_end(&mut block)? == 0 {
+                return Ok(hasher.finish());
+            }
+            hasher.write(&block);
+        }
+    };
+    let damaged = || io::Error::from(io::ErrorKind::InvalidData);
+    let size = usize::try_from(*size).map_err(|_| damaged())?;
+    let mut bytes = Vec::new();
+    file.seek(io::SeekFrom::Start(*at))?;
+    file.take(*packed).read_to_end(&mut bytes)?;
+    each_block(&bytes, size, |block| hasher.write(block)).ok_or_else(damaged)?;
+    Ok(hasher.finish())
+}
+
 /// `time` as the packages have it; 0: unknown, or before 1601.
 pub fn time(time: Option<SystemTime>) -> u64 {
     /// From 1601 to 1970, where Rust counts from.
@@ -156,15 +226,24 @@ fn unpacked(packed: &[u8], size: usize) -> Option<Vec<u8>> {
     if size > LARGEST {
         return None;
     }
+    let mut content = Vec::new();
+    each_block(packed, size, |block| content.extend_from_slice(block))?;
+    Some(content)
+}
+
+/// Unpacks the file of `size` bytes that `packed` is, one block after the other.
+fn each_block(packed: &[u8], size: usize, mut with: impl FnMut(&[u8])) -> Option<()> {
     let mut places = Reader { left: packed };
     let starts = (0..size.div_ceil(BLOCK)).map(|_| places.u32().and_then(|at| usize::try_from(at).ok()));
     let starts = starts.collect::<Option<Vec<usize>>>()?;
-    let mut content = Vec::new();
+    let mut block = Vec::with_capacity(BLOCK);
     for (number, &start) in starts.iter().enumerate() {
         let end = starts.get(number + 1).copied().unwrap_or(packed.len());
-        unpack_block(packed.get(start..end)?, BLOCK.min(size - number * BLOCK), &mut content)?;
+        block.clear();
+        unpack_block(packed.get(start..end)?, BLOCK.min(size - number * BLOCK), &mut block)?;
+        with(&block);
     }
-    Some(content)
+    Some(())
 }
 
 /// Unpacks a block of LZF, which has to give `size` bytes, behind what is in `content`. It only refers to bytes of its own.

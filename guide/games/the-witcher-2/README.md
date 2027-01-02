@@ -44,8 +44,13 @@ A compilation still works, also beside mods that are in it already.
 Some pages tell you to put a folder into `Documents\Witcher 2\UserContent` and to tick it in the game's launcher. Skip both: install the mod in Stroma, and the game finds it. Nothing is put into your documents, and what you have there yourself still works.
 
 - Their scripts are merged with those of your other mods
-- Where two of them change the same file, the lower one in your list wins
 - New adventures are in the game under **New Game**, then **User Content**
+
+## Two Mods, the Same File
+
+Where two mods bring the same file, the lower one in your list wins, also when the file is inside a package (`.dzip`). Forget the advice to rename packages so that they load last: move the mod down instead. The **Conflicts** view shows each such file.
+
+Files in the game's last patch, `ZZ_UPatch.dzip`, are an exception: a mod's package in `CookedPC` doesn't replace them, as without Stroma.
 
 ## Where Files Go
 

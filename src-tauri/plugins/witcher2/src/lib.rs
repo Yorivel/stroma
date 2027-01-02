@@ -3,6 +3,7 @@
 //!
 //! - [`scripts`]: the scripts several mods change, made into one package;
 //! - [`packages`]: the mods that go into the player's documents;
+//! - [`packs`]: in which order the game takes the packed files, made that of the mod list;
 //! - [`dzip`]: the packed files its scripts are in.
 
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use stroma_game_api::{io, Making, ModFile, Progress, Result};
 
 pub mod dzip;
 pub mod packages;
+pub mod packs;
 pub mod scripts;
 
 /// The game's file.
@@ -31,7 +33,12 @@ pub fn plugin() -> std::result::Result<Described, String> {
         shares: Some(scripts::is_merged),
         ordered: Some(scripts::is_merged),
         merges_scripts: true,
-        clashes: Some(|game, files, _| scripts::clashes(game, files)),
+        clashes: Some(|game, files, _| {
+            let mut all = scripts::clashes(game, files);
+            all.unread.extend(packs::unread(files));
+            all
+        }),
+        packed: Some(packs::contests),
         unfit: Some(|game, _, files| scripts::unfit(game, files)),
         ..Own::default()
     }))
@@ -40,7 +47,9 @@ pub fn plugin() -> std::result::Result<Described, String> {
 /// What the game gets that no mod has: the merged scripts, and its list of packages.
 fn make(game: &Path, files: &[ModFile], _: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
-    packages::make(files, &mut making);
+    let more = packs::for_the_list(game, files, &mut making);
+    packages::make(files, &more, &mut making);
+    making.notes.extend(packs::unread(files));
     scripts::make(game, files, progress, &mut making)?;
     Ok(making)
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use stroma_game_api::described::merge_into;
 use stroma_game_api::order::arrange;
-use stroma_game_api::{io, subfolders, Making, ModFile, ModOrder, Part, Result};
+use stroma_game_api::{io, subfolders, Content, Made, Making, ModFile, ModOrder, Part, Result};
 
 use crate::dzip;
 use crate::scripts::is_script;
@@ -45,26 +45,47 @@ pub fn is_scripts(path: &str) -> bool {
     split(path).is_some_and(|(_, file)| file.eq_ignore_ascii_case(SCRIPTS))
 }
 
-/// The mods' packages that the game can load, the one that wins last.
-fn all<'a>(files: &[ModFile<'a>]) -> Vec<&'a str> {
+/// The name of the package that the file at `path` is what the game loads of.
+pub fn name_of(path: &str) -> Option<&str> {
+    split(path).filter(|(_, file)| file.eq_ignore_ascii_case(FILES)).map(|(name, _)| name)
+}
+
+/// The mods' packages that the game can load, and those of `more`, the one that wins last.
+fn all<'a>(files: &[ModFile<'a>], more: &'a [As]) -> Vec<&'a str> {
     let mut found: BTreeMap<String, (&str, usize, &[usize])> = BTreeMap::new();
     for file in files {
-        let (Some((name, inside)), Some(copy)) = (split(file.path), file.copies.last()) else { continue };
-        if inside.eq_ignore_ascii_case(FILES) {
-            found.insert(name.to_lowercase(), (name, copy.order, copy.over));
-        }
+        let (Some(name), Some(copy)) = (name_of(file.path), file.copies.last()) else { continue };
+        found.insert(name.to_lowercase(), (name, copy.order, copy.over));
     }
-    // (one mod's by their names)
-    let mut all: Vec<_> = found.into_values().collect();
+    // (one mod's by their names, and its own user packages win)
+    let more = more.iter().map(|one| (&*one.name, one.order, one.over));
+    let mut all: Vec<_> = more.chain(found.into_values()).collect();
     all.sort_by_key(|(_, order, _)| *order);
     arrange(all.len(), |a, b| all[a].2.contains(&all[b].1)).into_iter().map(|at| all[at].0).collect()
 }
 
-/// Has the game find the mods' packages and switch them on. Their scripts it gets merged.
-pub fn make(files: &[ModFile], making: &mut Making) {
+/// A package that only lies in the mod as another kind, and is given to the game as a user package ([`packs`](crate::packs)).
+pub struct As<'a> {
+    /// What it is called as one.
+    pub name: String,
+    /// The file.
+    pub source: &'a Path,
+    /// Its mod's place, and those it wins over by a rule, as [`ModCopy`](stroma_game_api::ModCopy) has them.
+    pub order: usize,
+    /// (see `order`)
+    pub over: &'a [usize],
+}
+
+/// Has the game find the mods' packages, and `more`, and switch them on. Their scripts it gets merged.
+pub fn make(files: &[ModFile], more: &[As], making: &mut Making) {
     let scripts = files.iter().filter(|file| is_scripts(file.path));
     making.unused.extend(scripts.flat_map(|file| &file.copies).map(|copy| copy.source.clone()));
-    let all = all(files);
+    making.made.extend(more.iter().map(|one| Made {
+        path: format!(r"{FOLDER}\{}\{FILES}", one.name),
+        content: Content::Same(one.source.to_owned()),
+        from: Vec::new(),
+    }));
+    let all = all(files, more);
     if all.is_empty() {
         return;
     }
@@ -256,13 +277,13 @@ mod tests {
             file(r"CookedPC\other.dzip", 3, &[]),
         ];
         let mut making = Making::default();
-        make(&files, &mut making);
+        make(&files, &[], &mut making);
         assert_eq!(making.outside, [(LIST, b"[Packages]\r\nMount=b\r\nMount=a\r\n".to_vec())]);
         assert_eq!(making.folders[0], (format!(r"{DOCUMENTS}\b"), r"UserContent\b".to_owned()));
         assert_eq!((making.folders.len(), making.unused.len()), (2, 2), "the scripts are merged, not given");
 
         let ruled = [file(r"UserContent\b\pack0.dzip", 0, &[1]), file(r"UserContent\a\pack0.dzip", 1, &[])];
-        assert_eq!(all(&ruled), ["a", "b"]);
+        assert_eq!(all(&ruled, &[]), ["a", "b"]);
     }
 
     #[test]
