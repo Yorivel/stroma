@@ -214,6 +214,15 @@ class Window:
             time.sleep(0.1)
         return found
 
+    def asked(self, command: str, seconds: float = 120, **args):
+        """What Stroma answers to something that takes long: the driver waits 30 seconds for one answer of the page."""
+        self.page.js(f'window.said = null; window.__TAURI_INTERNALS__.invoke({json.dumps(command)}, {json.dumps(args)})'
+                     '.then(v => window.said = { v: v ?? null }, e => window.said = { e: e.message ?? String(e) }); 0')
+        said = self.until('window.said', seconds)
+        if 'e' in said:
+            raise SystemExit(f'{command}: {said["e"]}')
+        return said['v']
+
     def box(self, element: str) -> list[float]:
         return self.until(f'(e => {{ const r = e?.getBoundingClientRect(); return r?.width ? [r.x, r.y, r.width, r.height] : null; }})({element})')
 
@@ -232,10 +241,10 @@ class Window:
         time.sleep(1.5)
 
     def on_top(self, element: str, room: int = 0) -> None:
-        """Scrolls the list an element is in until that is its first row."""
+        """Scrolls the list an element is in until that is its first row. A short list, all of which shows, stays as it is."""
         self.until(f"""(e => {{ if (!e) return false; let list = e.parentElement;
-            while (!/auto|scroll/.test(getComputedStyle(list).overflowY) || list.scrollHeight <= list.clientHeight + 1) list = list.parentElement;
-            list.scrollTop += e.getBoundingClientRect().top - list.getBoundingClientRect().top - {room}; return true; }})({element})""")
+            while (list && (!/auto|scroll/.test(getComputedStyle(list).overflowY) || list.scrollHeight <= list.clientHeight + 1)) list = list.parentElement;
+            if (list) list.scrollTop += e.getBoundingClientRect().top - list.getBoundingClientRect().top - {room}; return true; }})({element})""")
         time.sleep(0.8)
 
     def saved(self, file: Path, *part: float) -> None:
@@ -270,13 +279,16 @@ class Window:
         for name, value in state.items():
             name = name.replace('_', '-')
             ui[name] = {**ui.get(name, {}), **value} if isinstance(value, dict) else value
-        for _ in range(4):
+        for again in range(10):
+            time.sleep(again / 2)
             self.stroma.ask('save_ui_state', ui=ui)
             self.page.js("document.querySelector('main').dataset.before = ''; location.reload()")
             self.until("!!document.querySelector('main:not([data-before]) :is([data-name], .home, .first-start)')", 40)
             now = self.stroma.ask('ui_state')
             if all(now[key] == ui[key] for key in ('tabs', 'active-tab', 'side-bar-visible', 'side-bar-view', 'secondary-side-bar')):
-                break  # (else the window had saved how it was, just before it closed)
+                break  # (else the window had saved how it was, just before it closed: on a busy PC that happens more than once)
+        else:
+            raise SystemExit("the window kept opening as it had been, not as it was told to")
         self.page.js(CLEAN)
         time.sleep(1)
 

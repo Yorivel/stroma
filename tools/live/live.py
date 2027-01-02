@@ -333,8 +333,8 @@ class Live:
         started(self.process.pid)
         self.page = self.window()
 
-    def window(self, seconds: float = 40) -> Page:
-        """Its window's page, once it shows."""
+    def window(self, seconds: float = 90) -> Page:
+        """Its window's page, once it shows: two seconds, or 40 with a build on the same disk."""
         end, why = time.time() + seconds, 'its window shows no editor'
         while time.time() < end:
             try:

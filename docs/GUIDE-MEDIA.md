@@ -14,7 +14,8 @@ The first takes the guide's and the README's, the second the Nexus Mods page's. 
 it, `guide_pictures.py` takes only those: `... mod-list order`.
 
 - **They need** Python with `pillow`, `psutil` and `websocket-client`; the `mods` folder of a Mod Organizer 2 setup that has these mods and their downloads
-  (the list Nordic Souls has them); Skyrim's folder, which is only read; the covers that Steam keeps on this PC; and a Stroma that is signed in to Nexus Mods.
+  (the list Nordic Souls has them); Skyrim's folder, which is only read; the covers that Steam keeps on this PC; and a Stroma that is signed in to Nexus Mods,
+  with Premium for `reshade`, whose mods it downloads.
 - **It takes** about five minutes for all of them. The first run copies some 6,000 small files as well.
 - **The guide's** land in `testing/runs/guide/pictures`. Look at each one, then put it into `guide/.gitbook/assets`. `src/lib/guide.test.ts` says when a page
   names one that isn't there.
@@ -56,6 +57,7 @@ it, `guide_pictures.py` takes only those: `... mod-list order`.
 | `layout` (film)    | A mod's page dragged from the right to the left                                         | Guide: The Window                       |
 | `themes` (film)    | Stroma's four themes, one after the other                                               | Guide: The Window. README               |
 | `theme-designer`   | The colors of a theme of one's own                                                      | Guide: Your Own Theme                   |
+| `reshade`          | ReShade's tab with the presets of three mods                                            | Guide: ReShade                          |
 | `home`             | The games as covers, one of them with the plug for mods outside Stroma                  | README                                  |
 
 Made by other scripts: `supported-games.webp` (`tools/media/supported_games.py`), the README's film and the card for shared links

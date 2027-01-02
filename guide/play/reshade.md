@@ -22,6 +22,8 @@ ReShade is now a mod in your list. Turn it off, and the game looks as before.
 
 A preset is a finished look. Install one from Nexus Mods like any mod, then double-click ReShade in your list. Its **ReShade** tab lists every preset you have:
 
+![ReShade's tab with the presets of three mods, which need 21 effects that aren't there yet](../.gitbook/assets/reshade.webp)
+
 - Double-click a preset to use it
 - Drop a preset's `.ini` file on the list to add it, or press **Add Preset...**
 - **Get Missing Effects** downloads what a preset needs and you don't have yet

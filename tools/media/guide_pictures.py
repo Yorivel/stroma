@@ -37,6 +37,7 @@ TEST = MODS | {
     'New': [],
 }
 WAITING = ['Immersive Sounds - Compendium', 'Mysticism - A Magic Overhaul']  # (downloaded, not installed; the first is opened)
+PRESETS = {25489: 745757, 98353: 590495, 87376: 483682}  # (for ReShade: BTS, Skyward and Dareni's, each mod's page and its file there)
 # The tools that are mods: their page on Nexus Mods, their version and their programs.
 TOOL_MODS = {'SSEEdit': (164, '4.1.5f', ['SSEEdit.exe', 'SSEEditQuickAutoClean.exe']), 'DynDOLOD': (68518, '3.00', ['TexGenx64.exe', 'DynDOLODx64.exe'])}
 TOOLS = rf"""
@@ -349,6 +350,20 @@ def compare_profiles(window: Window) -> None:
     window.saved(PICTURES / 'compare-profiles.webp')
 
 
+def reshade(window: Window) -> None:
+    """ReShade with three presets: Stroma gets and installs all of it, as it does for a user."""
+    here, told = {'game': ID, 'profile': 'Main'}, {'progress': '__CHANNEL__:0'}
+    window.asked('install_reshade', **here, build='standard', hideBanner=True, above=None)
+    for page, file in PRESETS.items():
+        archive = window.asked('download_nxm', game=ID, link=f'nxm://skyrimspecialedition/mods/{page}/files/{file}', **told)
+        window.asked('install_mods', **here, files=[archive], replace=None, answers=None, place=None, task='picture', **told)
+    ready(window, secondary_side_bar={'visible': True, 'width': 430}, mod_list={'folded': {MAIN: [group for group in MODS if group != 'New']}})
+    window.twice(listed('ReShade'))
+    window.click(window.tab_of_page('ReShade'))
+    window.until("!!document.querySelector('.reshade [role=treeitem]')", 60)
+    window.saved(PICTURES / 'reshade.webp')
+
+
 def theme_designer(window: Window) -> None:
     ready(window)
     command(window, 'Preferences: Open Theme Designer')
@@ -362,6 +377,7 @@ def order(window: Window) -> None:
     others = [group for group in MODS if group not in ('Clutter', 'New')]
     ready(window, mod_list={'folded': {MAIN: others}})
     window.on_top(listed('Clutter'), 6)
+    was = window.box(listed(NEW[0]))[1]
     film = Film(window)
     film.at(760, 300)
     film.taken(600)
@@ -373,9 +389,12 @@ def order(window: Window) -> None:
     film.to(x + 200, y + height * 0.9, 900)
     film.taken(500)
     film.let_go()
-    time.sleep(0.8)
-    film.taken(1500)
-    film.keys('Ctrl+z', milliseconds=1500)
+    for done in ('> 20', '< 2'):  # (they are in the other group, then back in their own)
+        window.until(f"Math.abs({listed(NEW[0])}?.getBoundingClientRect().y - {was}) {done}")
+        time.sleep(0.6)
+        film.taken(1500)
+        if done == '> 20':
+            window.page.keys('Ctrl+z', 0)
     film.saved(PICTURES / 'order.webp')
 
 
@@ -442,7 +461,7 @@ def layout(window: Window) -> None:
 SCENES = {'mod-list': mod_list, 'conflicts': conflicts, 'compare': compare, 'mod-window': mod_window, 'text-files': text_files, 'tools': tools,
           'plugins': plugins, 'downloads': downloads, 'installer': installer, 'nexus-mods': nexus_mods, 'collections': collections, 'home': home, 'first-start': first_start,
           'compare-profiles': compare_profiles, 'order': order, 'views': views, 'themes': themes, 'split': split, 'layout': layout,
-          'theme-designer': theme_designer}
+          'reshade': reshade, 'theme-designer': theme_designer}  # (the last two add something that the others would show)
 
 
 def main() -> None:
@@ -460,8 +479,7 @@ def main() -> None:
         window.sized(1020, 600)
         window.started()
         # (which mods have an update takes Nexus Mods up to a minute: asked now, it shows at once in each picture)
-        window.page.js(f"window.__TAURI_INTERNALS__.invoke('download_updates', {{ game: '{ID}', fresh: false }}).finally(() => window.asked = true); 0")
-        window.until('window.asked', 90)
+        window.asked('download_updates', game=ID, fresh=False)
         for name in wanted:
             begun = time.time()
             SCENES[name](window)
