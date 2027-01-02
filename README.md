@@ -39,7 +39,7 @@
 
 </div>
 
-![A profile's mod list, with separators, conflicts and updates](guide/.gitbook/assets/mod-list.png)
+![A Skyrim profile in Stroma: its mods in groups, with marks for who wins](assets/app/mod-list.webp)
 
 ## Why Stroma
 
@@ -68,16 +68,16 @@ What it does for each one: [Skyrim Special Edition](guide/games/skyrim/README.md
 
 <table>
   <tr>
-    <td width="50%"><img src="guide/.gitbook/assets/home.png" alt="Home, with four games as covers"><br><b>Home.</b> All your games, their profiles and updates.</td>
-    <td width="50%"><img src="guide/.gitbook/assets/conflicts.png" alt="The Conflicts view beside the mod list"><br><b>Conflicts.</b> What each mod wins and loses, and to which one.</td>
+    <td width="50%"><img src="assets/app/home.webp" alt="Home: each game with its artwork, its profile and how many of its mods are on"><br><b>Home.</b> All your games, their profiles and updates.</td>
+    <td width="50%"><img src="assets/app/conflicts.webp" alt="A mod is clicked: in the list, those it loses to are green and those it wins over red, beside the Conflicts view"><br><b>Conflicts.</b> What each mod wins and loses, and to which one.</td>
   </tr>
   <tr>
-    <td><img src="guide/.gitbook/assets/plugins.png" alt="Skyrim's Plugins view, with a plugin whose master is missing"><br><b>Plugins.</b> Skyrim's load order, and what is wrong with it.</td>
-    <td><img src="guide/.gitbook/assets/downloads.png" alt="The Downloads view with a mod's page open"><br><b>Downloads.</b> Your archives, with their Nexus Mods page beside them.</td>
+    <td><img src="assets/app/plugins.webp" alt="Skyrim's Plugins view: a plugin needs one that is off, and its menu turns that one on"><br><b>Plugins.</b> Skyrim's load order, and what is wrong with it.</td>
+    <td><img src="assets/app/downloads.webp" alt="The Downloads view, with each mod's picture"><br><b>Downloads.</b> What you got from Nexus Mods, ready to install.</td>
   </tr>
   <tr>
-    <td><img src="guide/.gitbook/assets/order.gif" alt="Several mods dragged under a separator, then undone"><br><b>Your order.</b> Drag several mods at once, and undo it.</td>
-    <td><img src="guide/.gitbook/assets/themes.gif" alt="Four colour themes one after the other"><br><b>Your look.</b> Themes, and views you can move around.</td>
+    <td><img src="assets/app/order.webp" alt="Three mods are dragged into another group, then Ctrl+Z puts them back"><br><b>Your order.</b> Drag several mods at once, and undo it.</td>
+    <td><img src="assets/app/themes.webp" alt="Stroma's four themes, one after the other"><br><b>Your look.</b> Themes, and views you can move around.</td>
   </tr>
 </table>
 
