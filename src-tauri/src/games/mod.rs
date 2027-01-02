@@ -333,6 +333,8 @@ static INDEX_TURNS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 static INDEX_WORK: Mutex<()> = Mutex::new(());
 /// The threads making mods ready.
 static INDEX_WORKS: Mutex<Vec<(ManagedGame, std::thread::JoinHandle<()>)>> = Mutex::new(Vec::new());
+/// Held while those threads are waited for: who comes second waits for the same ones, which aren't in the list any more.
+static INDEX_WAIT: Mutex<()> = Mutex::new(());
 /// Held by what Stroma ends before it closes ([`before_closing`]).
 static AT_WORK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
@@ -366,6 +368,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// to be moved or removed, and its files may be open. What was cut short is asked for again after.
 #[must_use]
 pub fn hold_index() -> HeldIndex {
+    let _others_too = lock(&INDEX_WAIT);
     let works = std::mem::take(&mut *lock(&INDEX_WORKS));
     let games: Vec<ManagedGame> =
         works.iter().filter(|(_, work)| !work.is_finished()).map(|(game, _)| game.clone()).collect();
@@ -392,6 +395,7 @@ impl Drop for HeldIndex {
 /// Waits until the mods asked for are ready ([`ManagedGame::keep_index_current`]): before Stroma closes, as a start outside it
 /// plays them, and before a game's folder is moved or removed.
 pub fn index_is_current() {
+    let _others_too = lock(&INDEX_WAIT);
     let works = std::mem::take(&mut *lock(&INDEX_WORKS));
     for (_, work) in works {
         if work.join().is_err() {
@@ -1407,11 +1411,44 @@ pub(crate) mod tests {
 
         // (its new library was removed from Stroma since: the old one is all there is, and stays)
         index_is_current(); // (made on a thread of its own, which has files open in there)
-        std::fs::rename(&to, &from).unwrap();
+        crate::files::rename(&to, &from).unwrap(); // (a virus scanner may have the new files open for a moment)
         bring(begin());
         libraries::forget(&data, &other.id).unwrap();
         assert!(settled().is_empty() && settled().is_empty());
         assert_eq!(ids(), [added.id.as_str()]);
+    }
+
+    #[test]
+    fn who_waits_for_the_mods_second_waits_too() {
+        let (tmp, data, library) = setup();
+        let added = add_steam_game_to(&data, &library, &[steam_app(&tmp, 7, "Game")], 7).unwrap();
+        let game = ManagedGame::open(&data, &added.id).unwrap();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (begin, begun) = std::sync::mpsc::channel::<()>();
+        let work = std::thread::spawn({
+            let done = done.clone();
+            move || {
+                let _ = begun.recv();
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        lock(&INDEX_WORKS).push((game, work));
+        let first = std::thread::spawn(index_is_current);
+        // (until the first has taken it; other tests have works of their own in the list)
+        while lock(&INDEX_WORKS).iter().any(|(game, _)| game.id.to_string() == added.id) {
+            std::thread::yield_now();
+        }
+        let second = std::thread::spawn({
+            let done = done.clone();
+            move || {
+                index_is_current();
+                done.load(std::sync::atomic::Ordering::SeqCst)
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        begin.send(()).unwrap();
+        assert!(second.join().unwrap(), "the work is done");
+        first.join().unwrap();
     }
 
     #[test]
