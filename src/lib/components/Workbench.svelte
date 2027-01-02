@@ -169,6 +169,8 @@
   import { sash } from '#lib/sash.ts';
   import SideSection from '#lib/components/SideSection.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
+  import ProblemReportPage from '#lib/components/ProblemReport.svelte';
+  import { bugForm, ProblemReport, REPORT_TAB } from '#lib/workbench/problemreport.svelte.ts';
   import OutputView from '#lib/components/OutputView.svelte';
   import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
@@ -4536,6 +4538,25 @@
     if (text) await copyText(text);
   }
 
+  /** Help > Report a Problem... (#69): about the game that is open. */
+  const problemReport = new ProblemReport();
+  function openReport() {
+    // (asked before its tab is the open one, which has no game)
+    const game = here?.game.id ?? '';
+    const wasOpen = isOpen(REPORT_TAB.id);
+    openTab(REPORT_TAB);
+    if (!wasOpen) void problemReport.read(game);
+  }
+  const openBugForm = () => void openLink(bugForm(appVersion, games.find((g) => g.id === problemReport.game)?.name));
+  async function packReport(open: boolean) {
+    try {
+      await problemReport.make();
+      if (open && problemReport.pack) openBugForm();
+    } catch (e) {
+      notify('error', `The report couldn't be packed: ${String(e)}`);
+    }
+  }
+
   /** Set Log Level... (logsActions.ts): how much Stroma writes into its log. */
   function pickLogLevel() {
     quick = {
@@ -5423,6 +5444,7 @@
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
         if (id === GUIDE_TAB.id) return GUIDE_TAB;
         if (id === DESIGNER_TAB.id) return DESIGNER_TAB;
+        if (id === REPORT_TAB.id) return REPORT_TAB;
         return (
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
@@ -7086,6 +7108,7 @@
     },
     { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openGuide() }, // (openDocumentationUrl: VS Code's is a web page)
     { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
+    { id: 'report-problem', label: 'Help: Report a Problem...', menuLabel: 'Report a Problem...', run: openReport }, // (workbench.action.openIssueReporter)
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -7341,6 +7364,7 @@
       'search-guide',
       '-',
       'release-notes',
+      'report-problem',
       '-',
       ...(appUpdate.entry ? [appUpdate.entry, '-'] : []),
       'about',
@@ -7827,6 +7851,15 @@
       <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
     {:else if !loading && tab === GUIDE_TAB.id}
       <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
+    {:else if !loading && tab === REPORT_TAB.id}
+      <ProblemReportPage
+        report={problemReport}
+        {games}
+        onpack={(open) => void packReport(open)}
+        onform={openBugForm}
+        onreveal={() => void call('reveal_problem_report')}
+        onlink={openLink}
+      />
     {:else if !loading && tab === DESIGNER_TAB.id}
       <ThemeDesignerPage
         bind:this={designerPage}
@@ -8777,6 +8810,7 @@
         filterInHeader={!outputNarrow}
         defaultLevel={settings['log-level']}
         onsetdefault={(level) => changeSetting('log-level', level)}
+        onreport={openReport}
       />
     {:else if here && id === 'mod' && (modCard.mod ?? openDownload)}
       {#if modSteps}<Steps {...modSteps} />{/if}

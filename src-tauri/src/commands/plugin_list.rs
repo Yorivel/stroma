@@ -65,6 +65,38 @@ fn plugins_of(
     Ok(Some((core::arrange(files, folder, &order.plugins, found), reads)))
 }
 
+/// The same for a report: each one's number, whose it is and what is wrong with it. None: the game has none.
+pub(super) fn plugins_told(
+    managed: &ManagedGame,
+    order: &LoadOrder,
+    folder: &std::path::Path,
+) -> Option<Result<String>> {
+    use std::fmt::Write as _;
+    let told = |(plugins, reads): (Vec<Plugin>, core::Reads)| {
+        let (numbers, full, light) = core::numbers(&plugins);
+        let troubles = core::troubles(&plugins, reads);
+        let mut text = format!("{full} full and {light} light plugins are on.\n\n");
+        for (plugin, number) in plugins.iter().zip(numbers) {
+            let name = &plugin.found.name;
+            let _ = write!(
+                text,
+                "{} {:>6}  {name}",
+                if plugin.enabled { "[x]" } else { "[ ]" },
+                number.unwrap_or_default()
+            );
+            if let Some(owner) = &plugin.found.owner {
+                let _ = write!(text, " | {owner}");
+            }
+            for (_, trouble) in troubles.iter().filter(|(of, _)| of == name) {
+                let _ = write!(text, " | {}", trouble.told(name));
+            }
+            text.push('\n');
+        }
+        text
+    };
+    plugins_of(managed, order, folder).map(|found| found.map(told)).transpose()
+}
+
 /// The game's plugins with the mods of a profile (`profile`, else the one in use); None: the game has none.
 #[tauri::command]
 pub async fn plugin_files(state: State<'_>, game: String, profile: Option<String>) -> Answer<Option<PluginsView>> {

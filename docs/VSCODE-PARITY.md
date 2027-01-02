@@ -1556,6 +1556,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   when a game in the library merges scripts. **Show Conflicts** is among the notification's buttons only when one of the two loses something.
 - Adding a game asks nothing (#125): its mods go to the library on the game's drive, which the empty list shows with **Change...**; its
   folder is looked at by itself, and only what Steam didn't put there is told, in a notification with **Clean Up...**.
+- Help > Report a Problem... (#69, `ProblemReport.svelte`) is VS Code's Report Issue: what goes along, each part with a box and its text to
+  read, and GitHub's form with what is known filled in. Its own: a tab instead of a window, no fields for a title and a description (they are
+  written in the form, where the answers come too), and a file to drag in, as the log and a mod list are too long for an address.
 - The guide (`src/lib/guide.ts`, `GuidePage.svelte`): Help > Guide is VS Code's Help > Documentation, in a tab instead of the browser (the
   user's wish: nobody is sent away, it needs no network, and it is this version's). The tab is VS Code's Markdown preview: its styles
   (`Markdown.svelte`, shared with the release notes), links to pages turn the same tab, Ctrl+F. Stroma's own: breadcrumbs to the

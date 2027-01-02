@@ -41,16 +41,11 @@ pub struct Crash {
 /// The crash that a run of `profile` since `since` left a log of. A run of the search for the faulty mod (`is_search`) left it
 /// in the copies it played. None as well for one that came while the game was closing.
 pub fn of_run(managed: &ManagedGame, profile: &str, is_search: bool, since: SystemTime) -> Option<Crash> {
-    let plugin = managed.plugin()?;
-    let logs = plugin.crash_logs()?;
+    let logs = managed.plugin()?.crash_logs()?;
     let profile = managed.setup.existing_profile(profile).ok()?;
-    let folder = profile_folders::real(logs.folder).into_iter().next()?;
     // (beside the profile's own settings, when it has some)
     let dir = if is_search { fault_search::stand_in_of(&managed.setup) } else { managed.setup.profile_dir(&profile) };
-    let own = profile_folders::has(&dir, Kind::Settings)
-        .then(|| profile_folders::pairs(plugin, Kind::Settings, &dir).into_iter().find(|pair| pair.real == folder))
-        .flatten();
-    let path = newest(&own.map_or(folder, |pair| pair.own), since)?;
+    let path = newest(&folder_of(managed, &dir)?, since)?;
     let text = std::fs::read(&path)
         .inspect_err(|e| log::warn!("{}: the crash log {} can't be read: {e}", managed.name, path.display()))
         .ok()?;
@@ -77,6 +72,21 @@ pub fn of_run(managed: &ManagedGame, profile: &str, is_search: bool, since: Syst
         names(&near)
     );
     (!while_closing(&text)).then_some(Crash { path, inside, near })
+}
+
+/// The newest crash log of the open profile's written since `since`, whatever it says.
+pub fn last(managed: &ManagedGame, since: SystemTime) -> Option<PathBuf> {
+    newest(&folder_of(managed, &managed.setup.profile_dir(managed.profile()))?, since)
+}
+
+/// Where the crash logs of a run are whose profile's folder is `dir`; None: the game has none that Stroma knows.
+fn folder_of(managed: &ManagedGame, dir: &Path) -> Option<PathBuf> {
+    let plugin = managed.plugin()?;
+    let folder = profile_folders::real(plugin.crash_logs()?.folder).into_iter().next()?;
+    let own = profile_folders::has(dir, Kind::Settings)
+        .then(|| profile_folders::pairs(plugin, Kind::Settings, dir).into_iter().find(|pair| pair.real == folder))
+        .flatten();
+    Some(own.map_or(folder, |pair| pair.own))
 }
 
 /// Whether the log `text` says, before what it tells of the crash, that the game was closing already.

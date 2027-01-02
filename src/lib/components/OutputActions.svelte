@@ -25,6 +25,7 @@
     filterInHeader = true,
     defaultLevel,
     onsetdefault,
+    onreport,
   }: {
     output: OutputState;
     /** The games with a log, for the channel picker. */
@@ -36,6 +37,7 @@
     defaultLevel: Level;
     /** Set As Default: makes the level logged now the one Stroma starts with. */
     onsetdefault: (level: Level) => void;
+    onreport: () => void;
   } = $props();
 
   /** The gear's or the "..." menu, from the button's right edge (measured). */
@@ -66,6 +68,8 @@
   const moreEntries = (): MenuEntry[] => [
     { label: 'Open Log File', run: () => invoke('open_log_file', { game }) },
     { label: 'Open Logs Folder', run: () => invoke('open_logs_folder', { game }) },
+    'separator',
+    { label: 'Report a Problem...', run: onreport },
   ];
 </script>
 

@@ -79,6 +79,7 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
 - `files.rs`: files written whole or not at all, readable TOML, and `FolderName` for names from outside.
 - `question.rs`, `progress.rs`: a question asked in the window, and work shown in the status bar.
 - `logging.rs`, `steps.rs`, `clock.rs`, `net.rs`, `recycle_bin.rs`: the log, how long steps take, times, downloads, Windows' Recycle Bin.
+- `report.rs`: what Help > Report a Problem... packs, and what it takes out of the texts first (`Hidden`).
 - `testing.rs`: helpers of the core's own tests.
 
 **This PC, libraries and games**

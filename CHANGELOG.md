@@ -27,6 +27,7 @@ All notable changes to Stroma are recorded here. The format follows
 - **The PC stays awake while Stroma works** (#154): downloads, installs, backups and moves no longer stop because the PC went to sleep by itself. The taskbar button shows how far they are
 - **The Witcher 2 is supported** (#169), with its script mods merged. Most of them bring the game's whole `base_scripts.dzip`, so only one of them could be used at a time. Stroma works out what each one changed and gives the game one package with all of it, so you don't need a compilation or a merged version. Where two mods change the same line, the lower one in your list wins, and the **Conflicts** view shows it
 - **The Witcher 2 and 3: Stroma tells you that your script mods work together** (#169), the first time two of them change the same script: it combines them, so you don't need Script Merger or a merged version. **Show How It Works** explains it in three short steps, and so does **How Script Mods Work Together** in the Help menu
+- **Report a Problem...** in the Help menu (#69) packs what a bug report needs into one file: Stroma's log, your setup, the mod list, the game's last run. You see each text before, and choose what goes in. Your Windows name and your folders are taken out. It opens GitHub's bug form with your version filled in, and you drag the file into it
 
 ### Changed
 

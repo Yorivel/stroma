@@ -38,6 +38,7 @@ mod profile_folders;
 mod progress;
 mod question;
 mod recycle_bin;
+mod report;
 mod rule_files;
 mod running;
 mod session;
@@ -396,6 +397,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::open_questions,
         commands::answer_question,
         commands::about,
+        commands::problem_report,
+        commands::save_problem_report,
+        commands::reveal_problem_report,
         commands::settings_problems,
         commands::cut_moves,
         commands::moved_games,

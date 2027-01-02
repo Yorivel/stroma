@@ -311,6 +311,8 @@ mod output;
 #[allow(clippy::wildcard_imports)]
 mod plugin_list;
 #[allow(clippy::wildcard_imports)]
+mod report;
+#[allow(clippy::wildcard_imports)]
 mod requirements;
 mod restore;
 #[allow(clippy::wildcard_imports)]
@@ -338,6 +340,7 @@ pub use mod_list::*;
 pub use other_managers::*;
 pub use output::*;
 pub use plugin_list::*;
+pub use report::*;
 pub use requirements::*;
 pub use restore::*;
 pub use shortcuts::*;
