@@ -1,6 +1,11 @@
 # What mods leave in saves
 
-What happens to a save when a mod is added, turned off or put back, found out with real games (#128). Each step is one load and one save
+**In short:** the games load a save whose mods are missing and say nothing. What a mod added (an item, a quest, what its script remembers) is
+lost with the first save made without it, and turning the mod on again doesn't bring it back: only an older save has it. That goes for The
+Witcher 3, Skyrim and Cyberpunk 2077; Hogwarts Legacy keeps it. So Stroma remembers each save's mods, says when they differ, and copies the
+newest saves before a start with other ones.
+
+What happens to a save when a mod is added, turned off or put back was found out with real games (#128). Each step is one load and one save
 on a hidden desktop, from a copy of the same save; the game's own cloud saves are off. To run it again, after a game's update for example:
 
 ```

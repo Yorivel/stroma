@@ -231,6 +231,10 @@ imports.
   the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
   A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so, unless the two
   are the same build. The start asks about it once before (`games/taken_places.rs`, #160).
+- **The game's own copy of a system DLL stays unused, as without Stroma** (#168): The Witcher 3's folder has old copies of
+  `Wldap32.dll` and `normaliz.dll`, but Windows takes these two from System32 whatever lies beside the exe (its known DLLs). `Proxies`
+  loaded the old ones, as it only asked whether a file of that name is there. Now a DLL that isn't loaded yet has to come from Stroma
+  (`from_stroma`: a mod's, or one in Game Output).
 - **A start that is put off** (2026-12-28): UE4SS (`dwmapi.dll`) queues its start for the main thread (`QueueUserAPC`), which Windows
   runs as the last thing before the exe's code. A mod's copy is loaded a moment later, so `deliver_queued` runs what is queued
   after them. Before that UE4SS was loaded and never did anything. Proven in Hogwarts Legacy, with UE4SS only as a mod.

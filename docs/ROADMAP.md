@@ -7,6 +7,7 @@ on top of the [development log](log.md).
 ## Where it stands
 
 Stroma runs six games from Steam with mods: Crimson Desert, Cyberpunk 2077, Hogwarts Legacy, Skyrim Special Edition, The Witcher and The Witcher 3.
+The Witcher 2 comes with the next version ([#169](https://github.com/Yorivel/stroma/issues/169)).
 Mod lists, installing, conflicts, profiles, saves, tools, Nexus Mods' downloads, updates and collections, backups, and bringing a setup over from Mod
 Organizer 2 or Vortex are built.
 
@@ -19,19 +20,17 @@ updates. All are built. Of M7, games from outside Stroma, only the first step is
 
 - **Nexus Mods' own sign-in** ([#32](https://github.com/Yorivel/stroma/issues/32)). Nexus Mods has to register Stroma for it first. Until then a
   Personal API Key stands in, which is only meant for test versions and goes with the sign-in.
-- **Every game, every way to start it, for hours** ([#126](https://github.com/Yorivel/stroma/issues/126)), and Skyrim with very large lists
-  ([#116](https://github.com/Yorivel/stroma/issues/116)).
+- **Skyrim with very large lists, and for beginners** ([#116](https://github.com/Yorivel/stroma/issues/116)).
 
 ## Planned
 
 In no fixed order:
 
 - **Other stores than Steam,** after the official release, GOG first ([#162](https://github.com/Yorivel/stroma/issues/162)). Until then a game has to come from Steam.
-- **Lists stay as their author made them** ([#147](https://github.com/Yorivel/stroma/issues/147)) until you edit or copy them: collections, and lists
-  that Wabbajack installed ([#63](https://github.com/Yorivel/stroma/issues/63)).
+- **Wabbajack's lists** ([#63](https://github.com/Yorivel/stroma/issues/63)): one it installed can be imported already, like any setup of Mod Organizer 2.
+  What is missing is that it stays as its author made it, as a collection's list does.
 - **Offline Mode** ([#68](https://github.com/Yorivel/stroma/issues/68)) for single-player games with an online part.
 - **ReShade in every game** ([#80](https://github.com/Yorivel/stroma/issues/80)), with its presets in the profile.
-- **Reporting a problem from Stroma** ([#69](https://github.com/Yorivel/stroma/issues/69)), with everything a report needs and nothing private.
 - **The guide on a site of its own** ([#73](https://github.com/Yorivel/stroma/issues/73)). It is in this repository and in the program already.
 - **Games from outside Stroma** ([#12](https://github.com/Yorivel/stroma/issues/12)): see [The core knows no game](#the-core-knows-no-game).
 

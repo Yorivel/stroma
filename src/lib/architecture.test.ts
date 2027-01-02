@@ -24,3 +24,12 @@ describe('docs/ARCHITECTURE.md', () => {
     expect(parts.filter((part) => !named.includes(part))).toEqual([]);
   });
 });
+
+describe('tools/live/README.md', () => {
+  it('names every test', () => {
+    const readme = readFileSync('tools/live/README.md', 'utf8');
+    const tools = readdirSync('tools/live').filter((file) => /^[a-z].*\.(?:py|rs)$/.test(file));
+    expect(tools.length).toBeGreaterThan(40);
+    expect(tools.filter((tool) => !readme.includes(`\`${tool}\``))).toEqual([]);
+  });
+});
