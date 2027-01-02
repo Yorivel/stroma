@@ -1424,11 +1424,11 @@ pub(crate) mod tests {
         let added = add_steam_game_to(&data, &library, &[steam_app(&tmp, 7, "Game")], 7).unwrap();
         let game = ManagedGame::open(&data, &added.id).unwrap();
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (begin, begun) = std::sync::mpsc::channel::<()>();
+        let (let_go, held) = std::sync::mpsc::channel::<()>();
         let work = std::thread::spawn({
             let done = done.clone();
             move || {
-                let _ = begun.recv();
+                let _ = held.recv();
                 done.store(true, std::sync::atomic::Ordering::SeqCst);
             }
         });
@@ -1446,7 +1446,7 @@ pub(crate) mod tests {
             }
         });
         std::thread::sleep(std::time::Duration::from_millis(50));
-        begin.send(()).unwrap();
+        let_go.send(()).unwrap();
         assert!(second.join().unwrap(), "the work is done");
         first.join().unwrap();
     }
