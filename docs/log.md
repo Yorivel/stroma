@@ -35,7 +35,7 @@ or mod lists, private paths or unreleased matters of others in it.
 
 ## 2027-01-02, The Witcher 2's script mods can be merged (#169)
 
-- **TESTED**, outside of Stroma: The Witcher 3's merger, unchanged, on 33 real mods. Three of them come out as in the merge an author made by hand; 15 at once give 12 clashes, all real. The game compiles the
+- **TESTED**, outside of Stroma: The Witcher 3's merger, unchanged, on 33 real mods. Three of them come out as in a merge another user published; 15 at once give 12 clashes, all on lines that several mods change. The game compiles the
   results as a user package. The numbers are in the issue.
 - NOT tried: the result in play, mods made for an earlier version of the game.
 
