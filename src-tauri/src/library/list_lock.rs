@@ -202,8 +202,12 @@ impl GameSetup {
         let mut lists = Vec::new();
         for profile in self.profile_names()? {
             if !Lock::read_to_change(&self.lock_file(&profile))?.locked {
-                let (order, _) = self.load_order(&profile)?;
-                lists.push((profile, order));
+                // (one that can't be read goes on naming the old mod, which stays: no reason to refuse the new one, which is
+                // in `Mods\\` by now)
+                match self.load_order(&profile) {
+                    Ok((order, _)) => lists.push((profile, order)),
+                    Err(e) => log::warn!("{profile} keeps {old}, not {new}: {e}"),
+                }
             }
         }
         for (profile, mut order) in lists {
@@ -339,5 +343,18 @@ mod tests {
         let names: Vec<&str> = order.entries.iter().map(Entry::name).collect();
         assert_eq!(names, ["A", "A (2)", "B", "C"]);
         assert_eq!(game.only_in_locked_lists().unwrap(), [name("A"), name("B")]);
+    }
+
+    #[test]
+    fn a_list_that_cant_be_read_keeps_no_new_version_out_of_the_others() {
+        let (_dir, game) = game();
+        let broken = game.copy_profile("Mine", "Broken").unwrap();
+        let file = game.profile_dir(&broken).join("Load order.toml");
+        assert!(file.is_file());
+        std::fs::write(&file, "entries = [oops").unwrap();
+        std::fs::create_dir_all(game.mods_dir().join("A (2)")).unwrap();
+        game.use_instead(&name("A"), &name("A (2)")).unwrap();
+        assert_eq!(on(&game, "Mine"), ["A (2)"]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "entries = [oops");
     }
 }
