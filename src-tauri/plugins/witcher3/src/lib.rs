@@ -89,7 +89,7 @@ fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
 fn unfit(game: &Path, _: &str, files: &[ModFile]) -> Vec<Unfit> {
     let scripts = facts::of_mods(files);
     let mut all = scripts::unfit(game, &scripts);
-    all.extend(scripts::twice(files, &scripts));
+    all.extend(scripts::twice(game, files, &scripts));
     all.extend(natives::unfit(game, files, &scripts));
     all
 }

@@ -120,8 +120,12 @@ struct Known<'a> {
 impl<'a> Known<'a> {
     /// `kept` as [`make`] gets it.
     fn of(game: &'a Path, files: &'a [ModFile<'a>], kept: &Path) -> Self {
+        Self::with(Versions::known(kept), game, files)
+    }
+
+    fn with(versions: Arc<Versions>, game: &'a Path, files: &'a [ModFile<'a>]) -> Self {
         Self {
-            versions: Versions::known(kept),
+            versions,
             game,
             files,
             own: OnceCell::new(),
@@ -442,7 +446,7 @@ pub(crate) fn unfit(game: &Path, scripts: &[Of]) -> Vec<Unfit> {
 /// The mods' copies of scripts with a function in a class that another mod adds to it by an annotation: it is there twice then,
 /// and the game stops at its start. Mostly what a merging program made of an earlier version of that mod, which had the function
 /// in its copy of the script.
-pub(crate) fn twice(files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
+pub(crate) fn twice(game: &Path, files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
     let mut added: HashMap<&functions::Key, usize> = HashMap::new();
     for (_, order, its) in scripts {
         added.extend(its.added.iter().map(|key| (key, *order)));
@@ -457,9 +461,11 @@ pub(crate) fn twice(files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
         Some((order::is_merged(folder), name.to_owned()))
     };
     let places: Vec<_> = scripts.iter().map(|(path, ..)| place(path)).collect();
-    // (of a script that a merging program made, the mods' own copies aren't used)
+    // (of a script that a merging program made, the mods' own copies aren't used, but for those it was made without)
     let merged: HashSet<&String> =
         places.iter().flatten().filter(|(merged, _)| *merged).map(|(_, name)| name).collect();
+    let missing = OnceCell::new();
+    let is_missing = |path: &str| missing.get_or_init(|| missing_in_merges(game, files)).contains(path);
     let its_mod = |order: usize| {
         let copies = files.iter().filter_map(|file| file.copies.last());
         copies.into_iter().find(|copy| copy.order == order).map_or("another mod", |copy| mod_of(copy.from))
@@ -467,11 +473,11 @@ pub(crate) fn twice(files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
     let mut all = Vec::new();
     for ((path, order, its), place) in scripts.iter().zip(&places) {
         let Some((is_merged, name)) = place else { continue };
-        if !is_merged && merged.contains(name) {
-            continue;
-        }
         let there: Vec<_> = its.methods.iter().filter_map(|key| Some((key.1.as_str(), *added.get(key)?))).collect();
         let Some((_, other)) = there.first() else { continue };
+        if !is_merged && merged.contains(name) && !is_missing(path) {
+            continue;
+        }
         let more = there.len() - 1;
         let more = if more == 0 { String::new() } else { format!(" and {more} more") };
         let what = if *is_merged {
@@ -491,6 +497,18 @@ pub(crate) fn twice(files: &[ModFile], scripts: &[Of]) -> Vec<Unfit> {
         });
     }
     all
+}
+
+/// The mods' copies of scripts that Stroma merges into one that a merging program made without them ([`taken`]), by their paths.
+fn missing_in_merges(game: &Path, files: &[ModFile]) -> HashSet<String> {
+    let known = Known::with(Versions::at_hand(), game, files);
+    let all = scripts(files, &order::folders(files));
+    let merges = all.iter().filter(|script| script.is_merged && script.copies.len() > 1);
+    let used = merges.filter_map(|script| Some((script, ready(game, script, &known).ok()?)));
+    used.flat_map(|(script, ready)| {
+        ready.taken[1..].iter().map(|&at| script.copies[at].path.to_owned()).collect::<Vec<_>>()
+    })
+    .collect()
 }
 
 /// Where the mods' scripts contradict each other. `kept` as [`make`] gets it.
@@ -659,7 +677,8 @@ mod tests {
         let old = file(r"Mods\modOld\content\scripts\game\Menu.ws", &menu, 1, "Old");
         let hud = file(r"Mods\modHud\content\scripts\local\adds.ws", &adds, 2, "Hud");
         let swim = file(r"Mods\modOld\content\scripts\game\swim.ws", &state, 1, "Old");
-        let told = |files: &[ModFile]| twice(files, &of_mods(files));
+        let game = dir.path().join("game");
+        let told = |files: &[ModFile]| twice(&game, files, &of_mods(files));
         let all = [merged, old, hud, swim];
         let found = told(&all);
         let of: Vec<_> = found.iter().map(|its| (its.order, its.file.as_str())).collect();
@@ -668,6 +687,22 @@ mod tests {
         assert!(found[0].needed.contains("Hud"), "{found:?}");
         assert_eq!(told(&all[1..3]).len(), 1, "without a merge the mod's own is used");
         assert_eq!(told(&all[..2]), [], "no mod adds it");
+
+        // (a mod the merge was made without: Stroma puts its copy in too)
+        let own = game.join(OWN).join("game");
+        std::fs::create_dir_all(&own).unwrap();
+        let plain = "class CMenu extends CBase\n{\n\tfunction Open()\n\t{\n\t}\n}\n";
+        std::fs::write(own.join("menu.ws"), plain).unwrap();
+        let without = write("without.ws", &plain.replace("Open()\n\t{\n", "Open()\n\t{\n\t\tone = 1;\n"));
+        let later = "\tfunction Hide() : bool\n\t{\n\t\treturn laterOnly;\n\t}\n}\n";
+        let later = write("later.ws", &format!("{}{later}", plain.strip_suffix("}\n").unwrap()));
+        let files = [
+            file(r"Mods\mod0000_MergedFiles\content\scripts\game\menu.ws", &without, 0, "Merge"),
+            file(r"Mods\modLater\content\scripts\game\menu.ws", &later, 1, "Later"),
+            file(r"Mods\modHud\content\scripts\local\adds.ws", &adds, 2, "Hud"),
+        ];
+        let found = told(&files);
+        assert!(found.len() == 1 && found[0].order == Some(1), "{found:?}");
     }
 
     /// What [`unfit`] says of the same mods.
@@ -692,7 +727,7 @@ mod tests {
         let files: Vec<_> = found.iter().map(|(path, source)| ModFile { path, copies: copy(path, source) }).collect();
         let start = std::time::Instant::now();
         println!("{:#?} in {:?}", unfit(&game, &of_mods(&files)), start.elapsed());
-        println!("twice: {:#?}", twice(&files, &of_mods(&files)));
+        println!("twice: {:#?}", twice(&game, &files, &of_mods(&files)));
         for _ in 0..2 {
             let start = std::time::Instant::now();
             println!("{:#?} in {:?}", crate::natives::unfit(&game, &files, &of_mods(&files)), start.elapsed());

@@ -116,11 +116,18 @@ fn write<'a>(scripts: impl Iterator<Item = (&'a str, String)>) -> Vec<u8> {
     bytes
 }
 
+/// Those read last: there are up to [`MOST`] versions, each with a number for all lines of the game's scripts.
+static READ: Mutex<Option<Arc<Versions>>> = Mutex::new(None);
+
 impl Versions {
+    /// Those read last, for who isn't told the folder; at least those that come with Stroma.
+    pub fn at_hand() -> Arc<Self> {
+        let last = READ.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        last.unwrap_or_else(|| Self::known(Path::new("")))
+    }
+
     /// Those known on this PC; `kept`: the folder [`remember`] gets.
     pub fn known(kept: &Path) -> Arc<Self> {
-        /// Those read last: there are up to [`MOST`] versions, each with a number for all lines of the game's scripts.
-        static READ: Mutex<Option<Arc<Versions>>> = Mutex::new(None);
         let there = std::fs::read_dir(kept.join(FOLDER)).into_iter().flatten().flatten().map(|entry| entry.path());
         let mut there: Vec<_> = there.map(|path| (path.to_string_lossy().into_owned(), path)).collect();
         there.sort();
