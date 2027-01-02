@@ -333,6 +333,7 @@
     SettingValues,
     Tab,
     TitleBarShown,
+    TabGroupsState,
     UiState,
     UpdateState,
     VanillaReport,
@@ -5090,7 +5091,12 @@
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
   let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
-  let savedTabs: { tabs: string[]; active: string; names: Record<string, string> } | null = null;
+  let savedTabs: {
+    tabs: string[];
+    active: string;
+    names: Record<string, string>;
+    groups?: TabGroupsState;
+  } | null = null;
   /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
   let restored = $state(false);
   /** Bumped when the find history changes (it isn't reactive itself). */
@@ -5175,7 +5181,13 @@
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
       if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
         listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
-      if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '', names: ui['tab-names'] ?? {} };
+      if (ui.tabs)
+        savedTabs = {
+          tabs: ui.tabs,
+          active: ui['active-tab'] ?? '',
+          names: ui['tab-names'] ?? {},
+          groups: ui['tab-groups'],
+        };
       lastVersion = ui['last-version'];
       firstStart = !lastVersion;
       appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
@@ -5190,6 +5202,14 @@
           tabs: savedTabs.tabs.map((tab) => movedTabId(tab, old, id)),
           active: movedTabId(savedTabs.active, old, id),
           names: Object.fromEntries(names),
+          groups: savedTabs.groups && {
+            ...savedTabs.groups,
+            open: savedTabs.groups.open.map((g) => ({
+              ...g,
+              tabs: g.tabs.map((tab) => movedTabId(tab, old, id)),
+              shown: movedTabId(g.shown, old, id),
+            })),
+          },
         };
       followGame(old, id);
     }
@@ -5200,6 +5220,7 @@
 
   $effect(() => {
     void searches; // (the find history changed)
+    const groupsLeft = groups.saved(shownIn);
     const ui: UiState = {
       'side-bar-width': sidebarWidth,
       'side-bar-visible': gameParts.sidebar,
@@ -5239,6 +5260,7 @@
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
       tabs: [...new Set(groups.tabs.map((t) => shownIn(t.id)))],
       'active-tab': shownIn(activeTab),
+      ...(groupsLeft ? { 'tab-groups': groupsLeft } : {}),
       'tab-names': Object.fromEntries(groups.tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
@@ -5403,10 +5425,15 @@
       };
       const read = saved?.tabs.find((id) => id.startsWith(GUIDE_ROW))?.slice(GUIDE_ROW.length);
       if (read && guidePage(read)) guide = { file: read, to: null };
-      groups.active.tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
-      const active = saved && savedTabId(saved.active);
-      groups.active.shown = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
-      if (!tabs.length && settings['startup-editor'] === 'home') newTab();
+      const restoredTabs = (ids: string[]) => [...new Set(ids.map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
+      const left = saved?.groups;
+      const open = left?.open.map((g) => ({ ...g, shown: savedTabId(g.shown) }));
+      if (!left || !open || !groups.restore({ ...left, open }, restoredTabs)) {
+        groups.active.tabs = restoredTabs(saved?.tabs ?? []);
+        const active = saved && savedTabId(saved.active);
+        groups.active.shown = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
+      }
+      if (!groups.tabs.length && settings['startup-editor'] === 'home') newTab();
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
         settings['update-show-release-notes'] &&
@@ -5420,11 +5447,13 @@
 
   // (a collection's and a game's Nexus Mods tab that came back with the start: read as they first show)
   $effect(() => {
-    const tab = activeTab;
+    const shown = [...groups.others, groups.active].map((g) => g.shown);
     void [current?.game.id, nexusDomain];
     untrack(() => {
-      collections.shown(tab);
-      browse.shown(tab);
+      for (const tab of shown) {
+        collections.shown(tab);
+        browse.shown(tab);
+      }
     });
   });
 

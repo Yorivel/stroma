@@ -143,6 +143,32 @@ describe('the groups of tabs', () => {
     expect(look(groups)).toBe('*E cDab');
   });
 
+  it('comes back as it was left, without the tabs that are gone', () => {
+    const groups = one('a', 'b');
+    groups.split('right', { tab: 'b', move: true });
+    groups.layout = { across: true, parts: [1, 2], shares: [0.3, 0.7] };
+    groups.active.locked = true;
+    groups.add('down');
+    const saved = groups.saved((id) => id)!;
+    const back = (gone = '', from = saved) => {
+      const next = one('x');
+      const worked = next.restore(from, (ids) => ids.filter((id) => !gone.includes(id)).map(tab));
+      return [look(next), worked];
+    };
+    expect(back()).toEqual([look(groups), true]);
+    expect(look(groups)).toBe('A *B ');
+    // (the one active goes with its only tab: the next one; an empty one stays)
+    expect(back('b')).toEqual(['*A ', true]);
+    expect(back('', { ...saved, layout: 'broken' })).toEqual(['*X', false]);
+
+    const next = one('x');
+    next.restore(saved, (ids) => ids.map(tab));
+    expect([next.layout, next.find(2)?.locked]).toEqual([groups.layout, true]);
+    next.split('left'); // (a number of its own)
+    expect(new Set(next.all.map((g) => g.id)).size).toBe(4);
+    expect(one('a').saved((id) => id)).toBeUndefined();
+  });
+
   it('refuses a drop that would change nothing', () => {
     const groups = one('a');
     const [only] = groups.all;

@@ -90,6 +90,9 @@ pub struct UiState {
     pub tabs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_tab: Option<String>,
+    /// The groups they are in (#165), while there are several or the one is locked. None: one group with all `tabs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_groups: Option<TabGroupsState>,
     /// The names of the open tabs whose id doesn't say it (a collection's), by tab id: shown until they are read again.
     pub tab_names: BTreeMap<String, String>,
     /// Where the command palette was dragged; None when it is in its default (docked) place.
@@ -153,6 +156,7 @@ impl Default for UiState {
             status_bar: StatusBarState::default(),
             tabs: None,
             active_tab: None,
+            tab_groups: None,
             tab_names: BTreeMap::new(),
             palette: None,
             modal: None,
@@ -206,6 +210,30 @@ pub struct ModListState {
     pub column_headers: bool,
     /// The profiles that hide the mods that are off (#167), by tab id.
     pub hide_off: Vec<String>,
+}
+
+/// How the groups of tabs lie, and what is in each.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct TabGroupsState {
+    /// The groups' ids beside and below each other, with their shares of the room, as JSON (src/lib/grouplayout.ts).
+    pub layout: String,
+    /// One fills the whole room.
+    pub maximized: bool,
+    /// The groups, the one active last first.
+    pub open: Vec<TabGroupState>,
+}
+
+/// One group of tabs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct TabGroupState {
+    pub id: u32,
+    pub tabs: Vec<String>,
+    /// The tab it shows; empty: none.
+    pub shown: String,
+    /// What is opened goes to another group.
+    pub locked: bool,
 }
 
 /// The tab that compares two profiles, every one of them.
@@ -542,6 +570,12 @@ hidden one by one (hidden-layout-controls), by label.",
         ("activity-bar", "Whether the activity bar shows (Customize Layout, View > Appearance)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (profile:<game>|<profile>, home) and the active one."),
+        (
+            "tab-groups",
+            "The groups the tabs are in, when there are several: how they lie (layout: their ids, side by side or
+below each other, with their shares of the room), each one's tabs, the one it shows (shown) and whether
+it is locked; the one used last comes first, and fills the whole room when maximized.",
+        ),
         ("tab-names", "The names of the open tabs whose id doesn't say it (collections), by tab id."),
         (
             "recent",
@@ -793,6 +827,14 @@ mod tests {
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),
+            tab_groups: Some(TabGroupsState {
+                layout: r#"{"across":true,"parts":[1,2],"shares":[0.4,0.6]}"#.into(),
+                maximized: true,
+                open: vec![
+                    TabGroupState { id: 2, tabs: vec!["modlist".into()], shown: "modlist".into(), locked: true },
+                    TabGroupState { id: 1, ..TabGroupState::default() },
+                ],
+            }),
             tab_names: BTreeMap::from([("collection:dev/Game|abc".to_owned(), "A Collection".to_owned())]),
             palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),
             modal: Some(ModalPlace {

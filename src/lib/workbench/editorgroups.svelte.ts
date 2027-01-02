@@ -15,10 +15,19 @@ import {
   type Arrangement,
   type Layout,
   type Side,
+  readLayout,
 } from '#lib/grouplayout.ts';
 import { leavePlaces } from '#lib/place.ts';
-import type { Tab } from '#lib/types.ts';
+import type { Tab, TabGroupsState } from '#lib/types.ts';
 import type { ShownList } from './shownlist.svelte.ts';
+
+function parsed(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
 
 export class EditorGroup {
   tabs = $state<Tab[]>([]);
@@ -127,6 +136,44 @@ export class EditorGroups {
   activate(group: EditorGroup) {
     if (group.id !== this.#recent[0]) this.#recent = [group.id, ...this.#recent.filter((id) => id !== group.id)];
     if (this.#maximized !== group.id) this.#maximized = null;
+  }
+
+  // --- How they were left
+
+  /** What is kept of them for the next start (`idOf`: a tab's id there); undefined: one group, and nothing to say of it. */
+  saved(idOf: (tab: string) => string): TabGroupsState | undefined {
+    if (!this.several && !this.active.locked) return undefined;
+    return {
+      layout: JSON.stringify(this.#layout),
+      maximized: !!this.maximized,
+      open: [this.active, ...this.others].map(({ id, tabs, shown, locked }) => ({
+        id,
+        tabs: [...new Set(tabs.map((t) => idOf(t.id)))],
+        shown: idOf(shown),
+        locked,
+      })),
+    };
+  }
+  /** The groups as they were left, with the tabs `tabsOf` still finds: one that lost all of its tabs is left out, one that had
+   *  none stays. Whether it worked: with nothing to go by, all stays as it is. */
+  restore(saved: TabGroupsState, tabsOf: (ids: string[]) => Tab[]): boolean {
+    const found = saved.open.flatMap(({ id, tabs, shown, locked }) => {
+      const group = new EditorGroup(id, this.#makeList);
+      group.tabs = tabsOf(tabs);
+      group.shown = group.has(shown) ? shown : (group.tabs[0]?.id ?? '');
+      group.locked = locked;
+      return tabs.length && !group.tabs.length ? [] : [group];
+    });
+    const ids = found.map((g) => g.id);
+    const layout = readLayout(parsed(saved.layout), new Set(ids));
+    if (layout === null) return false;
+    this.#groups = found;
+    this.#recent = ids;
+    this.#layout = layout;
+    this.#made = Math.max(...ids);
+    this.#maximized = null;
+    if (saved.maximized && ids[0] === saved.open[0].id) this.maximized = this.active;
+    return true;
   }
 
   // --- Their tabs

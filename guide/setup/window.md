@@ -33,11 +33,7 @@ Or press `Ctrl+\`. The same tab then shows twice: click one half and open what y
 - Drag a tab from one half into the other. Hold `Ctrl` to have it in both
 - Close the last tab of a half, and the other one gets its room back
 
-For more than two, or one below the other: **View**, then **Editor Layout**.
-
-{% hint style="info" %}
-After a restart all tabs are back, in one group again.
-{% endhint %}
+For more than two, or one below the other: **View**, then **Editor Layout**. Stroma keeps it all for the next start.
 
 ## Everything Is a Command
 

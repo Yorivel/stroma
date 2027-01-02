@@ -395,7 +395,8 @@ VS Code's editor groups (`editorPart.ts`, `editorGroupView.ts`, `editorCommands.
   are open in any group. Title, side bar and status bar follow the active tab's game, and keep the other group's
   game while Home is active, so nothing moves away under the pointer. A row dragged from one list isn't taken by
   the other. Groups come after each other for the keyboard and screen readers in the order they were made.
-- Not yet: the groups after a restart (step 4: all tabs come back in one).
+- After a restart the groups are back with their shares of the room, tabs, locks, the active one and the maximized one (`State.toml`
+  `tab-groups`; `tabs` still names them all, for an older Stroma). One whose tabs are all gone is left out.
 
 ## Breadcrumbs
 

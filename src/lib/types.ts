@@ -1106,6 +1106,14 @@ export interface CompareState {
 /** What the Downloads view is sorted by (its "..." menu). */
 export type DownloadsSort = 'name' | 'newest' | 'size';
 
+/** How the groups of tabs were left (#165): `layout` is a Layout of their ids as JSON (grouplayout.ts), the one active last is
+ *  the first of `open`. */
+export interface TabGroupsState {
+  layout: string;
+  maximized: boolean;
+  open: { id: number; tabs: string[]; shown: string; locked: boolean }[];
+}
+
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
@@ -1159,6 +1167,8 @@ export interface UiState {
   /** The open tabs' ids and the active one; missing: the default tabs. */
   tabs?: string[];
   'active-tab'?: string;
+  /** The groups they are in, while there are several or the one is locked. */
+  'tab-groups'?: TabGroupsState;
   /** The names of the open collections' tabs, by tab id. */
   'tab-names'?: Record<string, string>;
   /** Where the command palette was dragged (fractions of the window); missing: its default place. */
