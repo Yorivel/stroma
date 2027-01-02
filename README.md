@@ -61,7 +61,7 @@ Skyrim wants its plugins in order, The Witcher 3 its scripts merged, and Cyberpu
 
 What it does for each one: [Skyrim Special Edition](guide/games/skyrim/README.md), [Cyberpunk 2077](guide/games/cyberpunk-2077/README.md), [The Witcher 3](guide/games/the-witcher-3/README.md), [Crimson Desert](guide/games/crimson-desert/README.md), [Hogwarts Legacy](guide/games/hogwarts-legacy/README.md), [The Witcher](guide/games/the-witcher/README.md).
 
-**Your game isn't here?** Stroma can already install and organise mods for any Steam game.
+**Your game isn't here?** Stroma can already install and organize mods for any Steam game.
 [Ask for it](https://github.com/Yorivel/stroma/issues/new?template=game.yml) to be started with them too, or [add it yourself](#add-a-game-or-help-out).
 
 ## A closer look
@@ -132,7 +132,7 @@ npm run tauri build -- --no-bundle       # src-tauri/target/release/Stroma.exe
 `StromaSetup.exe`, the installer, is made by `python tools/release/release.py --build-only` with
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) and Python's Pillow.
 
-How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md). How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md). How the code is organized: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 </details>
 
@@ -142,9 +142,9 @@ Stroma is free and stays free, and a donation doesn't change that: nothing is lo
 
 [![Donate with PayPal](assets/button-donate.svg)](https://paypal.me/Strahlimeier)
 
-## Licence
+## License
 
 [Mozilla Public License 2.0](LICENSE): Stroma's own files stay open when changed and shared, while game plugins and other work
-built on it may use any licence. Third-party work it includes or fetches is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+built on it may use any license. Third-party work it includes or fetches is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Stroma isn't affiliated with the makers of these games, Nexus Mods or Microsoft.

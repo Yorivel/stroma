@@ -16,7 +16,7 @@ They are at the top of the mod list, under **In the Game's Folder**. Mods that y
 
 ## When They Conflict With Yours
 
-The Conflicts view and the colours in the list count them in. **Your mods in Stroma always win** over those in the game's folder.
+The Conflicts view and the colors in the list count them in. **Your mods in Stroma always win** over those in the game's folder.
 
 Should one of them win? Move it to Stroma, and give it its place in the list.
 

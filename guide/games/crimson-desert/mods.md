@@ -45,7 +45,7 @@ Did the mod leave an entry out on purpose, and you want it gone? Write it into t
 One archive often has several parts:
 
 - **Modules** can be on together. Tick the ones you want
-- Of **variants** you pick one, like a colour or a strength
+- Of **variants** you pick one, like a color or a strength
 
 Press the gear beside the mod's name to change them later. You don't have to install it again.
 

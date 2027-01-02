@@ -17,7 +17,7 @@ Launching from Stroma skips REDlauncher and the "press any key" screen, so you'r
 
 ## Your First Mod
 
-1. Pick a small one first, like a new jacket or a car colour. It shows you that everything works
+1. Pick a small one first, like a new jacket or a car color. It shows you that everything works
 2. Install it from Nexus Mods. Stroma asks before it installs a mod that needs others, and can bring those along
 3. Press **Launch**
 

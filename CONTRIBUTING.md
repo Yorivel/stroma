@@ -51,11 +51,11 @@ A fixed bug should bring the test that would have found it, where that is possib
 
 - Stroma follows VS Code in how it looks and behaves. "VS Code does it like this" is a good reason for a change.
 - **Never include** game files, anything taken out of them, other people's mods, or code from other mod managers.
-- By sending a change you agree that it is under the project's licence, [MPL-2.0](LICENSE).
+- By sending a change you agree that it is under the project's license, [MPL-2.0](LICENSE).
 - You can skip what compares Stroma with a running VS Code (`tools/parity`) and the tests with real games (`tools/live`). They need a
   setup of their own; the maintainer runs them. Is your change about speed? [How it is measured](docs/PERFORMANCE.md).
 
-More, if you want it: [how the code is organised](docs/ARCHITECTURE.md), [the rules it is built by](docs/RULES.md),
+More, if you want it: [how the code is organized](docs/ARCHITECTURE.md), [the rules it is built by](docs/RULES.md),
 [what is planned](docs/ROADMAP.md).
 
 Found a security problem? Please don't open an issue: [SECURITY.md](SECURITY.md).

@@ -12,7 +12,7 @@ A conflict isn't an error. It only means that two mods bring the same file, and 
 
 Click a mod in the list. The others light up:
 
-| Colour     | It means                                     |
+| Color      | It means                                     |
 | ---------- | -------------------------------------------- |
 | **Green**  | This one wins files from the mod you clicked |
 | **Red**    | This one loses files to the mod you clicked  |
