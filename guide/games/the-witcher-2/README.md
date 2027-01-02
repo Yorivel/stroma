@@ -50,7 +50,7 @@ Some pages tell you to put a folder into `Documents\Witcher 2\UserContent` and t
 
 Where two mods bring the same file, the lower one in your list wins, also when the file is inside a package (`.dzip`). Forget the advice to rename packages so that they load last: move the mod down instead. The **Conflicts** view shows each such file.
 
-Files in the game's last patch, `ZZ_UPatch.dzip`, are an exception: a mod's package in `CookedPC` doesn't replace them, as without Stroma.
+Files in the game's last patch, `ZZ_UPatch.dzip`, are an exception: a mod's package in `CookedPC` doesn't replace them, as without Stroma. Only one whose own name comes after the patch's does, such as `_my_mod.dzip`.
 
 ## Where Files Go
 

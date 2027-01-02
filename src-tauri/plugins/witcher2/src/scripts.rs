@@ -164,6 +164,15 @@ struct Script<'a> {
     path: &'a str,
     stamp: Stamp,
     entry: Entry,
+    /// The mods whose copies of an unpacked script it wins over by the user's rules, though they are further down the list.
+    over: Vec<usize>,
+}
+
+impl<'a> Script<'a> {
+    /// One in the package at `path`.
+    fn packed(path: &'a str, stamp: &Stamp, entry: &Entry) -> Self {
+        Self { path, stamp: stamp.clone(), entry: entry.clone(), over: Vec::new() }
+    }
 }
 
 /// What a mod has of the game's scripts.
@@ -213,13 +222,15 @@ fn name_of(own: &Own, path: &str) -> String {
 /// The mods with scripts, the one whose lines count least first, and the files that can't be used.
 fn mods<'a>(own: &Own, files: &'a [ModFile<'a>]) -> (Vec<Mod<'a>>, Vec<Lost<'a>>) {
     let (mut all, mut lost): (Vec<Mod>, Vec<Lost>) = (Vec::new(), Vec::new());
-    // (the user's rules for the package are in its copies' order)
+    // (the rules for one path are in its copies' order, those for a whole mod have to count between different paths too)
+    let mut over: HashMap<usize, &[usize]> = HashMap::new();
     for file in files.iter().filter(|file| file.path.eq_ignore_ascii_case(PACKAGE)) {
         for (copy, read) in file.copies.iter().zip(at_once(&file.copies, |copy| package(own, &copy.source))) {
             match read {
                 Ok(package) => {
+                    over.insert(copy.order, copy.over);
                     let stamp = stamp(&copy.source);
-                    let script = |entry: &Entry| Script { path: file.path, stamp: stamp.clone(), entry: entry.clone() };
+                    let script = |entry: &Entry| Script::packed(file.path, &stamp, entry);
                     all.push(Mod {
                         order: copy.order,
                         from: copy.from,
@@ -232,8 +243,6 @@ fn mods<'a>(own: &Own, files: &'a [ModFile<'a>]) -> (Vec<Mod<'a>>, Vec<Lost<'a>>
             }
         }
     }
-    // (each user package has its own path, so the user's rules for them are in no order yet)
-    let mut over: HashMap<usize, &[usize]> = HashMap::new();
     for file in files.iter().filter(|file| packages::is_scripts(file.path)) {
         for copy in &file.copies {
             let package = match package(own, &copy.source) {
@@ -248,13 +257,13 @@ fn mods<'a>(own: &Own, files: &'a [ModFile<'a>]) -> (Vec<Mod<'a>>, Vec<Lost<'a>>
             }
             over.insert(copy.order, copy.over);
             let (stamp, at) = (stamp(&copy.source), of_mod(&mut all, copy.order, copy.from));
-            let script = |entry: &Entry| Script { path: file.path, stamp: stamp.clone(), entry: entry.clone() };
+            let script = |entry: &Entry| Script::packed(file.path, &stamp, entry);
             all[at].scripts.extend(package.changed.iter().map(|(name, one)| (name.clone(), script(one))));
         }
     }
     for file in files.iter().filter(|file| is_script(file.path) && is_under(file.path, LOOSE)) {
         let name = name_of(own, file.path);
-        for copy in &file.copies {
+        for (at, copy) in file.copies.iter().enumerate() {
             let stamp = stamp(&copy.source);
             let content = match std::fs::read(&copy.source) {
                 Ok(content) => as_packed(content),
@@ -267,9 +276,12 @@ fn mods<'a>(own: &Own, files: &'a [ModFile<'a>]) -> (Vec<Mod<'a>>, Vec<Lost<'a>>
             if own.scripts.get(&name.to_lowercase()).is_some_and(|own| is_same(&own.content, &content)) {
                 continue;
             }
+            over.insert(copy.order, copy.over);
+            let beaten =
+                file.copies[..at].iter().map(|other| other.order).filter(|&order| order > copy.order).collect();
             let at = of_mod(&mut all, copy.order, copy.from);
             let entry = Entry { name: name.clone(), time: dzip::time(stamp.1), content };
-            all[at].scripts.insert(name.to_lowercase(), Script { path: file.path, stamp, entry });
+            all[at].scripts.insert(name.to_lowercase(), Script { path: file.path, stamp, entry, over: beaten });
         }
     }
     let wins = |a: &Mod, b: &Mod| over.get(&a.order).is_some_and(|over| over.contains(&b.order));
@@ -311,10 +323,14 @@ impl<'a> Ready<'a> {
 /// What the scripts of `mods`, which win from the last one to the first, are together.
 fn put_together<'a>(own: &Own, mods: &'a [Mod<'a>]) -> Vec<Ready<'a>> {
     let mut by_name: BTreeMap<&str, Vec<(&Mod, &Script)>> = BTreeMap::new();
-    for one in mods.iter().rev() {
+    for one in mods {
         for (name, script) in &one.scripts {
             by_name.entry(name).or_default().push((one, script));
         }
+    }
+    for copies in by_name.values_mut() {
+        let order = arrange(copies.len(), |a, b| copies[a].1.over.contains(&copies[b].0.order));
+        *copies = order.into_iter().rev().map(|at| copies[at]).collect();
     }
     let each: Vec<_> = by_name.into_iter().collect();
     let mut ready = at_once(&each, |(name, copies)| {
@@ -933,6 +949,34 @@ mod tests {
         assert_eq!(won(&files), 1);
         files[0].copies[0].over = &[1];
         assert_eq!(won(&files), 0);
+    }
+
+    #[test]
+    fn a_rule_counts_for_unpacked_scripts_too() {
+        const ONE: &str = r"CookedPC\scripts\game\player\player.ws";
+        let line = |to: &str| dzip::bytes(&PLAYER.replace("y = 2;", to)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        std::fs::create_dir_all(game.join("CookedPC")).unwrap();
+        std::fs::write(game.join(PACKAGE), packed(&GAME)).unwrap();
+        let put = |name: &str, bytes: Vec<u8>| {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+            dir.path().join(name)
+        };
+        let (a, b) = (put("a", line("y = 7;")), put("b", line("y = 8;")));
+        let package = put("p", packed(&[(GAME[1].0, &PLAYER.replace("y = 2;", "y = 9;"))]));
+        let copy = |order, source: &PathBuf, over| ModCopy { order, from: "Mod", source: source.clone(), over };
+        let first = |files: &[ModFile]| clashes(&game, files).found[0].won.order;
+        // (the rule for all files of the mod at 0, and one for this file alone: only the copies' order has it)
+        for over in [&[1][..], &[]] {
+            let files = [ModFile { path: ONE, copies: vec![copy(1, &b, &[]), copy(0, &a, over)] }];
+            assert_eq!(first(&files), 0, "{over:?}");
+        }
+        let packages = [
+            ModFile { path: ONE, copies: vec![copy(0, &a, &[1])] },
+            ModFile { path: r"UserContent\own\scripts.dzip", copies: vec![copy(1, &package, &[])] },
+        ];
+        assert_eq!(first(&packages), 0, "over a mod's package");
     }
 
     #[test]

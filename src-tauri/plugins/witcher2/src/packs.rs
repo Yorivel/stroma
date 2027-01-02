@@ -7,7 +7,8 @@
 //!
 //! So Stroma gives those that have a file in common with another mod's names in the order of the mod list ([`for_the_list`]), and
 //! keeps back a loose file where a mod further down has it packed. Before the patch they stay: mods from before it can have
-//! files that no longer go with the game, which ends then. One that is further down than a user package with the same file
+//! files that no longer go with the game, which ends then. One whose own name comes after the patch was made to win over it: it
+//! stays behind it, and those further down with the same file go there too. One that is further down than a user package with the same file
 //! goes to the game as such a package too: nothing else wins over it. With a file of the patch it can't, and loses ([`contests`]
 //! says so). All others stay as they are.
 
@@ -32,6 +33,8 @@ const SCRIPTS: &str = "base_scripts.dzip";
 
 /// What the names begin with that say the order. They come behind those of the game's other packages, and before its patch.
 const NAME: &str = "ZZ_Stroma";
+/// The same for those that come after the patch ([`Found::behind`]).
+const BEHIND: &str = "ZZ_ZStroma";
 
 /// What a package lists, by the package as it was then: they are looked at again after every change to the mod list.
 static READ: LazyLock<Mutex<HashMap<Stamp, Arc<Vec<Listed>>>>> = LazyLock::new(Mutex::default);
@@ -98,6 +101,8 @@ struct Found<'a> {
     all: Vec<One<'a>>,
     /// The packages among them that have to become user packages.
     lifted: BTreeSet<usize>,
+    /// Those that come after the game's patch.
+    behind: BTreeSet<usize>,
     /// What several mods have.
     shared: Vec<Shared>,
 }
@@ -128,56 +133,76 @@ fn found<'a>(game: &Path, files: &'a [ModFile<'a>]) -> Found<'a> {
     }
     let is_shared = |by: &[usize]| by.iter().any(|&at| all[at].order != all[by[0]].order);
     by.retain(|_, by| is_shared(by));
-    let patched = patched(game);
-    let lifted = lifted(&all, &by, &patched);
+    let (patched, last) = patched(game);
+    let is_after = |one: &One| inside(one.file.path).unwrap_or_default().to_uppercase() > last;
+    let is_patched = |one: &One| one.list.iter().any(|file| patched.contains(&file.name));
+    let of_packages = |is: &dyn Fn(&One) -> bool| -> BTreeSet<usize> {
+        (0..all.len()).filter(|&at| all[at].kind == Kind::Package && is(&all[at])).collect()
+    };
+    let stays = of_packages(&|one| is_patched(one) && !is_after(one));
+    let users = (0..all.len()).filter(|&at| all[at].kind == Kind::UserPackage).collect();
+    let lifted = below(&all, &by, &users, &stays);
+    let first: BTreeSet<usize> =
+        of_packages(&|one| is_patched(one) && is_after(one)).difference(&lifted).copied().collect();
+    let mut behind = below(&all, &by, &first, &stays.union(&lifted).copied().collect());
+    behind.extend(first);
     // (the game takes what its patch has from there, and not from what stays before it)
     for (_, by) in by.iter_mut().filter(|(name, _)| patched.contains(*name)) {
-        by.retain(|at| all[*at].kind != Kind::Package || lifted.contains(at));
+        by.retain(|at| all[*at].kind != Kind::Package || lifted.contains(at) || behind.contains(at));
     }
-    // (and from user packages before those that stay)
+    // (and from user packages before those that stay, and from those behind the patch before those that come before it)
     for by in by.values_mut() {
         let is_user = |at: usize| all[at].kind == Kind::UserPackage || lifted.contains(&at);
-        if by.iter().any(|&at| is_user(at)) {
-            by.sort_by_key(|&at| all[at].kind != Kind::Package || is_user(at));
+        if by.iter().any(|&at| is_user(at) || behind.contains(&at)) {
+            by.sort_by_key(|&at| match all[at].kind {
+                Kind::Package if !is_user(at) => u8::from(behind.contains(&at)),
+                _ => 2,
+            });
         }
     }
     // (loose files alone are told by their paths)
     let is_packed = |by: &[usize]| by.iter().any(|&at| all[at].kind != Kind::Loose);
     let shared = by.into_iter().filter(|(_, by)| !by.is_empty() && is_shared(by) && is_packed(by)).collect();
-    Found { all, lifted, shared }
+    Found { all, lifted, behind, shared }
 }
 
-/// The packages among `all` that are further down than a user package with the same file (`by`: who has each), and those further
-/// down than these. Without those that have a file of the game's patch (`patched`): it has to stay the patch's.
-fn lifted(all: &[One], by: &BTreeMap<String, Vec<usize>>, patched: &HashSet<String>) -> BTreeSet<usize> {
-    let is_patched = |one: &One| one.list.iter().any(|file| patched.contains(&file.name));
-    let stays: Vec<bool> = all.iter().map(is_patched).collect();
-    let mut lifted = BTreeSet::new();
+/// The packages among `all` that are further down than one of `first` with the same file (`by`: who has each), and those further
+/// down than these. Without those that `stay`, as they have a file of the game's patch: it has to stay the patch's.
+fn below(
+    all: &[One],
+    by: &BTreeMap<String, Vec<usize>>,
+    first: &BTreeSet<usize>,
+    stay: &BTreeSet<usize>,
+) -> BTreeSet<usize> {
+    let mut below = BTreeSet::new();
     loop {
-        let before = lifted.len();
+        let before = below.len();
         for by in by.values() {
             let mut is_above = false;
             for &at in by {
-                match all[at].kind {
-                    Kind::UserPackage => is_above = true,
-                    Kind::Package if is_above && !stays[at] => drop(lifted.insert(at)),
-                    _ => is_above |= lifted.contains(&at),
+                if is_above && all[at].kind == Kind::Package && !stay.contains(&at) && !first.contains(&at) {
+                    below.insert(at);
                 }
+                is_above |= first.contains(&at) || below.contains(&at);
             }
         }
-        if lifted.len() == before {
-            return lifted;
+        if below.len() == before {
+            return below;
         }
     }
 }
 
-/// The files of the `game`'s packages that come after the mods' with a [`NAME`].
-fn patched(game: &Path) -> HashSet<String> {
+/// The files of the `game`'s packages that come after the mods' with a [`NAME`], and the last one's name.
+fn patched(game: &Path) -> (HashSet<String>, String) {
     let entries = std::fs::read_dir(game.join(FOLDER)).into_iter().flatten().flatten();
     let named = entries.map(|entry| (entry.file_name().to_string_lossy().to_uppercase(), entry.path()));
     let after = named.filter(|(name, _)| *name > NAME.to_uppercase() && name.rsplit('.').next() == Some("DZIP"));
-    let lists = after.filter_map(|(_, path)| listed(&path).ok());
-    lists.flat_map(|list| list.iter().map(|file| file.name.clone()).collect::<Vec<_>>()).collect()
+    let (mut files, mut last) = (HashSet::new(), String::new());
+    for (name, path) in after {
+        files.extend(listed(&path).iter().flat_map(|list| list.iter().map(|file| file.name.clone())));
+        last = last.max(name);
+    }
+    (files, last)
 }
 
 /// What a `one` has as `name`.
@@ -230,7 +255,7 @@ pub fn contests(game: &Path, files: &[ModFile]) -> Vec<Contest> {
 /// Gives the packages that have files in common names by the mod list's order, and keeps back what the game isn't to see beside them.
 /// Back come those that have to go to it as user packages.
 pub fn for_the_list<'a>(game: &Path, files: &'a [ModFile<'a>], making: &mut Making) -> Vec<As<'a>> {
-    let Found { all, lifted, shared } = found(game, files);
+    let Found { all, lifted, behind, shared } = found(game, files);
     let mut goes: BTreeSet<usize> = BTreeSet::new();
     for (_, by) in &shared {
         let last_packed = by.iter().rposition(|&at| all[at].kind != Kind::Loose).unwrap_or(0);
@@ -247,7 +272,8 @@ pub fn for_the_list<'a>(game: &Path, files: &'a [ModFile<'a>], making: &mut Maki
             let name = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
             more.push(As { name: format!("stroma_{name}"), source: one.source, order: one.order, over: one.over });
         } else if one.kind == Kind::Package {
-            let path = format!(r"{FOLDER}\{NAME}_{number:05}_{name}");
+            let start = if behind.contains(&at) { BEHIND } else { NAME };
+            let path = format!(r"{FOLDER}\{start}_{number:05}_{name}");
             making.made.push(Made { path, content: Content::Same(one.source.to_owned()), from: Vec::new() });
         }
     }
@@ -316,8 +342,11 @@ mod tests {
                 assert!(matches!(&made.content, Content::Same(source) if making.unused.contains(source)), "{made:?}");
             }
             let list = making.outside.first().map_or("", |(_, list)| std::str::from_utf8(list).unwrap());
-            let packed = making.made.iter().filter_map(|made| made.path.strip_prefix(r"CookedPC\ZZ_Stroma_"));
-            let mut names: Vec<String> = packed.map(|name| name[6..].to_owned()).collect();
+            let mut packed: Vec<&str> = making.made.iter().map(|made| &made.path[..]).collect();
+            packed.retain(|path| path.starts_with(r"CookedPC\ZZ_"));
+            packed.sort_unstable_by_key(|path| path.to_uppercase());
+            let mut names: Vec<String> =
+                packed.iter().map(|path| path.splitn(4, '_').last().unwrap().to_owned()).collect();
             names.extend(list.lines().filter_map(|line| line.strip_prefix("Mount=")).map(str::to_owned));
             let unused = self.1.iter().enumerate().filter(|(_, one)| making.unused.contains(&one.2));
             (names, unused.map(|(at, _)| at).collect())
@@ -392,6 +421,22 @@ mod tests {
         assert_eq!(mods.contests(), [(r"CookedPC\b.xml".to_owned(), vec![0, 1])]);
         let all = contests(mods.0.path(), &mods.files());
         assert_eq!(all[0].archives[0].by, By::Order, "not as the list says");
+
+        // (made to win over the patch, by their names: they do, in the order of the list)
+        let mods = of(&[(r"CookedPC\_b.dzip", 0, text("1")), (r"CookedPC\_a.dzip", 1, text("2"))]);
+        assert_eq!(mods.made().0, ["_b.dzip", "_a.dzip"]);
+        assert_eq!(mods.contests(), [(r"CookedPC\a.xml".to_owned(), vec![1, 0])]);
+        let mods = of(&[
+            (r"CookedPC\_a.dzip", 0, both("1")),
+            (r"CookedPC\c.dzip", 1, package(&[("b.xml", "2")])),
+            (r"CookedPC\d.dzip", 2, both("3")),
+        ]);
+        assert_eq!(
+            mods.made().0,
+            ["d.dzip", "_a.dzip", "c.dzip"],
+            "the one below goes behind the patch too, if it may"
+        );
+        assert_eq!(mods.contests(), [(r"CookedPC\b.xml".to_owned(), vec![1, 0, 2])]);
     }
 
     #[test]

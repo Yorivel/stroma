@@ -140,6 +140,16 @@ pub fn is_whole(dir: &Path) -> bool {
     is_package(dir) || way_in(dir).is_some()
 }
 
+/// Whether a package of the mod at `root` has scripts.
+///
+/// # Errors
+/// The mod's folder for packages can't be read.
+pub fn has_scripts(root: &Path) -> Result<bool> {
+    let content = root.join(FOLDER);
+    let all = if content.is_dir() { subfolders(&content)? } else { Vec::new() };
+    Ok(all.iter().any(|folder| content.join(folder).join(SCRIPTS).is_file()))
+}
+
 fn is_package(dir: &Path) -> bool {
     let is_games = dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case("CookedPC"));
     !is_games && [FILES, SCRIPTS].iter().any(|file| dir.join(file).is_file())
@@ -249,7 +259,7 @@ pub fn variants(root: &Path) -> Result<Vec<Part>> {
         std::fs::create_dir_all(&to).map_err(io("make", &to))?;
         std::fs::rename(&from, to.join(folder)).map_err(io("move", &from))?;
     }
-    std::fs::remove_dir(&content).map_err(io("remove", &content))?;
+    let _ = std::fs::remove_dir(&content); // (a readme beside the packages stays, and the folder with it)
     let part = |folder: String| {
         let description = about(&root.join(&folder).join(FOLDER).join(&folder), "Description");
         Part { folder, description, required: false, one_of: None, needs_dlc: false }
@@ -296,6 +306,21 @@ mod tests {
             "[Packages]\r\nMount=theirs\r\nMount=new\r\nMount=Both\r\n\r\n[Other]\r\nx=1\r\n"
         );
         assert_eq!(with("[Other]\nx=1"), "[Other]\r\nx=1\r\n[Packages]\r\nMount=new\r\nMount=Both\r\n");
+    }
+
+    #[test]
+    fn a_readme_beside_the_versions_of_a_package_is_no_trouble() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["fov_80", "fov_90"] {
+            let dir = root.path().join(FOLDER).join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let script = dzip::Entry { name: r"game\a.ws".into(), time: 1, content: name.into() };
+            std::fs::write(dir.join(SCRIPTS), dzip::write(&[script]).unwrap()).unwrap();
+        }
+        std::fs::write(root.path().join(FOLDER).join("readme.txt"), "read me").unwrap();
+        let parts = variants(root.path()).unwrap();
+        assert_eq!(parts.iter().map(|part| part.folder.as_str()).collect::<Vec<_>>(), ["fov_80", "fov_90"]);
+        assert!(root.path().join(r"fov_90\UserContent\fov_90\scripts.dzip").is_file());
     }
 
     #[test]

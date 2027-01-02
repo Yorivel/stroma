@@ -60,7 +60,7 @@ fn place(root: &Path) -> Result<()> {
     /// The folders in the package.
     const TOPS: [&str; 3] = ["core", "engine", "game"];
     packages::settle(root)?;
-    if root.join(scripts::PACKAGE).is_file() {
+    if root.join(scripts::PACKAGE).is_file() || packages::has_scripts(root)? {
         return Ok(());
     }
     let (mut folders, mut found) = (vec![PathBuf::new()], Vec::new());
@@ -197,5 +197,7 @@ mod tests {
         assert_eq!(laid_out(&[r"My Mod\core\math.ws"]), [r"CookedPC\scripts\core\math.ws"]);
         let beside = [r"CookedPC\base_scripts.dzip", r"source\player.ws"];
         assert_eq!(laid_out(&beside), beside);
+        let beside = [r"UserContent\my_mod\scripts.dzip", r"source\player.ws"];
+        assert_eq!(laid_out(&beside).iter().filter(|path| scripts::is_script(path)).collect::<Vec<_>>(), [beside[1]]);
     }
 }
