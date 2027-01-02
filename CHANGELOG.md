@@ -36,6 +36,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - **The window comes back when what draws it crashes** (#156), for example with the graphics driver. Before, Stroma showed an error page or stayed gray and couldn't be closed. Now it loads the window again and tells you, or starts again if that doesn't help. Work that was running then, such as an import, is stopped as with Cancel, and downloads are paused, so nothing goes on unseen
+- **A tool kept as a mod finds the game's own files better**: it gets the DLLs that lie in the game's folder, and tools that look for their files by their command line find them. Before, the Creation Kit installed as a mod didn't start, or couldn't find its settings
 - A side bar or panel that you close by dragging opens at its earlier size again, not at its smallest
 - **Bringing your mods over from another mod manager makes the profile you used there the main one** (#125), also when that setup has a profile named Default too. Before, a start from Steam could load the other profile's mods
 - A game that is in two libraries, as after restoring a backup into another one, says on Home which library each is in

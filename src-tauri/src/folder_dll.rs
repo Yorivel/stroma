@@ -286,12 +286,10 @@ pub fn start_tool(data: &UserData, setup: &GameSetup, folder: &Path, tool: ToolR
         asi_exe: None,
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-    // (created in the mod's folder, which is real; the DLL moves it to its start folder, which may be there only
-    // through the mods)
     let (place, dir) = (place.map(Path::to_string_lossy), start_in.to_string_lossy());
     let (created_in, mut vars) = match &place {
         Some(place) => (
-            exe.parent().unwrap_or(start_in),
+            created_in(exe, start_in),
             vec![(stroma_vfs::launch::SELF_VAR, place.as_ref()), (stroma_vfs::launch::DIR_VAR, dir.as_ref())],
         ),
         None => (start_in, Vec::new()),
@@ -299,6 +297,16 @@ pub fn start_tool(data: &UserData, setup: &GameSetup, folder: &Path, tool: ToolR
     let folders = launch_folders(setup);
     vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
     stroma_vfs::launch::launch(exe, &arguments, created_in, &vars, &vfs).map_err(io("start", exe))
+}
+
+/// The real folder that a mod's program `exe` is created in, to start in `start_in`. That one itself, if it is real:
+/// Windows looks there too for the DLLs the program imports, which can be the game's own (the Creation Kit). One there
+/// only through the mods: the program's folder, and the DLL moves it.
+fn created_in<'a>(exe: &'a Path, start_in: &'a Path) -> &'a Path {
+    if start_in.is_dir() {
+        return start_in;
+    }
+    exe.parent().unwrap_or(start_in)
 }
 
 /// The folders the launched profile maps (its own saves and settings, #74), written beside [`LAUNCH_INDEX`].
@@ -664,6 +672,14 @@ mod tests {
     const LOADER: Loader = Loader { name: "Loader.dll", dll: b"loader" };
     const DLL_AT: FolderDll =
         FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(r"bin64\game.exe"), loader: Some(LOADER) };
+
+    #[test]
+    fn a_mods_program_is_created_in_its_start_folder_when_that_is_real() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let exe = tmp.path().join("mod").join("Tool.exe");
+        assert_eq!(created_in(&exe, tmp.path()), tmp.path());
+        assert_eq!(created_in(&exe, &tmp.path().join("only through the mods")), tmp.path().join("mod"));
+    }
 
     fn setup() -> (tempfile::TempDir, UserData, GameSetup, PathBuf) {
         let dir = tempfile::tempdir().expect("(a temp folder)");

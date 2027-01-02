@@ -851,6 +851,7 @@ fn a_program_started_from_a_mod_is_at_its_place_in_the_game() {
         "where:self",
         "where:self-ansi",
         "where:cut",
+        "where:command",
         "where:cwd",
         "beside:extra.txt",
         "relwrite:made.txt",
@@ -883,6 +884,7 @@ fn a_program_started_from_a_mod_is_at_its_place_in_the_game() {
     assert_eq!(at("where", "self-ansi"), at("where", "self"), "also asked by GetModuleFileNameA");
     let drive = place.to_string_lossy().chars().next().expect("(a full path)");
     assert_eq!(at("where", "cut"), format!(r"4 122 {drive}:\\\x00"), "cut as Windows cuts it");
+    assert_eq!(at("where", "command"), at("where", "self"), "its command line names it there too");
     assert_eq!(at("where", "cwd"), "tools\\probe", "it starts in the game's folder, there only through the mods");
     assert_eq!(at("beside", "extra.txt"), "from another mod");
     assert_eq!(at("relwrite", "made.txt"), "ok");

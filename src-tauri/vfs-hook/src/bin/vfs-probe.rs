@@ -25,7 +25,7 @@
 //! opened file by (`std::fs::canonicalize`: `GetFinalPathNameByHandleW`), relative to the folder when inside it.
 //! A program started from a mod's folder as if from the game's (#56): `where:self` prints its own path
 //! (`GetModuleFileNameW`), `where:self-ansi` the same by `GetModuleFileNameA`, `where:cut` that call's answer with a
-//! buffer of four, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
+//! buffer of four, `where:command` the program its command line names, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
 //! reads a file beside its own exe; `cd:<path>` makes a folder the current one, `relread:<path>` reads a file by its name
 //! relative to that, `relerror:<path>` prints the error Windows gives for it and `rellist:<pattern>` lists
 //! it; `env:<name>` prints an environment variable (`unset` when there is none). `details:<folder>` names the entries whose
@@ -157,6 +157,7 @@ fn printed(folder: &str, path: &str) -> Option<String> {
                 let length = unsafe { windows::Win32::System::LibraryLoader::GetModuleFileNameA(None, &mut buffer) };
                 Ok(String::from_utf8_lossy(&buffer[..length as usize]).into_owned().into())
             }
+            "command" => Ok(std::env::args_os().next().unwrap_or_default().into()),
             "cwd" => std::env::current_dir(),
             _ => Err(std::io::ErrorKind::InvalidInput.into()),
         };

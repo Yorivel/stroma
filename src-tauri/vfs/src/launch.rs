@@ -308,7 +308,7 @@ fn with_vfs(
     let inherited = inherited(vars);
     let environment =
         environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
-    create(exe, args, dir, &environment, Some(vfs.dll_dir), flags)
+    create((exe, place_in(vars)), args, dir, &environment, Some(vfs.dll_dir), flags)
 }
 
 /// Starts `exe` with `args` in `dir` as it is, its environment this program's and `vars`: a game whose folder DLL
@@ -327,7 +327,12 @@ pub fn start(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)]) -> 
         environment.push(0);
     }
     environment.push(0);
-    create(exe, args, dir, &environment, None, CREATE_NO_WINDOW)
+    create((exe, place_in(vars)), args, dir, &environment, None, CREATE_NO_WINDOW)
+}
+
+/// The place in the game's folder that `vars` give a program started from a mod's.
+fn place_in<'a>(vars: &[(&str, &'a str)]) -> Option<&'a OsStr> {
+    vars.iter().find(|(var, _)| *var == SELF_VAR).map(|(_, place)| OsStr::new(*place))
 }
 
 /// This program's environment for one it launches: without what `vars` sets, and without a session, which is new.
@@ -336,16 +341,17 @@ fn inherited<'a>(vars: &'a [(&str, &str)]) -> impl Iterator<Item = (OsString, Os
     std::env::vars_os().filter(move |(name, _)| !set(name) && !name.eq_ignore_ascii_case(SESSION_VAR))
 }
 
-/// Creates the process (paused while the DLL of `inject`, the folder they are in, goes into it) and lets it run.
+/// Creates the process (paused while the DLL of `inject`, the folder they are in, goes into it) and lets it run. With a
+/// place, its command line names that and not the `exe`: some look for their files by it (the Creation Kit).
 fn create(
-    exe: &Path,
+    (exe, place): (&Path, Option<&OsStr>),
     args: &[&OsStr],
     dir: &Path,
     environment: &[u16],
     inject: Option<&Path>,
     flags: PROCESS_CREATION_FLAGS,
 ) -> io::Result<Process> {
-    let mut command = quote(exe.as_os_str());
+    let mut command = quote(place.unwrap_or(exe.as_os_str()));
     for arg in args {
         command.push(" ");
         command.push(quote(arg));
