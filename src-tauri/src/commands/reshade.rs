@@ -1,0 +1,425 @@
+//! `ReShade` (reshade/): installing and updating it, a profile's presets, and the effects they need.
+
+use super::game_check::open_at;
+use super::launch::reveal_all;
+use super::mod_list::{alone, change_files, change_mods, GameView};
+use super::*;
+use crate::files;
+use crate::library::load_order::EntryRef;
+use crate::reshade::{self, ini::Ini, place, presets, shaders, site, Build, InMod};
+use crate::tools::Tools;
+use tauri::Manager as _;
+
+/// A game's `ReShade`, for its page and for installing it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReShadeView {
+    /// The one Stroma installed.
+    installed: Option<Installed>,
+    /// The newest version, as far as it is known, and why it couldn't be asked for.
+    newest: Option<String>,
+    failed: Option<String>,
+    /// Why Stroma can't install it for this game.
+    problem: Option<String>,
+    /// The game's anti-cheat, which may ban for it.
+    anti_cheat: Option<String>,
+    /// A mod that is on has an add-on, which only that build loads.
+    needs_addon: bool,
+    /// Other mods that are on and have a `ReShade` too.
+    others: Vec<String>,
+    /// The game's own folder has one, put there without Stroma.
+    in_game: bool,
+    /// The profile's presets, and those of its mods.
+    presets: Vec<presets::Preset>,
+    /// What opens it in the game: a key's Windows code, then whether Ctrl, Shift and Alt go with it.
+    key: Vec<u32>,
+}
+
+/// The `ReShade` Stroma installed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Installed {
+    name: String,
+    version: String,
+    build: Build,
+    /// There is a newer version.
+    behind: bool,
+    /// Its banner is hidden.
+    banner_hidden: bool,
+}
+
+/// Where a game's own `ReShade` goes: the one installed, else where the setup's list `games` puts it.
+fn beside(managed: &ManagedGame, folder: &std::path::Path, games: &Ini) -> Result<std::result::Result<String, String>> {
+    if let Some((_, its)) = reshade::of(&managed.setup)? {
+        return Ok(Ok(its.beside().to_owned()));
+    }
+    let Some(plugin) = managed.plugin() else { return Ok(Err("Stroma doesn't know this game.".to_owned())) };
+    let place = place::find(folder, plugin.game().exe, games);
+    Ok(place.map(|place| InMod { file: place.file, build: Build::Standard }.beside().to_owned()))
+}
+
+/// How `game`'s `ReShade` stands in a profile; `again`: reshade.me is asked now, not once a day.
+#[tauri::command]
+pub async fn reshade_view(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    again: bool,
+) -> Answer<ReShadeView> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let tools = app.state::<Tools>();
+    let (newest, failed) = match tools.reshade_newest(again).await {
+        Ok(newest) => (Some(newest), None),
+        Err(e) => (tools.reshade_known(), Some(e.to_string())),
+    };
+    let (games, unread) = match tools.reshade_games().await {
+        Ok(games) => (games, None),
+        Err(e) => (Ini::default(), Some(e.to_string())),
+    };
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || -> Result<ReShadeView> {
+        let _turn = alone(&managed.id.to_string());
+        let (order, _) = managed.load_order()?;
+        let (index, layers) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
+        let ours = reshade::of(&managed.setup)?;
+        let (beside, problem) = match beside(&managed, &folder, &games)? {
+            Ok(beside) => (beside, None),
+            Err(why) => (String::new(), Some(why)),
+        };
+        let profile_dir = managed.setup.profile_dir(managed.profile());
+        let its = presets::Presets { profile: &profile_dir, beside: &beside, mods: (&index, &layers) };
+        let addon = |file: &stroma_vfs::Provided| {
+            let (folder, name) = file.path.rsplit_once('\\').unwrap_or(("", &file.path));
+            let end = name.rsplit_once('.').map_or("", |(_, end)| end).to_lowercase();
+            files::same_name(folder, &beside) && matches!(end.as_str(), "addon" | "addon32" | "addon64")
+        };
+        let needs_addon = index.files().any(addon);
+        let installed = ours.as_ref().map(|(name, its)| {
+            let version = managed.setup.mod_info(name).version.unwrap_or_default();
+            Installed {
+                behind: newest.as_deref().is_some_and(|new| site::numbers(new) > site::numbers(&version)),
+                banner_hidden: managed.setup.mods_dir().join(name).join(its.with(reshade::BANNER_OFF)).is_file(),
+                name: name.to_string(),
+                build: its.build,
+                version,
+            }
+        });
+        let name = ours.as_ref().map(|(name, _)| name.as_str());
+        let risk = apps.iter().find(|app| app.folder == folder);
+        Ok(ReShadeView {
+            needs_addon,
+            others: reshade::others(&layers, name, &beside),
+            in_game: reshade::DLLS.iter().any(|dll| reshade::is_reshade(&folder.join(presets::join(&beside, dll)))),
+            // (without the list no exe can be judged: that is no problem of the game's)
+            problem: if installed.is_some() { None } else { unread.or(problem) },
+            anti_cheat: risk.and_then(|app| crate::anticheat::risk(app.app_id, &folder)).map(|risk| risk.what),
+            presets: its.list()?,
+            key: its.key(),
+            installed,
+            newest,
+            failed,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// The newest version, and the games whose `ReShade` is older, by their ids. Asks reshade.me only when a game has one.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outdated {
+    newest: String,
+    games: Vec<String>,
+}
+
+/// Which of `games` (ids) have a `ReShade` older than the newest one ([`Outdated`]); None: none of them has one.
+#[tauri::command]
+pub async fn outdated_reshades(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    games: Vec<String>,
+) -> Answer<Option<Outdated>> {
+    let data = answer(state.user_data())?.clone();
+    let have = tauri::async_runtime::spawn_blocking(move || -> Vec<(String, String)> {
+        let version = |game: &String| -> Option<String> {
+            let setup = ManagedGame::open(&data, game).ok()?.setup;
+            let (name, _) = reshade::of(&setup).ok()??;
+            setup.mod_info(&name).version
+        };
+        games.into_iter().filter_map(|game| Some((version(&game)?, game))).collect()
+    });
+    let have = have.await.map_err(|e| e.to_string())?;
+    if have.is_empty() {
+        return Ok(None);
+    }
+    let newest = answer(app.state::<Tools>().reshade_newest(false).await)?;
+    let old = have.into_iter().filter(|(version, _)| site::numbers(version) < site::numbers(&newest));
+    Ok(Some(Outdated { games: old.map(|(_, game)| game).collect(), newest }))
+}
+
+/// Installs the newest `ReShade` as a mod, on in the profile and above an entry of its list (none: at the end).
+#[tauri::command]
+pub async fn install_reshade(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    build: Build,
+    hide_banner: bool,
+    above: Option<EntryRef>,
+) -> Answer<GameView> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    answer(managed.setup.may_change_list(managed.profile()))?;
+    let tools = app.state::<Tools>();
+    let games = answer(tools.reshade_games().await)?;
+    let exe = answer(
+        managed
+            .plugin()
+            .map(|plugin| plugin.game().exe)
+            .ok_or_else(|| Error::refused("game", managed.name.as_str(), "Stroma doesn't know it")),
+    )?;
+    let place =
+        answer(place::find(&folder, exe, &games).map_err(|why| Error::refused("ReShade", managed.name.as_str(), why)))?;
+    let version = answer(tools.reshade_newest(false).await)?;
+    let dll = answer(tools.reshade_dll(&app, &version, build, place.is_64).await)?;
+    let made = crate::desktop::exe_copyright(&folder.join(exe)).and_then(|text| place::newest_year(&text));
+    let settings = place::first_settings(&place::known(&games, exe), made);
+    in_background(app.clone(), move |state| {
+        change_files(state, &game, profile.as_deref(), |g| {
+            g.setup.may_change_list(g.profile())?;
+            if let Some((name, _)) = reshade::of(&g.setup)? {
+                return Err(Error::exists("mod", name));
+            }
+            let new = reshade::New {
+                its: InMod { file: place.file.clone(), build },
+                version: &version,
+                dll: &dll,
+                settings: &settings,
+                banner_off: hide_banner.then(|| reshade::banner_off(place.is_64)),
+            };
+            let name = reshade::install(&g.setup, &new)?;
+            let (mut order, _) = g.load_order()?;
+            order.set_enabled(name.as_str(), true)?;
+            if above.is_some() {
+                order.move_entries(&[EntryRef { name: name.to_string(), separator: false }], above.as_ref())?;
+            }
+            g.save_load_order(&order)
+        })
+    })
+    .await
+}
+
+/// Runs `change`, which waits for files, away from the threads that serve the network.
+async fn in_background(
+    app: tauri::AppHandle,
+    change: impl FnOnce(&AppState) -> Answer<GameView> + Send + 'static,
+) -> Answer<GameView> {
+    tauri::async_runtime::spawn_blocking(move || change(&app.state::<AppState>())).await.map_err(|e| e.to_string())?
+}
+
+/// Puts the newest `ReShade` in the place of the one the game has; `build`: the other one from now on.
+#[tauri::command]
+pub async fn update_reshade(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    build: Option<Build>,
+) -> Answer<GameView> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let (name, its) = answer(its_mod(&managed))?;
+    let is_64 = answer(is_64(&managed, &folder, &name, &its))?;
+    let tools = app.state::<Tools>();
+    let build = build.unwrap_or(its.build);
+    let version = answer(tools.reshade_newest(false).await)?;
+    let dll = answer(tools.reshade_dll(&app, &version, build, is_64).await)?;
+    in_background(app.clone(), move |state| {
+        change_mods(state, &game, profile.as_deref(), &[name.as_str()], |g| {
+            reshade::replace(&g.setup, &name, &dll, &version, build)?;
+            // (a newer ReShade may need the newer add-on, which this Stroma has)
+            if g.setup.mods_dir().join(&name).join(its.with(reshade::BANNER_OFF)).is_file() {
+                reshade::hide_banner(&g.setup, &name, &its, Some(reshade::banner_off(is_64)))?;
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// The mod with the game's `ReShade`.
+fn its_mod(managed: &ManagedGame) -> Result<(FolderName, InMod)> {
+    reshade::of(&managed.setup)?.ok_or_else(|| Error::not_found("mod", "ReShade"))
+}
+
+/// Whether the DLL in its mod is the 64-bit one.
+fn is_64(managed: &ManagedGame, folder: &std::path::Path, name: &FolderName, its: &InMod) -> Result<bool> {
+    use stroma_vfs::launch::Machine;
+    let dll = managed.setup.mods_dir().join(name).join(&its.file);
+    // (it is gone: the game's exe says the same)
+    let exe = || Machine::of_exe(&folder.join(managed.plugin()?.game().exe)).ok();
+    let machine = Machine::of_exe(&dll).ok().or_else(exe);
+    machine.map(|machine| machine == Machine::X64).ok_or_else(|| {
+        Error::refused("ReShade", managed.name.as_str(), "its DLL is gone, and the game's program can't be read")
+    })
+}
+
+/// Hides what `ReShade` shows at the game's start, or shows it again.
+#[tauri::command(async)]
+pub fn hide_reshade_banner(state: State, game: String, profile: Option<String>, hide: bool) -> Answer<GameView> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let (name, its) = answer(its_mod(&managed))?;
+    change_mods(&state, &game, profile.as_deref(), &[name.as_str()], |g| {
+        let is_64 = is_64(g, &folder, &name, &its)?;
+        reshade::hide_banner(&g.setup, &name, &its, hide.then(|| reshade::banner_off(is_64)))
+    })
+}
+
+/// What can be done with a preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PresetAction {
+    /// `ReShade` uses it.
+    Use,
+    /// The one its mod has now takes its place.
+    TakeNewer,
+    /// It goes to the Recycle Bin.
+    Delete,
+    /// Explorer shows its file.
+    Reveal,
+}
+
+/// Does `work` with the presets of the profile of `managed`, whose game is in `folder`.
+fn with_presets<T>(
+    managed: &ManagedGame,
+    folder: &std::path::Path,
+    its: &InMod,
+    work: impl FnOnce(&presets::Presets<'_>) -> Result<T>,
+) -> Result<T> {
+    let (order, _) = managed.load_order()?;
+    let (index, layers) = crate::session::compile(&managed.setup, &order, folder, managed.plugin())?;
+    let profile = managed.setup.profile_dir(managed.profile());
+    work(&presets::Presets { profile: &profile, beside: its.beside(), mods: (&index, &layers) })
+}
+
+/// Does `action` with the profile's preset at `path`.
+#[tauri::command]
+pub async fn reshade_preset(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    path: String,
+    action: PresetAction,
+) -> Answer<()> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let file = tauri::async_runtime::spawn_blocking(move || -> Result<Option<std::path::PathBuf>> {
+        let _turn = alone(&managed.id.to_string());
+        let id = managed.id.to_string();
+        if action != PresetAction::Reveal && crate::running::is_running(&id) {
+            // (ReShade writes its settings as the game ends)
+            return Err(Error::refused(
+                "Game",
+                managed.name.as_str(),
+                "it is running: pick the preset in the game, or close it first",
+            ));
+        }
+        let (name, its) = its_mod(&managed)?;
+        with_presets(&managed, &folder, &its, |presets| match action {
+            PresetAction::Use => presets.pick(&path, name.as_str()).map(|()| None),
+            PresetAction::TakeNewer => presets.take_newer(&path).map(|()| None),
+            PresetAction::Delete => presets.delete(&path).map(|()| None),
+            PresetAction::Reveal => presets.file(&path).map(Some),
+        })
+    });
+    match answer(file.await.map_err(|e| e.to_string())?)? {
+        Some(file) => reveal_all(vec![file]).await,
+        None => Ok(()),
+    }
+}
+
+/// What came of getting effects.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Got {
+    /// The collections that are in now.
+    put_in: Vec<String>,
+    /// Those that couldn't be got, each with why.
+    failed: Vec<(String, String)>,
+    /// The effects that no collection has.
+    unknown: Vec<String>,
+}
+
+/// Gets the collections with the `effects` that the game doesn't have, and puts them into `ReShade`'s mod.
+#[tauri::command]
+pub async fn get_reshade_effects(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    effects: Vec<String>,
+) -> Answer<Got> {
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
+    let (name, its) = answer(its_mod(&managed))?;
+    let (setup, beside) = (managed.setup.clone(), its.beside().to_owned());
+    let (again, again_in, its_name) = (managed.clone(), folder.clone(), name.clone());
+    let tools = app.state::<Tools>();
+    let all = answer(tools.reshade_effects().await)?;
+    let there = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        let (order, _) = managed.load_order()?;
+        let (index, _) = crate::session::compile(&managed.setup, &order, &folder, managed.plugin())?;
+        // (the mod's own too: it may be off)
+        let dir = managed.setup.mods_dir().join(&name);
+        let own = files::files_in(&dir)?;
+        let own = own
+            .iter()
+            .filter_map(|(file, _)| shaders::in_shaders(&beside, &file.strip_prefix(&dir).ok()?.to_string_lossy()));
+        Ok(index
+            .files()
+            .filter_map(|file| shaders::in_shaders(&beside, &file.path))
+            .chain(own)
+            .collect::<std::collections::BTreeSet<_>>())
+    });
+    let mut there = answer(there.await.map_err(|e| e.to_string())?)?;
+    let (get, unknown) = shaders::for_effects(&all, &effects, &there);
+    let mut done = Got { unknown, ..Got::default() };
+    for package in get {
+        let name = package.name.clone();
+        let put = match tools.reshade_package(&app, package).await {
+            Ok(bytes) => {
+                let (app, game, profile, package) = (app.clone(), game.clone(), profile.clone(), package.clone());
+                let (into, mut had) = (setup.clone(), std::mem::take(&mut there));
+                let put = tauri::async_runtime::spawn_blocking(move || {
+                    let mut put = Ok(0);
+                    let state = app.state::<AppState>();
+                    let changed = change_files(&state, &game, profile.as_deref(), |_| {
+                        let (name, its) = its_mod(&state.game_on(&game, profile.as_deref())?)?;
+                        let dir = into.mods_dir().join(&name).join(its.beside());
+                        put = shaders::unpack(&bytes, &package, &dir, &mut had);
+                        Ok(())
+                    });
+                    (changed.and(put.map_err(|e| e.to_string())), had)
+                });
+                let (put, had) = put.await.map_err(|e| e.to_string())?;
+                there = had;
+                put
+            }
+            Err(e) => answer(Err(e)),
+        };
+        match put {
+            Ok(files) => {
+                log::info!("ReShade: {files} file(s) of {name} are in");
+                done.put_in.push(name);
+            }
+            Err(why) => done.failed.push((name, why)),
+        }
+    }
+    if !done.put_in.is_empty() && !crate::running::is_running(&again.id.to_string()) {
+        let looked = tauri::async_runtime::spawn_blocking(move || {
+            let _turn = alone(&again.id.to_string());
+            with_presets(&again, &again_in, &its, |presets| presets.find_all_effects(&its_name))
+        });
+        answer(looked.await.map_err(|e| e.to_string())?)?;
+    }
+    Ok(done)
+}

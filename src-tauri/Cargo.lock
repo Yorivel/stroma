@@ -4373,6 +4373,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "stroma-reshade-banner"
+version = "0.1.0"
+dependencies = [
+ "tauri-winres",
+ "windows",
+]
+
+[[package]]
 name = "stroma-vfs"
 version = "0.1.0"
 dependencies = [

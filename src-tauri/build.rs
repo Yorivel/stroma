@@ -9,7 +9,7 @@ use std::path::Path;
 
 fn main() {
     tauri_build::build();
-    for path in ["vfs", "vfs-hook", "vfs-load", "vfs-proxy"] {
+    for path in ["vfs", "vfs-hook", "vfs-load", "vfs-proxy", "reshade-banner"] {
         println!("cargo:rerun-if-changed={path}");
     }
     let workspace = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
@@ -20,6 +20,10 @@ fn main() {
     stroma_embed::program(workspace, "stroma-vfs-load", "StromaLoad.exe", None, "StromaLoad.exe");
     let x86 = Some("i686-pc-windows-msvc");
     stroma_embed::program(workspace, "stroma-vfs-load", "StromaLoad.exe", x86, "StromaLoad.x86.exe");
+    // (what hides ReShade's banner, for 64-bit and 32-bit games: src/reshade)
+    let (package, dll) = ("stroma-reshade-banner", "StromaReShadeBanner.dll");
+    stroma_embed::dlls(workspace, &[package], &[dll]);
+    stroma_embed::dll_for(workspace, package, dll, "i686-pc-windows-msvc", "StromaReShadeBanner.x86.dll");
     // (the folder DLL as each system DLL a game takes it as, for 64-bit and 32-bit games)
     for system in stroma_game_api::FOLDER_DLLS.map(|dll| dll.trim_end_matches(".dll")) {
         for target in [None, x86] {

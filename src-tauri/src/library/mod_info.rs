@@ -102,6 +102,9 @@ pub struct ModInfo {
     /// What its Nexus page lists as required (`[[requirement]]` tables), as Nexus last said.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requirement: Vec<Requirement>,
+    /// It holds `ReShade`, which Stroma installed and keeps up to date (`crate::reshade`): its DLL here, and which build.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reshade: Option<crate::reshade::InMod>,
     /// What of the other mods a tool made it with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub made_with: Option<MadeWith>,
@@ -667,6 +670,7 @@ mod tests {
             imported_from: None,
             to_restore: None,
             page: None,
+            reshade: Some(crate::reshade::InMod { file: r"bin\dxgi.dll".into(), build: crate::reshade::Build::Addon }),
             from_game: Vec::new(),
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             needs_dlc: true,
@@ -721,6 +725,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
         assert!(text.contains("updates = \"auto\"") && text.contains("tool = \"own\""), "{text}");
+        assert!(text.contains("[reshade]\nfile = 'bin\\dxgi.dll'\nbuild = \"addon\""), "{text}");
         assert!(text.contains("[made-with]\nmade-by = \"BodySlide\""), "{text}");
         assert!(
             text.contains("# Another file that was merged") && text.contains("[[merged]]\nnexus-id = 4029"),

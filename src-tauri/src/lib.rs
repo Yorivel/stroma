@@ -39,6 +39,7 @@ mod progress;
 mod question;
 mod recycle_bin;
 mod report;
+mod reshade;
 mod rule_files;
 mod running;
 mod session;
@@ -397,6 +398,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::open_questions,
         commands::answer_question,
         commands::about,
+        commands::reshade_view,
+        commands::outdated_reshades,
+        commands::install_reshade,
+        commands::update_reshade,
+        commands::hide_reshade_banner,
+        commands::reshade_preset,
+        commands::get_reshade_effects,
         commands::problem_report,
         commands::save_problem_report,
         commands::reveal_problem_report,

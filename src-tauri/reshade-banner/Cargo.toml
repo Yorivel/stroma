@@ -1,0 +1,28 @@
+[package]
+name = "stroma-reshade-banner"
+version = "0.1.0"
+description = "StromaReShadeBanner.asi: hides the banner ReShade shows at a game's start (src-tauri/src/reshade)"
+authors = ["Yorivel"]
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+name = "StromaReShadeBanner"
+crate-type = ["cdylib"]
+
+[dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_SystemServices", "Win32_System_Threading"] }
+
+[build-dependencies]
+tauri-winres = "0.3"
+
+[lints.rust]
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn" # every unsafe block says what makes it sound (#67)
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"

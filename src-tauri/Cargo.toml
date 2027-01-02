@@ -1,7 +1,7 @@
 # The app, the virtual file system's crate (vfs/: shared later with its hook DLL and other managers' launchers), the
 # game plugin interface (game-api/) and the game plugins (plugins/: linked in until Stroma fetches them).
 [workspace]
-members = [".", "embed", "vfs", "vfs-hook", "vfs-load", "vfs-proxy", "game-api", "plugins/crimson-desert", "plugins/crimson-desert/loader", "plugins/cyberpunk2077", "plugins/red-scripts", "plugins/witcher2", "plugins/witcher3", "plugins/hogwarts"]
+members = [".", "embed", "vfs", "vfs-hook", "vfs-load", "vfs-proxy", "reshade-banner", "game-api", "plugins/crimson-desert", "plugins/crimson-desert/loader", "plugins/cyberpunk2077", "plugins/red-scripts", "plugins/witcher2", "plugins/witcher3", "plugins/hogwarts"]
 
 [package]
 name = "stroma"
@@ -84,7 +84,7 @@ crc32fast = "1"
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 # (what `windows::core::implement` writes names this crate: recycle_bin.rs)
 windows-core = "0.62"
 winreg = "0.55"

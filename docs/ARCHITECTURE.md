@@ -108,6 +108,8 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
 - `profile_folders.rs`: a profile's own saves and settings; `library/own_output.rs`: its own Game Output. `GameSetup` knows the profile it is worked on with, so `output_dir()` is always that profile's.
 - `plugin_files.rs`, `plugin_saves.rs`, `loot/`: the game's own plugins (Skyrim's `.esp`), what saves remember of them, and LOOT's advice.
 - `tool_order.rs`: an order that a tool wrote for the mods' archives.
+- `reshade/`: ReShade as a mod for every game (#80). `site.rs` gets and checks it, `place.rs` says where it goes in a game, `presets.rs` keeps each
+  profile's settings and presets, `shaders.rs` the effects, `ini.rs` its files.
 
 **Launching**
 
@@ -161,6 +163,7 @@ wins, how it is started. The plugins are part of the program for now; one day St
 - `vfs-hook/`: `StromaVFS.dll`, which answers the game's file calls. One file for each kind of call.
 - `vfs-proxy/`: the folder DLL. It passes a system DLL's functions on to Windows' own and loads `StromaVFS.dll`.
 - `vfs-load/`: `StromaLoad.exe`, for a 32-bit program that starts a 64-bit one, and the other way round.
+- `reshade-banner/`: an add-on beside ReShade's DLL that hides what it shows at the game's start.
 - `embed/`: builds these into `Stroma.exe` (`src-tauri/build.rs`).
 
 ## The interface: `src/`

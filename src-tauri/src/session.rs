@@ -343,6 +343,7 @@ pub fn prepare_read(
         listed.transpose()?.unwrap_or_default();
     told.extend(of_plugins);
     first.extend(stand_ins(outside, plugin, folder, &path, name)?);
+    first.extend(crate::reshade::mappings(setup, &order, profile, folder, (&index, &layers)));
     crate::profile_folders::write(plugin, profile, first, &path)?;
     steps.done("write the lists beside it");
     log::info!("{}: {name} made in {steps}", setup.dir.display());

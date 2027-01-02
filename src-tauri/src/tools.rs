@@ -37,9 +37,9 @@ const TITLE: &str = "Setting up 7-Zip";
 /// The tools: where they go, and one fetch at a time.
 pub struct Tools {
     /// `%APPDATA%\Stroma\Tools\`.
-    folder: PathBuf,
-    http: reqwest::Client,
-    busy: tokio::sync::Mutex<()>,
+    pub(crate) folder: PathBuf,
+    pub(crate) http: reqwest::Client,
+    pub(crate) busy: tokio::sync::Mutex<()>,
 }
 
 impl Tools {

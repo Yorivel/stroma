@@ -314,6 +314,8 @@ mod plugin_list;
 mod report;
 #[allow(clippy::wildcard_imports)]
 mod requirements;
+#[allow(clippy::wildcard_imports)]
+mod reshade;
 mod restore;
 #[allow(clippy::wildcard_imports)]
 mod shortcuts;
@@ -342,6 +344,7 @@ pub use output::*;
 pub use plugin_list::*;
 pub use report::*;
 pub use requirements::*;
+pub use reshade::*;
 pub use restore::*;
 pub use shortcuts::*;
 pub use storage_page::*;

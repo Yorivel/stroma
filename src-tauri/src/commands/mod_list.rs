@@ -65,6 +65,8 @@ pub struct EntryView {
     picture: Option<String>,
     /// It was moved here out of the game's own folder, and can go back.
     from_game: bool,
+    /// It is the `ReShade` that Stroma installed.
+    reshade: bool,
     /// What Stroma does with its updates (`Mod.toml`; none: shows them).
     updates: Option<crate::library::mod_info::Updates>,
     /// How many changes the user made to its files (`library/mod_changes.rs`).
@@ -302,6 +304,7 @@ pub(super) fn entry_views(
                     nexus_id: info.nexus_id,
                     page: info.page,
                     from_game: !info.from_game.is_empty(),
+                    reshade: info.reshade.is_some(),
                     updates: info.updates,
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
@@ -842,7 +845,7 @@ pub(super) fn change_files(
 }
 
 /// [`change_files`] for the files of `mods`: refused too when a locked list uses one of them.
-fn change_mods(
+pub(super) fn change_mods(
     state: &AppState,
     game: &str,
     profile: Option<&str>,

@@ -1138,6 +1138,33 @@ pub fn product_version(exe: &Path) -> Option<String> {
     }
 }
 
+/// What an exe says of its copyright; None when it says nothing.
+pub fn exe_copyright(exe: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        win32::copyright(exe)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
+/// Whether the program `file` has a signature that fits it, so it is as its signer left it. Who that is isn't judged: some sign
+/// with a certificate of their own, which Windows doesn't know.
+pub fn is_signed(file: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        win32::is_signed(file)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        false
+    }
+}
+
 /// An exe's version in its version information ("1.0.0.3732"), None when it has none.
 pub fn exe_version(exe: &Path) -> Option<String> {
     #[cfg(windows)]
@@ -1625,6 +1652,42 @@ mod win32 {
         Some(filled_in([fixed[5], fixed[4], fixed[7], fixed[6]], || text(&data, "FileVersion")))
     }
 
+    /// See [`super::is_signed`].
+    pub fn is_signed(file: &std::path::Path) -> bool {
+        use windows::Win32::Foundation::{CERT_E_UNTRUSTEDROOT, HWND};
+        use windows::Win32::Security::WinTrust::{
+            WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+            WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+        };
+
+        let size = |of: usize| u32::try_from(of).unwrap_or_default();
+        let path = wide(file.as_os_str());
+        let mut info = WINTRUST_FILE_INFO {
+            cbStruct: size(size_of::<WINTRUST_FILE_INFO>()),
+            pcwszFilePath: PCWSTR(path.as_ptr()),
+            ..WINTRUST_FILE_INFO::default()
+        };
+        let mut data = WINTRUST_DATA {
+            cbStruct: size(size_of::<WINTRUST_DATA>()),
+            dwUIChoice: WTD_UI_NONE,
+            fdwRevocationChecks: WTD_REVOKE_NONE,
+            dwUnionChoice: WTD_CHOICE_FILE,
+            Anonymous: WINTRUST_DATA_0 { pFile: &raw mut info },
+            dwStateAction: WTD_STATEACTION_VERIFY,
+            ..WINTRUST_DATA::default()
+        };
+        let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+        // SAFETY: `data` is filled in as the call asks, and what it points to (`info`, `path`) outlives both calls; the second
+        // frees what the first kept in it.
+        let found = unsafe {
+            let found = WinVerifyTrust(HWND::default(), &raw mut action, (&raw mut data).cast());
+            data.dwStateAction = WTD_STATEACTION_CLOSE;
+            WinVerifyTrust(HWND::default(), &raw mut action, (&raw mut data).cast());
+            found
+        };
+        found == 0 || found == CERT_E_UNTRUSTEDROOT.0
+    }
+
     /// See [`super::product_version`].
     pub fn product_version(exe: &std::path::Path) -> Option<String> {
         let data = version_info(exe)?;
@@ -1636,6 +1699,11 @@ mod win32 {
     /// See [`super::exe_product_name`].
     pub fn product_name(exe: &std::path::Path) -> Option<String> {
         text(&version_info(exe)?, "ProductName")
+    }
+
+    /// See [`super::exe_copyright`].
+    pub fn copyright(exe: &std::path::Path) -> Option<String> {
+        text(&version_info(exe)?, "LegalCopyright")
     }
 
     /// The text `key` of the version info `data`, in the first language it lists.
