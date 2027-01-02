@@ -270,6 +270,8 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's
   index (`Generated\Index.bin`), Game Output, the log (`Generated\Session.log`), `StromaVFS.dll`'s path and the
   exe that loads ASI mods. Readable and commented, as every file Stroma writes.
+- **A game that doesn't run with all of the PC's processors** (a game file's `most-processors`; The Witcher 2 never shows its window with 32
+  threads or more): the DLL leaves the last ones out for the game as it loads, also when it runs without mods.
 - **What Stroma does (`folder_dll.rs`):** Stroma.exe carries both DLLs (its `build.rs` builds them). A launch writes
   `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked;
   earlier versions' are cleared at a start of Stroma, except those a game's note names: `clear_old`), the folder DLL and the

@@ -15,6 +15,7 @@
 //! through = ['skse64_loader.exe']         # a script extender's loader: started in the exe's place when a mod brings it
 //! folder-dll = 'bin\x64\hid.dll'           # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
 //!                                         # so a start outside Stroma plays the mods ([`FolderDll`], [`FOLDER_DLLS`])
+//! most-processors = 31                     # threads the game gets at most, when it doesn't run with more; needs `folder-dll`
 //! from-store = ["--launcher-skip"]        # what gets the store's start past its launcher, when the mods need arguments
 //!
 //! [mods]
@@ -274,6 +275,7 @@ struct StartTable {
     #[serde(default)]
     through: Vec<String>,
     folder_dll: Option<String>,
+    most_processors: Option<u32>,
     #[serde(default)]
     from_store: Vec<String>,
 }
@@ -322,6 +324,7 @@ pub struct Described {
     arguments: Vec<&'static str>,
     through: Vec<&'static str>,
     folder_dll: Option<&'static str>,
+    most_processors: Option<u32>,
     from_store: Vec<&'static str>,
     folders: Vec<&'static str>,
     /// What a mod's content can start with: `folders`, and the top folders' names.
@@ -550,7 +553,10 @@ fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
 
 /// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
 fn folder_dll(file: &File) -> std::result::Result<(), String> {
-    let Some(dll) = &file.start.folder_dll else { return Ok(()) };
+    let Some(dll) = &file.start.folder_dll else {
+        let none = file.start.most_processors.is_none();
+        return none.then_some(()).ok_or_else(|| "`most-processors` needs a `folder-dll`, which sees to it".to_owned());
+    };
     // (the loader would start a game that has the virtual file system twice: not built, as no game needs it)
     if !file.start.through.is_empty() {
         return Err(format!("\"{dll}\" can't be the folder DLL of a game started through a loader"));
@@ -642,6 +648,7 @@ impl Described {
             arguments: file.start.arguments.into_iter().map(keep).collect(),
             through: file.start.through.into_iter().map(keep).collect(),
             folder_dll: file.start.folder_dll.map(keep),
+            most_processors: file.start.most_processors,
             from_store: file.start.from_store.into_iter().map(keep).collect(),
             content: (file.mods.folders.iter().chain(file.mods.top_folders.keys()))
                 .chain(&file.mods.game_folder)
@@ -1178,7 +1185,8 @@ impl GamePlugin for Described {
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
     /// virtual file system there, as in a launch from Stroma.
     fn folder_dll(&self) -> Option<FolderDll> {
-        self.folder_dll.map(|path| FolderDll { path, asi_exe: Some(self.game.exe), loader: None })
+        let most_processors = self.most_processors;
+        self.folder_dll.map(|path| FolderDll { path, asi_exe: Some(self.game.exe), loader: None, most_processors })
     }
 }
 
@@ -1283,7 +1291,13 @@ mod tests {
         let with =
             |dll: &str| Described::read(&TEXT.replace("[mods]", &format!("[start]\nfolder-dll = '{dll}'\n[mods]")));
         let dll = with(r"bin\Hid.dll").unwrap().folder_dll();
-        assert_eq!(dll, Some(FolderDll { path: r"bin\Hid.dll", asi_exe: Some(r"bin\game.exe"), loader: None }));
+        let beside =
+            FolderDll { path: r"bin\Hid.dll", asi_exe: Some(r"bin\game.exe"), loader: None, most_processors: None };
+        assert_eq!(dll, Some(beside));
+        let fewer = |start: &str| Described::read(&TEXT.replace("[mods]", &format!("[start]\n{start}\n[mods]")));
+        let dll = fewer("folder-dll = 'bin\\Hid.dll'\nmost-processors = 31").unwrap().folder_dll();
+        assert_eq!(dll, Some(FolderDll { most_processors: Some(31), ..beside }));
+        assert!(fewer("most-processors = 31").unwrap_err().contains("needs a `folder-dll`"));
         for (dll, says) in
             [(r"bin\winmm.dll", "Stroma's is built as"), ("pdh.dll", "beside the exe"), (r"..\pdh.dll", "isn't a path")]
         {

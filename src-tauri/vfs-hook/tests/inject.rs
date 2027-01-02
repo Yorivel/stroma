@@ -321,13 +321,16 @@ fn a_32_bit_games_folder_dll_serves_the_mods_with_the_exe_as_it_is() {
         asi_exe: Some("System\\witcher.exe".into()),
         loader: None,
         folders: None,
+        most_processors: Some(1),
     };
     std::fs::write(game.join("System").join(stroma_vfs::folder::NOTE), toml::to_string(&note).expect("(toml)"))
         .expect("(written)");
     // (started plainly, as Steam would: no variables, nothing of the exe changed)
-    let seen = probe_as(&exe, None, &game, &game, &["Data\\replaced.txt", "Data\\Override\\new.2da"], None);
+    let seen =
+        probe_as(&exe, None, &game, &game, &["Data\\replaced.txt", "Data\\Override\\new.2da", "processors:"], None);
     assert_eq!(seen[&("std".into(), "Data\\replaced.txt".into())], "from the mod");
     assert_eq!(seen[&("std".into(), "Data\\Override\\new.2da".into())], "new");
+    assert_eq!(seen[&("processors".into(), String::new())], "1", "as many as its note says");
 }
 
 /// Sets a 64-bit program file's `DependentLoadFlags` (where its imports may load from), as .NET's launcher has it.
@@ -519,6 +522,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         asi_exe: Some("bin\\probe.exe".into()),
         loader: Some(root.join("missing.dll")),
         folders: None,
+        most_processors: None,
     };
     let text = toml::to_string(&note).expect("(it serializes)");
     std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");

@@ -91,7 +91,7 @@ impl GamePlugin for CrimsonDesert {
     /// `winmm.dll`, `dxgi.dll` and the like (DMM's, `ReShade`). The folder DLL also loads the plugin's loader and the
     /// ASI mods, before the game's code runs. No anti-cheat checks the game's folder.
     fn folder_dll(&self) -> Option<FolderDll> {
-        Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe), loader: Some(LOADER) })
+        Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe), loader: Some(LOADER), most_processors: None })
     }
 
     /// Its saves are in a folder per account (Steam's id) beside its settings files.

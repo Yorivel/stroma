@@ -16,14 +16,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use stroma_vfs::access;
-use stroma_vfs::folder::{Answer, Known, Note, NOTICE_ARG, UPDATED_ARG};
+use stroma_vfs::folder::{fewer_processors, Answer, Known, Note, NOTICE_ARG, UPDATED_ARG};
 use stroma_vfs::launch::{Machine, ASI_EXE_VAR, GAME_VAR, INDEX_VAR, LOADER_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::HINSTANCE;
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
-use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessAffinityMask, SetProcessAffinityMask, TerminateProcess,
+};
 
 include!(concat!(env!("OUT_DIR"), "/stubs.rs"));
 
@@ -85,6 +87,19 @@ fn ask(note: &Note) -> Answer {
     Answer::of(asked.ok().and_then(|status| status.code()))
 }
 
+/// Leaves this process `most` of the processors it may use, without the last ones: its programs get the same.
+fn limit_processors(most: u32) {
+    let (mut mine, mut all) = (0, 0);
+    // SAFETY: this process, and two locals to write to.
+    if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &raw mut mine, &raw mut all) }.is_ok() {
+        let fewer = fewer_processors(mine, most);
+        if fewer != mine && fewer != 0 {
+            // SAFETY: this process, with some of the processors it has.
+            let _ = unsafe { SetProcessAffinityMask(GetCurrentProcess(), fewer) };
+        }
+    }
+}
+
 /// Starts the VFS as the note says: nothing when it asks for a run without mods (Play Vanilla), the VFS is loaded
 /// already (the game started this program), or there is no note.
 fn start(module: HINSTANCE) {
@@ -98,6 +113,9 @@ fn start(module: HINSTANCE) {
     let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut buffer) } as usize;
     let me = PathBuf::from(String::from_utf16_lossy(&buffer[..length]));
     let Some(note) = me.parent().and_then(Note::read) else { return };
+    if let Some(most) = note.most_processors {
+        limit_processors(most); // (also without mods: the game wouldn't run otherwise)
+    }
     if note.vanilla {
         return;
     }

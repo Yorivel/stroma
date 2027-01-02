@@ -28,7 +28,8 @@
 //! buffer of four, `where:command` the program its command line names, and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
 //! reads a file beside its own exe; `cd:<path>` makes a folder the current one, `relread:<path>` reads a file by its name
 //! relative to that, `relerror:<path>` prints the error Windows gives for it and `rellist:<pattern>` lists
-//! it; `env:<name>` prints an environment variable (`unset` when there is none). `details:<folder>` names the entries whose
+//! it; `env:<name>` prints an environment variable (`unset` when there is none). `processors:` says how many of the PC's
+//! processors the program may use. `details:<folder>` names the entries whose
 //! size, times or attributes in the folder's listing aren't those of the file itself (`right` when all are), and
 //! `walk:<folder>` lists it and all below it three times: the entries of each round, and its milliseconds.
 //!
@@ -140,6 +141,13 @@ fn printed(folder: &str, path: &str) -> Option<String> {
     }
     if let Some(target) = path.strip_prefix("rellist:") {
         return Some(format!("rellist\t{target}\t{}", find(&wide(target))));
+    }
+    if path == "processors:" {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask};
+        let (mut mine, mut all) = (0, 0);
+        // SAFETY: this process, and two locals to write to.
+        let _ = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &raw mut mine, &raw mut all) };
+        return Some(format!("processors\t\t{}", mine.count_ones()));
     }
     if path == "where:cut" {
         let mut buffer = [b'x'; 4];
