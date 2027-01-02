@@ -25,8 +25,10 @@
   import { plural } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { ListState } from '#lib/list.svelte.ts';
+  import { pressOf } from '#lib/keybindings.ts';
   import { keepsScroll } from '#lib/place.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
+  import { needsMod, takingSays } from '#lib/takeover.ts';
   import { centredTop, revealTop, shownRange, TABLE_ROW_HEIGHT } from '#lib/tree.ts';
   import type { MenuEntry } from '#lib/types.ts';
 
@@ -45,6 +47,8 @@
     menu,
     onopen,
     onside,
+    ontake,
+    onundo,
     place,
   }: {
     lists: ComparedLists;
@@ -62,6 +66,10 @@
     onopen: (line: Line) => void;
     /** A profile's name was pressed. */
     onside: (side: 'left' | 'right') => void;
+    /** Differences are to be taken over from the left into the right. */
+    ontake: (lines: Line[]) => void;
+    /** Ctrl+Z, or with `redo` Ctrl+Y: for the right list; whether there is something to undo. */
+    onundo: (redo: boolean) => boolean;
     /** The name its place is kept under (lib/place.ts). */
     place: string;
   } = $props();
@@ -112,6 +120,30 @@
     if (first) void tick().then(() => rows.focus(first.key, 'alone'));
   }
 
+  /** The lines an action on `line` is for, as far as they differ. */
+  const along = (line: Line) => rows.picked(line.key).flatMap((key) => (lineOf(key)?.differs ? [lineOf(key)!] : []));
+  /** Why `picked` can't be taken over; '': it can. */
+  const cannot = (picked: Line[]) => {
+    const needs = picked.every((l) => needsMod(l, picked)) && picked[0]?.needs;
+    return needs ? `It comes with the mod '${needs}': take that one over` : '';
+  };
+  /** An undo is on its way: the differences it brings back are selected then. */
+  let undoing = false;
+  function keydown(e: KeyboardEvent) {
+    const press = pressOf(e);
+    if (press === 'ctrl+z' || press === 'ctrl+y' || press === 'ctrl+shift+z') {
+      e.preventDefault();
+      undoing = onundo(press !== 'ctrl+z');
+      return;
+    }
+    const line = lineOf(rows.focused);
+    if (e.key !== ' ' || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !line) return void rows.keydown(e);
+    e.preventDefault();
+    const picked = along(line);
+    if (line.folds) unfold(line.folds);
+    else if (picked.length && !cannot(picked)) ontake(picked);
+  }
+
   /** Previous and Next Change: the change's first line is active then, and in sight with some of what is around it. */
   export function goToChange(by: 1 | -1) {
     const at = nextChange(lines, rows.focused === null ? -1 : lines.findIndex((l) => l.key === rows.focused), by);
@@ -123,7 +155,7 @@
   }
 
   // What stands at the top stays there when lines come or go above it (a fold, one list or two, a change to a profile).
-  let before: { keys: string[]; top: number } | null = null;
+  let before: { keys: string[]; differ: Set<string>; top: number } | null = null;
   $effect(() => {
     const keys = lines.map((l) => l.key);
     untrack(() => {
@@ -136,7 +168,13 @@
           if (shift) scroller.scrollTop = before.top + shift;
         }
       }
-      before = { keys, top: scroller?.scrollTop ?? 0 };
+      const differ = new Set(lines.flatMap((l) => (l.differs ? [l.key] : [])));
+      const back = undoing && before ? [...differ].filter((key) => !before!.differ.has(key)) : [];
+      undoing = false;
+      before = { keys, differ, top: scroller?.scrollTop ?? 0 };
+      if (!back.length) return;
+      rows.focus(back[0], 'alone');
+      rows.select(back);
     });
   });
 
@@ -191,6 +229,31 @@
   {/if}
 {/snippet}
 
+{#snippet arrow(line: Line)}
+  {#if line.differs}
+    {const picked = $derived(along(line))}
+    {const why = $derived(cannot(picked))}
+    {const says = $derived(takingSays(picked, right.name))}
+    <button
+      class="icon-button small take"
+      tabindex="-1"
+      aria-label={says}
+      aria-disabled={!!why}
+      {@attach hover({ text: why || `${says} (Space)` })}
+      onclick={(e) => {
+        e.stopPropagation();
+        rows.aim(line.key);
+        if (!why) ontake(picked);
+      }}
+      ondblclick={(e) => e.stopPropagation()}
+    >
+      <span class="codicon codicon-arrow-right"></span>
+    </button>
+  {:else}
+    <span></span>
+  {/if}
+{/snippet}
+
 {#snippet side(of: SideShown, at: 'left' | 'right')}
   <button
     class="side"
@@ -236,7 +299,7 @@
         aria-activedescendant={shown.some((l) => l.key === rows.focused) ? `${id}-${rows.focused}` : undefined}
         tabindex="0"
         bind:this={list}
-        onkeydown={(e) => rows.keydown(e)}
+        onkeydown={keydown}
         {@attach keepsFocus()}
         {@attach takesFocus()}
         {@attach contextmenu(rowMenu)}
@@ -270,9 +333,9 @@
             {:else if line.kind === 'heading'}
               <span class="name">{line.label}</span>
             {:else if single}
-              {@render half(line.left ?? line.right, line)}
+              {@render half(line.left ?? line.right, line)}{@render arrow(line)}
             {:else}
-              {@render half(line.left, line)}{@render half(line.right, line)}
+              {@render half(line.left, line)}{@render arrow(line)}{@render half(line.right, line)}
             {/if}
           </div>
         {/each}
@@ -318,7 +381,7 @@
     flex: none;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
+    gap: 0 28px;
     padding: 0 20px 4px 0;
     border-bottom: 1px solid var(--border);
   }
@@ -363,13 +426,12 @@
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
+    grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
     cursor: pointer;
     white-space: nowrap;
   }
   .single .row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 28px;
   }
   .half {
     display: flex;
@@ -502,6 +564,19 @@
   :global(:root[data-theme$='-hc']) .row.selected {
     outline: 1px dotted var(--contrast-active-border);
     outline-offset: -1px;
+  }
+  /* (the diff editor's revert arrow: there once the pointer or the active line is at the change) */
+  .take {
+    place-self: center;
+    color: inherit;
+    opacity: 0;
+  }
+  .row:is(:hover, .focused) .take {
+    opacity: 1;
+  }
+  .row:is(:hover, .focused) .take[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
   }
   .strip {
     flex: none;

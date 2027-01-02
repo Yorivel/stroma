@@ -98,7 +98,7 @@ X:\StromaLibrary\                  a library, one per drive (libraries.rs)
 - `library/`: a game's mods and profiles on disk.
   - A mod: `mod_info.rs` (its `Mod.toml`), `mod_files.rs`, `mod_texts.rs`, `mod_changes.rs`, `mod_additions.rs` (what the user changes in it).
   - Installing: `install.rs`, `layout.rs` (which files go where), `fomod.rs`, `check.rs` (does the game get anything from it), `downloads.rs`.
-  - A profile: `load_order.rs`, `saved_order.rs`, `rules.rs` (which mod wins over which), `relations.rs`, `collections.rs`, `undo.rs`.
+  - A profile: `load_order.rs`, `saved_order.rs`, `rules.rs` (which mod wins over which), `relations.rs`, `collections.rs`, `take_over.rs` (differences taken over from another profile), `undo.rs`.
   - Saves: `save_notes.rs`, `save_copies.rs`, `saves_back.rs`, `downloaded_saves.rs`.
   - Tools: `tools.rs` (the user's list), `made_with.rs` (is what a tool made still up to date).
   - Finding faults: `fault_search.rs`, `archive_check.rs`, `put_right.rs`, `found.rs`, `from_game.rs`.

@@ -27,6 +27,7 @@ const OF_THE_LIST = new Set([
   'move_plugins',
   'move_plugin_below',
   'take_over_plugins',
+  'take_over',
 ]);
 
 /** The edits that change mods' files, with the mods they change. */

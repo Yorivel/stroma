@@ -42,6 +42,11 @@ export interface Line {
   differs: boolean;
   /** Of a fold: the lines it hides, by the first one's key. */
   folds?: string;
+  /** What it stands for, to be taken over (takeover.ts). */
+  row?: Row;
+  rule?: { side: 'left' | 'right'; rule: Rule };
+  /** Of a plugin that the right side doesn't have: the mod it comes with. */
+  needs?: string;
 }
 
 /** What a side of the tab shows. */
@@ -54,10 +59,17 @@ export interface Compared {
 export interface ComparedLists {
   mods: Comparison;
   plugins: Comparison | null;
+  /** The plugins only the left side has, in lower case, with the mod each is of. */
+  onlyLeft: Map<string, string>;
 }
 export const compareLists = (left: Compared, right: Compared): ComparedLists => ({
   mods: compare(left.side, right.side),
   plugins: left.plugins && right.plugins && comparePlugins(left.plugins, right.plugins),
+  onlyLeft: new Map(
+    (left.plugins ?? [])
+      .filter((p) => !right.plugins?.some((r) => r.name.toLowerCase() === p.name.toLowerCase()))
+      .map((p) => [p.name.toLowerCase(), p.owner ?? '']),
+  ),
 });
 
 /** How many differences there are at all. */
@@ -81,12 +93,13 @@ export function summary({ mods, plugins }: ComparedLists): string[] {
 }
 
 /** Every line, nothing folded. `oneList`: a change that both sides have stands as two lines, the left's first. */
-export function linesOf({ mods, plugins }: ComparedLists, oneList: boolean): Line[] {
+export function linesOf({ mods, plugins, onlyLeft }: ComparedLists, oneList: boolean): Line[] {
   const rules = [
     ...mods.rules.left.map((rule) => ruleLine(rule, 'left')),
     ...mods.rules.right.map((rule) => ruleLine(rule, 'right')),
   ];
-  const files = plugins?.mods ? plugins.rows.map((row) => lineOf(row, 'plugins')) : [];
+  const withMod = (line: Line): Line => ({ ...line, needs: onlyLeft.get(line.label.toLowerCase()) || undefined });
+  const files = plugins?.mods ? plugins.rows.map((row) => withMod(lineOf(row, 'plugins'))) : [];
   const all = [
     ...mods.rows.map((row) => lineOf(row, 'mods')),
     ...(files.length ? [heading('plugins', 'Plugins'), ...files] : []),
@@ -102,7 +115,15 @@ const heading = (section: Section, label: string): Line => ({
 function ruleLine(rule: Rule, side: 'left' | 'right'): Line {
   const label = ruleInWords(rule);
   const half: Half = { name: label, mark: side === 'left' ? 'removed' : 'added' };
-  return { key: `rules:${side}:${label}`, kind: 'pair', section: 'rules', label, differs: true, [side]: half };
+  return {
+    key: `rules:${side}:${label}`,
+    kind: 'pair',
+    section: 'rules',
+    label,
+    differs: true,
+    [side]: half,
+    rule: { side, rule },
+  };
 }
 
 function lineOf(row: Row, section: Section): Line {
@@ -128,7 +149,7 @@ function lineOf(row: Row, section: Section): Line {
     otherVersion: marks('version'),
     says: marks('parts') && other ? partsSaid(of, other) : undefined,
   });
-  const line = { ...base, kind: 'pair' as const, differs: differs.length > 0 };
+  const line = { ...base, kind: 'pair' as const, differs: differs.length > 0, row };
   // (on in one side only: the other has no mod there)
   if (marks('left')) return { ...line, left: left && half(left, undefined, 'removed') };
   if (marks('right')) return { ...line, right: right && half(right, undefined, 'added') };

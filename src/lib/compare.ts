@@ -30,6 +30,8 @@ export interface Row {
 
 export interface Comparison {
   rows: Row[];
+  /** The left list as it is. */
+  left: Listed[];
   /** How many mods differ in each way. */
   counts: Record<Difference, number>;
   /** How many mods differ at all: one can in several ways. */
@@ -68,6 +70,7 @@ export function compare(left: Side, right: Side): Comparison {
   }
   return {
     rows: rowsOf(left.entries, right.entries, { byLeft, byRight, stayed, found }),
+    left: left.entries,
     counts,
     mods: found.size,
     rules: { left: without(left.rules, right.rules), right: without(right.rules, left.rules) },

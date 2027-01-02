@@ -1,6 +1,7 @@
 //! The Plugins view: the game's own plugin files and their order (core: `plugin_files.rs`).
 
 use super::*;
+use crate::library::take_over::Taken;
 use crate::plugin_files::{self as core, Plugin, Trouble};
 
 /// A plugin of the view.
@@ -235,6 +236,24 @@ fn edit_plugins(
         let (mut plugins, _) =
             plugins_of(managed, order, &folder)?.ok_or_else(|| Error::not_found("plugins", managed.name.as_str()))?;
         change(&mut plugins)?;
+        order.plugins = core::entries(&order.plugins, &plugins);
+        Ok(())
+    })
+}
+
+/// Takes differences over from the profile `from` into another of the game (#166), all as one change.
+#[tauri::command(async)]
+pub fn take_over(state: State, game: String, profile: Option<String>, from: String, taken: Taken) -> Answer<GameView> {
+    let folder = if taken.has_plugins() { Some(answer(open_at(&state, &game, profile.as_deref()))?.1) } else { None };
+    let what = format!("{} difference(s) taken over from {from}", taken.count());
+    edit_order(&state, &game, profile.as_deref(), &what, |managed, order| {
+        let (theirs, _) = managed.setup.load_order(&managed.setup.existing_profile(&from)?)?;
+        taken.apply_to_list(order, &theirs)?;
+        let Some(folder) = &folder else { return Ok(()) };
+        // (the plugins as the changed mods bring them)
+        let (mut plugins, _) =
+            plugins_of(managed, order, folder)?.ok_or_else(|| Error::not_found("plugins", managed.name.as_str()))?;
+        taken.apply_to_plugins(&mut plugins)?;
         order.plugins = core::entries(&order.plugins, &plugins);
         Ok(())
     })

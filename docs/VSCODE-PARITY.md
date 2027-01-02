@@ -734,7 +734,9 @@ Model: the diff editor, measured live 2026-12-31 (two text lists in its sandbox)
 - **Differs:** a mod that moved is blue with an arrow and `to 20` / `from 11`, in one list only where it is now. VS Code has it as removed and added, or boxes and lines with its moved code setting. Only the mods that really moved are marked.
 - **Differs:** one list by itself under 640 px, not 900: a mod's name and version need less room than code, and Stroma's own window size leaves about 850.
 - Stroma's own: the line with how many differences of each kind, the profiles' names over the sides (a press opens the profile), Enter or a double click shows the mod in its list. Lines are selected as in every list.
-- No check of its own in `tools/parity/checks` yet: it comes with the arrow that takes a change over (step 2).
+- The arrow between the sides (`arrow-right`, 20 wide, there once the pointer is at the change) takes the left's over into the right, and `Ctrl+Z` brings it back, as Revert Block. **Differs:** it is for a line, or for all
+  selected ones, where VS Code's is for a block of lines: two mods that stand together are two decisions. It says what it does (`Turn On in 'Mine'`), is there on the active line too, and `Space` and the menu do the same.
+- Checked in the background (`tools/parity/checks/compare_bg.py`, 2027-01-02): name, buttons and their order, colors, signs, hatching, arrow, next and previous change, undo.
 
 ## Find widget
 

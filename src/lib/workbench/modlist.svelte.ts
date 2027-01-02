@@ -546,14 +546,14 @@ export class ModListActions {
   }
 
   /** Undoes the last change to `target`'s list, or with `redo` makes it again (the core keeps the last 50 until Stroma
-   *  closes); what it changed is selected and shown. */
-  async undo(redo = false, target = targetOf(this.#host.current)) {
+   *  closes); what it changed is selected and shown. `rulesShow`: the tab shows the rules, so nothing is said of them. */
+  async undo(redo = false, target = targetOf(this.#host.current), rulesShow = false) {
     if (!target || this.#host.running) return;
     const before = this.#isOpen(target) ? this.#host.current : undefined;
     const view = await this.#host.edit('undo', { redo }, target);
     if (!view || !before || !this.#isOpen(target)) return;
     // (rules move nothing in the list: said in words)
-    const rules = rulesChanged(before.rules, view.rules, redo);
+    const rules = !rulesShow && rulesChanged(before.rules, view.rules, redo);
     if (rules) this.#host.notify('info', rules);
     const changed = changedBetween(before.entries, view.entries);
     if (changed.length) await this.#host.modList?.showMoved(changed, redo ? 'Redone' : 'Undone');

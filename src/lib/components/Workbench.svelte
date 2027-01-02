@@ -102,6 +102,7 @@
     type ComparedPair,
   } from '#lib/workbench/comparetabs.svelte.ts';
   import { differences, type Line } from '#lib/comparelines.ts';
+  import { needsMod, takeOver, takingSays } from '#lib/takeover.ts';
   import { ConflictTabs, tabId as conflictTabId } from '#lib/workbench/conflicttabs.svelte.ts';
   import {
     againstInWords,
@@ -1585,6 +1586,19 @@
     await plugins.load({ game, profile }, () => profileTab === id);
     void showPlugin(name);
   }
+  /** Takes differences over into the right profile, all as one change. */
+  async function takeCompared(lines: Line[]) {
+    const taken = comparison && takeOver(comparison.lists, lines);
+    if (!taken || !compared) return;
+    await edit('take_over', { from: compared.left, taken }, { game: compared.game, profile: compared.right });
+  }
+  /** Undo and Redo in a comparison, which are its right list's; whether there is something to undo. */
+  function undoCompared(redo: boolean): boolean {
+    if (!compared || current?.game.id !== compared.game || current.game.profile !== compared.right) return false;
+    const can = modActions.canUndo(redo);
+    if (can) void modActions.undo(redo, { game: compared.game, profile: compared.right }, true);
+    return can;
+  }
   /** The menu of a comparison's lines. */
   function compareMenu(line: Line, picked: Line[]): MenuEntry[] {
     if (!compared) return [];
@@ -1594,7 +1608,19 @@
         ? [{ label: `Show in '${compared[side]}'`, run: () => void showCompared(line, side) }]
         : [],
     );
+    const differ = picked.filter((l) => l.differs);
     return [
+      ...(differ.length
+        ? [
+            {
+              label: takingSays(differ, compared.right),
+              keybinding: 'Space',
+              disabled: differ.every((l) => needsMod(l, differ)),
+              run: () => void takeCompared(differ),
+            },
+            'separator' as const,
+          ]
+        : []),
       ...(picked.length === 1 && line.kind === 'pair' ? [...show, 'separator' as const] : []),
       {
         label: picked.length > 1 ? 'Copy Names' : 'Copy Name',
@@ -7935,6 +7961,8 @@
                 menu={compareMenu}
                 onopen={(line) => void showCompared(line, line.right ? 'right' : 'left')}
                 onside={(side) => compared && openProfile(compared.game, compared[side])}
+                ontake={(lines) => void takeCompared(lines)}
+                onundo={undoCompared}
                 place={`compare|${activeTab}`}
               />
             {/key}
