@@ -25,6 +25,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         place: Some(place),
         shares: Some(scripts::is_merged),
         ordered: Some(scripts::is_merged),
+        merges_scripts: true,
         clashes: Some(|game, files, _| scripts::clashes(game, files)),
         unfit: Some(|game, _, files| scripts::unfit(game, files)),
         ..Own::default()

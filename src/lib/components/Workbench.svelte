@@ -47,6 +47,7 @@
   import FomodDialog from '#lib/components/FomodDialog.svelte';
   import { aboutMod, rivalsOf, ruleInWords, rulePicks, ruleWhere } from '#lib/rules.ts';
   import ReadyToPlay from './ReadyToPlay.svelte';
+  import ScriptsTogether from './ScriptsTogether.svelte';
   import SignInFirst from './SignInFirst.svelte';
   import RuleDialog from '#lib/components/RuleDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
@@ -138,6 +139,7 @@
   import { Links } from '#lib/workbench/links.svelte.ts';
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
+  import { contradicted, scriptsOnce, togetherActions, togetherInWords } from '#lib/workbench/scriptstogether.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
   import { profilesOf, type Imported, type ReportLink } from '#lib/importreport.ts';
   import { LootMessages as LootArea, tabId as lootTabId } from '#lib/workbench/lootmessages.svelte.ts';
@@ -297,6 +299,7 @@
     ModConflicts,
     Rule,
     RuleFile,
+    ScriptOfSeveral,
     ColorTheme,
     Download,
     DownloadsSort,
@@ -1887,6 +1890,7 @@
     unread: string[];
     unfit: Misfits | null;
     outdated: Outdated[];
+    scripts: ScriptOfSeveral | null;
   }
   /** They are read (again), and the user turned a conflict round (Let the Other Win): until then the old winner shows. */
   let conflictsReading = $state(false);
@@ -1907,7 +1911,7 @@
     conflictsReading = true;
     // (another profile's don't show meanwhile; the same one's stay until the answer)
     if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
-    if (of !== conflictsOf) [misfits, outdated] = [null, []];
+    if (of !== conflictsOf) [misfits, outdated, scriptOfSeveral] = [null, [], null];
     conflictsOf = of;
     const uninstalled = games.find((g) => g.id === game && !g.install);
     if (uninstalled) {
@@ -1925,11 +1929,40 @@
       const { mods, unread, unfit } = found.value;
       misfits = unfit;
       outdated = found.value.outdated;
+      scriptOfSeveral = found.value.scripts;
       const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
       const retry = () => void loadConflicts(game, profile, viewsAsked);
       conflictsRead = { state: 'there', value: mods, missing: why ? { why, retry } : undefined };
     } else conflictsRead = found;
     checkRules(of);
+    explainScripts({ game, profile });
+  }
+
+  /** A script that several mods of the shown profile change, and the game gets as one (#169). */
+  let scriptOfSeveral = $state.raw<ScriptOfSeveral | null>(null);
+  /** Its walkthrough shows. */
+  let scriptsExplained = $state(false);
+  /** Says once per game that such mods go together. */
+  function explainScripts(target: Target) {
+    const game = games.find((g) => g.id === target.game);
+    if (!game || !scriptOfSeveral || welcome.shown || explained.includes(scriptsOnce(game))) return;
+    explained = [...explained, scriptsOnce(game)];
+    const loser = contradicted(scriptOfSeveral, allConflicts);
+    const show = async (then: () => void) => {
+      await openProfile(target.game, target.profile);
+      await conflictsEnded();
+      if (here?.game.id === target.game) then();
+    };
+    notify(
+      'info',
+      togetherInWords(scriptOfSeveral),
+      '',
+      togetherActions(
+        () => void show(() => (scriptsExplained = true)),
+        loser === undefined ? undefined : () => void show(() => void showConflicts(loser)),
+      ),
+      scriptOfSeveral.mods,
+    );
   }
 
   /** The rules as they last stood, in the profile whose tab is `of`. */
@@ -6859,6 +6892,13 @@
       run: () => appUpdate.check(),
     },
     { id: 'get-started', label: 'Help: Get Started', menuLabel: 'Get Started', run: () => welcome.open() }, // (workbench.action.openWalkthrough)
+    {
+      id: 'scripts-together',
+      label: 'Help: How Script Mods Work Together',
+      menuLabel: 'How Script Mods Work Together',
+      enabled: () => games.some((g) => g.mergesScripts),
+      run: () => (scriptsExplained = true),
+    },
     { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openGuide() }, // (openDocumentationUrl: VS Code's is a web page)
     { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
     { id: 'about', label: 'About Stroma', run: about },
@@ -7109,6 +7149,7 @@
     ]),
     menu('Help', [
       'get-started',
+      ...(games.some((g) => g.mergesScripts) ? ['scripts-together'] : []),
       '-',
       'guide',
       'search-guide',
@@ -7255,6 +7296,15 @@
     {welcome}
     downloadsFor={links.waitingFor}
     copying={welcome.bringing ? operations.find(importTask(welcome.bringing.game)) : undefined}
+  />
+{/if}
+{#if scriptsExplained}
+  {const merging = $derived(here?.game.mergesScripts ? here.game : undefined)}
+  <ScriptsTogether
+    game={(merging ?? games.find((g) => g.mergesScripts))?.name}
+    example={merging ? scriptOfSeveral : null}
+    onconflicts={merging ? () => void showGameSide('conflicts') : undefined}
+    onclose={() => (scriptsExplained = false)}
   />
 {/if}
 <QuickInput bind:this={quickInput} bind:request={quick} bind:place={palettePlace} />

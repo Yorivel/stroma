@@ -55,7 +55,7 @@ pub fn find(game: &Path, files: &[ModFile]) -> Clashes {
     let places = match places {
         Ok(found) => found,
         Err(why) => {
-            return Clashes { found: of_tables(&changes), unread: vec![why.to_string()] };
+            return Clashes { found: of_tables(&changes), unread: vec![why.to_string()], ..all };
         }
     };
     let mut targets = make::targets(given, &places, &mut Making::default());

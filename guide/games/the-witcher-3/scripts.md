@@ -8,7 +8,7 @@ description: What Stroma merges, and who wins where it can't
 
 Much of this game is written in scripts, and many mods bring a changed copy of the same one. The game would take a single copy. So Stroma compares each copy with the game's own before the game starts, and puts all the changes into one.
 
-You don't have to do anything for it, and your mods' files stay as they are.
+You don't have to do anything for it, and your mods' files stay as they are. **How Script Mods Work Together** in the Help menu shows it in three short steps.
 
 ## Two Mods Change the Same Lines
 

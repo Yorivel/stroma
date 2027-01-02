@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_game_api::packed::By;
-use stroma_game_api::{Clash, ClashSide, Clashes, GamePlugin, ModCopy, ModFile, Settled};
+use stroma_game_api::{Clash, ClashSide, Clashes, GamePlugin, ModCopy, ModFile, Settled, Together};
 
 use crate::error::Result;
 use crate::files::FolderName;
@@ -173,6 +173,34 @@ pub struct Found {
     pub unfit: Option<crate::games::fits::Misfits>,
     /// The mods that a tool made with other mods than there are now, found by the same look.
     pub outdated: Vec<crate::library::made_with::Outdated>,
+    /// A script that several mods change and the game gets as one (the first such): an example for the player, who is told
+    /// once that these mods go together.
+    pub scripts: Option<ScriptOfSeveral>,
+}
+
+/// A script of the game that is put together from several mods' ([`stroma_game_api::Together`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScriptOfSeveral {
+    /// Its name, with its folders among the game's scripts.
+    pub file: String,
+    /// The mods, in load order.
+    pub mods: Vec<String>,
+}
+
+impl ScriptOfSeveral {
+    /// The first one of `all` that has more than one mod in it (a mod's parts count as the mod); `owner`: whose a layer is.
+    fn first(all: Vec<Together>, owner: impl Fn(usize) -> String) -> Option<Self> {
+        all.into_iter().find_map(|Together { file, mut orders }| {
+            orders.sort_unstable();
+            let mut mods: Vec<String> = Vec::new();
+            for name in orders.into_iter().map(&owner) {
+                if !mods.contains(&name) {
+                    mods.push(name);
+                }
+            }
+            (mods.len() > 1).then_some(Self { file, mods })
+        })
+    }
 }
 
 /// Where the mods' `files` still contradict each other once the game's `plugin` has put them together
@@ -225,7 +253,7 @@ pub fn find(
     };
     let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
-    let Clashes { found: clashes, unread } = clashes(plugin, setup, folder, &files);
+    let Clashes { found: clashes, together, unread } = clashes(plugin, setup, folder, &files);
     let shared = |path: &str| plugin.is_some_and(|p| p.shares(path));
     // (those told as whole files aren't told once more by their path)
     let whole = told_whole(&clashes);
@@ -305,7 +333,8 @@ pub fn find(
     let unfit = crate::games::fits::among(plugin, folder, &files, &layers);
     let known = plugin.map_or(&[][..], GamePlugin::known_tools);
     let outdated = crate::library::made_with::outdated(setup, known, order, (&index, &layers));
-    Ok(Found { mods: found.into_values().collect(), unread, unfit, outdated })
+    let scripts = ScriptOfSeveral::first(together, owner);
+    Ok(Found { mods: found.into_values().collect(), unread, unfit, outdated, scripts })
 }
 
 /// Says which conflicts are ignored, and which mods the game gets nothing from (`kept`: whether it gets a file from a mod).
@@ -563,6 +592,16 @@ mod tests {
         let found = super::find(setup, order, folder, plugin, names)?;
         assert_eq!(found.unread, [""; 0]);
         Ok(found.mods)
+    }
+
+    #[test]
+    fn the_script_told_is_the_first_of_more_than_one_mod() {
+        let script = |file: &str, orders: &[usize]| Together { file: file.into(), orders: orders.into() };
+        let owner = |at: usize| ["A", "A", "B"][at].to_owned();
+        let found =
+            ScriptOfSeveral::first(vec![script("own.ws", &[1, 0]), script("both.ws", &[2, 1, 0])], owner).unwrap();
+        assert_eq!((found.file.as_str(), found.mods), ("both.ws", vec!["A".to_owned(), "B".to_owned()]));
+        assert_eq!(ScriptOfSeveral::first(vec![script("own.ws", &[1, 0])], owner), None);
     }
 
     #[test]

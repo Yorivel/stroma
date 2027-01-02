@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use stroma_game_api::{
-    at_once, io, mod_of, stamp, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Stamp, Unfit,
+    at_once, io, mod_of, stamp, Clash, ClashSide, Clashes, Content, Made, Making, ModFile, Result, Stamp, Together,
+    Unfit,
 };
 
 use stroma_game_api::text::text_of;
@@ -498,7 +499,14 @@ pub fn clashes(game: &Path, files: &[ModFile], kept: &Path) -> Clashes {
     let known = Known::of(game, files, kept);
     for script in scripts(files, &order::folders(files)).into_iter().filter(|script| script.copies.len() > 1) {
         match ready(game, &script, &known).as_deref() {
-            Ok(Ready { taken, merged: Some(merged), .. }) => all.found.extend(script.clashes(merged, taken)),
+            Ok(Ready { taken, merged: Some(merged), .. }) => {
+                // (what a merging program made stays in use: its player knows of merges)
+                if !script.is_merged {
+                    let orders = taken.iter().map(|&at| script.copies[at].order).collect();
+                    all.together.push(Together { file: script.name.to_owned(), orders });
+                }
+                all.found.extend(script.clashes(merged, taken));
+            }
             Ok(Ready { taken, .. }) => {
                 let same = |at: usize| {
                     let bytes = |copy: &Copy| std::fs::read(&copy.source).ok();

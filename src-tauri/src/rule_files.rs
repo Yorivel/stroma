@@ -191,7 +191,7 @@ mod tests {
                     settled,
                     used: None,
                 };
-                stroma_game_api::Clashes { found: vec![clash], unread: Vec::new() }
+                stroma_game_api::Clashes { found: vec![clash], ..Default::default() }
             }
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -236,7 +236,7 @@ mod tests {
                     settled: stroma_game_api::Settled::Later,
                     used: None,
                 };
-                stroma_game_api::Clashes { found: all.into_iter().map(clash).collect(), unread: Vec::new() }
+                stroma_game_api::Clashes { found: all.into_iter().map(clash).collect(), ..Default::default() }
             }
         }
         let tmp = tempfile::tempdir().unwrap();

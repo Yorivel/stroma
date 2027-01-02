@@ -367,6 +367,8 @@ pub struct Own {
     pub place: Option<fn(&Path) -> Result<()>>,
     /// [`GamePlugin::is_whole`].
     pub whole: Option<fn(&Path) -> bool>,
+    /// [`GamePlugin::merges_scripts`].
+    pub merges_scripts: bool,
     /// [`GamePlugin::shares`].
     pub shares: Option<fn(&str) -> bool>,
     /// [`GamePlugin::ordered`].
@@ -1036,6 +1038,10 @@ impl GamePlugin for Described {
 
     fn mods_in_save(&self, save: &Path) -> Option<Vec<String>> {
         self.own.in_save.and_then(|mods| mods(save))
+    }
+
+    fn merges_scripts(&self) -> bool {
+        self.own.merges_scripts
     }
 
     fn clashes(&self, game: &Path, files: &[ModFile], kept: &Path) -> Clashes {

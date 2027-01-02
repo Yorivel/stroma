@@ -26,6 +26,8 @@ export interface Game {
   buildId: string | null;
   /** Stroma has a definition for it. */
   supported: boolean;
+  /** Stroma puts the scripts together that several of its mods change. */
+  mergesScripts: boolean;
   /** Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it). */
   nexusDomain: string | null;
   /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
@@ -932,6 +934,14 @@ export interface HomeGame {
   lastPlayed: number | null;
 }
 
+/** A script of the game that is put together from several mods' (core: conflicts::ScriptOfSeveral). */
+export interface ScriptOfSeveral {
+  /** Its name, with its folders among the game's scripts. */
+  file: string;
+  /** The mods, in load order. */
+  mods: string[];
+}
+
 /** One file two or more mods provide, from one mod's side (core: conflicts::Contest). */
 export interface Contest {
   /** The path in the game's folder (of the mod's archive, when the files are inside one). */
@@ -1141,7 +1151,8 @@ export interface UiState {
   'downloads-sort'?: DownloadsSort;
   /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
    *  `launch`: a game ran with its mods, Get Started's last step; `conflict-order`: the lower mod in the list wins;
-   *  `came-over`: what came along from another mod manager; `steam-<app id>`: Set Up in Steam was offered). */
+   *  `came-over`: what came along from another mod manager; `steam-<app id>`: Set Up in Steam was offered;
+   *  `scripts-<app id>`: script mods of that game go together). */
   explained?: string[];
   /** The status bar: shown, and its items hidden by id (its context menu). */
   'status-bar': { visible: boolean; 'hidden-items': string[] };

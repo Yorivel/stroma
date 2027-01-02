@@ -43,6 +43,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         shares: Some(|path| menus::is_merged(path) || loose::is_merged(path)),
         ordered: Some(loose::is_merged),
         in_save: Some(saves::mods),
+        merges_scripts: true,
         clashes: Some(clashes),
         unfit: Some(unfit),
         packed: Some(|game, files| bundles::contests(files, &tables::merged(game, files))),
@@ -265,6 +266,8 @@ mod tests {
         assert_eq!((clash.gets.as_str(), clash.instead.as_str()), ("x = 11;\ny = 20;", "x = 10;\ny = 2;"));
         assert_eq!((clash.won.order, clash.lost.order, clash.settled), (1, 0, Settled::Later));
         assert_eq!(clash.at.as_deref(), Some("A, line 3"));
+        let [together] = &clashes.together[..] else { panic!("{clashes:?}") };
+        assert_eq!((together.file.as_str(), &together.orders[..]), (r"game\a.ws", &[1, 0][..]));
 
         // (what Script Merger made of both stays in use, whatever it left out)
         let both = put("3", &own.replace("x = 1", "x = 10").replace("y = 2", "y = 20"));
@@ -272,7 +275,7 @@ mod tests {
         let made =
             |files: &[ModFile]| plugin.make(tmp.path(), files, &tmp.path().join("Made"), &|_, _| Ok(())).unwrap();
         assert_eq!((made(&files).made, made(&files).told), (vec![], vec![]));
-        assert_eq!(plugin.clashes(tmp.path(), &files, tmp.path()).found, []);
+        assert_eq!(plugin.clashes(tmp.path(), &files, tmp.path()), Clashes::default());
         // (a mod it was made without goes in, and loses where they contradict each other)
         let later = put("4", &own.replace("x = 1", "x = 12").replace("}\n", "\tz = 3;\n}\n"));
         files.push(file(r"Mods\modC\content\scripts\game\a.ws", 3, &later));

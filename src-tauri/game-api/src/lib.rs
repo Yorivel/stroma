@@ -126,6 +126,12 @@ pub trait GamePlugin: Sync {
         Clashes::default()
     }
 
+    /// Whether the scripts that several mods change are put together ([`Clashes::together`]): the player is told so, as for
+    /// such games merged versions of mods are common. The default: no.
+    fn merges_scripts(&self) -> bool {
+        false
+    }
+
     /// Whether [`unfit`](Self::unfit) can tell. The default: no.
     fn judges_versions(&self) -> bool {
         false
@@ -768,8 +774,19 @@ pub struct Unfit {
 pub struct Clashes {
     /// The clashes, by file.
     pub found: Vec<Clash>,
+    /// The game's scripts that several mods change and that one is made of, whether or not the mods clash in it.
+    pub together: Vec<Together>,
     /// What couldn't be read, and why, in words for the user: there may be more in it.
     pub unread: Vec<String>,
+}
+
+/// A script of the game that several mods change, put together from theirs ([`GamePlugin::merges_scripts`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Together {
+    /// Its name, with its folders among the game's scripts.
+    pub file: String,
+    /// The mods whose changes are in it ([`ModCopy::order`]).
+    pub orders: Vec<usize>,
 }
 
 /// What one mod's file says and the game doesn't get, as another's says otherwise ([`GamePlugin::clashes`]).

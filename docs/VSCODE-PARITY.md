@@ -1516,6 +1516,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   with VS Code's dots); a cover adds its game. Differences on purpose: no sign-in (it comes at the first download, when it is needed),
   no theme (Settings has it), and no page of its own for Get Started (its three steps stand where they happen, over the empty mod list
   and under the first mods). Closed with a copy under way, that goes on in its notification. Help > Get Started opens it again.
+- How script mods work together (#169; `ScriptsTogether.svelte`, `workbench/scriptstogether.ts`): what VS Code would tell in a walkthrough's
+  page, in the same card with its dots, in three steps, as it is read once and then done with. A notification leads to it the first time
+  two mods of a game change one script, once per game (`explained`); Help > How Script Mods Work Together opens it again, and is there only
+  when a game in the library merges scripts. **Show Conflicts** is among the notification's buttons only when one of the two loses something.
 - Adding a game asks nothing (#125): its mods go to the library on the game's drive, which the empty list shows with **Change...**; its
   folder is looked at by itself, and only what Steam didn't put there is told, in a notification with **Clean Up...**.
 - The guide (`src/lib/guide.ts`, `GuidePage.svelte`): Help > Guide is VS Code's Help > Documentation, in a tab instead of the browser (the

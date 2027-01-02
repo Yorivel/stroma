@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use stroma_game_api::{
     at_once, io, is_under, mod_of, stamp, text::text_of, ClashSide, Clashes, Content, Error, Made, Making, ModFile,
-    Progress, Result, Stamp, Unfit,
+    Progress, Result, Stamp, Together, Unfit,
 };
 use stroma_red_scripts::functions::classes;
 use stroma_red_scripts::merge::{merge, plain, Merged};
@@ -455,7 +455,14 @@ pub fn clashes(game: &Path, files: &[ModFile]) -> Clashes {
         .extend(lost.iter().map(|one| format!("{}: {} {}", mod_of(one.from), file_name(one.path), one.why.why())));
     let (mods, left) = together(mods);
     for one in put_together(&own, &mods).iter().filter(|one| one.of.len() > 1) {
-        all.found.extend(one.merged.iter().flat_map(|merged| one.clashes(merged)));
+        let Some(merged) = &one.merged else { continue };
+        let found = one.clashes(merged);
+        // (a whole file that wins is nothing put together)
+        if found.iter().all(|clash| clash.at.is_some()) {
+            let orders = one.of.iter().map(|its| its.order).collect();
+            all.together.push(Together { file: one.name.to_owned(), orders });
+        }
+        all.found.extend(found);
     }
     if let Some(winner) = mods.last() {
         for one in &left {
@@ -600,7 +607,8 @@ mod tests {
         expected.sort();
         assert_eq!(made, expected, "letters outside of ASCII and the line ends too");
         assert_eq!((making.told, making.notes, making.clashes), (vec![], vec![], vec![]));
-        assert_eq!(setup.clashes(), Clashes::default());
+        let together = vec![Together { file: r"game\player\Player.ws".to_owned(), orders: vec![1, 0] }];
+        assert_eq!(setup.clashes(), Clashes { together, ..Clashes::default() });
     }
 
     #[test]
@@ -661,7 +669,7 @@ mod tests {
             making.told[0].starts_with("One has all of the game's scripts in one")
                 && making.told[0].ends_with("of Zero.")
         );
-        assert_eq!(wins.clashes().found.len(), 1);
+        assert_eq!((wins.clashes().found.len(), wins.clashes().together), (1, vec![]));
 
         let loses = Setup::new().file(0, PACKAGE, &one).package(1, "x = 1", "x = 10");
         let making = loses.made();

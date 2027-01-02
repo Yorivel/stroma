@@ -15,6 +15,7 @@
   import type { Operation } from '#lib/workbench/operations.svelte.ts';
   import type { Welcome } from '#lib/workbench/welcome.svelte.ts';
   import CardProgress from './CardProgress.svelte';
+  import CardSteps from './CardSteps.svelte';
   import Logo from './Logo.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
 
@@ -54,11 +55,7 @@
 </script>
 
 {#snippet dots()}
-  {#if importing}
-    <div class="dots" role="img" aria-label="Step {at + 1} of 3">
-      {#each [0, 1, 2] as i (i)}<span class={{ active: i === at, completed: i < at }}></span>{/each}
-    </div>
-  {/if}
+  {#if importing}<CardSteps {at} of={3} />{/if}
 {/snippet}
 
 {#snippet button(label: string, run: () => void, primary = false, disabled = false, name?: string)}
@@ -266,27 +263,6 @@
     min-height: 0;
     overflow: auto;
     padding: 4px 12px 8px;
-  }
-  .dots {
-    display: flex;
-    gap: 6px;
-    min-height: 8px;
-  }
-  .dots span {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--focus);
-    opacity: 0.25;
-    outline: 1px solid var(--contrast-border);
-  }
-  .dots .active {
-    width: 24px;
-    border-radius: 4px;
-    opacity: 1;
-  }
-  .dots .completed {
-    opacity: 0.7;
   }
   .heading {
     display: flex;
