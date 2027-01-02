@@ -30,7 +30,6 @@ In no fixed order:
 - **Wabbajack's lists** ([#63](https://github.com/Yorivel/stroma/issues/63)): one it installed can be imported already, like any setup of Mod Organizer 2.
   What is missing is that it stays as its author made it, as a collection's list does.
 - **Offline Mode** ([#68](https://github.com/Yorivel/stroma/issues/68)) for single-player games with an online part.
-- **ReShade in every game** ([#80](https://github.com/Yorivel/stroma/issues/80)), with its presets in the profile.
 - **The guide on a site of its own** ([#73](https://github.com/Yorivel/stroma/issues/73)). It is in this repository and in the program already.
 - **Games from outside Stroma** ([#12](https://github.com/Yorivel/stroma/issues/12)): see [The core knows no game](#the-core-knows-no-game).
 

@@ -15,6 +15,8 @@ Double-click a mod, or press `Enter`. Its page opens on the right, and your list
 | **Nexus Mods** | Its page, without opening your browser      |
 | **Notes**      | Anything you want to remember about it      |
 
+ReShade's page has a tab of its own: see [ReShade](../play/reshade.md).
+
 ## Keep It Beside What You're Doing
 
 While the page is open, it follows you: go through the list with the arrow keys and compare one mod after the other. In the conflicts, the downloads or anywhere else outside the mod list, **Show Mod** opens it too, and leaves your tab as it is.

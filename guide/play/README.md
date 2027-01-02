@@ -29,3 +29,7 @@ Starting a game is one button. These pages are for everything around it.
 {% content-ref url="tools.md" %}
 [Tools](tools.md)
 {% endcontent-ref %}
+
+{% content-ref url="reshade.md" %}
+[ReShade](reshade.md)
+{% endcontent-ref %}

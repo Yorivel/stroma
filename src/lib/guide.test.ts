@@ -31,6 +31,7 @@ const NOT_NAMES = new Set([
   'Green',
   'How to make it happen again',
   'Key Bindings',
+  'Online games',
   "One file of Stroma's may stay in the game's folder",
   'Saves made with mods may not load without them',
   'Static Mesh Improvement Mod',

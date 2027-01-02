@@ -23,6 +23,7 @@
   - [A Clean Game Folder](play/clean-folder.md)
   - [After a Game Update](play/game-update.md)
   - [Tools](play/tools.md)
+  - [ReShade](play/reshade.md)
 - [Your Setup](setup/README.md)
   - [Libraries & Storage](setup/storage.md)
   - [The Window](setup/window.md)

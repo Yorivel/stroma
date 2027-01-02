@@ -366,6 +366,8 @@ decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
   (`folders`), so a start outside Stroma gets the default profile's.
 - **A mapped file** takes its siblings whose names go on from its name along (`UserSettings.json.tmp`): a settings file
   written to a temp file and renamed stays on the profile's drive, as a rename can't cross drives.
+- **ReShade's settings (#80, `src-tauri/src/reshade/presets.rs`)** use the same map for files in the game's folder: `ReShade.ini`,
+  `ReShadePreset.ini` and the folder `reshade-presets` beside its DLL are opened in the profile's `ReShade\`.
 - **In the hook (`vfs-hook/src/maps.rs`):** a path in a mapped folder or under it, opened by its full path or relative
   to a handle of a folder above, is opened in the other folder instead, whole: no merging, no copy on write, no deleted
   list; what the program writes, deletes or renames happens there for real. One opened relative to a handle of the

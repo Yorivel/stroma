@@ -582,6 +582,8 @@ VS Code's editor groups (`editorPart.ts`, `editorGroupView.ts`, `editorCommands.
   click or Enter opens it. VS Code opens an extension's page on one click, in the editor: here looking never changes the layout.
 - Go Back and Go Forward (Alt+Left, Alt+Right) go through the mods shown as well as the tabs, as VS Code's history goes through
   places and not only files. Of the mods the selection only passed the last one counts; closing the view takes its mods out.
+- **ReShade's tab (#80)** has no model in VS Code's extension page. Its presets are a tree as every other (F2, Delete, Enter, the menu), the
+  one in use marked as the color theme picker marks the current one; its boxes are the Settings editor's. Not built: a preset dragged out to Windows.
 - ModWindow.svelte draws it: the picture across the top as on a download's page, then, while the list doesn't show, where the mod stands in
   the list with the two rows on either side and Move Up / Move Down, then its tabs: Files, Conflicts
   (by the other mod, those it loses to first; the rows and their menu are the Conflicts tab's; it opens at this one), Nexus Mods,
