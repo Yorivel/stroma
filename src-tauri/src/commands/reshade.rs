@@ -146,11 +146,13 @@ pub struct Outdated {
 }
 
 /// Which of `games` (ids) have a `ReShade` older than the newest one ([`Outdated`]); None: none of them has one.
+/// `again`: reshade.me is asked now, not once a day.
 #[tauri::command]
 pub async fn outdated_reshades(
     app: tauri::AppHandle,
     state: State<'_>,
     games: Vec<String>,
+    again: bool,
 ) -> Answer<Option<Outdated>> {
     let data = answer(state.user_data())?.clone();
     let have = tauri::async_runtime::spawn_blocking(move || -> Vec<(String, String)> {
@@ -165,7 +167,7 @@ pub async fn outdated_reshades(
     if have.is_empty() {
         return Ok(None);
     }
-    let newest = answer(app.state::<Tools>().reshade_newest(false).await)?;
+    let newest = answer(app.state::<Tools>().reshade_newest(again).await)?;
     let old = have.into_iter().filter(|(version, _)| site::numbers(version) < site::numbers(&newest));
     Ok(Some(Outdated { games: old.map(|(_, game)| game).collect(), newest }))
 }

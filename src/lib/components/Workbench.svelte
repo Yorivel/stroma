@@ -6511,7 +6511,10 @@
       label: 'Mods: Check for Mod Updates',
       menuLabel: 'Check for Mod Updates',
       enabled: () => !!here && nexusDomain !== null,
-      run: () => void downloads.checkForUpdates(),
+      run: () => {
+        void downloads.checkForUpdates();
+        void reshade.look(true);
+      },
     },
     {
       id: 'clean-up-unused',

@@ -137,6 +137,8 @@ describe('a newer ReShade', () => {
     expect(log).toEqual(['! ReShade 6.9.1 is out. You have an older one in Alba.']);
     await reshade.look();
     expect(log).toHaveLength(1);
+    await reshade.look(true);
+    expect(log.splice(1)).toEqual(log);
     expect(reshade.newerFor({ reshade: true, version: '6.9.0' } as Entry)).toBe('6.9.1');
     expect(reshade.newerFor({ reshade: true, version: '6.9.0', updates: 'ignore' } as Entry)).toBeUndefined();
     actions[0]();

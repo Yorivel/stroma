@@ -4,7 +4,7 @@ description: Effects over any game's picture, with presets for each profile
 
 # ReShade
 
-ReShade changes how a game looks: colors, sharpness, light. Stroma installs it for you, puts it where the game needs it, and keeps it up to date.
+ReShade changes how a game looks: colors, sharpness, light. Stroma installs it for you, puts it where the game needs it, and updates it with a click. **Check for Mod Updates** in the **Mods** menu tells you when there is a newer one.
 
 ## Install It
 

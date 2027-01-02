@@ -96,7 +96,7 @@ export const inGameInWords = ({ path, instead }: NonNullable<ReShadeView['inGame
 export function installQuestion(game: string, view: ReShadeView): Question {
   const key = keyInWords(view.key);
   const detail = [
-    `ReShade puts effects over the game's picture. It comes from reshade.me and becomes a mod in your list, which Stroma keeps up to date.${key ? ` In the game, ${key} opens it.` : ''}`,
+    `ReShade puts effects over the game's picture. It comes from reshade.me and becomes a mod in your list, which Stroma updates with a click.${key ? ` In the game, ${key} opens it.` : ''}`,
     view.antiCheat &&
       `${view.antiCheat[0].toUpperCase()}${view.antiCheat.slice(1)} protects this game online and may ban you for ReShade. The one with add-ons is the greater risk.`,
     view.others.length &&
@@ -433,17 +433,21 @@ export class ReShade {
     };
   }
 
-  /** Finds out the newest version, if a game has ReShade, and tells it once. Nothing is asked or told during a game. */
-  async look(): Promise<void> {
+  /** Finds out the newest version, if a game has ReShade, and tells it once. Nothing is asked or told during a game. `byHand`:
+   *  the user asks (Check for Mod Updates), so reshade.me is asked now and it is told again. */
+  async look(byHand = false): Promise<void> {
     const host = this.#host;
-    if (!this.#ready || host.playing || !host.looks || !host.games.length) return;
+    if (host.playing || !host.games.length || !(byHand || (this.#ready && host.looks))) return;
     try {
       const games = host.games.map((g) => g.id);
-      const old = await invoke<{ newest: string; games: string[] } | null>('outdated_reshades', { games });
+      const old = await invoke<{ newest: string; games: string[] } | null>('outdated_reshades', {
+        games,
+        again: byHand,
+      });
       if (!old) return;
       this.newest = old.newest;
       const which = host.games.filter((g) => old.games.includes(g.id));
-      if (!which.length || this.told === old.newest || host.playing) return;
+      if (!which.length || (this.told === old.newest && !byHand) || host.playing) return;
       this.told = old.newest;
       const all = async () => {
         for (const game of which) await this.update({ game: game.id, profile: game.profile });
@@ -454,7 +458,8 @@ export class ReShade {
         run: () => void all(),
       });
     } catch (e) {
-      log.warn(`a newer ReShade: ${e}`); // (asked again in an hour)
+      if (byHand) host.notify('warning', `Couldn't look for a newer ReShade: ${e}`);
+      else log.warn(`a newer ReShade: ${e}`); // (asked again in an hour)
     }
   }
 }
