@@ -172,7 +172,7 @@
         {@attach hover({ text: titleOf(it, it.keybinding), placement: 'right' })}
         onfocus={() => (tabStop = i)}
         onclick={() => pick(it.id)}
-        onpointerdown={(e) => viewDrag.press(e, it.id, e.currentTarget, 'activity')}
+        onpointerdown={(e) => viewDrag.press(e, { kind: 'container', id: it.id }, e.currentTarget, 'activity')}
       >
         <span class="indicator"></span>
         <span class="codicon codicon-{it.icon}"></span>

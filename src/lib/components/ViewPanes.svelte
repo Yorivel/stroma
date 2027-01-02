@@ -98,7 +98,7 @@
         {horizontal}
         open={open(view)}
         ontoggle={(o) => (sections = { ...sections, [key(view)]: o })}
-        onpress={(e, header) => viewDrag.press(e, view, header, from, 'view')}
+        onpress={(e, header) => viewDrag.press(e, { kind: 'view', id: view }, header, from)}
         grow={weights[view]}
         min={MIN_BODY + HEADER}
       >

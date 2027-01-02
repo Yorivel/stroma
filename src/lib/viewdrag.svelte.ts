@@ -18,8 +18,14 @@
  * (top / bottom, or left / right where the panes sit side by side: `data-orientation`) shows VS Code's drop overlay
  * and the views go before or after that pane; past the last pane, the room left takes them at the end. What is
  * dragged is a container (a tab, an activity bar item) or one view (a pane's header): src/lib/views.ts moves them.
+ *
+ * An editor's tab goes to other groups of tabs too, and so does a whole group by the empty end of its strip (editorDropTarget.ts;
+ * the strips and groups have `data-group`): along a strip between its tabs, or over what a group shows, where a sheet covers
+ * the half it would split off, or all of it. Ctrl copies, Alt keeps it from splitting; both count while the pointer rests.
+ * A file or profile dragged from the side bar opens there in the same way.
  */
 import { edgeScroll } from './drag.svelte';
+import { dropSide, halfAt, type Side } from './grouplayout';
 import { hide as hideHover } from './hover';
 import { DRAG_THRESHOLD, swallowClick, trackPointer } from './pointer';
 
@@ -38,12 +44,20 @@ export interface ViewDrop {
   before: boolean;
   /** For 'pane': the container it joins. */
   container?: string;
+  /** For 'editor': the group of tabs it lands in, or at which side of it a new one is made. */
+  group?: number;
+  side?: Side | null;
+  copy?: boolean;
 }
 
-/** What is dragged: a container (its tab or activity bar item) or one view (its pane's header). */
+/** What is dragged: a container (its tab or activity bar item; an editor's tab) or one view (its pane's header), a whole
+ *  group of tabs, or what `open` opens in the group active then (these two without an id). */
 export interface ViewDragged {
-  kind: 'container' | 'view';
+  kind: 'container' | 'view' | 'group' | 'new';
   id: string;
+  /** The group of tabs it comes from. */
+  group?: number;
+  open?: () => void;
 }
 
 /** VS Code's drop overlay over a container's content: where it is (in the window) and whose colour it takes. */
@@ -52,8 +66,8 @@ export interface DropOverlay {
   y: number;
   w: number;
   h: number;
-  /** The panel's colour (panelSection.dropBackground), else the side bars' (sideBar.dropBackground). */
-  panel: boolean;
+  /** The colour: panelSection.dropBackground, sideBar.dropBackground or editorGroup.dropBackground. */
+  of: 'panel' | 'side' | 'editor';
 }
 
 /** How a strip takes a tab: the share of each side that forces that side, and how long the pointer rests on a tab
@@ -66,8 +80,6 @@ const rules = (part: ViewPart) => (part === 'editor' ? RULES.editor : RULES.pane
 class ViewDrag {
   /** The view being dragged (a container's id, or a view's), once the press has become a drag. */
   view = $state<string | null>(null);
-  /** Whether that is a container or one view. */
-  kind = $state<ViewDragged['kind']>('container');
   /** Where it would land now; null over nowhere that takes it. */
   over = $state<ViewDrop | null>(null);
   /** The drop overlay over a container's content, while over one. */
@@ -79,48 +91,81 @@ class ViewDrag {
   /** Moves the view (`onmove`) and opens a tab rested on (`onopen`): set by the workbench. `takes` says whether a
    *  part takes what is dragged (the side bar's own containers stay in the activity bar). */
   onmove: (dragged: ViewDragged, drop: ViewDrop) => void = () => {};
-  onopen: (view: string, part: ViewPart) => void = () => {};
+  onopen: (view: string, part: ViewPart, group?: number) => void = () => {};
   takes: (dragged: ViewDragged, part: ViewPart, container?: string) => boolean = () => true;
+  /** Whether a group of tabs takes it (`copy`: as a copy). */
+  groupTakes: (dragged: ViewDragged, group: number, copy: boolean) => boolean = () => true;
 
-  /** The part the dragged tab comes from. */
+  /** What that is, and the part it comes from. */
+  #dragged: ViewDragged = { kind: 'container', id: '' };
   #from: ViewPart = 'panel';
+  /** The keys held: Ctrl copies an editor's tab, Alt keeps it from splitting a group. */
+  #copy = false;
+  #whole = false;
 
   #rest = 0;
   #frame = 0;
   #restingOn: string | null = null;
 
   /** A press on a view's tab (or activity bar item, or pane header: `kind` 'view'): a drag once it moves far enough. */
-  press(e: PointerEvent, view: string, tab: HTMLElement, from: ViewPart, kind: ViewDragged['kind'] = 'container') {
+  press(
+    e: PointerEvent,
+    dragged: ViewDragged,
+    /** What follows the pointer: a picture of this, or this text on a label. */
+    tab: HTMLElement | string,
+    from: ViewPart,
+  ) {
     if (e.button !== 0) return;
     this.#from = from;
+    this.#dragged = dragged;
     const start = { x: e.clientX, y: e.clientY };
     let moving = false;
     let node: HTMLElement | null = null;
+    const keys = new AbortController();
+    /** A key pressed or let go while the pointer rests (a browser's drag hears of it in the same way, and the page
+     *  doesn't). */
+    const key = (ev: KeyboardEvent) => {
+      if (!moving || from !== 'editor' || (ev.key !== 'Control' && ev.key !== 'Alt')) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.#held(ev);
+      this.#track(this.image!.x, this.image!.y);
+    };
+    window.addEventListener('keydown', key, { capture: true, signal: keys.signal });
+    window.addEventListener('keyup', key, { capture: true, signal: keys.signal });
     trackPointer(e, {
       move: (ev) => {
         if (!moving && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= DRAG_THRESHOLD) return;
         if (!moving) {
           moving = true;
-          this.view = view;
-          this.kind = kind;
+          this.view = dragged.id;
           document.documentElement.classList.add('dragging-view');
           hideHover();
-          node = snapshot(tab);
+          node = typeof tab === 'string' ? label(tab) : snapshot(tab);
         }
         this.image = { node: node!, x: ev.clientX, y: ev.clientY };
+        this.#held(ev);
         this.#track(ev.clientX, ev.clientY);
         this.#frame ||= requestAnimationFrame(this.#scrollStrip);
       },
       end: (_, released) => {
-        if (moving && released && this.over) this.onmove({ kind, id: view }, this.over);
+        keys.abort();
+        const { over } = this;
         if (moving) swallowClick(); // (a pane's header dragged isn't folded by its release)
         this.#end();
+        if (moving && released && over) this.onmove(dragged, over);
       },
       cancel: () => {
+        keys.abort();
         if (moving) this.#end();
         return moving;
       },
     });
+  }
+
+  #held(e: PointerEvent | KeyboardEvent) {
+    this.#copy = e.ctrlKey;
+    this.#whole = e.altKey;
   }
 
   /** Each frame of a drag: the editor's strip scrolls with the pointer near its end (multiEditorTabsControl.ts: "during
@@ -154,15 +199,27 @@ class ViewDrag {
   #track(x: number, y: number) {
     const at = document.elementFromPoint(x, y);
     const strip = at?.closest<HTMLElement>('[data-view-part]');
-    if (!strip && this.#from !== 'editor') {
+    if (!strip && this.#from === 'editor') {
+      this.#restOn(null, undefined);
+      this.#trackGroup(at, x, y);
+      return;
+    }
+    if (!strip) {
       this.#restOn(null, undefined);
       this.#trackPanes(at, x, y);
       return;
     }
     this.overlay = null;
     const part = strip?.dataset.viewPart as ViewPart | undefined;
-    const dragged = { kind: this.kind, id: this.view ?? '' };
-    const takes = !!part && (part === 'editor') === (this.#from === 'editor') && this.takes(dragged, part);
+    const dragged = this.#dragged;
+    const group = part === 'editor' ? groupOf(strip) : undefined;
+    const takes =
+      !!part &&
+      (part === 'editor') === (this.#from === 'editor') &&
+      (group === undefined
+        ? this.takes(dragged, part)
+        : // (a tab moves along its own strip, also the only one of it)
+          (dragged.kind !== 'group' && group === dragged.group) || this.groupTakes(dragged, group, this.#copy));
     document.documentElement.classList.toggle('drop-here', takes);
     if (!strip || !part || !takes) {
       this.#restOn(null, part);
@@ -170,10 +227,11 @@ class ViewDrag {
       return;
     }
     const tab = at?.closest<HTMLElement>('[data-view-id]');
-    this.#restOn(tab?.dataset.viewId ?? null, part);
+    const inGroup = group === undefined ? undefined : { group, copy: this.#copy };
+    this.#restOn(tab?.dataset.viewId ?? null, part, group);
     if (!tab) {
       // (past the last tab, or an empty part: at the end)
-      this.over = { part, before: false };
+      this.over = { part, ...inGroup, before: false };
       return;
     }
     const target = tab.dataset.viewId!;
@@ -182,13 +240,35 @@ class ViewDrag {
       return;
     }
     const r = tab.getBoundingClientRect();
-    const was = this.over?.part === part && this.over?.target === target ? this.over.before : null;
+    const same = this.over?.part === part && this.over.group === group && this.over.target === target;
+    const was = same ? this.over!.before : null;
     const { edge } = rules(part);
     // (the activity bar's items stack: top and bottom, compositeBarActions.ts updateFromDragging)
     const [at0, size, pos] = part === 'activity' ? [r.top, r.height, y] : [r.left, r.width, x];
     const before =
       pos <= at0 + size * edge ? true : pos > at0 + size * (1 - edge) ? false : (was ?? pos <= at0 + size / 2);
-    this.over = { part, target, before };
+    this.over = { part, ...inGroup, target, before };
+  }
+
+  /** Over what a group of tabs shows, under its strip: the sheet over the half that would be split off, or over all. */
+  #trackGroup(at: Element | null, x: number, y: number) {
+    const host = at?.closest<HTMLElement>('[data-group]');
+    const title = host?.querySelector(':scope > .title');
+    const group = host && !title?.contains(at) ? groupOf(host) : undefined;
+    const takes = group !== undefined && this.groupTakes(this.#dragged, group, this.#copy);
+    document.documentElement.classList.toggle('drop-here', takes);
+    if (!host || !takes) {
+      this.over = null;
+      this.overlay = null;
+      return;
+    }
+    const { left, right, top, bottom } = host.getBoundingClientRect();
+    const from = title?.getBoundingClientRect().bottom ?? top;
+    const room = { x: left, y: from, width: right - left, height: bottom - from };
+    const side = this.#whole ? null : dropSide(room, x, y, this.#dragged.kind === 'group');
+    const half = halfAt(room, side);
+    this.over = { part: 'editor', group, side, copy: this.#copy, before: false };
+    this.overlay = { x: half.x, y: half.y, w: half.width, h: half.height, of: 'editor' };
   }
 
   /** Over a container's content: the pane under the pointer and the half it is in, or the room past the last pane
@@ -196,7 +276,7 @@ class ViewDrag {
   #trackPanes(at: Element | null, x: number, y: number) {
     const host = at?.closest<HTMLElement>('[data-drop-container]');
     const container = host?.dataset.dropContainer;
-    const dragged = { kind: this.kind, id: this.view ?? '' };
+    const dragged = this.#dragged;
     if (!host || !container || !this.takes(dragged, 'pane', container)) {
       document.documentElement.classList.remove('drop-here');
       this.over = null;
@@ -204,7 +284,7 @@ class ViewDrag {
       return;
     }
     const across = host.dataset.orientation === 'horizontal';
-    const panel = host.dataset.location === 'panel';
+    const of = host.dataset.location === 'panel' ? 'panel' : 'side';
     const pane = at?.closest<HTMLElement>('[data-drop-pane]');
     const panes = [...host.querySelectorAll<HTMLElement>('[data-drop-pane]')].filter(
       (p) => p.closest('[data-drop-container]') === host,
@@ -212,7 +292,7 @@ class ViewDrag {
     let box: DropOverlay;
     if (pane && host.contains(pane)) {
       const target = pane.dataset.dropPane!;
-      if (this.kind === 'view' && target === this.view) {
+      if (dragged.kind === 'view' && target === this.view) {
         this.over = null;
         this.overlay = null;
         document.documentElement.classList.remove('drop-here');
@@ -221,8 +301,8 @@ class ViewDrag {
       const r = pane.getBoundingClientRect();
       const before = across ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
       box = across
-        ? { x: before ? r.left : r.left + r.width / 2, y: r.top, w: r.width / 2, h: r.height, panel }
-        : { x: r.left, y: before ? r.top : r.top + r.height / 2, w: r.width, h: r.height / 2, panel };
+        ? { x: before ? r.left : r.left + r.width / 2, y: r.top, w: r.width / 2, h: r.height, of }
+        : { x: r.left, y: before ? r.top : r.top + r.height / 2, w: r.width, h: r.height / 2, of };
       this.over = { part: 'pane', container, target, before };
     } else {
       // (the room past the last pane: the views go at the end)
@@ -230,8 +310,8 @@ class ViewDrag {
       const last = panes.at(-1)?.getBoundingClientRect();
       const from = last ? (across ? last.right : last.bottom) : across ? r.left : r.top;
       box = across
-        ? { x: from, y: r.top, w: r.right - from, h: r.height, panel }
-        : { x: r.left, y: from, w: r.width, h: r.bottom - from, panel };
+        ? { x: from, y: r.top, w: r.right - from, h: r.height, of }
+        : { x: r.left, y: from, w: r.width, h: r.bottom - from, of };
       this.over = { part: 'pane', container, before: false };
     }
     box.w = Math.max(box.w, OVERLAY_MIN.w);
@@ -241,12 +321,28 @@ class ViewDrag {
   }
 
   /** Opens a tab the pointer rests on (not the dragged one's own). */
-  #restOn(id: string | null, part: ViewPart | undefined) {
-    if (id === this.#restingOn) return;
+  #restOn(id: string | null, part: ViewPart | undefined, group?: number) {
+    const on = id && `${group ?? ''} ${id}`;
+    if (on === this.#restingOn) return;
     clearTimeout(this.#rest);
-    this.#restingOn = id;
-    if (id && part && id !== this.view) this.#rest = window.setTimeout(() => this.onopen(id, part), rules(part).open);
+    this.#restingOn = on;
+    if (id && part && (id !== this.view || group !== this.#dragged.group))
+      this.#rest = window.setTimeout(() => this.onopen(id, part, group), rules(part).open);
   }
+}
+
+const groupOf = (el: Element): number | undefined => {
+  const group = el.closest<HTMLElement>('[data-group]')?.dataset.group;
+  return group === undefined ? undefined : Number(group);
+};
+
+/** A label to follow the pointer (base/browser/ui/dnd/dnd.css). */
+function label(text: string): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'monaco-drag-image';
+  box.style.position = 'static'; // (what it lies in follows the pointer)
+  box.textContent = text;
+  return box;
 }
 
 /** A copy of `el` that looks as it does where it is: every element's computed style written onto it, so it renders

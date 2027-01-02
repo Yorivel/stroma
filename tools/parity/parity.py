@@ -691,6 +691,9 @@ class CodeSandbox:
                 if self.page.js("!!document.querySelector('.monaco-workbench .part.titlebar')"):
                     if started:
                         self._behind(started.pid, before)
+                        # (the side bar back, where what ran before left it hidden)
+                        if not self.page.js("document.querySelector('.part.sidebar')?.offsetWidth"):
+                            self.page.keys('Ctrl+B', settle=0.8)
                     return
             except (RuntimeError, StopIteration, OSError):
                 self.page._ws = None

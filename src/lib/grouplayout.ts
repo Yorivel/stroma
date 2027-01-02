@@ -246,3 +246,31 @@ export function readLayout(saved: unknown, known: ReadonlySet<number>): Layout |
   const layout = read(saved);
   return layout !== null && seen.size === known.size ? layout : null;
 }
+
+/** Where a drop on a group goes, the pointer at `x`, `y` of its `room` (editorDropTarget.ts positionOverlay; measured live,
+ *  1.150): at the outer 10 % to a new group at that side, left and right counting for a third of the top and bottom edge too;
+ *  else into the group itself (null). A whole `group` dragged goes to the side from 30 % on, left and right. */
+export function dropSide(room: Rect, x: number, y: number, group = false): Side | null {
+  const across = (x - room.x) / room.width;
+  const down = (y - room.y) / room.height;
+  const edge = group ? 0.3 : 0.1;
+  if (across > edge && across < 1 - edge && down > 0.1 && down < 0.9) return null;
+  if (across < 1 / 3) return 'left';
+  if (across > 2 / 3) return 'right';
+  return down < 0.5 ? 'up' : 'down';
+}
+
+/** The half of `room` at that side; the whole of it without one. */
+export function halfAt(room: Rect, side: Side | null): Rect {
+  const { x, y, width, height } = room;
+  switch (side) {
+    case null:
+      return room;
+    case 'left':
+    case 'right':
+      return { x: side === 'left' ? x : x + width / 2, y, width: width / 2, height };
+    case 'up':
+    case 'down':
+      return { x, y: side === 'up' ? y : y + height / 2, width, height: height / 2 };
+  }
+}

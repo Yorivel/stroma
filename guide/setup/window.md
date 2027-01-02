@@ -23,11 +23,14 @@ Drag views to where you want them, or use **Customize Layout**.
 
 ## Two Things Side by Side
 
-Press `Ctrl+\`, or the **Split Editor Right** button at the right of the tabs. The same tab now shows twice. Click one half, then open what you want to see in it: another profile, the conflicts, a file, even another game.
+Drag a tab to the right edge of the list. A shaded area shows where it will go; let go, and you have two halves. You can drag a profile from the side bar or a file from the Explorer in the same way.
+
+Or press `Ctrl+\`. The same tab then shows twice: click one half and open what you want to see in it, like another profile, the conflicts, even another game.
 
 - What you open, and the side bar, follow the half you clicked last
 - Both halves show one profile? A change in one shows in the other
 - Drag the line between them to make one wider. Double-click it and both are the same size
+- Drag a tab from one half into the other. Hold `Ctrl` to have it in both
 - Close the last tab of a half, and the other one gets its room back
 
 For more than two, or one below the other: **View**, then **Editor Layout**.

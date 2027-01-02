@@ -96,7 +96,61 @@ describe('the groups of tabs', () => {
     groups.split('right');
     groups.open(tab('c'));
     groups.join(groups.active, groups.all[0]);
-    expect(look(groups)).toBe('*abC');
+    expect(look(groups)).toBe('*baC');
+  });
+
+  it('takes a tab dropped on another group: in, between its tabs, at a side, or as a copy', () => {
+    const start = () => {
+      const groups = one('a', 'b', 'c');
+      groups.split('right', { tab: 'c', move: true });
+      groups.open(tab('d'));
+      return groups;
+    };
+    const drop = (tab: string | null, how: Parameters<EditorGroups['dropped']>[3], from = 0, to = 1) => {
+      const groups = start();
+      groups.dropped(groups.all[from], groups.all[to], tab, how);
+      return look(groups);
+    };
+    expect(look(start())).toBe('Ab *cD');
+    expect(drop('b', {})).toBe('A *cdB');
+    expect(drop('b', { at: 0 })).toBe('A *Bcd');
+    expect(drop('b', { copy: true })).toBe('Ab *cdB');
+    expect(drop('b', { side: 'left' })).toBe('A *B cD');
+    // along its own strip, and out of it
+    expect(drop('a', { at: 2 }, 0, 0)).toBe('*bA cD');
+    expect(drop('b', { side: 'left' }, 0, 0)).toBe('*B A cD');
+    // the whole group
+    expect(drop(null, {})).toBe('*cdAb');
+    expect(drop(null, { at: 1, copy: true })).toBe('Ab *cAbd');
+    expect(drop(null, { side: 'right' })).toBe('cD *Ab');
+    expect(drop(null, { side: 'down', copy: true })).toBe('Ab cD *Ab');
+  });
+
+  it('opens what is dragged in from elsewhere where it is dropped, in a locked group too', () => {
+    const groups = one('a', 'b');
+    const [only] = groups.all;
+    const open =
+      (...ids: string[]) =>
+      () =>
+        ids.forEach((id) => groups.open(tab(id)));
+    only.locked = true;
+    groups.openedIn(only, open('c', 'd'), { at: 0 });
+    expect([look(groups), only.locked]).toEqual(['*cDab', true]);
+    groups.openedIn(only, open('e'), { side: 'left' });
+    expect(look(groups)).toBe('*E cDab');
+    groups.openedIn(only, () => {}, { side: 'down' });
+    // (nothing opened: back to the one active before)
+    expect(look(groups)).toBe('*E cDab');
+  });
+
+  it('refuses a drop that would change nothing', () => {
+    const groups = one('a');
+    const [only] = groups.all;
+    groups.dropped(only, only, 'a', { side: 'right' });
+    groups.dropped(only, only, null, { side: 'right', copy: true });
+    expect(look(groups)).toBe('*A');
+    groups.dropped(only, only, 'a', { side: 'right', copy: true });
+    expect(look(groups)).toBe('A *A');
   });
 
   it('arranges what there is, and fills up with empty groups', () => {

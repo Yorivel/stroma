@@ -14,7 +14,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { flushSync, onMount, tick, untrack } from 'svelte';
-  import { placeView, viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '#lib/viewdrag.svelte.ts';
+  import { viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '#lib/viewdrag.svelte.ts';
   import {
     containerOf,
     defaultLayout,
@@ -103,6 +103,7 @@
   import { groupCommands, groupMenu, LAYOUT_MENU, splitEntries, type GroupHost } from '#lib/workbench/groupcommands.ts';
   import { draggedTo, laidOut, resized, type GroupLine, type Rect } from '#lib/grouplayout.ts';
   import GroupActions from './GroupActions.svelte';
+  import GroupDrop from './GroupDrop.svelte';
   import {
     NOT_FOUND_YET,
     ShownList,
@@ -4985,19 +4986,24 @@
   /** What is dropped (compositeBar.ts, viewPaneContainer.ts drops): moved and opened. */
   function moveView(dragged: ViewDragged, drop: ViewDrop) {
     if (drop.part === 'editor') {
-      const order = placeView(
-        tabs.map((t) => t.id),
-        dragged.id,
-        drop,
-      );
-      if (order.join('\n') === tabs.map((t) => t.id).join('\n')) return;
+      const [from, to] = [groups.find(dragged.group), groups.find(drop.group)];
+      if (!to) return;
+      const target = to.tabs.findIndex((t) => t.id === drop.target);
+      // (`side` is null over what the group shows: into it, where it opens; not given on a strip: at the end)
+      const at = target >= 0 ? target + (drop.before ? 0 : 1) : drop.side === undefined ? to.tabs.length : undefined;
+      if (dragged.open) groups.openedIn(to, dragged.open, { side: drop.side, at });
       // (a moved preview is kept, as VS Code's: checked live 2026-12-15)
-      groups.active.tabs = order
-        .map((t) => tabs.find((u) => u.id === t)!)
-        .map((t) => (t.id === dragged.id ? { ...t, preview: false } : t));
+      else if (from)
+        groups.dropped(from, to, dragged.kind === 'group' ? null : dragged.id, {
+          side: drop.side,
+          at,
+          copy: drop.copy,
+        });
+      groupHost.focus();
       return;
     }
     const was = layout;
+    if (dragged.kind === 'group' || dragged.kind === 'new') return;
     const views = dragged.kind === 'view' ? [dragged.id] : movableViews(layout, dragged.id);
     if (drop.part === 'pane') layout = moveViews(layout, views, drop.container ?? '', drop.target, drop.before);
     else {
@@ -5014,8 +5020,8 @@
   viewDrag.onmove = moveView;
   /** The drop overlay glides once it has been placed (VS Code adds its transition a tick later: no first slide). */
   const settled = (node: HTMLElement) => void setTimeout(() => node.classList.add('moving'));
-  viewDrag.onopen = (id, part) => {
-    if (part === 'editor') groups.active.shown = id;
+  viewDrag.onopen = (id, part, group) => {
+    if (part === 'editor') groups.show(id, groups.find(group));
     else if (part === 'activity') {
       sideView = id;
       sideParts.sidebar = true;
@@ -5023,10 +5029,14 @@
   };
   /** The side bar's own containers stay on the activity bar; nothing drops onto its own content. */
   viewDrag.takes = (dragged, part, container) => {
-    if (part === 'editor') return true;
     if (dragged.kind === 'container' && isBuiltIn(dragged.id)) return part === 'activity';
     if (part === 'pane') return !!container && !(dragged.kind === 'container' && container === dragged.id);
     return true;
+  };
+  viewDrag.groupTakes = (dragged, group, copy) => {
+    const [from, to] = [groups.find(dragged.group), groups.find(group)];
+    if (dragged.open) return !!to;
+    return !!from && !!to && groups.takes(from, to, dragged.kind === 'group' ? null : dragged.id, copy);
   };
   /** View: Reset View Locations (layoutActions.ts): every view back where it starts. */
   function resetViewLocations() {
@@ -7325,7 +7335,8 @@
         bind:active={group.shown}
         bind:used={group.used}
         {keyOf}
-        dropPart={isActive ? 'editor' : undefined}
+        dropPart="editor"
+        group={group.id}
         {tabActions}
         onnew={newTab}
         splitMenu={(of) => splitEntries(groupHost, group, of, keyOf('split-editor'))}
@@ -8925,11 +8936,12 @@
     {/snippet}
   {/snippet}
   <DragLabel />
-  {#if viewDrag.overlay}
+  <GroupDrop />
+  {#if viewDrag.overlay && viewDrag.overlay.of !== 'editor'}
     <!-- VS Code's drop overlay over a container's content (viewPaneContainer.ts ViewPaneDropOverlay): where the
          dragged views would go; after its first place it glides from pane to pane (paneview.css:147-160). -->
     <div
-      class={['view-drop-overlay', { panel: viewDrag.overlay.panel }]}
+      class={['view-drop-overlay', { panel: viewDrag.overlay.of === 'panel' }]}
       style:left="{viewDrag.overlay.x}px"
       style:top="{viewDrag.overlay.y}px"
       style:width="{viewDrag.overlay.w}px"

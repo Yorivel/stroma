@@ -514,7 +514,7 @@
             {...section(`view:${id}`, true)}
             title={paneLabel(id)}
             min={148}
-            onpress={(e, header) => viewDrag.press(e, id, header, 'activity', 'view')}
+            onpress={(e, header) => viewDrag.press(e, { kind: 'view', id }, header, 'activity')}
           >
             {#snippet actions()}{@render paneActions?.(id)}{/snippet}
             {@render paneBody?.(id)}
@@ -608,6 +608,8 @@
                  keys) -->
             <div
               class="pick"
+              onpointerdown={(e) =>
+                viewDrag.press(e, { kind: 'new', id: '', open: () => onswitch(p.name, false) }, p.name, 'editor')}
               onclick={() => {
                 list.focus(p.name);
                 onswitch(p.name, true);

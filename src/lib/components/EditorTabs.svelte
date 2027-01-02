@@ -36,6 +36,7 @@
     pane = false,
     keyOf = () => undefined,
     dropPart,
+    group,
     dropping = false,
     tabActions,
     onnew,
@@ -57,6 +58,8 @@
     /** Its tabs drag (lib/viewdrag): a pane's views to the other pane or along the strip ('panel', 'secondary'), the
      *  editor's along the strip ('editor'). */
     dropPart?: ViewPart;
+    /** The group of tabs they are, which its strip's empty end drags whole. */
+    group?: number;
     /** A view is dragged over the part while it has none: the strip takes the drop background. */
     dropping?: boolean;
     /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
@@ -76,7 +79,20 @@
   } = $props();
 
   /** Where a dragged view would land on this strip (compositeBarActions.ts: the line on a tab's near edge). */
-  const over = $derived(dropPart && viewDrag.view && viewDrag.over?.part === dropPart ? viewDrag.over : null);
+  const over = $derived.by(() => {
+    const { view, over } = viewDrag;
+    return dropPart && view !== null && over?.part === dropPart && over.group === group && !viewDrag.overlay
+      ? over
+      : null;
+  });
+  /** A press on the strip itself drags the group (multiEditorTabsControl.ts: "{0} (+{1})"). */
+  function pressStrip(e: PointerEvent) {
+    const open = tabs.find((t) => t.id === active);
+    const on = e.target instanceof Element && !e.target.closest('.tab, .overlay-scrollbar');
+    if (!open || group === undefined || !on) return;
+    const more = tabs.length > 1 ? ` (+${tabs.length - 1})` : '';
+    viewDrag.press(e, { kind: 'group', id: '', group }, open.label + more, 'editor');
+  }
   function dropEdge(id: string, i: number): 'before' | 'after' | null {
     if (!over) return null;
     if (!over.target) return i === shown.length - 1 ? 'after' : null;
@@ -265,8 +281,10 @@
   <div
     data-view-part={dropPart}
     class="tabs-scroller"
+    role="presentation"
     bind:this={scroller}
     onwheel={wheel}
+    onpointerdown={pressStrip}
     {@attach scrollbar({ horizontal: true, size: 3, top: true, shadow: false })}
     {@attach contextmenu(tabMenu)}
   >
@@ -279,7 +297,8 @@
             role="tab"
             data-id={t.id}
             data-view-id={dropPart ? t.id : undefined}
-            onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
+            onpointerdown={(e) =>
+              dropPart && viewDrag.press(e, { kind: 'container', id: t.id, group }, e.currentTarget, dropPart)}
             tabindex={t.id === active || (!active && i === 0) ? 0 : -1}
             aria-selected={t.id === active}
             aria-label={[t.label, t.description, t.locked].filter(Boolean).join(', ')}

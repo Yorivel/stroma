@@ -280,6 +280,12 @@ export class GameFolder {
     else this.#reveal([row]);
   };
 
+  /** What dragging these rows into a group of tabs opens there: the files Stroma shows, none else. */
+  opens = (rows: FolderRow[]): (() => void) | null => {
+    const files = rows.map((r) => r.entry).filter((e) => !e.dir && this.#editable(e));
+    return files.length ? () => files.forEach((e) => this.#edit(e)) : null;
+  };
+
   /** The selection went to a row (a click, the arrows): what is open follows (#130), a file's text while the open tab is one,
    *  and the mod's page beside it. */
   follow = ({ entry }: FolderRow) => {

@@ -138,7 +138,8 @@
   // Alt+letter opens the menu with that access letter.
   let altAlone = false;
   function windowKeydown(e: KeyboardEvent) {
-    altAlone = e.key === 'Alt' && !e.repeat;
+    // (during a drag it is a key of the drag: lib/viewdrag.svelte.ts)
+    altAlone = e.key === 'Alt' && !e.repeat && !document.documentElement.classList.contains('dragging-view');
     if (hidden || !e.altKey || e.ctrlKey || e.defaultPrevented || e.key.length !== 1) return;
     const at = all.findIndex((m) => m.label[mnemonicOf(m)]?.toLowerCase() === e.key.toLowerCase());
     if (at < 0) return;

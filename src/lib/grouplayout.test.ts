@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ARRANGEMENTS,
   draggedTo,
+  dropSide,
   evened,
   filled,
   groupsOf,
+  halfAt,
   laidOut,
   neighbour,
   readLayout,
@@ -127,5 +129,28 @@ describe('the layout of groups', () => {
         expect(area / (ROOM.width * ROOM.height)).toBeCloseTo(1, 6);
       }
     }
+  });
+});
+
+describe('where a drop on a group goes', () => {
+  const room = { x: 100, y: 50, width: 1000, height: 500 };
+  const at = (across: number, down: number, group = false) =>
+    dropSide(room, 100 + 1000 * across, 50 + 500 * down, group);
+
+  it('at an edge to that side, the corners left and right, else into it (as VS Code: measured 2027-01-02)', () => {
+    expect([at(0.05, 0.5), at(0.95, 0.5), at(0.5, 0.05), at(0.5, 0.95)]).toEqual(['left', 'right', 'up', 'down']);
+    expect([at(0.11, 0.5), at(0.5, 0.5), at(0.5, 0.11), at(0.89, 0.89)]).toEqual([null, null, null, null]);
+    expect([at(0.32, 0.05), at(0.35, 0.05), at(0.68, 0.95)]).toEqual(['left', 'up', 'right']);
+  });
+
+  it('a whole group from 30 % on, left and right', () => {
+    expect([at(0.28, 0.5, true), at(0.32, 0.5, true), at(0.72, 0.5, true)]).toEqual(['left', null, 'right']);
+    expect([at(0.5, 0.05, true), at(0.5, 0.2, true)]).toEqual(['up', null]);
+  });
+
+  it('covers that half', () => {
+    expect(halfAt(room, 'right')).toEqual({ x: 600, y: 50, width: 500, height: 500 });
+    expect(halfAt(room, 'down')).toEqual({ x: 100, y: 300, width: 1000, height: 250 });
+    expect(halfAt(room, null)).toBe(room);
   });
 });

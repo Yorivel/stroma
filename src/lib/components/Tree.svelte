@@ -15,6 +15,7 @@
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
+  import { viewDrag } from '#lib/viewdrag.svelte.ts';
   import {
     INDENT,
     centredTop,
@@ -41,6 +42,7 @@
     oncheck,
     drop,
     dropFiles,
+    opens,
     edit = null,
     first = false,
     place,
@@ -83,6 +85,8 @@
       into: (over: Row | null) => { key: string; says: string };
       put: (paths: string[], key: string) => void;
     };
+    /** Rows can be dragged into a group of tabs: what opens there, null for rows that don't (not together with `drop`). */
+    opens?: (rows: Row[]) => (() => void) | null;
     /** The row (by its key) whose name is typed, and the box for it. */
     edit?: { key: string; box: Snippet } | null;
     /** It takes the focus when the window or view it is in opens (lib/focus.ts). */
@@ -149,13 +153,16 @@
   };
   /** The rows that go with `row`: those selected with it. */
   const along = (row: Row) => list.picked(row.key).flatMap((key) => rowOf(key) ?? []);
+  const labelOf = (row: Row, all: Row[]) => (all.length > 1 ? `${all.length} selected` : row.label);
   function press(e: PointerEvent, row: Row) {
+    const all = opens && along(row);
+    const open = all && opens?.(all);
+    if (open) viewDrag.press(e, { kind: 'new', id: '', open }, labelOf(row, all), 'editor');
     if (!drop || !(drop.moves?.(row) ?? true) || (e.target instanceof Element && e.target.closest('button, input')))
       return;
     drag.press(e, () => {
       const all = along(row);
-      const label = all.length > 1 ? `${all.length} selected` : row.label;
-      return { dragged: { kind: 'row', of: self, key: row.key }, label };
+      return { dragged: { kind: 'row', of: self, key: row.key }, label: labelOf(row, all) };
     });
   }
   const drops: DropPlace = {

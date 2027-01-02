@@ -270,15 +270,25 @@ export class EditorGroups {
     if (group) this.activate(group);
   }
 
-  /** All tabs of `from` go to the end of `to`, which shows what the active one of the two did. */
-  join(from: EditorGroup, to: EditorGroup) {
+  /** All tabs of `from` go to `to` (`copy`: there as well), to place `at` or the end; `to` shows what the active one of the
+   *  two did. Those it has already go there with the others (editorGroupView.ts, EditorParts.mergeGroup; measured live). */
+  join(
+    from: EditorGroup,
+    to: EditorGroup,
+    { at = to.tabs.length, copy = false }: { at?: number; copy?: boolean } = {},
+  ) {
     if (from === to) return;
     const goes = this.active === from;
     leavePlaces(from.id);
     const shown = (goes && from.shown) || to.shown || from.shown;
-    to.tabs = [...to.tabs, ...from.tabs.filter((t) => !to.has(t.id)).map((t) => ({ ...t, preview: false }))];
+    const stays = (t: Tab) => !from.has(t.id);
+    to.tabs = [
+      ...to.tabs.slice(0, at).filter(stays),
+      ...from.tabs.map((t) => ({ ...t, preview: false })),
+      ...to.tabs.slice(at).filter(stays),
+    ];
     to.shown = shown;
-    this.remove(from);
+    if (!copy) this.remove(from);
     if (goes) this.activate(to);
   }
   joinAll() {
@@ -291,20 +301,65 @@ export class EditorGroups {
     const { active } = this;
     const aside: Side[] = side === 'left' || side === 'right' ? ['up', 'down'] : ['left', 'right'];
     const target = [side, ...aside].map((s) => this.beside(s)).find((g) => g);
-    const rest = target && without(this.#layout, active.id);
-    if (!target || rest === null || rest === undefined) return;
-    this.#layout = splitAt(rest, target.id, side, active.id);
+    if (target) this.place(active, target, side);
+  }
+  /** Puts a group at that side of `of`. */
+  place(group: EditorGroup, of: EditorGroup, side: Side) {
+    const rest = group === of ? null : without(this.#layout, group.id);
+    if (rest === null) return;
+    this.#layout = splitAt(rest, of.id, side, group.id);
+    this.activate(group);
     this.#maximized = null;
   }
 
-  /** The active group a second time, at that side of it. */
-  duplicate(side: Side) {
-    const { active } = this;
-    const group = this.add(side);
-    leavePlaces(active.id);
-    group.tabs = active.tabs.map((t) => ({ ...t, preview: false }));
-    group.shown = active.shown;
+  /** A group a second time, at that side of `of`. */
+  duplicate(side: Side, group: EditorGroup = this.active, of: EditorGroup = group) {
+    const copy = this.add(side, of);
+    leavePlaces(group.id);
+    copy.tabs = group.tabs.map((t) => ({ ...t, preview: false }));
+    copy.shown = group.shown;
+    this.activate(copy);
+  }
+
+  /** What is dragged from one group over another: a tab, or the whole group (`tab`: null). Whether dropping it there
+   *  would do anything: a group stays itself, and so does a tab alone in it. */
+  takes(from: EditorGroup, to: EditorGroup, tab: string | null, copy: boolean): boolean {
+    return from !== to || (tab !== null && (copy || to.tabs.length > 1));
+  }
+  /** Drops it there: at a `side` into a new group, else in the group, at place `at`. */
+  dropped(
+    from: EditorGroup,
+    to: EditorGroup,
+    tab: string | null,
+    { side = null, at, copy = false }: { side?: Side | null; at?: number; copy?: boolean } = {},
+  ) {
+    if (!this.takes(from, to, tab, copy)) return;
+    this.activate(from); // (what it shows is what shows in the end)
+    if (tab === null) {
+      if (!side) this.join(from, to, { at, copy });
+      else if (copy) this.duplicate(side, from, to);
+      else this.place(from, to, side);
+      if (!side) this.activate(to);
+    } else if (side) this.put(tab, from, this.add(side, to), { copy });
+    else if (from !== to || at !== undefined) this.put(tab, from, to, { copy, at });
+  }
+
+  /** `open` opens tabs in a group, or in a new one at a `side` of it, from place `at` on; also in a locked one, as the user
+   *  chose it. */
+  openedIn(to: EditorGroup, open: () => void, { side = null, at }: { side?: Side | null; at?: number } = {}) {
+    const group = side ? this.add(side, to) : to;
+    const had = new Set(group.tabs);
     this.activate(group);
+    const { locked } = group;
+    group.locked = false;
+    open();
+    group.locked = locked;
+    if (at !== undefined) {
+      const came = group.tabs.filter((t) => !had.has(t));
+      const were = (t: Tab) => !came.includes(t);
+      group.tabs = [...group.tabs.filter(were).toSpliced(at, 0, ...came)];
+    }
+    this.emptied(group); // (nothing opened in a new one)
   }
 
   /** A ready-made layout: groups it has no place for join the last one, missing ones are made, empty. */

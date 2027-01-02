@@ -46,6 +46,7 @@
     multiple
     {place}
     menu={folder.menu}
+    opens={folder.opens}
     {onopen}
     {onactive}
     onkey={folder.key}

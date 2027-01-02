@@ -359,8 +359,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the
   tab's full height in `tab.dragAndDropBorder` (`#FFFFFF`), between two tabs 3 px left of the next one's edge, at the
   first tab's left edge, 2 px past the last; the dragged tab's own edges count; a tab rested on opens after 1500 ms; the strip scrolls with the pointer near its ends;
-  only the editor's strip takes it (a view's tab shows "no" there). Measured live 2026-12-13 against three untitled
-  editors. Not yet: VS Code's drop overlay over the editor and dropping into another group (#165, step 3).
+  only the editors' strips take it (a view's tab shows "no" there). Measured live 2026-12-13 against three untitled
+  editors. Into other groups: "Groups of tabs".
 - Checked in the background (`tools/parity/checks/tabs_bg.py`, 2026-11-15): strip, fills, hover pill `#39393A`, divider,
   seam, close button (box, hover `#434445`), label colours, text rows and width to the subpixel, pointers, keys.
 
@@ -383,11 +383,19 @@ VS Code's editor groups (`editorPart.ts`, `editorGroupView.ts`, `editorCommands.
   VS Code does without `workbench.editor.revealIfOpen`.
 - Two lists of one profile, or of two profiles of a game, are read again after a change in either.
 - One file in two groups is one text with one undo, and is asked about only when its last tab closes.
-- **Ours, on purpose:** an empty group shows Home and keeps its title row (VS Code: a watermark). Profiles' names stand on the tabs as soon as two of a game
+- Dragging (`editorDropTarget.ts`, `multiEditorTabsControl.ts`; `lib/viewdrag.svelte.ts`, `GroupDrop.svelte`, the zones in
+  `grouplayout.ts` dropSide): over what a group shows, a sheet in `editorGroup.dropBackground` under its tabs, which
+  fades in and out in 150 ms and glides in 70. At the outer 10 % it covers that half and a new group comes there; left and
+  right win over the outer thirds of the top and bottom edge; else it covers all and the tab goes in. Over another strip: the line
+  between two tabs. Ctrl copies, Alt keeps it from splitting, Escape gives up. A group's only tab isn't taken by its own
+  group, but for a copy. The empty end of a strip drags the whole group ("name (+2)"): to a side from 30 % on left and right, in
+  the middle or on a strip its tabs join. A file dragged from the Explorer opens where it is dropped.
+- **Ours, on purpose:** a profile dragged from the side bar opens where it is dropped, as a file does. Shift does nothing (VS Code hands the
+  drop to the text then). Files from Windows are still taken by the whole window, to install them. An empty group shows Home and keeps its title row (VS Code: a watermark). Profiles' names stand on the tabs as soon as two of a game
   are open in any group. Title, side bar and status bar follow the active tab's game, and keep the other group's
   game while Home is active, so nothing moves away under the pointer. A row dragged from one list isn't taken by
   the other. Groups come after each other for the keyboard and screen readers in the order they were made.
-- Not yet: dragging tabs between groups (step 3), the groups after a restart (step 4: all tabs come back in one).
+- Not yet: the groups after a restart (step 4: all tabs come back in one).
 
 ## Breadcrumbs
 
