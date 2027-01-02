@@ -15,19 +15,22 @@ Find the folder whose contents belong in the game's folder, and press **Use as G
 <details>
 <summary>Example</summary>
 
-You install a Cyberpunk 2077 mod, and the archive looks like this:
+Farmhouses of the Nords, a Skyrim mod, has an extra file with new fences. Its archive has six versions of them side by side:
 
 ```
-Cool Mod v2
-├── Read me first.txt
-└── Main files
-    └── archive
-        └── pc
-            └── mod
-                └── cool.archive
+SD's Farmhouse Fences Texture Patch
+├── Fence Version 1
+│   ├── 1K
+│   ├── 2K
+│   │   └── textures
+│   └── 4K
+└── Fence Version 2
+    ├── 1K
+    ├── 2K
+    └── 4K
 ```
 
-Cyberpunk 2077 looks for a folder called `archive`. So the folder that holds it is the right one: press **Use as Game Folder** on **Main files**.
+Only you know which fences you want. Skyrim looks for a folder called `textures`, so the folder that holds it is the right one: for the first fences in 2K, press **Use as Game Folder** on that **2K**.
 
 </details>
 

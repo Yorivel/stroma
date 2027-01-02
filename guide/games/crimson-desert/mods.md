@@ -25,12 +25,12 @@ Two mods that change different parts of the same file can both work: Stroma puts
 <details>
 <summary>Example</summary>
 
-Your list, from top to bottom: **Bigger Bags**, **Cheaper Shops**
+Your list, from top to bottom: **Fat Stacks**, **No More Cooldowns and Infinite Durability For Items**
 
-Both change the same data with JSON.
+Both change the game's table of items with JSON.
 
-- One changes the bags, the other the prices → you get both
-- Both change the price of the same item → **Cheaper Shops** wins, because it is lower
+- One changes how many of an item fit in a stack, the other how soon you can use it again → you get both
+- You add another mod for bigger stacks below them. For each item that both of them change, the lower one wins
 
 </details>
 
