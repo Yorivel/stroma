@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const core = vi.hoisted(() => ({ calls: [] as unknown[], parts: ['setup', 'log'] }));
+const core = vi.hoisted(() => ({ calls: [] as unknown[], parts: ['setup', 'log'], number: 0 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string, args: unknown) => {
     core.calls.push([command, args]);
     return command === 'problem_report'
-      ? core.parts.map((id) => ({ id, file: `${id}.txt`, text: id }))
+      ? { number: ++core.number, parts: core.parts.map((id) => ({ id, file: `${id}.txt`, text: id })) }
       : 'Stroma report.zip';
   },
 }));
@@ -21,7 +21,7 @@ describe('a problem report', () => {
     report.shown = 'mods';
     report.toggle('log');
     await report.make();
-    expect(core.calls.at(-1)).toEqual(['save_problem_report', { ids: ['setup', 'mods'] }]);
+    expect(core.calls.at(-1)).toEqual(['save_problem_report', { number: 1, ids: ['setup', 'mods'] }]);
     expect(report.pack).toBe('Stroma report.zip');
     report.toggle('mods');
     expect(report.pack).toBeNull();

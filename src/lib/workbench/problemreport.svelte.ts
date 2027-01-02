@@ -54,6 +54,8 @@ export class ProblemReport {
   /** It is being packed. */
   packing = $state(false);
   #asked = 0;
+  /** Which of the core's readings shows. */
+  #number = 0;
 
   get chosen(): string[] {
     return this.parts.state === 'there'
@@ -76,12 +78,15 @@ export class ProblemReport {
     if (isOther || this.parts.state === 'failed') this.#put(READING);
     const read = await load(
       'the report',
-      () => invoke<PartRead[]>('problem_report', { game: game || null }),
+      () => invoke<{ number: number; parts: PartRead[] }>('problem_report', { game: game || null }),
       () => void this.read(),
     );
     if (asked !== this.#asked) return;
-    this.#put(read.state === 'there' ? there(read.value.map(partOf)) : read);
-    if (read.state === 'there' && !read.value.some((p) => p.id === this.shown)) this.shown = 'setup';
+    if (read.state !== 'there') return this.#put(read);
+    const { number, parts } = read.value;
+    this.#number = number;
+    this.#put(there(parts.map(partOf)));
+    if (!parts.some((p) => p.id === this.shown)) this.shown = 'setup';
   }
   #put(parts: Loaded<ReportPart[]>) {
     const before = this.parts;
@@ -99,7 +104,7 @@ export class ProblemReport {
     const asked = this.#asked;
     this.packing = true;
     try {
-      const name = await invoke<string>('save_problem_report', { ids: this.chosen });
+      const name = await invoke<string>('save_problem_report', { number: this.#number, ids: this.chosen });
       if (asked === this.#asked) this.pack = name;
     } finally {
       this.packing = false;

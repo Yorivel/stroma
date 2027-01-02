@@ -107,11 +107,8 @@ impl Hidden {
         }
         let last = path.iter().rposition(|c| *c == '\\').map_or(0, |at| at + 1);
         let rest = &path[last..];
-        // (a file's name says what it is about; a last folder's says something of the user)
-        let is_file = rest
-            .iter()
-            .enumerate()
-            .any(|(i, c)| *c == '.' && i > 0 && rest.get(i + 1).is_some_and(|next| next.is_alphanumeric()));
+        // (a file's name says what it is about; a last folder's says something of the user, also one with a dot in it)
+        let is_file = (1..rest.len()).any(|at| rest[at] == '.' && is_known_ending(&rest[at + 1..]));
         let mut shown: Vec<char> = "<folder>".chars().collect();
         if is_file {
             shown.push('\\');
@@ -142,6 +139,17 @@ impl Hidden {
         }
         out
     }
+}
+
+/// Whether a file's ending that a log of Stroma's or a game's may name starts `text` (words may follow it).
+fn is_known_ending(text: &[char]) -> bool {
+    const KNOWN: &str = " 7z 7zz archive asi backup bak ba2 bat bin bk2 bsa bundle bundles cache cfg cmd css csv dat db dds dll dmp \
+        dzip esl esm esp ess exe fos fx fxh gz html ico ini jpeg jpg js json lnk log lua manifest md mohidden mp4 msi nif old \
+        ogg otf pak pamt paz pdb pex png psc py pyw rar redscript reds sav script ska skse skse64 stromabackup stromatheme svg \
+        swf sys tar tmp toml tsv ttf tweak txt ucas url usm utoc vdf w2scripts w2strings w3strings wav webp wem ws xl xml yaml \
+        yml zip ";
+    let ending: String = text.iter().take_while(|c| c.is_alphanumeric()).collect();
+    !ending.is_empty() && KNOWN.contains(&format!(" {} ", ending.to_lowercase()))
 }
 
 /// Whether `text` starts with `what`, in any case.
@@ -394,6 +402,9 @@ mod tests {
             "can't write <folder>\\My list.txt: access denied\n"
         );
         assert_eq!(of("E:\\Private things\\Letters: access denied"), "<folder>: access denied");
+        assert_eq!(of("gone: E:\\Mods\\Jane Doe v1.2"), "gone: <folder>", "a dot makes no file");
+        assert_eq!(of("E:\\Mods\\Jane.Doe: access denied"), "<folder>: access denied");
+        assert_eq!(of("E:\\Mods\\Look 1.2.ESP: access denied"), "<folder>\\Look 1.2.ESP: access denied");
         assert_eq!(of("gone: E:\\Private things\\Letters\nnext"), "gone: <folder>\nnext");
         assert_eq!(of(r"\\?\C:\Users\Jörg K\x.ini -> \\nas\home\Jörg\y.ini"), r"<folder>\x.ini -> <folder>\y.ini");
         assert_eq!(of(r"E:\a\b.txt to F:\c\d.txt"), r"<folder>\b.txt to <folder>\d.txt");

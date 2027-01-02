@@ -1,18 +1,50 @@
 //! Help > Report a Problem... (#69, `crate::report`).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::plugin_list::plugins_told;
 use super::*;
 use crate::report::{self, Hidden, Part};
 
-/// What was shown last, and the `.zip` made of it: what is packed is what the user has seen.
-#[derive(Default)]
-struct Shown {
+/// What a report would hold, and which reading it is of.
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    /// Each reading has its own: what is packed is what the user has seen ([`save_problem_report`]).
+    number: u32,
     parts: Vec<Part>,
+}
+
+/// The reading that was begun last of those that are done, and the `.zip` made of it.
+struct Shown {
+    report: Report,
     pack: Option<PathBuf>,
 }
-static SHOWN: Mutex<Shown> = Mutex::new(Shown { parts: Vec::new(), pack: None });
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { report: Report { number: 0, parts: Vec::new() }, pack: None });
+/// How many readings were begun.
+static BEGUN: AtomicU32 = AtomicU32::new(0);
+
+impl Shown {
+    /// Keeps `report`, unless it was begun before the one that is there (a large game's takes longer than the next).
+    fn take(&mut self, report: &Report) {
+        if report.number > self.report.number {
+            *self = Self { report: report.clone(), pack: None };
+        }
+    }
+
+    /// The parts `ids` of the reading `number`.
+    fn chosen(&self, number: u32, ids: &[String]) -> std::result::Result<Vec<Part>, &'static str> {
+        if number != self.report.number {
+            return Err("The report was read again meanwhile. Look through it once more, then pack it.");
+        }
+        let is_in = |part: &&Part| ids.iter().any(|id| id == part.id);
+        let chosen: Vec<Part> = self.report.parts.iter().filter(is_in).cloned().collect();
+        if chosen.is_empty() {
+            return Err("Nothing is chosen for the report.");
+        }
+        Ok(chosen)
+    }
+}
 
 fn last_shown() -> MutexGuard<'static, Shown> {
     SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -25,7 +57,8 @@ pub async fn problem_report(
     state: State<'_>,
     nexus: NexusState<'_>,
     game: Option<String>,
-) -> Answer<Vec<Part>> {
+) -> Answer<Report> {
+    let number = BEGUN.fetch_add(1, Ordering::Relaxed) + 1;
     let data = answer(state.user_data())?.clone();
     let managed = game.map(|game| ManagedGame::open(&data, &game)).transpose();
     let managed = answer(managed)?;
@@ -43,8 +76,9 @@ pub async fn problem_report(
         parts
     });
     let parts = parts.await.map_err(|e| e.to_string())?;
-    *last_shown() = Shown { parts: parts.clone(), pack: None };
-    Ok(parts)
+    let report = Report { number, parts };
+    last_shown().take(&report);
+    Ok(report)
 }
 
 fn gather(
@@ -108,14 +142,11 @@ fn hidden(data: &UserData, game: Option<(&ManagedGame, &SteamApp)>, account: Opt
     hidden
 }
 
-/// Packs the parts `ids` of what was shown last, into the user's Downloads folder. Answers with the file's name.
+/// Packs the parts `ids` of the reading `number`, the one that shows, into the user's Downloads folder. Answers with the file's name.
 #[tauri::command]
-pub async fn save_problem_report(ids: Vec<String>) -> Answer<String> {
-    let parts = last_shown().parts.clone();
-    let chosen: Vec<&Part> = parts.iter().filter(|part| ids.iter().any(|id| id == part.id)).collect();
-    if chosen.is_empty() {
-        return Err("Nothing is chosen for the report.".into());
-    }
+pub async fn save_problem_report(number: u32, ids: Vec<String>) -> Answer<String> {
+    let parts = last_shown().chosen(number, &ids)?;
+    let chosen: Vec<&Part> = parts.iter().collect();
     let Some(folder) = crate::desktop::known_folder("%DOWNLOADS%") else {
         return Err("Windows doesn't say where your Downloads folder is.".into());
     };
@@ -131,4 +162,22 @@ pub async fn save_problem_report(ids: Vec<String>) -> Answer<String> {
 pub async fn reveal_problem_report() -> Answer<()> {
     let pack = last_shown().pack.clone();
     reveal_in_windows(pack.ok_or("There is no report yet.")?).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_packed_is_what_shows() {
+        let of = |number, text: &str| Report { number, parts: vec![Part::new("setup", "Setup.txt", Ok(text.into()))] };
+        let mut shown = Shown { report: of(0, ""), pack: None };
+        let ids = ["setup".to_owned()];
+        // (the second was asked for later, and is done first)
+        shown.take(&of(2, "no game"));
+        shown.take(&of(1, "a game"));
+        assert_eq!(shown.chosen(2, &ids).expect("(shows)")[0].text, "no game");
+        assert!(shown.chosen(1, &ids).is_err(), "not what shows any more");
+        assert!(shown.chosen(2, &[]).is_err());
+    }
 }
