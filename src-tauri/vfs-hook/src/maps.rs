@@ -6,6 +6,8 @@
 //! - Opens by full path and relative to a handle of a folder above the mapped one go through [`redirect`]; one relative
 //!   to a handle of the mapped folder itself (or below) needs nothing: the handle is the other folder's already.
 //! - A rename to a full path in a mapped folder goes to the other folder ([`rename_info`]).
+//! - A folder can also be mapped into the game's own: what the program then finds there is what the mods have there, as if it
+//!   had asked for that path (The Witcher 2's user packages, which it looks for in the user's documents).
 //! - A mapped file takes its siblings whose names go on from its name along (`a.json.tmp`): written first and renamed
 //!   to it, they are on its drive.
 

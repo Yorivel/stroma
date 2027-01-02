@@ -518,7 +518,15 @@ unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Optio
     let Some(state) = STATE.get() else { return (None, None) };
     // SAFETY: as `maps::redirect` asks: this function's own promise.
     if let Some(mapped) = unsafe { maps::redirect(attributes) } {
-        return (None, Some(mapped)); // (a mapped folder's: opened in the one that takes its place, as it is)
+        // (a mapped folder's: opened in the one that takes its place, as it is; in the game's folder that is where the mods'
+        // files are)
+        // SAFETY: as `inside_game` asks: `redirected` made these attributes, name and all.
+        let Some(inside) = (unsafe { inside_game(state, &raw const mapped.attributes) }) else {
+            return (None, Some(mapped));
+        };
+        let of_mods =
+            redirect(state, &inside, &mapped.attributes).or_else(|| from_game(state, &inside, &mapped.attributes));
+        return (Some(inside), Some(of_mods.unwrap_or(mapped)));
     }
     // SAFETY: as `inside_game` asks: this function's own promise.
     let Some(inside) = (unsafe { inside_game(state, attributes) }) else { return (None, None) };

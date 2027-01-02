@@ -376,6 +376,10 @@ decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
   mapped folder needs nothing (the handle is the other folder's). A rename to a full path in a mapped folder has its
   target written again. The real folder is never touched (`tests/inject.rs`,
   `a_mapped_folder_is_replaced_by_its_own_and_never_touched`).
+- **Into the game's folder** (2027-01-02, #169): a folder can also be mapped to a path in the game's own folder. An open there
+  goes through the mods as if it had been asked for in the game's folder, listing and all. The Witcher 2 looks for its user
+  packages in the player's documents, and finds those of the mods (`UserContent\<name>`) there; each is mapped by itself, so
+  the player's own beside them stay. A plugin asks for it with `Making::folders`. The folder above doesn't list them.
 - **Not forced onto the disk:** a mapped file that lies beside the launch's index (Skyrim's `Launch Plugins.txt`) is made
   anew for each start, so a `NtFlushBuffersFile` on it is answered at once. Skyrim writes its list again and again on the
   way to its menu and flushes it each time, which cost a library on a hard disk 5 s a start. A profile's own settings

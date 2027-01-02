@@ -1221,6 +1221,45 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
 }
 
 #[test]
+fn a_folder_mapped_into_the_games_has_what_the_mods_have_there() {
+    for exe in probes() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        let game = root.join("Game");
+        files(&game, &[("game.txt", "vanilla")]);
+        files(&root.join("Documents"), &[(r"Content\theirs\pack.bin", "the user's")]);
+        files(&root.join("One"), &[(r"Content\new\pack.bin", "one"), (r"Content\new\deep\a.txt", "one")]);
+        files(&root.join("Two"), &[(r"Content\new\pack.bin", "two")]);
+        let layer =
+            |name: &str| Layer { name: name.into(), dir: root.join(name), target: String::new(), skip: Vec::new() };
+        let index = Index::compile(&game, &[layer("One"), layer("Two")]).expect("(it compiles)");
+        let index_path = root.join("Index.bin");
+        std::fs::write(&index_path, index.to_bytes()).expect("(written)");
+        let maps = stroma_vfs::launch::folders_value(&[stroma_vfs::launch::Mapping {
+            from: root.join(r"Documents\Content\new").to_string_lossy().into_owned(),
+            to: game.join(r"Content\new").to_string_lossy().into_owned(),
+            file: false,
+        }]);
+        let paths = [
+            r"Documents\Content\new\pack.bin",
+            r"Documents\Content\new\deep\a.txt",
+            r"Documents\Content\new\none.txt",
+            r"Documents\Content\theirs\pack.bin",
+            r"Documents\Content\new\*",
+        ];
+        let folders = maps.to_string_lossy();
+        let vars = [(stroma_vfs::launch::FOLDERS_VAR, folders.as_ref())];
+        let seen = probe_with(&exe, None, &game, root, &paths, Some(&index_path), &vars);
+        let std = |path: &str| seen[&("std".into(), path.into())].clone();
+        assert_eq!(std(paths[0]), "two", "(the mod that wins)");
+        assert_eq!((std(paths[1]), std(paths[2])), ("one".to_owned(), "(none)".to_owned()));
+        assert_eq!(std(paths[3]), "the user's", "(beside it)");
+        assert_eq!(seen[&("find".into(), paths[4].into())], "./|../|deep/|pack.bin:3");
+        assert!(!root.join(r"Documents\Content\new").exists() && !game.join("Content").exists());
+    }
+}
+
+#[test]
 fn only_the_file_made_for_one_start_is_not_forced_onto_the_disk() {
     for exe in probes() {
         let tmp = tempfile::tempdir().expect("(a temp folder)");
