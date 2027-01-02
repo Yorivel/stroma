@@ -681,6 +681,8 @@ export const NO_ENTRY: Entry = {
   parts: null,
 };
 
+/** What the core calls the files the game and its mods wrote, as if they were a mod after all others. */
+export const OUTPUT = 'Game Output';
 /** The heading over the mods in the game's own folder, which are no part of the load order; its row's key; and what it is
  *  called among the folded separators (no separator of the user's is). */
 export const IN_GAME: Entry = { ...NO_ENTRY, name: "In the Game's Folder", isSeparator: true };

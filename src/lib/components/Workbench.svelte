@@ -61,27 +61,22 @@
   import CollectionPage from '#lib/components/CollectionPage.svelte';
   import LocationTree from '#lib/components/LocationTree.svelte';
   import {
-    anyIgnored,
     baseName,
     byOrder,
     entryRef,
-    fileCount,
     folderOf,
     IN_GAME,
-    IN_GAME_FOLD,
     pathIn,
     shownPath,
-    thereEntries,
-    withoutIgnored,
     losesByOrder,
+    OUTPUT,
     type ConflictRow,
     type FileRow,
   } from '#lib/tree.ts';
-  import { pageFold, pageRuns } from '#lib/pagegroups.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
-  import { bytes, isArchive, nameProblem, plural } from '#lib/format.ts';
+  import { isArchive, plural } from '#lib/format.ts';
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Plugins } from '#lib/workbench/plugins.svelte.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
@@ -104,6 +99,13 @@
   } from '#lib/workbench/comparetabs.svelte.ts';
   import { differences, type Line } from '#lib/comparelines.ts';
   import { needsMod, takeOver, takingSays } from '#lib/takeover.ts';
+  import { EditorGroups, type EditorGroup } from '#lib/workbench/editorgroups.svelte.ts';
+  import {
+    NOT_FOUND_YET,
+    ShownList,
+    type FoundConflicts,
+    type ShownListHost,
+  } from '#lib/workbench/shownlist.svelte.ts';
   import { ConflictTabs, tabId as conflictTabId } from '#lib/workbench/conflicttabs.svelte.ts';
   import {
     againstInWords,
@@ -130,7 +132,7 @@
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { ListLock } from '#lib/workbench/listlock.ts';
   import { FaultSearch } from '#lib/workbench/faultsearch.svelte.ts';
-  import { isPutRight, misfitTexts, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
+  import { isPutRight, putMisfitRight, type MisfitsHost } from '#lib/workbench/misfits.ts';
   import { makerOf, outdatedText } from '#lib/workbench/outdated.ts';
   import { NeededMods } from '#lib/workbench/needed.ts';
   import { ACCOUNT_PAGE, API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
@@ -220,7 +222,6 @@
     TILE_COLUMNS,
     shownColumns,
     toggleColumn,
-    type Flags,
     type Sort,
     type Standing,
     standings,
@@ -340,7 +341,7 @@
     GameEnded,
   } from '#lib/types.ts';
   import { movedTabId } from '#lib/workbench/movedgame.ts';
-  import { openAsks, unmet } from '#lib/types.ts';
+  import {} from '#lib/types.ts';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();
@@ -424,8 +425,10 @@
   /** The profile shown: the active tab's, or the last one shown while another kind of tab is in front (the side bar
    *  and the status bar keep showing its game). */
   let profileTab = $state('');
-  /** The open editor tab's id ('': none, Home shows). */
-  let activeTab = $state('');
+  /** The groups of editor tabs (#165): lib/workbench/editorgroups.svelte.ts */
+  const groups = new EditorGroups();
+  /** The active group's open tab ('': none, Home shows). */
+  const activeTab = $derived(groups.active.shown);
   /** The shown profile's mod list, or null while no game is set up. */
   const current = $derived<GameView | null>(views[profileTab] ?? null);
   /** The game the window shows: `current`, while the open tab is of a game (#102). On Home, Release Notes and the like it
@@ -576,13 +579,8 @@
     const id = profileTabId(view.game.id, view.game.profile);
     const { [tab]: _old, ...others } = views;
     views = { ...(id === tab ? views : others), [id]: view };
-    if (id !== tab) {
-      // (a profile is open in one tab at most: with one already, this tab goes)
-      tabs = tabs.some((t) => t.id === id)
-        ? tabs.filter((t) => t.id !== tab)
-        : tabs.map((t) => (t.id === tab ? { ...t, id } : t));
-      if (activeTab === tab) activeTab = id;
-    }
+    // (a profile is open in one tab of a group at most: with one already, this tab goes)
+    if (id !== tab) groups.becomes(tab, id);
     checkUpdate(view.game);
     if (asked !== viewsAsked) return;
     profileTab = id;
@@ -699,25 +697,24 @@
   // The tabs' titles: the game's name, and the profile after it (dimmed) when the game has another tab open (as VS
   // Code tells files of the same name apart).
   $effect(() => {
-    const titled = tabs.map((t) => {
-      const p = profileOf(t.id);
-      if (!p) return t;
-      const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
-      const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
-      const locked = views[t.id]?.profiles.some((of) => of.name === p.profile && of.locked)
-        ? 'Locked mod list'
-        : undefined;
-      const title = `${label} · ${p.profile}${locked ? ` · ${locked}` : ''}`;
-      return { ...t, label, locked, description: twin ? p.profile : undefined, title };
-    });
-    untrack(() => {
-      if (
-        titled.some(
-          (t, i) => t.label !== tabs[i].label || t.title !== tabs[i].title || t.description !== tabs[i].description,
-        )
-      )
-        tabs = titled;
-    });
+    const titled = (tabs: Tab[]) => {
+      const now = tabs.map((t) => {
+        const p = profileOf(t.id);
+        if (!p) return t;
+        const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
+        const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
+        const locked = views[t.id]?.profiles.some((of) => of.name === p.profile && of.locked)
+          ? 'Locked mod list'
+          : undefined;
+        const title = `${label} · ${p.profile}${locked ? ` · ${locked}` : ''}`;
+        return { ...t, label, locked, description: twin ? p.profile : undefined, title };
+      });
+      const isSame = (t: Tab, i: number) =>
+        t.label === tabs[i].label && t.title === tabs[i].title && t.description === tabs[i].description;
+      return now.every(isSame) ? tabs : now;
+    };
+    const now = groups.all.map((group) => titled(group.tabs));
+    untrack(() => groups.all.forEach((group, i) => now[i] !== group.tabs && (group.tabs = now[i])));
   });
 
   /** The mod list's columns (once for every game), each profile's folded separators by tab id, and whether ignored
@@ -729,63 +726,47 @@
     'show-ignored-conflicts': false,
     'hide-off': [],
   });
-  /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; a failure
-   *  (the game isn't installed) shows in the Conflicts view only: the mod list works without them. */
-  let conflictsRead = $state.raw<Loaded<ModConflicts[]>>(READING);
-  /** The profile's tab they are of. */
-  let conflictsOf = '';
-  /** What of the mods doesn't fit the game's version, as read with them. */
-  let misfits = $state.raw<Misfits | null>(null);
-  /** The mods a tool made with other mods than there are now: lib/workbench/outdated.ts */
-  let outdated = $state.raw<Outdated[]>([]);
-  const allConflicts = $derived(valueOf(conflictsRead) ?? []);
-  /** Those that show: without the ones the user ignores, unless Show Ignored Conflicts is on (#84). */
-  const conflicts = $derived(listState['show-ignored-conflicts'] ? allConflicts : withoutIgnored(allConflicts));
-  const someIgnored = $derived(anyIgnored(allConflicts));
-  /** What the core calls the files the game and its mods wrote, as if they were a mod after all others. */
-  const OUTPUT = 'Game Output';
+  /** What the core found out about the mods of the profiles that show, by tab id: read again with every view. */
+  let foundConflicts = $state.raw<Record<string, FoundConflicts>>({});
   let conflictsTree = $state<ConflictsTree>();
-
-  /** Each mod's counts, for the mod list's flags. */
-  const conflictCounts = $derived(
-    Object.fromEntries(
-      conflicts.map((m) => [m.name, { wins: fileCount(m.wins), loses: fileCount(m.loses), overridden: m.overridden }]),
-    ),
-  );
 
   // --- The mod list's table (#53, lib/modcolumns.ts)
   const listColumns = $derived(shownColumns(listState.columns));
   /** Each tab's sorting, until it closes. */
   let sorts = $state<Record<string, Sort>>({});
-  /** The shown tab's (by a column since hidden: the load order again). */
-  const listSort = $derived.by(() => {
-    const sort = sorts[profileTab] ?? BY_PRIORITY;
-    return sort.by === 'on' || sort.by === 'name' || listColumns.includes(sort.by) ? sort : BY_PRIORITY;
-  });
-  const listFolded = $derived(Object.fromEntries((listState.folded[profileTab] ?? []).map((name) => [name, true])));
-  /** Keeps a profile's folded separators (those of its list; none: no entry). */
-  function setFolded(folded: Record<string, boolean>) {
-    const names = Object.keys(folded).filter((name) => folded[name]);
-    const { [profileTab]: _, ...others } = listState.folded;
-    listState.folded = names.length ? { ...others, [profileTab]: names } : others;
-  }
   /** What a page on Nexus Mods is called, once it was read. */
   const pageNames = (id: number) => downloads.pages[id]?.name;
-  /** What folds in the list: its separators, and the files of one page together. Collapse All / Expand All fold or open
-   *  them all: the tab's title actions, the menus. */
-  const listFolds = $derived([
-    ...pageRuns(current?.entries ?? []).map(({ id }) => pageFold(id)),
-    ...(current?.there?.length ? [IN_GAME_FOLD] : []),
-    ...(current?.entries.filter((e) => e.isSeparator).map((e) => e.name) ?? []),
-  ]);
-  /** The mods in the game's own folder, as the list has them. */
-  const thereMods = $derived(thereEntries(current?.there));
-  const allFolded = $derived(listFolds.every((name) => listFolded[name]));
-  const noneFolded = $derived(!listFolds.some((name) => listFolded[name]));
-  const foldAll = (fold: boolean) => setFolded(fold ? Object.fromEntries(listFolds.map((n) => [n, true])) : {});
+  /** What the lists take from the window: lib/workbench/shownlist.svelte.ts */
+  const listHost: ShownListHost = {
+    get views() {
+      return views;
+    },
+    get found() {
+      return foundConflicts;
+    },
+    get state() {
+      return listState;
+    },
+    get sorts() {
+      return sorts;
+    },
+    get downloads() {
+      return downloads;
+    },
+  };
+  /** The profile a group's tab shows, or the one that comes along with it (the last one shown, for a tab of no game). */
+  const listOf = (tab: string) => (profileOf(tab) ? tab : (profileFor(tab) ?? profileTab));
+  /** The shown profile's list: what the side bar, the menus and the keys go by. */
+  const list = new ShownList(listHost, () => profileTab);
+  const conflictsRead = $derived(list.conflictsRead);
+  const allConflicts = $derived(list.allConflicts);
+  const conflicts = $derived(list.conflicts);
+  const conflictCounts = $derived(list.conflictCounts);
+  const someIgnored = $derived(list.someIgnored);
+  /** Collapse All / Expand All fold or open all of a list: the tab's title actions, the menus. */
   const foldEntries = (): MenuEntry[] => [
-    { label: 'Collapse All', keybinding: 'Ctrl+LeftArrow', disabled: allFolded, run: () => foldAll(true) },
-    { label: 'Expand All', disabled: noneFolded, run: () => foldAll(false) },
+    { label: 'Collapse All', keybinding: 'Ctrl+LeftArrow', disabled: list.allFolded, run: () => list.foldAll(true) },
+    { label: 'Expand All', disabled: list.noneFolded, run: () => list.foldAll(false) },
   ];
   /** The columns to tick: the header's right-click menu and View > Mod List Columns. */
   const columnsMenu = (): MenuEntry[] => [
@@ -806,15 +787,9 @@
     return nexusId ? { game, page: nexusId, adult } : null;
   }
   const toggleLook = (what: 'groups-on-cards' | 'column-headers') => (listState[what] = !listState[what]);
-  /** The open profile's list without the mods that are off (#167). */
-  const hidesOff = $derived(listState['hide-off'].includes(profileTab));
-  function setHidesOff(hides: boolean) {
-    const others = listState['hide-off'].filter((id) => id !== profileTab);
-    listState['hide-off'] = hides ? [...others, profileTab] : others;
-  }
   function resetListView() {
     listState = { ...listState, ...DEFAULT_COLUMNS, ...DEFAULT_LOOK };
-    setHidesOff(false);
+    list.hideOff(false);
     delete sorts[profileTab];
   }
   /** How the mod list looks (#157): the headings' right-click menu, View > Mod List View and, with the columns and the
@@ -840,9 +815,9 @@
     'separator',
     {
       label: 'Hide Mods That Are Off',
-      checked: hidesOff,
+      checked: list.hidesOff,
       disabled: !current,
-      run: () => setHidesOff(!hidesOff),
+      run: () => list.hideOff(!list.hidesOff),
     },
   ];
   const listViewMenu = (): MenuEntry[] => [
@@ -855,8 +830,8 @@
   ];
   /** Sort By: the headings' right-click menu and View > Sort Mod List By (Priority ascending: the load order). */
   const sortEntries = (): MenuEntry[] => {
-    const set = (sort: Sort) => (sorts[profileTab] = sort);
-    const { by, descending } = listSort;
+    const set = (sort: Sort) => list.sortBy(sort);
+    const { by, descending } = list.sort;
     return [
       { label: 'On', checked: by === 'on', run: () => set({ by: 'on', descending }) },
       { label: 'Name', checked: by === 'name', run: () => set({ by: 'name', descending }) },
@@ -869,47 +844,9 @@
       { label: 'Ascending', checked: !descending, run: () => set({ by, descending: false }) },
       { label: 'Descending', checked: descending, run: () => set({ by, descending: true }) },
       'separator',
-      { label: 'Load Order', disabled: inLoadOrder(listSort), run: () => set(BY_PRIORITY) },
+      { label: 'Load Order', disabled: inLoadOrder(list.sort), run: () => set(BY_PRIORITY) },
     ];
   };
-  /** What each mod's flags say, by name: its update on Nexus Mods (unless its updates are ignored), what to check,
-   *  its conflicts, and the account's marks. */
-  const modFlags = $derived.by(() => {
-    const updates = new Map(
-      downloads.game === current?.game.id ? downloads.updates.map((u) => [u.modName, u] as const) : [],
-    );
-    const flags: Record<string, Flags> = {};
-    const ruleTexts: Record<string, string[]> = {};
-    const unfit = misfitTexts(misfits?.files);
-    for (const rule of current?.rules ?? [])
-      for (const name of [rule.winner, rule.loser]) (ruleTexts[name.toLowerCase()] ??= []).push(ruleInWords(rule));
-    for (const e of current?.entries ?? []) {
-      if (e.isSeparator) continue;
-      const newer = updates.get(e.name);
-      flags[e.name] = {
-        update: newer && isWaiting(newer) ? newVersion(newer) : undefined,
-        possible: isPossible(newer),
-        retired: newer?.update.kind === 'retired' && newer.updates !== 'ignore',
-        check: !!e.updateNote || e.missing,
-        broken: !!e.trouble || !!e.brokenRecord,
-        unfit: unfit[e.name],
-        outdated: outdated.find((o) => o.mod === e.name),
-        needs: unmet(e),
-        asks: openAsks(e),
-        conflicts: conflictCounts[e.name],
-        rules: ruleTexts[e.name.toLowerCase()],
-        tracked: e.nexusId != null && downloads.trackedIds.has(e.nexusId),
-        endorsed: e.nexusId != null && !!downloads.endorsed?.has(e.nexusId),
-      };
-    }
-    for (const { name, update } of current?.there ?? [])
-      flags[name] = {
-        ...{ update: update ? '' : undefined, conflicts: conflictCounts[name] },
-        ...{ check: false, broken: false, tracked: false, endorsed: false },
-      };
-    flags[OUTPUT] = { check: false, broken: false, conflicts: conflictCounts[OUTPUT], tracked: false, endorsed: false };
-    return flags;
-  });
   /** The mods' sizes (walked while the Size column shows, again when the installed mods change). */
   let modSizes = $state<Record<string, number>>({});
   $effect(() => {
@@ -961,8 +898,7 @@
     const view = Object.values(views).find((v) => v.game.id === game);
     if (view) ofProfile.duplicate.run(profileTarget(view, profile));
   }
-  /** The open profile's list is locked. */
-  const listLocked = $derived(!!current?.profiles.find((p) => p.name === current!.game.profile)?.locked);
+  const listLocked = $derived(list.locked);
   // --- The Mod view (#101): a mod beside the open tab (lib/workbench/modcard.svelte.ts; ModWindow.svelte draws it too)
   const modCard: ModCard = new ModCard(
     {
@@ -1550,7 +1486,7 @@
     if (!compared) return;
     const [from, swapped] = [activeTab, { ...compared, left: compared.right, right: compared.left }];
     const to = compareTabId(swapped);
-    if (isOpen(to)) return void (activeTab = to);
+    if (isOpen(to)) return void (groups.active.shown = to);
     renameTabs(
       (id) => (id === from ? to : id),
       (id) => (id === to ? compareTabs.tab(swapped, games) : {}),
@@ -1911,17 +1847,25 @@
       await (last = conflictsLoading);
     }
   }
+  /** Keeps what was found in the profile whose tab is `of`, beside that of the other profiles that show. */
+  function takeConflicts(of: string, found: FoundConflicts) {
+    const shown = new Set(groups.all.map((g) => listOf(g.shown)));
+    const others = Object.entries(foundConflicts).filter(([id]) => shown.has(id));
+    foundConflicts = { ...Object.fromEntries(others), [of]: found };
+  }
   async function readConflicts(game: string, profile: string, asked: number) {
     const of = profileTabId(game, profile);
     conflictsReading = true;
-    // (another profile's don't show meanwhile; the same one's stay until the answer)
-    if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
-    if (of !== conflictsOf) [misfits, outdated, scriptOfSeveral] = [null, [], null];
-    conflictsOf = of;
+    // (the same profile's stay until the answer; those of profiles that no longer show go)
+    const before = foundConflicts[of];
+    takeConflicts(
+      of,
+      before && before.read.state !== 'failed' ? before : { ...(before ?? NOT_FOUND_YET), read: READING },
+    );
     const uninstalled = games.find((g) => g.id === game && !g.install);
     if (uninstalled) {
       conflictsReading = false;
-      return void (conflictsRead = notInstalled(uninstalled));
+      return takeConflicts(of, { ...foundConflicts[of], read: notInstalled(uninstalled) });
     }
     const found = await load(
       `conflicts of ${game}`,
@@ -1931,20 +1875,18 @@
     if (asked !== viewsAsked) return;
     conflictsReading = turned = false;
     if (found.state === 'there') {
-      const { mods, unread, unfit } = found.value;
-      misfits = unfit;
-      outdated = found.value.outdated;
-      scriptOfSeveral = found.value.scripts;
+      const { mods, unread, unfit, outdated, scripts } = found.value;
       const why = unread.length > 1 ? `${unread[0]} (and ${unread.length - 1} more, in the log)` : unread[0];
       const retry = () => void loadConflicts(game, profile, viewsAsked);
-      conflictsRead = { state: 'there', value: mods, missing: why ? { why, retry } : undefined };
-    } else conflictsRead = found;
+      const read = { state: 'there' as const, value: mods, missing: why ? { why, retry } : undefined };
+      takeConflicts(of, { read, misfits: unfit, outdated, scripts });
+    } else takeConflicts(of, { ...foundConflicts[of], read: found });
     checkRules(of);
     explainScripts({ game, profile });
   }
 
   /** A script that several mods of the shown profile change, and the game gets as one (#169). */
-  let scriptOfSeveral = $state.raw<ScriptOfSeveral | null>(null);
+  const scriptOfSeveral = $derived(list.scripts);
   /** Its walkthrough shows. */
   let scriptsExplained = $state(false);
   /** Says once per game that such mods go together. */
@@ -2251,7 +2193,7 @@
     const list = await call<Game[]>('games');
     if (list) games = list;
     const there = (id: string) => games.some((g) => g.id === profileOf(id)?.game);
-    for (const t of tabs) if (profileOf(t.id) && !there(t.id)) closeTab(t.id);
+    for (const t of groups.tabs) if (profileOf(t.id) && !there(t.id)) closeTab(t.id);
     const shown = there(profileTab) ? profileTab : '';
     views = shown && views[shown] ? { [shown]: views[shown] } : {};
     if (shown) await showView(viewOf(shown), shown);
@@ -2578,15 +2520,18 @@
   const modActions: ModListActions = new ModListActions({
     async conflicts({ game, profile }) {
       await progress.during('Reading the conflicts', conflictsEnded());
-      if (conflictsOf !== profileTabId(game, profile)) return null;
-      return games.some((g) => g.id === game && !g.install) ? [] : valueOf(conflictsRead);
+      const found = foundConflicts[profileTabId(game, profile)];
+      if (!found) return null;
+      return games.some((g) => g.id === game && !g.install) ? [] : valueOf(found.read);
     },
     showRestore: () => current && restores.show(current.game),
-    isOutdated: (mod) => outdated.some((o) => o.mod === mod),
+    isOutdated: (mod) => list.outdated.some((o) => o.mod === mod),
     async dismissOutdated(name) {
       const target = targetOf(current);
       if (!target || !(await call<boolean>('dismiss_outdated', { ...target, name }))) return;
-      if (conflictsOf === profileTabId(target.game, target.profile)) outdated = outdated.filter((o) => o.mod !== name);
+      const of = profileTabId(target.game, target.profile);
+      const found = foundConflicts[of];
+      if (found) takeConflicts(of, { ...found, outdated: found.outdated.filter((o) => o.mod !== name) });
     },
     call,
     notify,
@@ -2834,10 +2779,9 @@
   });
   $effect(() => {
     void Object.values(views).map((v) => v.unsaved);
-    void tabs;
+    void groups.tabs;
     untrack(() => {
-      const next = modLists.dotted(tabs);
-      if (next !== tabs) tabs = next;
+      groups.change((tabs) => modLists.dotted(tabs));
     });
   });
   // (switched on, it saves what isn't yet: VS Code's Auto Save)
@@ -4396,12 +4340,9 @@
     recentProfiles = recentProfiles.map(to);
     renamePlaces(to);
     compareTabs.follow(to);
-    tabs = tabs.map((t) => {
-      const id = to(t.id);
-      return id === t.id ? t : { ...t, id, ...describe?.(id) };
-    });
+    foundConflicts = keys(foundConflicts);
     profileTab = to(profileTab);
-    activeTab = to(activeTab);
+    groups.rename(to, describe);
   }
 
   /** A game moved to another library: its id has the library in it. */
@@ -4464,7 +4405,7 @@
       closeTab(before);
       for (const id of fileTabs.settingsOf(game, old)) closeTab(id);
       for (const id of fileTabs.outputAt(game, [], old)) closeTab(id);
-      for (const { id } of tabs) {
+      for (const { id } of groups.tabs) {
         const pair = pairOf(id);
         if (pair?.game === game && [pair.left, pair.right].includes(old!)) closeTab(id);
       }
@@ -4991,7 +4932,7 @@
       );
       if (order.join('\n') === tabs.map((t) => t.id).join('\n')) return;
       // (a moved preview is kept, as VS Code's: checked live 2026-12-15)
-      tabs = order
+      groups.active.tabs = order
         .map((t) => tabs.find((u) => u.id === t)!)
         .map((t) => (t.id === dragged.id ? { ...t, preview: false } : t));
       return;
@@ -5014,7 +4955,7 @@
   /** The drop overlay glides once it has been placed (VS Code adds its transition a tick later: no first slide). */
   const settled = (node: HTMLElement) => void setTimeout(() => node.classList.add('moving'));
   viewDrag.onopen = (id, part) => {
-    if (part === 'editor') activeTab = id;
+    if (part === 'editor') groups.active.shown = id;
     else if (part === 'activity') {
       sideView = id;
       sideParts.sidebar = true;
@@ -5050,7 +4991,7 @@
   /** Which mod wins, said once under the list, the first time its order decides it (#125). */
   const ORDER_EXPLAINED = 'conflict-order';
   const losesFirst = $derived(
-    explained.includes(ORDER_EXPLAINED) || !inLoadOrder(listSort) ? undefined : losesByOrder(conflicts, OUTPUT),
+    explained.includes(ORDER_EXPLAINED) || !inLoadOrder(list.sort) ? undefined : losesByOrder(conflicts, OUTPUT),
   );
   /** Said once after an import, in the other manager's words (#125): what goes by another name here. */
   const CAME_OVER = 'came-over';
@@ -5256,13 +5197,15 @@
   }
 
   // --- Editor tabs
-  let editorTabs = $state<ReturnType<typeof EditorTabs>>();
+  /** Each group's strip of tabs, by its id. */
+  const tabStrips = $state<Record<number, ReturnType<typeof EditorTabs>>>({});
+  const editorTabs = $derived<ReturnType<typeof EditorTabs> | undefined>(tabStrips[groups.active.id]);
   let quickInput = $state<QuickInput>();
   const HOME: Tab = { id: 'home', label: 'Home', logo: true }; // (as VS Code's Welcome carries its product logo)
   /** Home is a browser's new tab page: any number of tabs show it (the first "home", the others "home:2", ...). */
   const isHome = (id: string) => id === HOME.id || id.startsWith(HOME.id + ':');
   /** Whether tab `id` is open. */
-  const isOpen = (id: string) => tabs.some((t) => t.id === id);
+  const isOpen = (id: string) => groups.isOpen(id);
   function homeTab(): Tab {
     const idOf = (n: number) => (n === 1 ? HOME.id : `${HOME.id}:${n}`);
     let n = 1;
@@ -5277,7 +5220,7 @@
   /** View > Home: the Home tab shown, else the first one open, else a new one. */
   function showHome() {
     const open = isHome(activeTab) ? activeTab : tabs.find((t) => isHome(t.id))?.id;
-    if (open) activeTab = open;
+    if (open) groups.active.shown = open;
     else newTab();
     void tick().then(() => focusContent());
   }
@@ -5324,7 +5267,8 @@
     if (id === 'modlist' && current) return profileTabId(current.game.id, current.game.profile);
     return id === 'welcome' ? HOME.id : tabOf(id);
   };
-  let tabs = $state<Tab[]>([]);
+  /** The active group's tabs. */
+  const tabs = $derived(groups.active.tabs);
   /** The mod list is the open tab. */
   const listShown = $derived(!!current && activeTab === profileTab);
   // (what had the focus went with the tab before: the one shown now gets it)
@@ -5349,7 +5293,9 @@
       .setTitle(title)
       .catch((e) => log.warn(`window title: ${e}`));
   });
-  let modList = $state<ModList>();
+  /** Each group's mod list, by its id. */
+  const modListsShown = $state<Record<number, ModList>>({});
+  const modList = $derived<ModList | undefined>(modListsShown[groups.active.id]);
 
   // At start, once the games and the saved state are known: the tabs as they were left (those whose game is still
   // there); with none, Home's tab when the setting says so (VS Code's startupPage.ts: only when no
@@ -5382,9 +5328,9 @@
       };
       const read = saved?.tabs.find((id) => id.startsWith(GUIDE_ROW))?.slice(GUIDE_ROW.length);
       if (read && guidePage(read)) guide = { file: read, to: null };
-      tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
+      groups.active.tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
       const active = saved && savedTabId(saved.active);
-      activeTab = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
+      groups.active.shown = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'home') newTab();
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
@@ -5412,7 +5358,7 @@
     if (loading) return;
     const ids = new Set(games.map((g) => g.id));
     untrack(() =>
-      tabs
+      groups.tabs
         .filter((t) => {
           const game = profileOf(t.id)?.game ?? pairOf(t.id)?.game;
           return game !== undefined && !ids.has(game);
@@ -5436,9 +5382,9 @@
     } else {
       const at = tabs.findIndex((t) => t.id === activeTab) + 1 || tabs.length;
       const next = [...tabs.slice(0, at), { ...tab, preview }, ...tabs.slice(at)];
-      tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
+      groups.active.tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
     }
-    activeTab = tab.id;
+    groups.active.shown = tab.id;
   }
 
   /** The tabs the user closed, the last one last (historyService.ts recentlyClosedEditors: at most 20). */
@@ -5463,8 +5409,8 @@
     closedTabs = closedTabs.slice(Math.max(0, closedTabs.length - 20)).filter((c) => c !== last);
     const { tab, at } = last;
     if (tab.id.startsWith('file:') && !fileTabs.reopen(tab.id)) return reopenTab();
-    tabs = [...tabs.slice(0, at), tab, ...tabs.slice(at)];
-    activeTab = tab.id;
+    groups.active.tabs = [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+    groups.active.shown = tab.id;
     void tick().then(() => focusContent());
   }
   /** Ctrl+Tab: the tabs in a list, the one shown before active, until Ctrl is let go; pressed again it moves on
@@ -5481,7 +5427,7 @@
       items: recent.map((t) => ({ id: t.id, label: t.label, description: t.description, icon: t.icon ?? 'home' })),
       active: (by > 0 ? recent[1] : recent.at(-1))?.id,
       onpick: (item) => {
-        activeTab = item.id;
+        groups.active.shown = item.id;
         void tick().then(() => focusContent());
       },
     };
@@ -5489,9 +5435,8 @@
 
   function closeTab(id: string) {
     if (!isOpen(id)) return;
-    tabs = tabs.filter((t) => t.id !== id);
+    groups.close(id);
     delete sorts[id];
-    if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
   }
 
   // --- Files in editor tabs (#78): lib/workbench/filetabs.svelte.ts; a closed tab's file goes, a tab's dot follows
@@ -5553,7 +5498,7 @@
   });
 
   $effect(() => {
-    const open = new Set(tabs.map((t) => t.id));
+    const open = new Set(groups.tabs.map((t) => t.id));
     untrack(() => fileTabs.keep(open));
   });
   $effect(() => {
@@ -5561,8 +5506,7 @@
     untrack(() => {
       // (a preview typed in is kept, as VS Code's)
       for (const [id, dirty] of Object.entries(fileTabs.dirty)) if (dirty) editorTabs?.keep(id);
-      const next = fileTabs.dotted(tabs);
-      if (next !== tabs) tabs = next;
+      groups.change((tabs) => fileTabs.dotted(tabs));
     });
   });
 
@@ -5677,8 +5621,8 @@
     const tab: Tab = { id, label: game.name, icon: 'layers' };
     const home = isHome(activeTab) && isOpen(activeTab) ? activeTab : null;
     if (!home) return openTab(tab);
-    tabs = isOpen(id) ? tabs.filter((t) => t.id !== home) : tabs.map((t) => (t.id === home ? tab : t));
-    activeTab = id;
+    groups.active.tabs = isOpen(id) ? tabs.filter((t) => t.id !== home) : tabs.map((t) => (t.id === home ? tab : t));
+    groups.active.shown = id;
   }
 
   /** Open in Storage: the window closes on the game. */
@@ -5793,7 +5737,7 @@
     const { tab } = place;
     const mod = place.mod && !modCard.has(place.mod) ? '' : place.mod;
     if (tab.startsWith(GUIDE_ROW)) guide = { file: tab.slice(GUIDE_ROW.length), to: null };
-    activeTab = tabOf(tab);
+    groups.active.shown = tabOf(tab);
     if (mod === null) return;
     modCard.passing = false;
     if (mod) {
@@ -6244,7 +6188,7 @@
       id: 'mod-list-hide-off',
       label: 'Mod List: Toggle Hiding Mods That Are Off',
       enabled: () => !!current,
-      run: () => setHidesOff(!hidesOff),
+      run: () => list.hideOff(!list.hidesOff),
     },
     { id: 'mod-list-reset-view', label: 'Mod List: Reset View', run: resetListView },
     ...HOME_ORDERS.map(([id, label]) => ({
@@ -6849,9 +6793,9 @@
       label: 'File: Save All',
       menuLabel: 'Save All',
       keys: ['Ctrl+K S'],
-      enabled: () => tabs.some((t) => t.dirty),
+      enabled: () => groups.tabs.some((t) => t.dirty),
       run: async () => {
-        const ids = tabs.map((t) => t.id);
+        const ids = groups.tabs.map((t) => t.id);
         await joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]).save();
       },
     },
@@ -7193,6 +7137,477 @@
     current ? `${current.game.name}${current.game.buildId ? ` (build ${current.game.buildId})` : ''}` : 'No game',
   );
 </script>
+
+<!-- A group of tabs and what its open one shows (#165); `shown`: the profile's list that comes with it. -->
+{#snippet editorGroup(group: EditorGroup, shown: ShownList)}
+  {const tab = $derived(group.shown)}
+  {const view = $derived(shown.view)}
+  {const compared = $derived(pairOf(tab))}
+  {const comparison = $derived(compared && valueOf(compareTabs.read[tab] ?? READING))}
+  <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
+  {#if group.tabs.length}<Guard what="The tabs">
+      <EditorTabs
+        bind:this={tabStrips[group.id]}
+        bind:tabs={group.tabs}
+        bind:active={group.shown}
+        {keyOf}
+        dropPart="editor"
+        {tabActions}
+        onnew={newTab}
+        canClose={(ids) => leaveTexts(joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]))}
+        onclosed={(gone) =>
+          (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
+      >
+        {#snippet actions()}
+          {#if view && tab === shown.id}
+            <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
+               chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
+               game runs, as Run is while debugging) -->
+            {const cannot = $derived(tools.problem(tools.chosen))}
+            <div class="split-button">
+              <button
+                class="icon-button"
+                aria-label={tools.runLabel(tools.chosen)}
+                disabled={!!cannot}
+                {@attach hover({ text: cannot ?? tools.runLabel(tools.chosen) })}
+                onclick={() => void tools.run(tools.chosen)}
+              >
+                <span class="codicon codicon-play"></span>
+              </button>
+              <button
+                class={['icon-button chevron', { active: tools.choicesOpen }]}
+                aria-label="Run or Launch..."
+                aria-haspopup="true"
+                aria-expanded={tools.choicesOpen}
+                {@attach hover({ text: 'Run or Launch...' })}
+                onclick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  tools.choicesOpen = true;
+                  contextMenu.show(tools.choices(), r.left, r.bottom, e.detail === 0);
+                }}
+              >
+                <span class="codicon codicon-chevron-down"></span>
+              </button>
+            </div>
+            <FoldButton groups={!!shown.folds.length} folded={shown.allFolded} onfold={(fold) => shown.foldAll(fold)} />
+          {:else if compared}
+            {#each COMPARE_ACTIONS.map(command) as action (action.id)}
+              {const label = $derived(action.menuLabel ?? action.label)}
+              {const key = $derived(keyOf(action.id))}
+              {const on = $derived(action.checked?.())}
+              <button
+                class={['icon-button', { checked: on }]}
+                aria-label={label}
+                aria-pressed={on}
+                disabled={!(action.enabled?.() ?? true)}
+                {@attach hover({ text: key ? `${label} (${key})` : label })}
+                onclick={() => action.run()}
+              >
+                <span class="codicon codicon-{action.icon}"></span>
+              </button>
+            {/each}
+          {/if}
+        {/snippet}
+      </EditorTabs>
+    </Guard>{/if}
+  <Guard what="This tab" of={tab}>
+    {#if view && tab === shown.id}
+      <Breadcrumbs
+        items={[
+          { label: view.game.name, picker: 'game' },
+          { label: view.game.profile, picker: 'profiles' },
+          { label: 'Mod List', icon: 'layers' },
+        ]}
+        onpicker={() => {
+          places.pickerFolded = {};
+          return places.load();
+        }}
+      >
+        <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
+        {#snippet picker(of: string, close: () => void)}
+          <LocationTree
+            locations={places.pickerLocations(of)}
+            bind:folded={places.pickerFolded}
+            start={of === 'profiles' && view
+              ? { kind: 'profile', game: view.game.id, name: view.game.profile }
+              : 'first'}
+            openGame={view?.game.id ?? ''}
+            title={places.title}
+            menu={places.menu}
+            onopen={(row) => {
+              if (!row.foldable) {
+                close();
+                focusContent();
+              }
+              void places.open(row);
+            }}
+            onpick={(row) => {
+              close();
+              focusContent();
+              if (row.location.place.kind === 'profile') places.pick(row);
+              else void places.open(row);
+            }}
+            onkey={places.key}
+          />
+        {/snippet}
+        {#snippet actions()}
+          {const hidden = $derived(modListsShown[group.id]?.hiddenCount() ?? 0)}
+          {#if hidden}
+            <button
+              class="hidden-mods"
+              aria-label="{plural(hidden, 'mod')} that {hidden === 1 ? 'is' : 'are'} off hidden. Show"
+              {@attach hover({
+                text: `${plural(hidden, 'mod')} ${hidden === 1 ? 'is' : 'are'} off, and hidden. Click to show ${hidden === 1 ? 'it' : 'them'}`,
+              })}
+              onclick={() => shown.hideOff(false)}
+            >
+              {hidden} hidden
+            </button>
+          {/if}
+          <button
+            class="icon-button list-view-button"
+            aria-label="View"
+            aria-haspopup="menu"
+            {@attach hover({ text: 'View' })}
+            aria-expanded={contextMenu.open?.from === 'list-view'}
+            {@attach menuButton((button, keyboard) => contextMenu.toggle('list-view', button, keyboard, listViewMenu))}
+          >
+            <span class="codicon codicon-{listView === 'grid' ? 'layout' : 'list-flat'}"></span>
+          </button>
+        {/snippet}
+      </Breadcrumbs>
+      <ModList
+        bind:this={modListsShown[group.id]}
+        entries={view.entries}
+        there={shown.there}
+        onopenthere={(mod) => gameMods.open(mod)}
+        onrevealthere={(mods) => gameMods.reveal(mods.map((m) => m.name))}
+        onmovein={(mods, at) =>
+          void gameMods.moveIn(
+            mods.map((m) => m.name),
+            at,
+          )}
+        thereMenu={(mods, all) => gameMods.menu(mods, all)}
+        ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
+        {pageNames}
+        ontogglefiles={modActions.toggleFiles}
+        filesMenu={(group) => modActions.filesMenu(group)}
+        onupdatefiles={modActions.updateFiles}
+        place={`mods|${shown.id}`}
+        onnudge={(entries, by) => void modActions.nudge(entries, by)}
+        onmove={(entries, above) => void modActions.move(entries, above)}
+        onundo={(redo) => void modActions.undo(redo)}
+        locked={isRunning ? `${view.game.name} is running` : shown.locked ? 'The mod list is locked' : undefined}
+        mayedit={() => listLock.mayChange(targetOf(view))}
+        game={view.game.id}
+        arriving={downloads.arriving}
+        onparts={(name, choice) => edit('choose_parts', { name, choice })}
+        onconfigure={(e) => installing.configureParts(e)}
+        menu={(at, selected) => modActions.menu(at, selected)}
+        onrename={(entry, name) => modActions.rename(entry, name)}
+        onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
+        onnewmod={modActions.makeMod}
+        onnewseparator={(label, above) => void edit('add_separator', { label, above: above && entryRef(above) })}
+        ondelete={(list) => void modActions.delete(list)}
+        onreveal={(mods) => modActions.reveal(mods)}
+        onturn={(mods) => modActions.turn(mods)}
+        onconflicts={(e) => void showConflicts(e.name)}
+        onrules={(e) => openConflicts('all', e.name)}
+        onupdate={(e) => modUpdate(e.name)[0]?.run()}
+        onopen={(mod, tab) => void (mod ? openMod(mod, tab) : openOutput(tab))}
+        onlarge={(mod) => void openLarge(mod)}
+        onactive={(mod) => void (mod ? modCard.follow(mod) : modCard.showOutput(true))}
+        output={view.output}
+        {outputMenu}
+        ondeleteoutput={() => !isRunning && void modCard.area.deleteOutput([])}
+        flags={shown.flags}
+        conflicts={shown.conflicts}
+        looked={lookedAt?.marks}
+        onfocus={stopLooking}
+        columns={listColumns}
+        widths={listState.widths}
+        oncolumns={(columns) => (listState.columns = columns)}
+        onwidths={(widths) => (listState.widths = widths)}
+        columnsMenu={() => [
+          { label: 'Sort By', run: () => {}, submenu: sortEntries() },
+          'separator',
+          ...columnsMenu(),
+          'separator',
+          ...lookEntries(),
+        ]}
+        view={listView}
+        pictureOf={(mod) => pictureOf(view.game.id, mod)}
+        cards={listState['groups-on-cards']}
+        headers={listState['column-headers'] && listView !== 'grid'}
+        sort={shown.sort}
+        onsort={(sort) => shown.sortBy(sort)}
+        collapsed={shown.folded}
+        oncollapsed={(folded) => shown.fold(folded)}
+        hideoff={shown.hidesOff}
+        onhideoff={(hides) => shown.hideOff(hides)}
+        sizes={modSizes}
+        available={downloads.availableMods}
+        availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
+        getLabel={downloads.getLabel}
+        doing={downloads.doing}
+        onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
+        under={getStarted.ready && !isRunning ? readyToPlay : undefined}
+      >
+        {#snippet empty()}
+          {#if view}
+            {const game = $derived(view.game)}
+            <EmptyList
+              guide={getStarted}
+              launched={explained.includes('launch')}
+              folder={`${game.library}\\${game.name}`}
+              oncollections={nexusDomain ? () => void showCollections() : undefined}
+              onfolder={() => command('open-mods-folder').run()}
+              onplace={isRunning ? undefined : () => void storage.changePlace(game.id)}
+            />
+          {/if}
+        {/snippet}
+      </ModList>
+      {#if cameOver && cameOver.game === view?.game.id}
+        <Banner
+          below
+          message={cameOver.from === 'Vortex'
+            ? 'There is no Deploy here: the game gets your mods when it starts.'
+            : 'What Mod Organizer 2 calls Overwrite is Game Output here, and your executables are in Tools.'}
+          actions={[
+            ...(cameOver.from === 'Vortex'
+              ? []
+              : [{ label: 'Show Me', run: () => (cameOverExplained(), void showTools()) }]),
+            { label: 'Got It', run: cameOverExplained },
+          ]}
+        />
+      {:else if losesFirst}
+        {const loser = $derived(losesFirst)}
+        <Banner
+          below
+          message="Two of your mods change the same file. The lower one in the list wins."
+          actions={[
+            {
+              label: 'Show Conflicts',
+              run: () => {
+                orderExplained();
+                void showConflicts(loser);
+              },
+            },
+            { label: 'Got It', run: orderExplained },
+          ]}
+        />
+      {/if}
+    {:else if homeShown}
+      <Home
+        games={homeList}
+        {candidates}
+        known={knownGames}
+        view={settings['home-view']}
+        order={settings['home-order']}
+        {running}
+        {starting}
+        updates={updatesOf}
+        shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
+        {keyOf}
+        onview={setHomeView}
+        onorder={setHomeOrder}
+        onreorder={(ids) => {
+          homeOrder = ids;
+          setHomeOrder('custom');
+        }}
+        onopen={({ game }, profile) => openFromHome(game, profile)}
+        onlaunch={({ game }) => void launchFromHome(game)}
+        onprofile={({ game }, profile) => void setMainProfile(game.id, profile)}
+        onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
+        onattention={({ game }, what) => void attend(game, what)}
+        onoutside={({ game }) => void storage.toggleOutside(game)}
+        onadd={(c) => void (c ? addFound(c.appId) : addGame())}
+        menu={homeMenu}
+        launchMenu={homeLaunchMenu}
+        onkey={(e, { game }) => places.key(e, homeRow(game))}
+      />
+    {:else if !loading && browse.tabs[tab]}
+      {const game = $derived(browse.tabs[tab])}
+      <NexusBrowser
+        {browse}
+        {game}
+        menu={(card) => cardMenu(game, card)}
+        ask={(request) => (quick = request)}
+        onupdateall={view?.game.id === game && canUpdateAll() ? command('update-all-mods').run : undefined}
+        onshown={(cards) =>
+          void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
+      />
+    {:else if !loading && conflictTabs.tabs[tab]}
+      {const game = $derived(conflictTabs.tabs[tab])}
+      {#if view?.game.id === game}
+        <ConflictsPage
+          read={shown.conflictsRead}
+          conflicts={shown.conflicts}
+          everything={shown.allConflicts}
+          rules={view.rules ?? []}
+          entries={view.entries}
+          profile={view.game.profile}
+          bind:search={() => conflictTabs.searches[game] ?? '', (typed) => (conflictTabs.searches[game] = typed)}
+          bind:show={() => conflictTabs.shows[game] ?? 'all', (show) => (conflictTabs.shows[game] = show)}
+          bind:ignored={listState['show-ignored-conflicts']}
+          someIgnored={shown.someIgnored}
+          menu={conflictPageMenu}
+          more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
+          onopen={(row) => openConflictRow(row)}
+          onactive={(row) => void look(row, 'tab')}
+          onkey={conflictPageKey}
+          place={`conflictpage|${shown.id}`}
+        />
+      {:else}
+        <LoadState of={listRead?.read ?? READING} what="the conflicts" />
+      {/if}
+    {:else if !loading && compared}
+      <LoadState of={compareTabs.read[tab] ?? READING} what="the two profiles" />
+      {#if comparison}
+        {#key tab}
+          <ComparePage
+            bind:this={comparePage}
+            {...comparison}
+            oneList={compareState['one-list']}
+            unchanged={compareState.unchanged}
+            bind:open={() => compareTabs.open[tab] ?? [], (open) => (compareTabs.open[tab] = open)}
+            menu={compareMenu}
+            onopen={(line) => void showCompared(line, line.right ? 'right' : 'left')}
+            onside={(side) => compared && openProfile(compared.game, compared[side])}
+            ontake={(lines) => void takeCompared(lines)}
+            onundo={undoCompared}
+            place={`compare|${tab}`}
+          />
+        {/key}
+      {/if}
+    {:else if !loading && loot.tabs[tab]}
+      {#if view?.game.id !== loot.tabs[tab] || !plugins.list}
+        <LoadState of={plugins.read.state === 'there' ? READING : plugins.read} what="the plugins" />
+      {:else if loot.advice}
+        <LootMessages
+          advice={loot.advice}
+          profile={view.game.profile}
+          ownerOf={(name) => {
+            const owner = plugins.list?.plugins.find((p) => p.name === name)?.owner;
+            return owner && modOf(owner) ? owner : null;
+          }}
+          checking={loot.checking}
+          bind:to={loot.to}
+          onopen={openLootLink}
+          onlink={openLink}
+        />
+      {:else if loot.read.state === 'there' || !plugins.list.advised}
+        <p class="view-message">LOOT has no messages for this game.</p>
+      {:else}
+        <LoadState of={loot.read} what="LOOT's messages" />
+      {/if}
+    {:else if !loading && importReports.tabs[tab]}
+      {const game = $derived(games.find((g) => g.id === importReports.tabs[tab]))}
+      {const report = $derived(importReports.reports[importReports.tabs[tab]] ?? READING)}
+      {const value = $derived(valueOf(report))}
+      {#if game && value}
+        <ImportReport
+          report={value}
+          check={archiveChecks.of[game.id] ?? null}
+          comparing={archiveChecks.runs(game.id)}
+          moved={importReports.canGoBack[game.id] ?? []}
+          game={game.name}
+          supported={game.supported}
+          has={(name) => view?.game.id === game.id && !!modOf(name)}
+          hasProfile={(name) => view?.game.id === game.id && view.profiles.some((p) => p.name === name)}
+          onopen={(to) => openReportLink(game, value, to)}
+        />
+      {:else if report.state === 'there'}
+        <p class="view-message">The report of the last import isn't there any more.</p>
+      {:else}
+        <LoadState of={report} what="the import report" />
+      {/if}
+    {:else if !loading && restores.tabs[tab]}
+      {const game = $derived(games.find((g) => g.id === restores.tabs[tab]))}
+      {const read = $derived(restores.checks[restores.tabs[tab]] ?? READING)}
+      {const check = $derived(valueOf(read))}
+      {#if game && check}
+        <RestorePage
+          {check}
+          premium={!!nexus.account?.account?.premium}
+          running={restores.runs(game.id)}
+          troubles={restores.troubles[game.id]}
+          game={game.name}
+          onopen={(to) => openRestoreLink(game, check, to)}
+          onlink={openLink}
+        />
+      {:else}
+        <LoadState of={read} what="the mods that wait for their files" />
+      {/if}
+    {:else if !loading && collections.tabs[tab]}
+      {const open = $derived(collections.tabs[tab])}
+      {const record = $derived(collections.record(open.game, open.card.slug))}
+      {const old = $derived(collections.old(open))}
+      {#if !open.card.revision && open.details === undefined}
+        <LoadState of={open.read ?? READING} what="the collection" />
+      {:else}
+        <CollectionPage
+          card={open.card}
+          details={open.details}
+          adult={nexus.adult}
+          read={open.read}
+          standing={(m) => collections.memberState(m, open.game)}
+          getLabel={downloads.getLabel}
+          doing={downloads.doing}
+          canInstall={view?.game.id === open.game}
+          oninstall={() => open.details && collections.install(open.game, open.details)}
+          onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
+          installed={record?.revision ?? null}
+          progress={record?.installing ?? null}
+          oncontinue={() => void collections.continue(open.game, open.card.slug)}
+          onfinish={() => void collections.finish(open.game, open.card.slug)}
+          changes={old && open.details && record?.revision != null && record.revision < open.details.revision
+            ? collectionChanges(old, open.details.members)
+            : null}
+          onupdate={() => open.details && collections.update(open.game, open.details)}
+          showEntries={(mod) => showEntries(mod)}
+          onopen={(m) => browse.page(m.modId, m.name)}
+          nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
+          onlink={(url) => void cardNexus.open(url)}
+        />
+      {/if}
+    {:else if profileOf(tab)}
+      <LoadState of={listRead?.id === tab ? listRead.read : READING} what="the mod list" />
+    {:else if !loading && tab === RELEASE_NOTES.id && releaseNotes}
+      <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
+    {:else if !loading && tab === GUIDE_TAB.id}
+      <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
+    {:else if !loading && tab === DESIGNER_TAB.id}
+      <ThemeDesignerPage
+        bind:this={designerPage}
+        {designer}
+        known={ownThemes.known}
+        builtIn={colorTheme}
+        onpick={(row) => void changeTheme(row)}
+        onfolder={() => void call('open_themes_folder')}
+      />
+    {/if}
+  </Guard>
+  <!-- (open while their tabs are, shown while active: what was typed stays) -->
+  {#each Object.entries(fileTabs.tabs) as [id, file] (file.key)}
+    <Guard what="This file" shown={tab === id}>
+      <FileEditor
+        bind:this={fileTabs.editors[id]}
+        bind:dirty={fileTabs.dirty[id]}
+        name={file.name}
+        active={tab === id}
+        quiet={quietTab === id}
+        readOnly={file.readOnly}
+        note={file.note}
+        read={() => fileTabs.read(file)}
+        readOther={fileTabs.other(file)}
+        readAgain={() => fileTabs.readAgain(file)}
+        write={(text, view) => fileTabs.write(file, text, view)}
+        onlink={openLink}
+      />
+    </Guard>
+  {/each}
+{/snippet}
 
 <svelte:window
   onclickcapture={clickOnce}
@@ -7732,471 +8147,7 @@
     />
     <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || sideParts.maximized }]}>
       <div class={['drop-overlay', { dropping: !!drag.reaction?.sheet }]}><span>{sheet}</span></div>
-      <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-      {#if tabs.length}<Guard what="The tabs">
-          <EditorTabs
-            bind:this={editorTabs}
-            bind:tabs
-            bind:active={activeTab}
-            {keyOf}
-            dropPart="editor"
-            {tabActions}
-            onnew={newTab}
-            canClose={(ids) => leaveTexts(joined([fileTabs.unsavedTexts(ids), modLists.unsavedTexts(ids)]))}
-            onclosed={(gone) =>
-              (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
-          >
-            {#snippet actions()}
-              {#if current && activeTab === profileTab}
-                <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
-                   chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
-                   game runs, as Run is while debugging) -->
-                {const cannot = $derived(tools.problem(tools.chosen))}
-                <div class="split-button">
-                  <button
-                    class="icon-button"
-                    aria-label={tools.runLabel(tools.chosen)}
-                    disabled={!!cannot}
-                    {@attach hover({ text: cannot ?? tools.runLabel(tools.chosen) })}
-                    onclick={() => void tools.run(tools.chosen)}
-                  >
-                    <span class="codicon codicon-play"></span>
-                  </button>
-                  <button
-                    class={['icon-button chevron', { active: tools.choicesOpen }]}
-                    aria-label="Run or Launch..."
-                    aria-haspopup="true"
-                    aria-expanded={tools.choicesOpen}
-                    {@attach hover({ text: 'Run or Launch...' })}
-                    onclick={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      tools.choicesOpen = true;
-                      contextMenu.show(tools.choices(), r.left, r.bottom, e.detail === 0);
-                    }}
-                  >
-                    <span class="codicon codicon-chevron-down"></span>
-                  </button>
-                </div>
-                <FoldButton groups={!!listFolds.length} folded={allFolded} onfold={foldAll} />
-              {:else if compared}
-                {#each COMPARE_ACTIONS.map(command) as action (action.id)}
-                  {const label = $derived(action.menuLabel ?? action.label)}
-                  {const key = $derived(keyOf(action.id))}
-                  {const on = $derived(action.checked?.())}
-                  <button
-                    class={['icon-button', { checked: on }]}
-                    aria-label={label}
-                    aria-pressed={on}
-                    disabled={!(action.enabled?.() ?? true)}
-                    {@attach hover({ text: key ? `${label} (${key})` : label })}
-                    onclick={() => action.run()}
-                  >
-                    <span class="codicon codicon-{action.icon}"></span>
-                  </button>
-                {/each}
-              {/if}
-            {/snippet}
-          </EditorTabs>
-        </Guard>{/if}
-      <Guard what="This tab" of={activeTab}>
-        {#if current && activeTab === profileTab}
-          <Breadcrumbs
-            items={[
-              { label: current.game.name, picker: 'game' },
-              { label: current.game.profile, picker: 'profiles' },
-              { label: 'Mod List', icon: 'layers' },
-            ]}
-            onpicker={() => {
-              places.pickerFolded = {};
-              return places.load();
-            }}
-          >
-            <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
-            {#snippet picker(of: string, close: () => void)}
-              <LocationTree
-                locations={places.pickerLocations(of)}
-                bind:folded={places.pickerFolded}
-                start={of === 'profiles' && current
-                  ? { kind: 'profile', game: current.game.id, name: current.game.profile }
-                  : 'first'}
-                openGame={current?.game.id ?? ''}
-                title={places.title}
-                menu={places.menu}
-                onopen={(row) => {
-                  if (!row.foldable) {
-                    close();
-                    focusContent();
-                  }
-                  void places.open(row);
-                }}
-                onpick={(row) => {
-                  close();
-                  focusContent();
-                  if (row.location.place.kind === 'profile') places.pick(row);
-                  else void places.open(row);
-                }}
-                onkey={places.key}
-              />
-            {/snippet}
-            {#snippet actions()}
-              {const hidden = $derived(modList?.hiddenCount() ?? 0)}
-              {#if hidden}
-                <button
-                  class="hidden-mods"
-                  aria-label="{plural(hidden, 'mod')} that {hidden === 1 ? 'is' : 'are'} off hidden. Show"
-                  {@attach hover({
-                    text: `${plural(hidden, 'mod')} ${hidden === 1 ? 'is' : 'are'} off, and hidden. Click to show ${hidden === 1 ? 'it' : 'them'}`,
-                  })}
-                  onclick={() => setHidesOff(false)}
-                >
-                  {hidden} hidden
-                </button>
-              {/if}
-              <button
-                class="icon-button list-view-button"
-                aria-label="View"
-                aria-haspopup="menu"
-                {@attach hover({ text: 'View' })}
-                aria-expanded={contextMenu.open?.from === 'list-view'}
-                {@attach menuButton((button, keyboard) =>
-                  contextMenu.toggle('list-view', button, keyboard, listViewMenu),
-                )}
-              >
-                <span class="codicon codicon-{listView === 'grid' ? 'layout' : 'list-flat'}"></span>
-              </button>
-            {/snippet}
-          </Breadcrumbs>
-          <ModList
-            bind:this={modList}
-            entries={current.entries}
-            there={thereMods}
-            onopenthere={(mod) => gameMods.open(mod)}
-            onrevealthere={(mods) => gameMods.reveal(mods.map((m) => m.name))}
-            onmovein={(mods, at) =>
-              void gameMods.moveIn(
-                mods.map((m) => m.name),
-                at,
-              )}
-            thereMenu={(mods, all) => gameMods.menu(mods, all)}
-            ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
-            {pageNames}
-            ontogglefiles={modActions.toggleFiles}
-            filesMenu={(group) => modActions.filesMenu(group)}
-            onupdatefiles={modActions.updateFiles}
-            place={`mods|${profileTab}`}
-            onnudge={(entries, by) => void modActions.nudge(entries, by)}
-            onmove={(entries, above) => void modActions.move(entries, above)}
-            onundo={(redo) => void modActions.undo(redo)}
-            locked={isRunning ? `${current.game.name} is running` : listLocked ? 'The mod list is locked' : undefined}
-            mayedit={() => listLock.mayChange(targetOf(current))}
-            game={current.game.id}
-            arriving={downloads.arriving}
-            onparts={(name, choice) => edit('choose_parts', { name, choice })}
-            onconfigure={(e) => installing.configureParts(e)}
-            menu={(at, selected) => modActions.menu(at, selected)}
-            onrename={(entry, name) => modActions.rename(entry, name)}
-            onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
-            onnewmod={modActions.makeMod}
-            onnewseparator={(label, above) => void edit('add_separator', { label, above: above && entryRef(above) })}
-            ondelete={(list) => void modActions.delete(list)}
-            onreveal={(mods) => modActions.reveal(mods)}
-            onturn={(mods) => modActions.turn(mods)}
-            onconflicts={(e) => void showConflicts(e.name)}
-            onrules={(e) => openConflicts('all', e.name)}
-            onupdate={(e) => modUpdate(e.name)[0]?.run()}
-            onopen={(mod, tab) => void (mod ? openMod(mod, tab) : openOutput(tab))}
-            onlarge={(mod) => void openLarge(mod)}
-            onactive={(mod) => void (mod ? modCard.follow(mod) : modCard.showOutput(true))}
-            output={current.output}
-            {outputMenu}
-            ondeleteoutput={() => !isRunning && void modCard.area.deleteOutput([])}
-            flags={modFlags}
-            {conflicts}
-            looked={lookedAt?.marks}
-            onfocus={stopLooking}
-            columns={listColumns}
-            widths={listState.widths}
-            oncolumns={(columns) => (listState.columns = columns)}
-            onwidths={(widths) => (listState.widths = widths)}
-            columnsMenu={() => [
-              { label: 'Sort By', run: () => {}, submenu: sortEntries() },
-              'separator',
-              ...columnsMenu(),
-              'separator',
-              ...lookEntries(),
-            ]}
-            view={listView}
-            pictureOf={(mod) => pictureOf(current!.game.id, mod)}
-            cards={listState['groups-on-cards']}
-            headers={listState['column-headers'] && listView !== 'grid'}
-            sort={listSort}
-            onsort={(sort) => (sorts[profileTab] = sort)}
-            collapsed={listFolded}
-            oncollapsed={setFolded}
-            hideoff={hidesOff}
-            onhideoff={setHidesOff}
-            sizes={modSizes}
-            available={downloads.availableMods}
-            availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
-            getLabel={downloads.getLabel}
-            doing={downloads.doing}
-            onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
-            under={getStarted.ready && !isRunning ? readyToPlay : undefined}
-          >
-            {#snippet empty()}
-              {#if current}
-                {const game = $derived(current.game)}
-                <EmptyList
-                  guide={getStarted}
-                  launched={explained.includes('launch')}
-                  folder={`${game.library}\\${game.name}`}
-                  oncollections={nexusDomain ? () => void showCollections() : undefined}
-                  onfolder={() => command('open-mods-folder').run()}
-                  onplace={isRunning ? undefined : () => void storage.changePlace(game.id)}
-                />
-              {/if}
-            {/snippet}
-          </ModList>
-          {#if cameOver && cameOver.game === current?.game.id}
-            <Banner
-              below
-              message={cameOver.from === 'Vortex'
-                ? 'There is no Deploy here: the game gets your mods when it starts.'
-                : 'What Mod Organizer 2 calls Overwrite is Game Output here, and your executables are in Tools.'}
-              actions={[
-                ...(cameOver.from === 'Vortex'
-                  ? []
-                  : [{ label: 'Show Me', run: () => (cameOverExplained(), void showTools()) }]),
-                { label: 'Got It', run: cameOverExplained },
-              ]}
-            />
-          {:else if losesFirst}
-            {const loser = $derived(losesFirst)}
-            <Banner
-              below
-              message="Two of your mods change the same file. The lower one in the list wins."
-              actions={[
-                {
-                  label: 'Show Conflicts',
-                  run: () => {
-                    orderExplained();
-                    void showConflicts(loser);
-                  },
-                },
-                { label: 'Got It', run: orderExplained },
-              ]}
-            />
-          {/if}
-        {:else if homeShown}
-          <Home
-            games={homeList}
-            {candidates}
-            known={knownGames}
-            view={settings['home-view']}
-            order={settings['home-order']}
-            {running}
-            {starting}
-            updates={updatesOf}
-            shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
-            {keyOf}
-            onview={setHomeView}
-            onorder={setHomeOrder}
-            onreorder={(ids) => {
-              homeOrder = ids;
-              setHomeOrder('custom');
-            }}
-            onopen={({ game }, profile) => openFromHome(game, profile)}
-            onlaunch={({ game }) => void launchFromHome(game)}
-            onprofile={({ game }, profile) => void setMainProfile(game.id, profile)}
-            onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
-            onattention={({ game }, what) => void attend(game, what)}
-            onoutside={({ game }) => void storage.toggleOutside(game)}
-            onadd={(c) => void (c ? addFound(c.appId) : addGame())}
-            menu={homeMenu}
-            launchMenu={homeLaunchMenu}
-            onkey={(e, { game }) => places.key(e, homeRow(game))}
-          />
-        {:else if !loading && browse.tabs[activeTab]}
-          {const game = $derived(browse.tabs[activeTab])}
-          <NexusBrowser
-            {browse}
-            {game}
-            menu={(card) => cardMenu(game, card)}
-            ask={(request) => (quick = request)}
-            onupdateall={current?.game.id === game && canUpdateAll() ? command('update-all-mods').run : undefined}
-            onshown={(cards) =>
-              void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
-          />
-        {:else if !loading && conflictTabs.tabs[activeTab]}
-          {const game = $derived(conflictTabs.tabs[activeTab])}
-          {#if current?.game.id === game}
-            <ConflictsPage
-              read={conflictsRead}
-              {conflicts}
-              everything={allConflicts}
-              rules={current.rules ?? []}
-              entries={current.entries}
-              profile={current.game.profile}
-              bind:search={() => conflictTabs.searches[game] ?? '', (typed) => (conflictTabs.searches[game] = typed)}
-              bind:show={() => conflictTabs.shows[game] ?? 'all', (show) => (conflictTabs.shows[game] = show)}
-              bind:ignored={listState['show-ignored-conflicts']}
-              {someIgnored}
-              menu={conflictPageMenu}
-              more={() => [menuEntry(command('import-rules'), bindings), menuEntry(command('clear-rules'), bindings)]}
-              onopen={(row) => openConflictRow(row)}
-              onactive={(row) => void look(row, 'tab')}
-              onkey={conflictPageKey}
-              place={`conflictpage|${profileTab}`}
-            />
-          {:else}
-            <LoadState of={listRead?.read ?? READING} what="the conflicts" />
-          {/if}
-        {:else if !loading && compared}
-          <LoadState of={compareTabs.read[activeTab] ?? READING} what="the two profiles" />
-          {#if comparison}
-            {#key activeTab}
-              <ComparePage
-                bind:this={comparePage}
-                {...comparison}
-                oneList={compareState['one-list']}
-                unchanged={compareState.unchanged}
-                bind:open={() => compareTabs.open[activeTab] ?? [], (open) => (compareTabs.open[activeTab] = open)}
-                menu={compareMenu}
-                onopen={(line) => void showCompared(line, line.right ? 'right' : 'left')}
-                onside={(side) => compared && openProfile(compared.game, compared[side])}
-                ontake={(lines) => void takeCompared(lines)}
-                onundo={undoCompared}
-                place={`compare|${activeTab}`}
-              />
-            {/key}
-          {/if}
-        {:else if !loading && loot.tabs[activeTab]}
-          {#if current?.game.id !== loot.tabs[activeTab] || !plugins.list}
-            <LoadState of={plugins.read.state === 'there' ? READING : plugins.read} what="the plugins" />
-          {:else if loot.advice}
-            <LootMessages
-              advice={loot.advice}
-              profile={current.game.profile}
-              ownerOf={(name) => {
-                const owner = plugins.list?.plugins.find((p) => p.name === name)?.owner;
-                return owner && modOf(owner) ? owner : null;
-              }}
-              checking={loot.checking}
-              bind:to={loot.to}
-              onopen={openLootLink}
-              onlink={openLink}
-            />
-          {:else if loot.read.state === 'there' || !plugins.list.advised}
-            <p class="view-message">LOOT has no messages for this game.</p>
-          {:else}
-            <LoadState of={loot.read} what="LOOT's messages" />
-          {/if}
-        {:else if !loading && importReports.tabs[activeTab]}
-          {const game = $derived(games.find((g) => g.id === importReports.tabs[activeTab]))}
-          {const report = $derived(importReports.reports[importReports.tabs[activeTab]] ?? READING)}
-          {const value = $derived(valueOf(report))}
-          {#if game && value}
-            <ImportReport
-              report={value}
-              check={archiveChecks.of[game.id] ?? null}
-              comparing={archiveChecks.runs(game.id)}
-              moved={importReports.canGoBack[game.id] ?? []}
-              game={game.name}
-              supported={game.supported}
-              has={(name) => current?.game.id === game.id && !!modOf(name)}
-              hasProfile={(name) => current?.game.id === game.id && current.profiles.some((p) => p.name === name)}
-              onopen={(to) => openReportLink(game, value, to)}
-            />
-          {:else if report.state === 'there'}
-            <p class="view-message">The report of the last import isn't there any more.</p>
-          {:else}
-            <LoadState of={report} what="the import report" />
-          {/if}
-        {:else if !loading && restores.tabs[activeTab]}
-          {const game = $derived(games.find((g) => g.id === restores.tabs[activeTab]))}
-          {const read = $derived(restores.checks[restores.tabs[activeTab]] ?? READING)}
-          {const check = $derived(valueOf(read))}
-          {#if game && check}
-            <RestorePage
-              {check}
-              premium={!!nexus.account?.account?.premium}
-              running={restores.runs(game.id)}
-              troubles={restores.troubles[game.id]}
-              game={game.name}
-              onopen={(to) => openRestoreLink(game, check, to)}
-              onlink={openLink}
-            />
-          {:else}
-            <LoadState of={read} what="the mods that wait for their files" />
-          {/if}
-        {:else if !loading && collections.tabs[activeTab]}
-          {const open = $derived(collections.tabs[activeTab])}
-          {const record = $derived(collections.record(open.game, open.card.slug))}
-          {const old = $derived(collections.old(open))}
-          {#if !open.card.revision && open.details === undefined}
-            <LoadState of={open.read ?? READING} what="the collection" />
-          {:else}
-            <CollectionPage
-              card={open.card}
-              details={open.details}
-              adult={nexus.adult}
-              read={open.read}
-              standing={(m) => collections.memberState(m, open.game)}
-              getLabel={downloads.getLabel}
-              doing={downloads.doing}
-              canInstall={current?.game.id === open.game}
-              oninstall={() => open.details && collections.install(open.game, open.details)}
-              onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
-              installed={record?.revision ?? null}
-              progress={record?.installing ?? null}
-              oncontinue={() => void collections.continue(open.game, open.card.slug)}
-              onfinish={() => void collections.finish(open.game, open.card.slug)}
-              changes={old && open.details && record?.revision != null && record.revision < open.details.revision
-                ? collectionChanges(old, open.details.members)
-                : null}
-              onupdate={() => open.details && collections.update(open.game, open.details)}
-              showEntries={(mod) => showEntries(mod)}
-              onopen={(m) => browse.page(m.modId, m.name)}
-              nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
-              onlink={(url) => void cardNexus.open(url)}
-            />
-          {/if}
-        {:else if profileOf(activeTab)}
-          <LoadState of={listRead?.id === activeTab ? listRead.read : READING} what="the mod list" />
-        {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
-          <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
-        {:else if !loading && activeTab === GUIDE_TAB.id}
-          <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
-        {:else if !loading && activeTab === DESIGNER_TAB.id}
-          <ThemeDesignerPage
-            bind:this={designerPage}
-            {designer}
-            known={ownThemes.known}
-            builtIn={colorTheme}
-            onpick={(row) => void changeTheme(row)}
-            onfolder={() => void call('open_themes_folder')}
-          />
-        {/if}
-      </Guard>
-      <!-- (open while their tabs are, shown while active: what was typed stays) -->
-      {#each Object.entries(fileTabs.tabs) as [id, tab] (tab.key)}
-        <Guard what="This file" shown={activeTab === id}>
-          <FileEditor
-            bind:this={fileTabs.editors[id]}
-            bind:dirty={fileTabs.dirty[id]}
-            name={tab.name}
-            active={activeTab === id}
-            quiet={quietTab === id}
-            readOnly={tab.readOnly}
-            note={tab.note}
-            read={() => fileTabs.read(tab)}
-            readOther={fileTabs.other(tab)}
-            readAgain={() => fileTabs.readAgain(tab)}
-            write={(text, view) => fileTabs.write(tab, text, view)}
-            onlink={openLink}
-          />
-        </Guard>
-      {/each}
+      {@render editorGroup(groups.active, list)}
     </main>
     {#if panelVisible}
       {#if !panelMaximized && panelAcross}
@@ -8490,7 +8441,9 @@
             missing={tools.list.missing}
             made={tools.list.made}
             madeEntry={(tool) => tools.madeEntry(tool)}
-            outdated={new Map(outdated.map((o) => [makerOf(tools.list, o.mod), `What it made: ${outdatedText(o)}`]))}
+            outdated={new Map(
+              list.outdated.map((o) => [makerOf(tools.list, o.mod), `What it made: ${outdatedText(o)}`]),
+            )}
             bind:chosen={tools.chosen}
             canRun={tools.problem}
             onrun={(i) => void tools.run(i)}
