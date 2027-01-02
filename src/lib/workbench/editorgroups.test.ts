@@ -257,6 +257,16 @@ describe('the groups of tabs', () => {
     expect(groups.active.shown).toBe('z');
   });
 
+  it('leaves one tab where a renamed one meets another of its new name', () => {
+    const groups = one('a', 'b', 'c');
+    groups.active.shown = 'a';
+    groups.rename((id) => (id === 'a' ? 'b' : id));
+    expect(groups.tabs.map((t) => t.id)).toEqual(['b', 'c']);
+    expect(groups.active.shown).toBe('b');
+    groups.rename(() => 'z');
+    expect(groups.tabs.map((t) => t.id)).toEqual(['z']);
+  });
+
   it('leaves tabs alone that nothing changes', () => {
     const groups = one('a');
     const before = groups.active.tabs;

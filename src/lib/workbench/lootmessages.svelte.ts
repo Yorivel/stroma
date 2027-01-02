@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type { LootAdvice, LootMessage } from '#lib/loot.ts';
-import type { PluginsList, Tab } from '#lib/types.ts';
+import type { GameView, PluginsList, Tab } from '#lib/types.ts';
 import type { Target } from './context';
 
 export const tabId = (game: string) => `loot-messages:${game}`;
@@ -14,6 +14,10 @@ export class LootMessages {
   /** Each open tab's game, by tab id. */
   tabs = $state<Record<string, string>>({});
   read = $state.raw<Loaded<LootAdvice | null>>(READING);
+  /** What the tab of a game shows that isn't the window's (in a group beside), by game, with the plugins it is about. */
+  beside = $state.raw<Record<string, Loaded<{ list: PluginsList | null; advice: LootAdvice | null }>>>({});
+  /** The list each was read for, by game. */
+  #besideFor: Record<string, GameView> = {};
   /** A newer list is being asked for. */
   checking = $state(false);
   /** The plugin its tab goes to once it is there; null: where it was left. */
@@ -45,6 +49,26 @@ export class LootMessages {
     );
     if (again) this.checking = false;
     if (this.#for === list) this.read = read;
+  }
+
+  /** Reads the plugins of `of` and what is said of them, for its tab beside the window's game. `view`: its list, as it is now.
+   *  What the tab shows stays until the answer. */
+  async loadBeside(of: Target, view: GameView, again = false) {
+    const { game } = of;
+    if (this.#besideFor[game] === view && !again) return;
+    this.#besideFor[game] = view;
+    const read = await load(
+      `LOOT's messages of ${game}`,
+      async () => {
+        const list = await invoke<PluginsList | null>('plugin_files', { ...of });
+        return {
+          list,
+          advice: list?.advised ? await invoke<LootAdvice | null>('plugin_advice', { ...of, again: false }) : null,
+        };
+      },
+      () => void this.loadBeside(of, view, true),
+    );
+    if (this.#besideFor[game] === view) this.beside = { ...this.beside, [game]: read };
   }
 
   tab(game: { id: string; name: string }): Tab {

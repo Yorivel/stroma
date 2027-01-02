@@ -115,6 +115,24 @@ describe('the file tabs', () => {
     expect(files.dirty['file:mod:l/G:Logs:logs\\a.log']).toBe(true);
   });
 
+  it('takes the tab of an open file whose place it takes, but for changes not saved there', () => {
+    const mod = 'file:mod:l/G:Logs:a.log';
+    const both = (typed: 'mod' | 'output' | 'none') => {
+      const { files } = host();
+      files.inMod('l/G', 'Logs', 'a.log', 'a.log');
+      files.output('l/G', 'a.log');
+      const [of, moved] = [files.tabs[mod].text, files.tabs['file:output:l/G:a.log'].text];
+      if (typed !== 'none') (typed === 'mod' ? of : moved).dirty = true;
+      files.outputToMod('l/G', ['a.log'], 'Logs');
+      expect(Object.keys(files.tabs)).toEqual([mod]);
+      return { now: files.tabs[mod].text, of, moved };
+    };
+    const [none, output, its] = [both('none'), both('output'), both('mod')];
+    expect(none.now).toBe(none.moved);
+    expect(output.now).toBe(output.moved);
+    expect(its.now).toBe(its.of);
+  });
+
   it('follows a renamed profile with its settings files, and knows them', () => {
     const { files, opened } = host();
     files.ownSettings({ game: 'l/G', profile: 'P' }, 'a.ini');

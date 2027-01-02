@@ -1522,9 +1522,10 @@
   const comparison = $derived(compared && valueOf(compareTabs.read[activeTab] ?? READING));
   // (`views` is new with every change to a profile of the shown game: so is what the tab shows)
   $effect(() => {
-    const tab = activeTab;
+    // (in every group: one beside the active group shows its comparison as well)
+    const shown = new Set([groups.active, ...groups.others].map((g) => g.shown).filter((tab) => pairOf(tab)));
     void views;
-    if (!loading && pairOf(tab)) untrack(() => void compareTabs.load(tab));
+    if (!loading) untrack(() => shown.forEach((tab) => void compareTabs.load(tab)));
   });
   /** The comparison just opened: it takes the keyboard once both profiles are read. */
   let compareOpened = $state<string | null>(null);
@@ -2050,6 +2051,16 @@
       const of = targetOf(current);
       if (of) void loot.load(of, list);
     });
+  });
+  // (their tab in a group beside, of another game than the window's)
+  $effect(() => {
+    if (loading) return;
+    for (const group of groups.others) {
+      const view = loot.tabs[group.shown] && views[group.list.id];
+      if (!view || view.game.id !== loot.tabs[group.shown] || view.game.id === current?.game.id) continue;
+      const of = { game: view.game.id, profile: view.game.profile };
+      untrack(() => void loot.loadBeside(of, view));
+    }
   });
   /** Opens LOOT's messages on the shown profile's plugins, at `plugin`. */
   function showLootMessages(plugin: string | null = null) {
@@ -7713,25 +7724,32 @@
         {/key}
       {/if}
     {:else if !loading && loot.tabs[tab]}
-      {#if view?.game.id !== loot.tabs[tab] || !plugins.list}
+      {const ofTab = $derived(view?.game.id === loot.tabs[tab] ? view : null)}
+      {const beside = $derived(isCurrent ? null : valueOf(loot.beside[loot.tabs[tab]] ?? READING))}
+      {const list = $derived(isCurrent ? plugins.list : beside?.list)}
+      {const advice = $derived(isCurrent ? loot.advice : beside?.advice)}
+      {const read = $derived(isCurrent ? loot.read : (loot.beside[loot.tabs[tab]] ?? READING))}
+      {#if !ofTab || (isCurrent && !list)}
         <LoadState of={plugins.read.state === 'there' ? READING : plugins.read} what="the plugins" />
-      {:else if loot.advice}
+      {:else if advice}
         <LootMessages
-          advice={loot.advice}
-          profile={view.game.profile}
+          {advice}
+          profile={ofTab.game.profile}
           ownerOf={(name) => {
-            const owner = plugins.list?.plugins.find((p) => p.name === name)?.owner;
-            return owner && modOf(owner) ? owner : null;
+            const owner = list?.plugins.find((p) => p.name === name)?.owner;
+            return owner && ofTab.entries.some((e) => !e.isSeparator && e.name.toLowerCase() === owner.toLowerCase())
+              ? owner
+              : null;
           }}
-          checking={loot.checking}
-          bind:to={loot.to}
+          checking={isCurrent && loot.checking}
+          bind:to={() => (isActive ? loot.to : null), (to) => isActive && (loot.to = to)}
           onopen={openLootLink}
           onlink={openLink}
         />
-      {:else if loot.read.state === 'there' || !plugins.list.advised}
+      {:else if read.state === 'there' || (list && !list.advised)}
         <p class="view-message">LOOT has no messages for this game.</p>
       {:else}
-        <LoadState of={loot.read} what="LOOT's messages" />
+        <LoadState of={read} what="LOOT's messages" />
       {/if}
     {:else if !loading && importReports.tabs[tab]}
       {const game = $derived(games.find((g) => g.id === importReports.tabs[tab]))}

@@ -353,7 +353,9 @@ export class FileTabs {
     };
   }
 
-  /** The open files go by other names (`to`: a file's new one, or itself): each keeps what was typed. */
+  /** The open files go by other names (`to`: a file's new one, or itself): each keeps what was typed. One that takes the
+   *  place of another open file takes its tab too, as that file is gone: but not from one with changes not saved, when it has
+   *  none itself. */
   follow(to: (file: EditorFile) => EditorFile) {
     const ids = new Map<string, string>();
     const tabs: [string, FileTab][] = Object.entries(this.tabs).map(([id, tab]) => {
@@ -365,7 +367,18 @@ export class FileTabs {
     });
     const renamed = [...ids].filter(([old, id]) => old !== id);
     if (!renamed.length) return;
-    this.tabs = Object.fromEntries(tabs);
+    const moved = new Set(renamed.map(([, id]) => id));
+    const was = (id: string, { key }: FileTab) => this.tabs[id]?.key === key;
+    const taken = tabs.filter(([id, tab]) => moved.has(id) && was(id, tab));
+    const unsaved = new Set(taken.flatMap(([id, tab]) => (tab.text.dirty ? [id] : [])));
+    const comes = (id: string) => tabs.some(([to, tab]) => to === id && !was(to, tab) && tab.text.dirty);
+    const now = Object.fromEntries(
+      tabs.filter(([id, tab]) => !moved.has(id) || was(id, tab) === (unsaved.has(id) && !comes(id))),
+    );
+    const kept = new Set(Object.values(now).map((tab) => tab.key));
+    const replaced = tabs.filter(([, tab]) => !kept.has(tab.key));
+    this.tabs = now;
+    for (const [, tab] of replaced) tab.text.dispose();
     this.#host.renameTabs(
       (id) => ids.get(id) ?? id,
       (id) => {

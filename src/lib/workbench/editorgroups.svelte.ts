@@ -238,12 +238,17 @@ export class EditorGroups {
     }
   }
 
-  /** Tabs go by other ids now (`to`: a tab's new one, or its own); `describe`: what else changes with one. */
+  /** Tabs go by other ids now (`to`: a tab's new one, or its own); `describe`: what else changes with one. In a group that
+   *  has the new one too, the old one goes, as in {@link becomes}. */
   rename(to: (id: string) => string, describe?: (id: string) => Partial<Tab>) {
     for (const group of this.all) {
-      group.tabs = group.tabs.map((t) => {
+      const there = new Set(group.tabs.map((t) => t.id).filter((id) => to(id) === id));
+      group.tabs = group.tabs.flatMap((t) => {
         const id = to(t.id);
-        return id === t.id ? t : { ...t, id, ...describe?.(id) };
+        if (id === t.id) return [t];
+        if (there.has(id)) return [];
+        there.add(id);
+        return [{ ...t, id, ...describe?.(id) }];
       });
       group.shown = to(group.shown);
     }
