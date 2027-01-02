@@ -627,6 +627,14 @@
                 >
                   {EDITED}
                 </span>{/if}
+              {#if p.basedOn}<span
+                  class="codicon codicon-extensions own"
+                  role="img"
+                  aria-label="Based on {p.basedOn.collections.join(', ')}"
+                  {@attach hover({
+                    text: `Based on ${p.basedOn.collections.map((c) => `'${c}'`).join(', ')}: a copy, without its updates`,
+                  })}
+                ></span>{/if}
               <!-- (its own saves and settings, #74: an icon each) -->
               {#each p.own.filter((o) => o.on) as o (o.kind)}
                 <span

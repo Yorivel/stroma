@@ -479,6 +479,9 @@ impl GameSetup {
                 files::copy_dir(&path, &to)?;
             }
         }
+        if let Err(e) = collections::copied(&part, &from) {
+            log::warn!("profile {to}: its collections stay as the copied file has them: {e}");
+        }
         files::rename(&part, &self.profile_dir(&to)).map_err(io("move", &part))?;
         log::info!("profile copied: {from} -> {to}");
         Ok(to)
@@ -492,6 +495,11 @@ impl GameSetup {
             let src = self.profile_dir(&old);
             fs::rename(&src, self.profile_dir(&new)).map_err(io("rename", src))?;
             log::info!("profile renamed: {old} -> {new}");
+            for other in self.profile_names()? {
+                if let Err(e) = collections::original_renamed(&self.profile_dir(&other), &old, &new) {
+                    log::warn!("profile {other}: still names \"{old}\" as its original: {e}");
+                }
+            }
         }
         Ok(new)
     }

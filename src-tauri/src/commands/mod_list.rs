@@ -23,6 +23,8 @@ pub struct ProfileView {
     edited: bool,
     /// Its own saves and settings (#74), of each kind the game names where it keeps them.
     own: Vec<OwnView>,
+    /// It is a copy of a profile that was installed from a collection (#147).
+    based_on: Option<crate::library::collections::BasedOn>,
 }
 
 /// A kind of a profile's own folders ([`crate::profile_folders`]).
@@ -367,6 +369,7 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
 
 /// A game's profiles, each with how many mods it has on.
 pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
+    let names = game.setup.profile_names()?;
     let view = |p: FolderName| {
         let enabled_count = match game.setup.saved_load_order(&p) {
             Ok(order) => Some(order.enabled_count()),
@@ -388,9 +391,14 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
             .collect();
         let lock = game.setup.lock_of(&p);
         let (locked, edited) = (lock.locked, lock.is_edited());
-        ProfileView { locked, edited, main: p.as_str() == game.default_profile(), name: p.into(), enabled_count, own }
+        let folder_of = |of: &str| {
+            names.iter().find(|name| crate::files::same_name(name, of)).map(|name| game.setup.profile_dir(name))
+        };
+        let based_on = crate::library::collections::based_on(&dir, folder_of);
+        let main = p.as_str() == game.default_profile();
+        ProfileView { locked, edited, main, name: p.into(), enabled_count, own, based_on }
     };
-    Ok(game.setup.profile_names()?.into_iter().map(view).collect())
+    Ok(names.iter().cloned().map(view).collect())
 }
 
 /// Opens a game on `profile` (a tab's, #29; none: the one in use), lets `change` work on it, and answers with its view

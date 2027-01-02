@@ -4,6 +4,7 @@ import {
   deleteSaves,
   openSave,
   ownEntries,
+  ownSavesForCopy,
   ownText,
   saveGroups,
   saveMenu,
@@ -12,7 +13,7 @@ import {
   type SaveRow,
 } from './own';
 import { picks } from '#lib/picks.svelte.ts';
-import type { MenuEntry, Profile, SavesView } from '#lib/types.ts';
+import type { GameView, MenuEntry, Profile, SavesView } from '#lib/types.ts';
 
 const profile = (name: string, saves: boolean, kept = false): Profile => ({
   name,
@@ -20,6 +21,7 @@ const profile = (name: string, saves: boolean, kept = false): Profile => ({
   enabledCount: 0,
   locked: false,
   edited: false,
+  basedOn: null,
   own: [
     { kind: 'saves', on: saves, kept },
     { kind: 'settings', on: false, kept: false },
@@ -54,6 +56,20 @@ const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label)!;
 
 describe('a profile’s own saves and settings', () => {
+  it("gives a collection's copy saves of its own, unless it has them or the game names none", async () => {
+    const { h, edits } = host([]);
+    const basedOn = { collections: ['Theirs'], original: 'Theirs' };
+    const target = { game: 'l/G', profile: 'Copy' };
+    const view = {} as GameView;
+    const gets = (p: Profile) => ownSavesForCopy(async (...e) => h.edit(...e).then(() => view), p, target);
+    expect(await gets(profile('Copy', false))).toBeNull();
+    expect(await gets({ ...profile('Copy', true), basedOn })).toBeNull();
+    expect(await gets({ ...profile('Copy', false), basedOn, own: [] })).toBeNull();
+    expect(edits).toEqual([]);
+    expect(await gets({ ...profile('Copy', false), basedOn })).toBe(view);
+    expect(edits).toEqual([['set_own_folders', { name: 'Copy', kind: 'saves', on: true, start: 'empty' }]]);
+  });
+
   it('ticks what it has, asks how own ones start, offers the kept ones', async () => {
     const p = profile('P', false, true);
     const { h, edits } = host([p, profile('Q', true)]);

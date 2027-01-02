@@ -415,6 +415,9 @@ export interface Profile {
   edited: boolean;
   /** Its own saves and settings (#74), of each kind its game names (none: the game names none). */
   own: { kind: OwnKind; on: boolean; kept: boolean }[];
+  /** It is a copy of a profile with these collections, whose updates it doesn't get (#147); `original`: that one, null
+   *  when it is gone. */
+  basedOn: { collections: string[]; original: string | null } | null;
 }
 
 /** A kind of a profile's own folders (core: profile_folders::Kind). */
@@ -1838,6 +1841,8 @@ export interface InstalledCollection {
   /** The revision being installed: how many mods it brings, and the file ids of those still to come;
    *  `lock`: the profile was made for it, and its list is locked then. */
   installing: { revision: number; mods: number; waiting: number[]; lock?: boolean } | null;
+  /** The profile is a copy of this one, and only based on the collection: no updates. */
+  copyOf?: string | null;
   /** Its latest revision; null when Nexus couldn't say. */
   latest: number | null;
 }

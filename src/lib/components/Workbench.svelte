@@ -260,6 +260,8 @@
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
   import { listChanged } from '#lib/plugins.ts';
   import {
+    copySaves,
+    ownSavesForCopy,
     deleteSaves,
     openSave,
     ownEntries,
@@ -3571,7 +3573,7 @@
         label: 'Show Conflicts',
         run: () =>
           void withGame(
-            { game, name: game.profile, main: false, only: false, locked: false },
+            { game, name: game.profile, main: false, only: false, locked: false, original: null },
             () => void showConflicts(clashes.at),
           ),
       });
@@ -3636,13 +3638,15 @@
     canCompare: ({ game, name }) => compareTabs.canCompare(game.id, name),
     compareWithSelected: ({ game, name }) =>
       compareTabs.selected && openCompare({ game: game.id, left: compareTabs.selected.profile, right: name }),
+    compareWithOriginal: ({ game, name, original }) =>
+      original && openCompare({ game: game.id, left: original, right: name }),
   });
   const openTarget = () => here && profileTarget(here);
   /** A profile of `view`'s game, for its commands. */
   function profileTarget(view: GameView, name = view.game.profile): ProfileTarget {
     const { game, profiles } = view;
-    const { main = false, locked = false } = profiles.find((p) => p.name === name) ?? {};
-    return { game, name, main, only: profiles.length <= 1, locked };
+    const { main = false, locked = false, basedOn } = profiles.find((p) => p.name === name) ?? {};
+    return { game, name, main, only: profiles.length <= 1, locked, original: basedOn?.original ?? null };
   }
 
   // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
@@ -4417,11 +4421,29 @@
       Object.entries(views).filter(([id]) => profileOf(id)?.game !== game || id === profileTab),
     );
     if (command === 'create_profile') {
-      views = { ...views, [profileTabId(game, view.game.profile)]: view };
-      openProfile(game, view.game.profile);
       const made = view.game.profile;
+      const target = { game, profile: made };
+      const copied = args.copyOf ? view.profiles.find((p) => p.name === made) : undefined;
+      // (before its tab opens, which then shows them)
+      const ownSaves = copied && (await ownSavesForCopy(edit, copied, target));
+      views = { ...views, [profileTabId(game, made)]: ownSaves || view };
+      openProfile(game, made);
+      await tick(); // (its row takes the focus as it shows: the question after that)
       const detail = `Launch on Home and starts outside Stroma play the main profile, now '${main}'.`;
       if (await confirm(`Make '${made}' the main profile?`, detail, '&Make Main')) await setMainProfile(game, made);
+      if (ownSaves)
+        notifications.add({
+          id: `own-saves|${profileTabId(game, made)}`,
+          severity: 'info',
+          message: `'${made}' plays with its own saves, which are empty so far.`,
+          suggestion: 'Own Saves in its menu changes that.',
+          actions: [
+            {
+              label: 'Copy the Current Saves',
+              run: () => void copySaves({ ...ownHost, target }, String(args.copyOf), made),
+            },
+          ],
+        });
     } else {
       const shown = profileOf(profileTab)?.game === game && profileTab !== before;
       await showView(shown ? viewOf(profileTab) : Promise.resolve(view), profileTab);
@@ -6077,6 +6099,12 @@
     { id: 'edit-list', label: 'Edit This List', icon: 'unlock', ...onTarget(ofProfile.unlock, openTarget) },
     { id: 'rename-profile', label: 'Rename Profile...', ...onTarget(ofProfile.rename, openTarget) },
     { id: 'delete-profile', label: 'Delete Profile...', ...onTarget(ofProfile.delete, openTarget) },
+    {
+      id: 'compare-with-original',
+      label: 'Compare with Original',
+      icon: 'diff',
+      ...onTarget(ofProfile.compareWithOriginal, openTarget),
+    },
     {
       id: 'compare-profiles',
       label: 'Compare Profiles...',

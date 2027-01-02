@@ -131,6 +131,7 @@
   /** An installed row's key: its profile and collection. */
   const installedKey = (c: InstalledCollection) => `${c.profile}|${c.slug}`;
   const standing = ({ installing, latest, ...c }: InstalledCollection) => {
+    if (c.copyOf) return 'A copy, without its updates';
     if (installing) return `${installing.mods - installing.waiting.length} of ${installing.mods} mods in`;
     if (newerRevision({ ...c, installing, latest })) return `Revision ${latest} is out`;
     return latest === null ? '' : 'Up to date';
@@ -138,7 +139,7 @@
   const installedLook = (c: InstalledCollection) => ({
     name: c.name,
     version: `Revision ${c.installing?.revision ?? c.revision}`,
-    summary: `Profile: ${c.profile}`,
+    summary: `${c.copyOf ? 'Based on it' : 'Profile'}: ${c.profile}`,
     publisher: standing(c),
     icon: 'extensions',
   });

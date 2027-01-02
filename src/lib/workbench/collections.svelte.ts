@@ -185,11 +185,11 @@ export class Collections {
     this.installed = (await this.#host.call<InstalledCollection[]>('installed_collections', { game, ask: true })) ?? [];
   }
 
-  /** The open profile's record of the collection `slug` of `game`. */
+  /** The open profile's record of the collection `slug` of `game`; none for a copy, which is only based on it. */
   record(game: string, slug: string): InstalledCollection | undefined {
     const current = this.#host.current;
     if (current?.game.id !== game) return undefined;
-    return this.installed.find((c) => c.slug === slug && c.profile === current.game.profile);
+    return this.installed.find((c) => c.slug === slug && c.profile === current.game.profile && !c.copyOf);
   }
 
   /** The mods of the revision the open profile has of the collection on `tab`'s page (null: not read, or none). */

@@ -60,6 +60,8 @@ pub struct InstalledCollection {
     revision: Option<u32>,
     /// The revision being installed, and the files still to come.
     installing: Option<crate::library::collections::Installing>,
+    /// The profile is a copy of this one, and only based on the collection: it gets none of its updates.
+    copy_of: Option<String>,
     /// None: Nexus couldn't say (it is checked again next time), or wasn't asked.
     latest: Option<u32>,
 }
@@ -78,7 +80,8 @@ pub async fn installed_collections(
         let dir = managed.setup.profile_dir(&profile);
         found.extend(crate::library::collections::installed(&dir).into_iter().map(|c| (profile.to_string(), c)));
     }
-    let mut slugs: Vec<String> = found.iter().map(|(_, c)| c.slug.clone()).collect();
+    let mut slugs: Vec<String> =
+        found.iter().filter(|(_, c)| c.copy_of.is_none()).map(|(_, c)| c.slug.clone()).collect();
     slugs.sort();
     slugs.dedup();
     let latest = match (managed.nexus_domain(), slugs.is_empty() || !ask) {
@@ -93,12 +96,13 @@ pub async fn installed_collections(
     Ok(found
         .into_iter()
         .map(|(profile, c)| InstalledCollection {
-            latest: latest.get(&c.slug).copied(),
+            latest: latest.get(&c.slug).copied().filter(|_| c.copy_of.is_none()),
             profile,
             slug: c.slug,
             name: c.name,
             revision: c.revision,
             installing: c.installing,
+            copy_of: c.copy_of,
         })
         .collect())
 }
@@ -122,7 +126,7 @@ pub fn record_collection(
     answer(managed.show_profile(&profile))?;
     let profile = managed.profile().clone();
     let dir = managed.setup.profile_dir(&profile);
-    if !crate::library::collections::installed(&dir).iter().any(|c| c.slug == slug) {
+    if !crate::library::collections::installed(&dir).iter().any(|c| c.slug == slug && c.copy_of.is_none()) {
         // (a locked list takes its own collection's revisions, not another collection)
         answer(managed.setup.may_change_list(&profile))?;
     }
@@ -130,7 +134,7 @@ pub fn record_collection(
         // (before the record: with that written, nobody would come back to a lock that failed)
         answer(super::mod_list::lock_list(&state, &managed, true))?;
     }
-    let this = crate::library::collections::Installed { slug, name, revision, installing };
+    let this = crate::library::collections::Installed { slug, name, revision, installing, copy_of: None };
     answer(crate::library::collections::record(&dir, this))?;
     Ok(true)
 }

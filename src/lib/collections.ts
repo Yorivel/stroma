@@ -13,9 +13,10 @@ export interface CollectionChanges {
   removed: CollectionMember[];
 }
 
-/** Whether a newer revision is out than the one a profile has (while one is being installed, that goes first). */
+/** Whether a newer revision is out than the one a profile has (while one is being installed, that goes first; a copy is only
+ *  based on its collection). */
 export const newerRevision = (c: InstalledCollection) =>
-  !c.installing && c.latest !== null && c.revision !== null && c.latest > c.revision;
+  !c.copyOf && !c.installing && c.latest !== null && c.revision !== null && c.latest > c.revision;
 
 export function collectionChanges(old: CollectionMember[], latest: CollectionMember[]): CollectionChanges {
   const before = new Map(old.map((m) => [m.modId, m]));

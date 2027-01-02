@@ -11,7 +11,7 @@ import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
-import type { MadeThen, MenuEntry, NeededPlugin, OwnKind, Profile, SaveItem, SavesView } from '#lib/types.ts';
+import type { GameView, MadeThen, MenuEntry, NeededPlugin, OwnKind, Profile, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
 export interface OwnHost {
@@ -191,9 +191,21 @@ async function off(host: OwnHost, target: Target | null, name: string, kind: Own
 }
 
 /** Copy Saves To another profile (`to`), or into the shared saves (null). */
-async function copySaves(host: OwnHost, from: string, to: string | null) {
+export async function copySaves(host: OwnHost, from: string, to: string | null) {
   const { target } = host;
   if (await mayReplace(host, target, 'saves', from, to)) await host.edit('copy_saves', { from, to }, target);
+}
+
+/** A copy of a collection's list plays with saves of its own, empty at first (#147), so that the two don't play on in each
+ *  other's games. The game's view with them, null where it gets none: the original's own came along with the copy, and some
+ *  games name none. */
+export async function ownSavesForCopy(
+  edit: (command: string, args: Record<string, unknown>, target: Target) => Promise<GameView | null>,
+  made: Profile,
+  target: Target,
+): Promise<GameView | null> {
+  if (!made.basedOn || made.own.find((o) => o.kind === 'saves')?.on !== false) return null;
+  return edit('set_own_folders', { name: made.name, kind: 'saves', on: true, start: 'empty' }, target);
 }
 
 /** The profile's own kinds that are on, as a picker names them ("own saves · own settings"). */

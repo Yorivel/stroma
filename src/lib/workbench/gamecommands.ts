@@ -80,6 +80,8 @@ export interface ProfileTarget {
   only: boolean;
   /** Its mod list is locked. */
   locked: boolean;
+  /** The profile with a collection it is a copy of. */
+  original: string | null;
 }
 
 export interface ProfileCommandsHost {
@@ -92,6 +94,7 @@ export interface ProfileCommandsHost {
   /** Whether another profile of its game was chosen with Select for Compare. */
   canCompare(profile: ProfileTarget): boolean;
   compareWithSelected(profile: ProfileTarget): void;
+  compareWithOriginal(profile: ProfileTarget): void;
 }
 
 export interface ProfileCommands {
@@ -103,6 +106,7 @@ export interface ProfileCommands {
   unlock: TargetCommand<ProfileTarget>;
   selectForCompare: TargetCommand<ProfileTarget>;
   compareWithSelected: TargetCommand<ProfileTarget>;
+  compareWithOriginal: TargetCommand<ProfileTarget>;
 }
 
 export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => ({
@@ -118,14 +122,21 @@ export const profileCommands = (host: ProfileCommandsHost): ProfileCommands => (
     enabled: (p) => host.canCompare(p),
     run: (p) => host.compareWithSelected(p),
   },
+  compareWithOriginal: {
+    label: 'Compare with Original',
+    enabled: (p) => !!p.original,
+    run: (p) => host.compareWithOriginal(p),
+  },
 });
 
 /** Its lock, for a menu: the one of the two that can be done. */
 export const lockEntry = (c: ProfileCommands, profile: ProfileTarget): MenuEntry =>
   entryOf(profile.locked ? c.unlock : c.lock, profile);
 
-/** Comparing it with another (#166), for a menu: as for a file in VS Code, the second entry only once one is selected. */
+/** Comparing it with another (#166), for a menu: as for a file in VS Code, the second entry only once one is selected; a
+ *  collection's copy has one for its original first (#147). */
 export const compareProfileEntries = (c: ProfileCommands, profile: ProfileTarget): MenuEntry[] => [
+  ...(profile.original ? [entryOf(c.compareWithOriginal, profile)] : []),
   ...(c.compareWithSelected.enabled?.(profile) ? [entryOf(c.compareWithSelected, profile)] : []),
   entryOf(c.selectForCompare, profile),
 ];
