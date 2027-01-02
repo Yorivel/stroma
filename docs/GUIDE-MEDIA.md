@@ -14,6 +14,8 @@ Rules for all of them:
   pictures.
 - Real mods, and conflicts they really have. The made-up ones in `guide_pictures.py` (Neon Streets, Better Rain, HD Roads) go with the
   next retake: Static Mesh Improvement Mod, Skyland Bits and Bobs and Rally's Barrels share Skyrim's `barrel01.nif`.
+- True colours: a capture comes in the screen's own, so it goes through `true_colours` in `guide_pictures.py`, each frame of a GIF too. Right when
+  the top of Stroma's logo is 31, 156, 240 in the saved file. `order.gif`, `themes.gif` and the Nexus page's `app-*.webp` are still duller than that.
 - Look at the result before committing it: sharp, the right thing in it, no tooltip or notification in the way.
 - Set State to done here in the same commit.
 

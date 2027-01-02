@@ -6,12 +6,15 @@ The first time, the folder of a Cyberpunk 2077 library is needed: the mods named
 `testing/data/guide` (not committed), with three made-up ones that overlap. Later runs start from that copy. The pictures go into
 `testing/runs/guide`; look at each before it takes its place in `guide/.gitbook/assets` (docs/GUIDE-MEDIA.md).
 """
+import io
 import json
 import re
 import shutil
 import sys
 import time
 from pathlib import Path
+
+from PIL import Image, ImageCms
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'live'))
@@ -66,6 +69,15 @@ MADE_UP = {
         'engine/config/platform/pc/weather.ini': WEATHER.format(rain='0.50', fog='0.05'),
         'r6/tweaks/HDRoads/roads.yaml': 'Roads.Asphalt:\n  detail: 4\n'}),
 }
+def true_colours(picture: Image.Image) -> Image.Image:
+    """A capture of the app in the colours everybody sees. It comes in this screen's own and with its profile, which a WebP or a GIF
+    doesn't keep: Stroma's blue turned dull on the Nexus page."""
+    profile = picture.info.get('icc_profile')
+    if not profile:
+        return picture
+    return ImageCms.profileToProfile(picture, ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile('sRGB'))
+
+
 # No notification in the way, and no account's picture.
 CLEAN = """(() => { const s = document.createElement('style'); s.textContent = '.notifications-toasts { display: none !important }'; document.head.append(s);
     const plain = () => document.querySelectorAll('img.accounts-avatar').forEach(i => { const c = document.createElement('span'); c.className = 'codicon codicon-account'; i.replaceWith(c); });
@@ -164,7 +176,7 @@ def pictures(stroma: Live) -> None:
 
     def snap(name: str) -> None:
         page.move(700, 3, 0.8)
-        page.capture().save(OUT / f'{name}.png')
+        true_colours(page.capture()).save(OUT / f'{name}.png')
         print('saved', name, flush=True)
 
     mod = lambda name: f"[...document.querySelectorAll('main [role=treeitem]')].find(e => e.dataset.name === {json.dumps(name)} && !e.closest('.sticky'))"  # noqa: E731

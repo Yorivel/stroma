@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'live'))
-from guide_pictures import CLEAN  # noqa: E402
+from guide_pictures import CLEAN, true_colours  # noqa: E402
 from live import RUNS, Live, made_library, on_hidden_desktop  # noqa: E402
 
 GAME, STEAM_APP, LIBRARY = 'Skyrim Special Edition', 489830, '5c1e27a7f0d94be0a7d15c3aa2f0e6b1'
@@ -156,7 +156,7 @@ class Window:
 
     def saved(self, name: str, *part: float) -> None:
         self.page.move(700, 3, 0.8)  # (nothing is hovered there)
-        self.page.capture(*part).save(PICTURES / f'{name}.webp', quality=90, method=6)
+        true_colours(self.page.capture(*part)).save(PICTURES / f'{name}.webp', quality=90, method=6)
         print('saved', name, flush=True)
 
 

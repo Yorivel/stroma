@@ -33,6 +33,13 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44 and #156: things to see on the real screen; #10: Nexus Mods' answer); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2027-01-02, the app's pictures in true colours
+
+- **Was wrong:** a capture of the app comes in the screen's own colours, with their profile beside it. A PNG keeps that profile, a WebP and a GIF don't: Stroma's blue (31, 156, 240 at the top of its logo) was 85, 154, 236 in the
+  Nexus page's three pictures of the app and in the guide's `order.gif` and `themes.gif`.
+- **Now** both picture scripts turn a capture into ordinary sRGB before it is saved (`true_colours`). **TESTED** on one real capture, as PNG and as WebP. The rule and how to check it are in `docs/GUIDE-MEDIA.md`.
+- **NOT done:** taking those five pictures again. That comes with the release's own build, as all pictures do.
+
 ## 2027-01-02, The Witcher 2's script mods can be merged (#169)
 
 - **TESTED**, outside of Stroma: The Witcher 3's merger, unchanged, on 33 real mods. Three of them come out as in a merge another user published; 15 at once give 12 clashes, all on lines that several mods change. The game compiles the
