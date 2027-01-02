@@ -11,6 +11,9 @@
 //! functions, where the three needed here have had the same place since `ReShade` 5. The table is asked for by `ImGui`'s version, the
 //! newest first: a table for an older one than `ReShade` uses itself gives a stand-in for the list. The standard build has only its
 //! own. A `ReShade` with a table that isn't in [`TABLES`] keeps its banner.
+//!
+//! The standard build turns all add-ons off while the game uses the network, against cheating. The banner shows then, as in
+//! Skyrim's main menu while it gets its news. That protection is left alone.
 
 #![allow(non_snake_case)] // (its file is named as the others Stroma puts into games)
 

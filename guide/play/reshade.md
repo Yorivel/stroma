@@ -33,7 +33,7 @@ A preset is a finished look. Install one from Nexus Mods like any mod, then doub
 
 ## Hide the Banner
 
-ReShade shows a banner each time the game starts. Tick **Hide the banner at the game's start** in the same tab. You still see it when something is wrong.
+ReShade shows a banner each time the game starts. Tick **Hide the banner at the game's start** in the same tab. You still see it when something is wrong, or for a moment while the game is using the internet: ReShade turns add-ons off then, and hiding the banner is one.
 
 <details>
 <summary>Something isn't right</summary>
