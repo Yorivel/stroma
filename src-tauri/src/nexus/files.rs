@@ -90,6 +90,16 @@ pub enum Update {
     Unknown,
 }
 
+impl Update {
+    /// The same, but not for Auto Update: which file is installed is a guess.
+    pub fn by_hand(self) -> Self {
+        match self {
+            Self::Available { file_id, .. } => Self::Available { file_id, by_hand: true },
+            other => other,
+        }
+    }
+}
+
 /// Whether `installed` (a file id of the page whose files are `files`) has an update (see the module notes). `others`: the
 /// page's other files that are installed; `said`: what the user answered about it so far.
 pub fn update_for(files: &[ModFile], installed: u64, others: &[u64], said: &UpdateAnswers) -> Update {

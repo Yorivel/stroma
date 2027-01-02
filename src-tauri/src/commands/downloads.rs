@@ -458,16 +458,12 @@ pub async fn download_updates(
             let installed_file = known.or_else(|| file_of_version(page, &version, &installed));
             let update = match (installed_file, by_version.as_ref().filter(|by| by.covers(mod_id))) {
                 (Some(file), Some(by_version)) => by_version.update(mod_id, page, file),
-                (Some(file), None) => match update_of_merged(page, file, &merged, &installed, &said) {
-                    // (its version says which file it is, nobody else: not for Auto Update)
-                    Update::Available { file_id, .. } if known.is_none() => {
-                        Update::Available { file_id, by_hand: true }
-                    }
-                    update => update,
-                },
+                (Some(file), None) => update_of_merged(page, file, &merged, &installed, &said),
                 (None, Some(_)) => Update::Unknown,
                 (None, None) => update_by_version(page, &version, &installed, &said),
             };
+            // (only its version says which file it is)
+            let update = if known.is_some() { update } else { update.by_hand() };
             updates.push(DownloadUpdate {
                 key: key.clone(),
                 updates: choice,
