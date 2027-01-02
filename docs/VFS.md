@@ -427,10 +427,11 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
   only for now.
 - Whether the MO2CrimsonDesert plugin adopts the VFS.
 - ProjFS for browsing in Explorer: worth it, and read-only or not.
-- Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.
+- A library on a drive that isn't NTFS (exFAT, FAT32): not tried (#174).
 
 **Settled since:** the hook DLL gets in through the import table or the folder DLL, and by a queued call into programs of .NET Framework
-(milestone 6); the hooks are MinHook's; early loading works in Crimson Desert; Stroma was the first manager to use the VFS.
+(milestone 6); the hooks are MinHook's; early loading works in Crimson Desert; Stroma was the first manager to use the VFS;
+a library can be on any drive, the game's or another (#36).
 
 ## Milestones (from #14, adjusted)
 
