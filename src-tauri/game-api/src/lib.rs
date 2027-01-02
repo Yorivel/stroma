@@ -21,6 +21,7 @@ pub mod described;
 pub mod order;
 pub mod packed;
 mod skse;
+mod stamp;
 pub mod text;
 
 use std::collections::{BTreeSet, HashMap};
@@ -29,6 +30,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub use at_once::at_once;
+pub use stamp::{stamp, Stamp};
 
 /// The facts about a game that Stroma needs to find and name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

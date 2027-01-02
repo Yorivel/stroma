@@ -14,13 +14,12 @@ mod bsa;
 mod redengine;
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
 
 use serde::Deserialize;
 
-use crate::{Content, Made, ModCopy, ModFile};
+use crate::{stamp, Content, Made, ModCopy, ModFile, Stamp};
 
 /// Archives' formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -72,9 +71,6 @@ enum Way {
     /// In a [`bsa`].
     Bsa { compressed: bool, lz4: bool, path_first: bool },
 }
-
-/// An archive as it was when it was read: another one under its name has another date or size.
-type Stamp = (PathBuf, Option<SystemTime>, u64);
 
 type Compared = HashMap<(Stamp, Stamp, u64), bool>;
 
@@ -225,13 +221,6 @@ struct Archive<'a> {
     by: By,
 }
 
-/// The file of `copy` as it is now.
-fn stamp(copy: &ModCopy) -> Stamp {
-    let facts = std::fs::metadata(&copy.source).ok();
-    let changed = facts.as_ref().and_then(|m| m.modified().ok());
-    (copy.source.clone(), changed, facts.map_or(0, |m| m.len()))
-}
-
 impl Archive<'_> {
     /// Whether its `file` has the same content as `theirs` in the archive `other`. One that can't be read counts as
     /// different: better a conflict too many than one that is hidden.
@@ -313,7 +302,7 @@ impl Archives {
             .filter_map(|f| {
                 let at = *place.get(&name_in(f.path, self.folder)?.to_lowercase())?;
                 let copy = f.copies.last()?;
-                let stamp = stamp(copy);
+                let stamp = stamp(&copy.source);
                 let read = || Arc::new(self.format.read(&copy.source).unwrap_or_default());
                 let contents = known.get(&stamp).map_or_else(read, Arc::clone);
                 Some((at, Archive { path: f.path, copy, contents, stamp, by: names[at].1.clone() }))
@@ -331,7 +320,7 @@ impl Archives {
         let lie = files.iter().filter(|f| crate::is_under(f.path, self.folder)).filter_map(|f| {
             let hash = hash(&f.path[self.folder.len() + 1..].to_lowercase());
             let copy = f.copies.last().filter(|_| packed.contains(&hash))?;
-            let stamp = stamp(copy);
+            let stamp = stamp(&copy.source);
             let size = u32::try_from(stamp.2).ok()?;
             let piece = Piece { at: 0, size, unpacked: size, way: Way::Plain };
             let contents = Contents { files: vec![Packed { hash, pieces: vec![piece] }], names: Vec::new() };

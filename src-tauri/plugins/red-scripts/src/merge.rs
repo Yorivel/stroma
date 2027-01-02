@@ -120,6 +120,31 @@ pub enum Remark {
     },
 }
 
+impl Remark {
+    /// What the user is told of it, in a merged `script` in which every mod's lines are; `of`: a mod's name.
+    pub fn told<'a>(&self, script: &str, of: impl Fn(usize) -> &'a str) -> String {
+        let script = script.rsplit('\\').next().unwrap_or(script);
+        let values = |count: usize| if count == 1 { "1 value".to_owned() } else { format!("{count} values") };
+        match self {
+            Self::Call { function, changed_by, called_by, wants, gets } => format!(
+                "{} and {} don't go together in {script}: {function} takes {} with the first one, and the second one calls it \
+                 with {gets}. The game may not start with these scripts; if so, turn one of the two off.",
+                of(*changed_by),
+                of(*called_by),
+                values(*wants)
+            ),
+            Self::Twice { function, calls, mods } => {
+                let names: Vec<&str> = mods.iter().map(|at| of(*at)).collect();
+                format!(
+                    "{} each add {} to {function} in {script}, in different places. Both are used, so it runs twice there.",
+                    names.join(" and "),
+                    calls.iter().map(|call| call.trim_end_matches(';')).collect::<Vec<_>>().join(", ")
+                )
+            }
+        }
+    }
+}
+
 /// A line as it is compared: what stands between its words doesn't count.
 pub fn plain(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -856,6 +881,22 @@ pub(crate) fn words(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_merge_leaves_open_is_told_by_the_mods_names() {
+        let of = |at: usize| ["Harder Fights", "Easy Stamina"][at];
+        let call = Remark::Call { function: "Heal".to_owned(), changed_by: 0, called_by: 1, wants: 2, gets: 1 };
+        assert_eq!(
+            call.told(r"game\player\a.ws", of),
+            "Harder Fights and Easy Stamina don't go together in a.ws: Heal takes 2 values with the first one, and the second \
+             one calls it with 1. The game may not start with these scripts; if so, turn one of the two off."
+        );
+        let twice =
+            Remark::Twice { function: "One".to_owned(), calls: vec!["CountHit();".to_owned()], mods: vec![0, 1] };
+        assert!(twice
+            .told("a.ws", of)
+            .starts_with("Harder Fights and Easy Stamina each add CountHit() to One in a.ws"));
+    }
 
     const GAME: &str = "class A\n{\n\tfunction One()\n\t{\n\t\tx = 1;\n\t\ty = 2;\n\t}\n\n\tevent Two( a : int )\n\t{\n\t\tCall( a, 3 );\n\t}\n}\n";
 

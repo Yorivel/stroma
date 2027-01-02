@@ -13,10 +13,9 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use stroma_game_api::packed::{hash, By, Contest, Holder};
-use stroma_game_api::ModFile;
+use stroma_game_api::{stamp, ModFile, Stamp};
 
 use crate::caches;
-use crate::facts::{stamp, Stamp};
 use crate::order::{self, split};
 
 const MAGIC: &[u8] = b"POTATO70";

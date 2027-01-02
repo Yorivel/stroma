@@ -2,26 +2,14 @@
 //! after each change, about hundreds of scripts of which none or one is another.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use stroma_game_api::text::text_of;
-use stroma_game_api::{at_once, ModCopy, ModFile};
+use stroma_game_api::{at_once, stamp, ModCopy, ModFile, Stamp};
 
 use crate::natives::imported;
 use crate::scripts::Names;
 use stroma_red_scripts::functions;
-
-/// A file as it was when it was read: its path, date and size.
-pub(crate) type Stamp = (PathBuf, Option<SystemTime>, u64);
-
-/// The file at `path` as it is now.
-pub(crate) fn stamp(path: &Path) -> Stamp {
-    let facts = std::fs::metadata(path).ok();
-    let changed = facts.as_ref().and_then(|facts| facts.modified().ok());
-    (path.to_owned(), changed, facts.map_or(0, |facts| facts.len()))
-}
 
 /// What a script says.
 #[derive(Debug, Default)]
