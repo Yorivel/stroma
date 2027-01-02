@@ -48,7 +48,7 @@ from typing import NamedTuple
 
 import psutil
 
-from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, click, compared, fingerprint, level, mute,
+from live import (BACKUPS, HIDDEN, INSTALLED, RUNS, USER_DATA, Live, beside_the_game, click, compared, fingerprint, is_note, level, mute,
                   on_hidden_desktop, picture, press, put_back_beside, running, set_aside, texts, user32, windows)
 
 PROFILE = 'Claude Test'
@@ -103,7 +103,7 @@ def installed_again(exe: Path) -> None:
         games = stroma.ask('games')
         print('installed Stroma opened:', stroma.close())
         for game in games:
-            for note in Path(game['install'] or 'none').rglob('StromaVFS.toml'):
+            for note in filter(is_note, Path(game['install'] or 'none').rglob('*.toml')):
                 named = [line for line in note.read_text(encoding='utf-8').splitlines() if line.startswith('notice')]
                 print(f'  {game["name"]}:', named)
     finally:

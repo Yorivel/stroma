@@ -44,6 +44,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Changed
 
 - **Play Without Mods looks at the game's folder first** (#175). If files that aren't from Steam are in it, or changed ones, Stroma shows them before the start, as an anti-cheat can take them for a cheat. You can clean up or play anyway, and it asks about each file only once. Before, the game started with them and nothing said so. Stroma's own file is now always taken out, also when another version of Stroma put it there
+- **The note beside Stroma's DLL in a game's folder is named after it** (#142), such as `pdh.stroma-vfs.toml`, so you can see what it belongs to. It was `StromaVFS.toml` for every game; Stroma replaces that one by itself
 - **Clean Up says what it means for the setup you have** (#161): that it may not work the same again once the game is updated, even with the files put back, and what happens to game files you edited yourself. The button takes two presses: the first one asks, such as **Move 12 Files?**, the second one does it. **Take Vortex's Mods Out** asks first as well
 - **A game Stroma doesn't support yet keeps its folder as it is** (#161). Stroma says so when you add it, with how to ask for support, and no longer offers to clean it up
 - **Move to Library...** to another drive checks every copied file before the old one is deleted (#132). If a crash or a power cut ends the move, Stroma finishes it or takes it back at its next start, and tells you which. Checking takes a while longer, most of all on a hard disk

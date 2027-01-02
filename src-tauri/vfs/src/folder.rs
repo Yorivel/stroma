@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The note's file name, beside the folder DLL.
-pub const NOTE: &str = "StromaVFS.toml";
+/// What the note's file name ends in, after the folder DLL's (`pdh.stroma-vfs.toml`): so it says whose it is.
+const NOTE: &str = "stroma-vfs.toml";
+/// The note's name until 0.66.0, whichever DLL it was for: read still, until that version's files are replaced.
+const EARLIER_NOTE: &str = "StromaVFS.toml";
 /// What [`Note::notice`] is started with, the game's process id after it.
 pub const NOTICE_ARG: &str = "--game-notice";
 
@@ -126,9 +128,37 @@ pub struct Note {
 }
 
 impl Note {
-    /// The note in `folder` (the folder DLL's), if there is a readable one.
-    pub fn read(folder: &Path) -> Option<Self> {
-        toml::from_str(&std::fs::read_to_string(folder.join(NOTE)).ok()?).ok()
+    /// The note's file for the folder DLL `dll`.
+    pub fn path(dll: &Path) -> PathBuf {
+        dll.with_extension(NOTE)
+    }
+
+    /// The note's file as versions until 0.66.0 named it.
+    pub fn earlier_path(dll: &Path) -> PathBuf {
+        dll.with_file_name(EARLIER_NOTE)
+    }
+
+    /// The note of the folder DLL `dll`, if there is a readable one. An earlier version's counts while there is none of
+    /// this one's.
+    pub fn read(dll: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(Self::path(dll)).or_else(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => std::fs::read_to_string(Self::earlier_path(dll)),
+            _ => Err(e),
+        });
+        toml::from_str(&text.ok()?).ok()
+    }
+
+    /// The note of the folder DLL beside the game's `exe`, whatever that DLL is called.
+    pub fn beside(exe: &Path) -> Option<Self> {
+        let folder = exe.parent()?;
+        let of_a_dll = |file: std::fs::DirEntry| {
+            let name = file.file_name().into_string().ok()?.to_ascii_lowercase();
+            let dll = folder.join(format!("{}.dll", name.strip_suffix(NOTE)?.strip_suffix('.')?));
+            dll.is_file().then(|| Self::read(&dll)).flatten()
+        };
+        let mut files = std::fs::read_dir(folder).ok()?.filter_map(Result::ok);
+        // (none of a name of its own: an earlier version's)
+        files.find_map(of_a_dll).or_else(|| Self::read(&folder.join("none.dll")))
     }
 }
 
@@ -181,8 +211,19 @@ mod tests {
             loader: Some(r"C:\Users\x\AppData\Roaming\Stroma\VFS\Loader.dll".into()),
             folders: None,
         };
-        std::fs::write(dir.path().join(NOTE), toml::to_string(&note).expect("(it serializes)")).expect("(written)");
-        assert_eq!(Note::read(dir.path()), Some(note));
-        assert_eq!(Note::read(&dir.path().join("none")), None);
+        let (dll, exe) = (dir.path().join("pdh.dll"), dir.path().join("Game.exe"));
+        let text = |note: &Note| toml::to_string(note).expect("(it serializes)");
+        assert_eq!((Note::read(&dll), Note::beside(&exe)), (None, None));
+        // (0.66.0's, then one of its own)
+        std::fs::write(dir.path().join("StromaVFS.toml"), text(&note)).expect("(written)");
+        assert_eq!((Note::read(&dll), Note::beside(&exe)), (Some(note.clone()), Some(note.clone())));
+        let now = Note { vanilla: true, ..note.clone() };
+        std::fs::write(dir.path().join("pdh.stroma-vfs.toml"), text(&now)).expect("(written)");
+        assert_eq!(Note::read(&dll), Some(now.clone()));
+        assert_eq!(Note::beside(&exe), Some(note), "a note whose DLL is gone counts for nothing");
+        std::fs::write(&dll, "").expect("(written)");
+        assert_eq!(Note::beside(&exe), Some(now));
+        std::fs::write(Note::path(&dll), "game = ").expect("(written)");
+        assert_eq!(Note::read(&dll), None, "damaged: not an earlier one's instead");
     }
 }

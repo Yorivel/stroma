@@ -271,7 +271,7 @@ game's folder, which the game loads itself, and the mods reach the game however 
   one in the folder was passed over, and the game ran without mods (four of five hidden starts). Each function jumps on to System32's DLL of that name; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
   VFS's variables. It does nothing when the note says `vanilla` (Play Vanilla), when `StromaVFS.dll` is loaded
   already, or without a note.
-- **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's
+- **The note:** `<dll>.stroma-vfs.toml` beside it (`bin64\pdh.stroma-vfs.toml`; `StromaVFS.toml` until 0.66.0, read and replaced still; `stroma_vfs::folder::Note`): the game's folder, the default profile's
   index (`Generated\Index.bin`), Game Output, the log (`Generated\Session.log`), `StromaVFS.dll`'s path and the
   exe that loads ASI mods. Readable and commented, as every file Stroma writes.
 - **What Stroma does (`folder_dll.rs`):** Stroma.exe carries both DLLs (its `build.rs` builds them). A launch writes

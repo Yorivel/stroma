@@ -202,9 +202,14 @@ def _port_is_free(seconds: float = 30) -> None:
         sys.exit(f'port {PORT} is taken by {by.exe() if by else "a program"} ({by.pid if by else "?"}): close it first')
 
 
+def is_note(file: Path) -> bool:
+    """Whether it is called as the note beside Stroma's DLL (`pdh.stroma-vfs.toml`; until 0.66.0 `StromaVFS.toml`)."""
+    return file.name == 'StromaVFS.toml' or file.name.endswith('.stroma-vfs.toml')
+
+
 def beside_the_game(install: Path) -> dict[Path, bytes]:
     """Stroma's note in the game's folder and the DLLs beside it: what a start without Stroma gives the user's game."""
-    notes = list(install.rglob('StromaVFS.toml'))
+    notes = [file for file in install.rglob('*.toml') if is_note(file)]
     return {file: file.read_bytes() for note in notes for file in (note, *note.parent.glob('*.dll')) if file.stat().st_size < 1 << 24}
 
 
@@ -212,7 +217,7 @@ def set_aside(was: dict[Path, bytes]) -> None:
     """Takes Stroma's note and DLL out of `was`, so that a test's library may put in its own: `put_back_beside` brings them
     back. (Should the run be cut short, the user's Stroma puts them in again at its next start.)"""
     for file, content in was.items():
-        if file.name == 'StromaVFS.toml' or b'StromaFolder.dll\0' in content:
+        if is_note(file) or b'StromaFolder.dll\0' in content:
             file.unlink()
 
 
@@ -220,7 +225,7 @@ def put_back_beside(was: dict[Path, bytes], install: Path) -> list[str]:
     """Makes it as it `was`; the names of what was otherwise. (A launch of a test's library takes the DLL over.)"""
     now = beside_the_game(install)
     other = [file for file in was if not file.is_file() or file.read_bytes() != was[file]]
-    new = [file for file in now if file not in was and file.name == 'StromaVFS.toml']
+    new = [file for file in now if file not in was and is_note(file)]
     for file in new:
         file.unlink()
     for file in other:

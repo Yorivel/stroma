@@ -97,7 +97,7 @@ fn start(module: HINSTANCE) {
     // SAFETY: `module` is this DLL, as Windows passes it; the buffer is a local.
     let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut buffer) } as usize;
     let me = PathBuf::from(String::from_utf16_lossy(&buffer[..length]));
-    let Some(note) = me.parent().and_then(Note::read) else { return };
+    let Some(note) = Note::read(&me) else { return };
     if note.vanilla {
         return;
     }

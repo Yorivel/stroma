@@ -43,7 +43,7 @@ pub fn ask(args: &[String]) -> Answer {
     };
     let Ok(data) = UserData::locate() else { return Answer::Play };
     let about = |exe: &Path| {
-        let note = Note::read(exe.parent()?)?;
+        let note = Note::beside(exe)?;
         let (game, app) = version::find(&data, note.index.ancestors().nth(2)?)?;
         let plugin = game.plugin()?;
         let order = game.setup.load_order(game.profile()).ok()?.0;
@@ -129,7 +129,7 @@ struct Running {
 impl Running {
     /// The game and its default profile, from the note beside its exe.
     fn of(exe: &Path) -> Option<Self> {
-        let note = Note::read(exe.parent()?)?;
+        let note = Note::beside(exe)?;
         if stroma_vfs::made::changed(&note.index, &note.game).is_some() {
             return None; // (a game update: this run has no mods)
         }

@@ -322,8 +322,11 @@ fn a_32_bit_games_folder_dll_serves_the_mods_with_the_exe_as_it_is() {
         loader: None,
         folders: None,
     };
-    std::fs::write(game.join("System").join(stroma_vfs::folder::NOTE), toml::to_string(&note).expect("(toml)"))
-        .expect("(written)");
+    std::fs::write(
+        stroma_vfs::folder::Note::path(&game.join("System\\pdh.dll")),
+        toml::to_string(&note).expect("(toml)"),
+    )
+    .expect("(written)");
     // (started plainly, as Steam would: no variables, nothing of the exe changed)
     let seen = probe_as(&exe, None, &game, &game, &["Data\\replaced.txt", "Data\\Override\\new.2da"], None);
     assert_eq!(seen[&("std".into(), "Data\\replaced.txt".into())], "from the mod");
@@ -521,7 +524,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         folders: None,
     };
     let text = toml::to_string(&note).expect("(it serializes)");
-    std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
+    std::fs::write(stroma_vfs::folder::Note::path(&game.join("bin\\pdh.dll")), text).expect("(written)");
     let paths = [
         "data\\replaced.txt",
         "module:a-mod.asi",
@@ -584,7 +587,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     // (Play Vanilla: the note stops it)
     let note = stroma_vfs::folder::Note { vanilla: true, ..note };
     let text = toml::to_string(&note).expect("(it serializes)");
-    std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
+    std::fs::write(stroma_vfs::folder::Note::path(&game.join("bin\\pdh.dll")), text).expect("(written)");
     let seen = probe_as(&exe, None, &game, &game, &paths[..1], None);
     assert_eq!(seen[&("std".into(), "data\\replaced.txt".into())], "vanilla");
 }

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use stroma_game_api::{FolderDll, GamePlugin, FOLDER_DLLS};
-use stroma_vfs::folder::{Note, NOTE};
+use stroma_vfs::folder::Note;
 use stroma_vfs::launch::{Machine, Process, Vfs};
 use stroma_vfs::made;
 
@@ -131,7 +131,7 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     let record = Record::read(&record_path)?;
     let there = std::fs::read(&at).ok();
     let current = there.as_deref() == Some(bytes);
-    let beside = at.parent().and_then(Note::read);
+    let beside = Note::read(&at);
     let kept = |there: &[u8]| is_a_build(there) && beside.as_ref().is_some_and(kept_by_another);
     let ours = |there: &[u8]| match &record {
         Some(record) if record.sha256 == sha256(there) => true,
@@ -152,7 +152,7 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     }
     if let Some(old) = record.as_ref().filter(|r| !same_dir(&r.game, folder)) {
         // (the game moved, and Steam leaves what isn't the game's in the old folder; a note of another Stroma's stays with it)
-        let note = old.game.join(&old.dll).parent().and_then(Note::read);
+        let note = Note::read(&old.game.join(&old.dll));
         let out = if note.as_ref().is_some_and(kept_by_another) { Ok(()) } else { take_out(setup) };
         if let Err(e) = out {
             log::warn!("folder DLL: it stays in the game's old folder: {e}");
@@ -179,7 +179,8 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
         asi_exe: dll.asi_exe.map(str::to_owned),
         loader: dll.loader.map(|l| carried(data, l.name, l.dll)).transpose()?,
     };
-    note.write(&at.with_file_name(NOTE))?;
+    note.write(&Note::path(&at))?;
+    remove_file(&Note::earlier_path(&at))?; // (0.66.0's, after this one is there)
     Ok(note)
 }
 
@@ -327,7 +328,7 @@ fn launch_folders(setup: &GameSetup) -> Option<String> {
 pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays> {
     let dll = plugin?.folder_dll()?;
     let record = Record::read(&setup.generated_dir().join(RECORD)).ok()??;
-    let note = record.game.join(dll.path).parent().and_then(Note::read)?;
+    let note = Note::read(&record.game.join(dll.path))?;
     Some(match note.index.file_name() {
         _ if note.vanilla => Plays::Vanilla,
         Some(name) if name == LAUNCH_INDEX => Plays::Launched,
@@ -348,7 +349,7 @@ pub fn in_place(setup: &GameSetup) -> bool {
 pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     if record.dll.eq_ignore_ascii_case(dll.path) {
-        let note = record.game.join(dll.path).parent().and_then(Note::read);
+        let note = Note::read(&record.game.join(dll.path));
         if note.as_ref().is_some_and(kept_by_another) {
             return;
         }
@@ -397,7 +398,7 @@ fn is_a_build(bytes: &[u8]) -> bool {
 
 /// Whether the file at `path` is a folder DLL of Stroma's: its note is beside it (any version of Stroma).
 pub fn is_ours(path: &Path) -> bool {
-    path.parent().and_then(Note::read).is_some()
+    Note::read(path).is_some()
 }
 
 /// Whether another program's file is where the folder DLL goes ([`install`] refuses to replace it): another loader, put
@@ -405,7 +406,7 @@ pub fn is_ours(path: &Path) -> bool {
 pub fn in_the_way(setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<bool> {
     let at = folder.join(dll.path);
     let Ok(there) = std::fs::read(&at) else { return Ok(false) };
-    let note = at.parent().and_then(Note::read);
+    let note = Note::read(&at);
     let ours = match Record::read(&setup.generated_dir().join(RECORD))? {
         Some(record) => record.sha256 == sha256(&there) || note.is_some() && is_a_build(&there),
         None => note.is_some(),
@@ -420,8 +421,9 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
     if !is_ours(&at) {
         return Vec::new();
     }
-    let note = Path::new(dll.path).with_file_name(NOTE).display().to_string();
-    vec![dll.path.to_owned(), note]
+    let dll = Path::new(dll.path);
+    let notes = [Note::path(dll), Note::earlier_path(dll)].into_iter().filter(|note| folder.join(note).exists());
+    std::iter::once(dll.to_owned()).chain(notes).map(|path| path.display().to_string()).collect()
 }
 
 /// Notes what a start outside Stroma has to give the game for its mods, one a line (`steam_options.rs` puts it into Steam).
@@ -465,13 +467,14 @@ pub fn keep_current(
 /// Has the folder DLL's note name the default profile's Game Output (`setup` is worked on with it): another profile may
 /// have become the default one, or this one got its own (#147). Not the note of a launch or of another Stroma.
 fn tell_output(setup: &GameSetup, record: &Record) -> Result<()> {
-    let at = record.game.join(&record.dll).with_file_name(NOTE);
-    let Some(mut note) = at.parent().and_then(Note::read) else { return Ok(()) };
+    let dll = record.game.join(&record.dll);
+    let Some(mut note) = Note::read(&dll) else { return Ok(()) };
     let is_default = same_dir(&note.index, &setup.generated_dir().join(crate::session::INDEX)) && !note.vanilla;
     let output = setup.output_dir();
     if is_default && note.output != output && !kept_by_another(&note) {
         note.output = output;
-        note.write(&at)?;
+        note.write(&Note::path(&dll))?;
+        remove_file(&Note::earlier_path(&dll))?;
     }
     Ok(())
 }
@@ -536,12 +539,18 @@ pub fn follow_at_start(data: &UserData, game: &crate::games::ManagedGame, folder
         .plugin()
         .and_then(GamePlugin::folder_dll)
         .zip(Record::read(&game.setup.generated_dir().join(RECORD)).ok().flatten())
-        .and_then(|(dll, record)| record.game.join(dll.path).parent().and_then(Note::read));
+        .and_then(|(dll, record)| Note::read(&record.game.join(dll.path)));
     if note.as_ref().is_some_and(kept_by_another) {
         log::info!("{}: the folder DLL's note is another Stroma's, which is still there: left as it is", game.name);
         return Ok(());
     }
     follow(data, game, folder)
+}
+
+/// Takes the notes of the folder DLL `dll` away, an earlier version's too.
+fn remove_notes(dll: &Path) -> Result<()> {
+    remove_file(&Note::path(dll))?;
+    remove_file(&Note::earlier_path(dll))
 }
 
 /// Whether a file that is no folder DLL of Stroma's is where that one goes in the game's `folder`: [`take_out`] leaves it.
@@ -569,7 +578,7 @@ pub fn take_out_all(setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<
     let at = folder.join(dll.path);
     if read_if_there(&at)?.is_some_and(|bytes| is_a_build(&bytes)) {
         remove_file(&at)?;
-        remove_file(&at.with_file_name(NOTE))?;
+        remove_notes(&at)?;
         log::info!("folder DLL: another Stroma's is out of {} for a run without mods", folder.display());
     }
     Ok(())
@@ -589,7 +598,7 @@ pub fn take_out(setup: &GameSetup) -> Result<()> {
         Some(_) => log::warn!("folder DLL: {} isn't Stroma's; left there", at.display()),
         None => {}
     }
-    remove_file(&at.with_file_name(NOTE))?;
+    remove_notes(&at)?;
     log::info!("folder DLL: out of {} for a run without mods", record.game.display());
     Ok(())
 }
@@ -655,25 +664,25 @@ fn named_by_notes(data: &UserData, installs: &[PathBuf]) -> Option<BTreeSet<Stri
         for game in library.games().ok()? {
             let setup = GameSetup::at(library.dir.join(&game));
             if let Some(record) = Record::read(&setup.generated_dir().join(RECORD)).ok()? {
-                beside.insert(record.game.join(&record.dll).parent()?.to_owned());
+                beside.insert(record.game.join(&record.dll));
             }
         }
     }
-    let places = crate::plugins::installed().filter_map(|plugin| Path::new(plugin.folder_dll()?.path).parent());
+    let places = crate::plugins::installed().filter_map(|plugin| Some(plugin.folder_dll()?.path));
     for place in places {
         beside.extend(installs.iter().map(|install| install.join(place)));
     }
     let mut named = BTreeSet::new();
-    for folder in beside {
+    for dll in beside {
         // (its drive isn't connected)
-        if !folder.ancestors().last().is_some_and(Path::exists) {
+        if !dll.ancestors().last().is_some_and(Path::exists) {
             return None;
         }
-        let path = folder.join(NOTE);
-        if let Some(note) = Note::read(&folder) {
+        let is_gone = |note: PathBuf| matches!(note.try_exists(), Ok(false));
+        if let Some(note) = Note::read(&dll) {
             let dlls = std::iter::once(note.vfs).chain(note.loader);
             named.extend(dlls.filter_map(|dll| Some(dll.parent()?.file_name()?.to_str()?.to_ascii_lowercase())));
-        } else if !matches!(path.try_exists(), Ok(false)) {
+        } else if !is_gone(Note::path(&dll)) || !is_gone(Note::earlier_path(&dll)) {
             return None;
         }
     }
@@ -792,7 +801,7 @@ mod tests {
         let (_dir, data, setup, game) = setup();
         let note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL[0][0]);
-        assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
+        assert_eq!(Note::read(&game.join(DLL_AT.path)), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_FILES[0].1);
         for (name, bytes) in VFS_FILES {
             assert_eq!(std::fs::read(note.vfs.with_file_name(name)).expect("(beside it)"), bytes, "{name}");
@@ -801,14 +810,29 @@ mod tests {
         // (the next version of Stroma brings another loader: the note follows)
         let newer = FolderDll { loader: Some(Loader { dll: b"newer", ..LOADER }), ..DLL_AT };
         bring_up_to_date(&data, &setup, newer);
-        let now = Note::read(&game.join("bin64")).expect("(there)").loader.expect("(named)");
+        let now = Note::read(&game.join(DLL_AT.path)).expect("(there)").loader.expect("(named)");
         assert_eq!(std::fs::read(now).expect("(written)"), b"newer");
         bring_up_to_date(&data, &setup, DLL_AT);
-        assert_eq!(game_paths(&game, DLL_AT), [r"bin64\pdh.dll", r"bin64\StromaVFS.toml"]);
+        assert_eq!(game_paths(&game, DLL_AT), [r"bin64\pdh.dll", r"bin64\pdh.stroma-vfs.toml"]);
         install(&data, &setup, &game, DLL_AT, Plays::Default).expect("again: up to date");
         assert!(remove(&setup).expect("removes"));
-        assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
+        assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\pdh.stroma-vfs.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn a_note_of_an_earlier_version_gets_its_new_name() {
+        let (_dir, data, setup, game) = setup();
+        let at = game.join(DLL_AT.path);
+        let earlier = game.join(r"bin64\StromaVFS.toml");
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        std::fs::rename(Note::path(&at), &earlier).expect("(as it was)");
+        assert_eq!(game_paths(&game, DLL_AT), [DLL_AT.path, r"bin64\StromaVFS.toml"]);
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        assert!(!earlier.exists() && Note::path(&at).is_file());
+        std::fs::copy(Note::path(&at), &earlier).expect("(both)");
+        take_out(&setup).expect("takes out");
+        assert!(!earlier.exists() && !Note::path(&at).exists() && !at.exists());
     }
 
     #[test]
@@ -825,7 +849,7 @@ mod tests {
             assert!(new.generated_dir().join(RECORD).is_file(), "{name}: so that it can be taken out again");
         }
         // (a file without Stroma's note isn't Stroma's)
-        std::fs::remove_file(game.join("bin64").join(NOTE)).expect("(there)");
+        std::fs::remove_file(Note::path(&game.join(DLL_AT.path))).expect("(there)");
         std::fs::write(&at, b"the game's own").expect("(written)");
         let fourth = GameSetup::at(dir.path().join("Fourth").join("Game"));
         assert!(install(&data, &fourth, &game, DLL_AT, Plays::Default).is_err());
@@ -839,13 +863,13 @@ mod tests {
         let other = dir.path().join("Other Stroma.exe");
         std::fs::write(&other, b"an exe").expect("(written)");
         note.notice = Some(other.clone());
-        note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+        note.write(&Note::path(&game.join(DLL_AT.path))).expect("(written)");
         let newer = FolderDll { loader: Some(Loader { dll: b"newer", ..LOADER }), ..DLL_AT };
         bring_up_to_date(&data, &setup, newer);
-        assert_eq!(Note::read(&game.join("bin64")).expect("(there)").notice, Some(other.clone()), "the other's");
+        assert_eq!(Note::read(&game.join(DLL_AT.path)).expect("(there)").notice, Some(other.clone()), "the other's");
         std::fs::remove_file(&other).expect("(gone)");
         bring_up_to_date(&data, &setup, newer);
-        let now = Note::read(&game.join("bin64")).expect("(there)");
+        let now = Note::read(&game.join(DLL_AT.path)).expect("(there)");
         assert_eq!(now.notice, std::env::current_exe().ok(), "taken over once the other is gone");
         assert_eq!(std::fs::read(now.loader.expect("(named)")).expect("(written)"), b"newer");
     }
@@ -858,7 +882,7 @@ mod tests {
         std::fs::create_dir_all(&setup.dir).expect("(made)");
         std::fs::write(setup.dir.join(crate::games::GAME_FILE), "").expect("(written)");
         let mut note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
-        let at = game.join("bin64").join(NOTE);
+        let at = Note::path(&game.join(DLL_AT.path));
         let old = |bytes: &[u8]| carried(&data, "StromaVFS.dll", bytes).expect("(written)");
         note.vfs = old(b"the note's");
         note.write(&at).expect("(written)");
@@ -867,7 +891,7 @@ mod tests {
         let forgotten = Note { vfs: old(b"the forgotten one's"), ..note.clone() };
         let place =
             crate::plugins::installed().find_map(stroma_game_api::GamePlugin::folder_dll).expect("(a plugin has one)");
-        let there = other.join(place.path).with_file_name(NOTE);
+        let there = Note::path(&other.join(place.path));
         std::fs::create_dir_all(there.parent().expect("(in a folder)")).expect("(made)");
         forgotten.write(&there).expect("(written)");
         let (mine, gone) = (vfs_dir(&data).expect("(written)").join(Machine::X86.dll()), old(b"an old one"));
@@ -992,8 +1016,8 @@ mod tests {
         assert!(remove(&setup).expect("removes") && game_paths(&new, DLL_AT).is_empty());
         // (the old folder's is another Stroma's by now)
         install(&data, &setup, &old, DLL_AT, Plays::Default).expect("installs");
-        let at = old.join("bin64").join(NOTE);
-        let mut note = Note::read(at.parent().expect("(in a folder)")).expect("(there)");
+        let at = Note::path(&old.join(DLL_AT.path));
+        let mut note = Note::read(&old.join(DLL_AT.path)).expect("(there)");
         note.notice = Some(dir.path().join("Stroma.exe"));
         std::fs::write(dir.path().join("Stroma.exe"), "").expect("(written)");
         note.write(&at).expect("(written)");
@@ -1009,7 +1033,7 @@ mod tests {
         let other = dir.path().join("Other Stroma.exe");
         std::fs::write(&other, b"an exe").expect("(written)");
         note.notice = Some(other);
-        note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+        note.write(&Note::path(&game.join(DLL_AT.path))).expect("(written)");
         let theirs = [FOLDER_DLL[0][0], b"of another version".as_slice()].concat();
         let at = game.join(DLL_AT.path);
         let second = GameSetup::at(dir.path().join("Second").join("Game"));
@@ -1020,7 +1044,7 @@ mod tests {
             assert!(refused.to_string().contains("another copy of Stroma"), "{refused}");
             install(&data, setup, &game, DLL_AT, Plays::Launched).expect("a launch");
             assert_eq!(std::fs::read(&at).expect("(there)"), FOLDER_DLL[0][0]);
-            note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+            note.write(&Note::path(&game.join(DLL_AT.path))).expect("(written)");
         }
     }
 
