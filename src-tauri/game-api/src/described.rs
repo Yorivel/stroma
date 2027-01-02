@@ -362,6 +362,9 @@ pub struct Own {
     pub make: Option<Make>,
     /// The end of [`GamePlugin::prepare`], once the file's folders have what is theirs: for the mod in this folder.
     pub place: Option<fn(&Path) -> Result<()>>,
+    /// The mods of which one is to be used, in an archive that holds several in another way than side by side: it puts each
+    /// into a folder of its own. After [`Self::place`].
+    pub variants: Option<Variants>,
     /// [`GamePlugin::is_whole`].
     pub whole: Option<fn(&Path) -> bool>,
     /// [`GamePlugin::merges_scripts`].
@@ -383,6 +386,9 @@ pub struct Own {
     /// [`GamePlugin::mods_there`].
     pub there: Option<fn(&Path) -> Vec<ModThere>>,
 }
+
+/// The mods in an archive of which one is to be used, each put into a folder of its own by code.
+pub type Variants = fn(&Path) -> Result<Vec<Part>>;
 
 /// The folders of the mods that a save says it was made with.
 pub type NamedInSave = fn(&Path) -> Option<Vec<String>>;
@@ -1000,7 +1006,9 @@ impl GamePlugin for Described {
     fn prepare(&self, root: &Path) -> Result<Prepared> {
         let Some((kind, folders)) = self.parts(root)? else {
             self.settle_in(root)?;
-            return Ok(Prepared::default());
+            let list = self.own.variants.map_or_else(|| Ok(Vec::new()), |variants| variants(root))?;
+            let parts = (list.len() > 1).then_some(Parts { kind: PartsKind::Variants, list });
+            return Ok(Prepared { parts, ..Prepared::default() });
         };
         for folder in &folders {
             let part = root.join(folder);

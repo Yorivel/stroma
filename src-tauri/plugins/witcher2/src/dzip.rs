@@ -8,6 +8,8 @@
 //! byte is the character of its number ([`text`], [`bytes`]).
 
 use std::fmt;
+use std::io::Read;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAGIC: &[u8; 4] = b"DZIP";
@@ -99,6 +101,13 @@ pub fn checksum(package: &[u8]) -> Option<u64> {
     let mut header = Reader { left: package.strip_prefix(MAGIC)? };
     header.take(20)?;
     header.u64()
+}
+
+/// [`checksum`] of the package at `path`, of which only the beginning is read.
+pub fn checksum_of(path: &Path) -> Option<u64> {
+    let mut header = [0; HEADER];
+    std::fs::File::open(path).ok()?.read_exact(&mut header).ok()?;
+    checksum(&header)
 }
 
 /// `time` as the packages have it; 0: unknown, or before 1601.

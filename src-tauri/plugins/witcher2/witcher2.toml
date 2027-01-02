@@ -16,9 +16,12 @@ nexus-mods-id = 153
 folder-dll = 'bin\dbghelp.dll'
 
 # The game's folders that mods add to: CookedPC (the game's packages, its texts, and single files that win over the packed ones),
-# bin (its programs and DLLs) and data. A mod with a file in none of them needs fixing.
+# bin (its programs and DLLs) and data. UserContent isn't there but in the player's documents, for mods made with the game's own
+# editor: the game finds the mods' there (src\packages.rs). A mod with a file in none of them needs fixing.
 [mods]
-folders = ["CookedPC", "bin", "data"]
+folders = ["CookedPC", "bin", "data", "UserContent"]
+# (beside one with what goes into the documents)
+game-folder = "Game Folder"
 
 # Files that lie loose in a mod's archive, and the folder they belong in.
 [mods.loose-files]

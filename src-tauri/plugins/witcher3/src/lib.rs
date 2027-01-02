@@ -39,6 +39,7 @@ pub fn plugin() -> std::result::Result<Described, String> {
         make: Some(make),
         place: Some(place),
         whole: None,
+        variants: None,
         there: None,
         shares: Some(|path| menus::is_merged(path) || loose::is_merged(path)),
         ordered: Some(loose::is_merged),

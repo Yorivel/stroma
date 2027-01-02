@@ -46,7 +46,7 @@ pub struct Clash {
 }
 
 /// What came of it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Merged {
     /// The one script.
     pub text: String,

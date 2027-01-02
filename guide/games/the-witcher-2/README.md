@@ -39,6 +39,14 @@ Each of these three brings its own `base_scripts.dzip`: **Project Mersey**, a pa
 
 A compilation still works, also beside mods that are in it already.
 
+## Mods for Your Documents
+
+Some pages tell you to put a folder into `Documents\Witcher 2\UserContent` and to tick it in the game's launcher. Skip both: install the mod in Stroma, and the game finds it. Nothing is put into your documents, and what you have there yourself still works.
+
+- Their scripts are merged with those of your other mods
+- Where two of them change the same file, the lower one in your list wins
+- New adventures are in the game under **New Game**, then **User Content**
+
 ## Where Files Go
 
 | In the archive                                             | It goes to                    |
@@ -46,6 +54,7 @@ A compilation still works, also beside mods that are in it already.
 | Packages (`.dzip`), texts and voices                       | `CookedPC`                    |
 | A folder the game has there, like `items` or `globals`     | The same one in `CookedPC`    |
 | Single scripts (`.ws`), which the game can't read that way | Stroma merges them in as well |
+| A folder with `pack0.dzip` or `scripts.dzip`               | `UserContent`, in the mod     |
 | DLLs, dgVoodoo and ReShade                                 | `bin`, beside the game's exe  |
 
 {% content-ref url="problems.md" %}

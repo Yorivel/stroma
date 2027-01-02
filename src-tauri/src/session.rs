@@ -286,7 +286,8 @@ pub fn prepare_read(
     let mut brought = brought_by(&index, &layers);
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
-    let Making { made, unready, unused, notes, mut told, clashes, arguments, outside, settings } = match plugin {
+    let Making { made, unready, unused, notes, mut told, clashes, arguments, outside, folders, settings } = match plugin
+    {
         Some(plugin) => {
             let over = wins_over(&order, &layers);
             plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
@@ -344,6 +345,15 @@ pub fn prepare_read(
     told.extend(of_plugins);
     first.extend(stand_ins(outside, plugin, folder, &path, name)?);
     first.extend(crate::reshade::mappings(setup, &order, profile, folder, (&index, &layers)));
+    for (real, inside) in &folders {
+        let to = folder.join(inside).to_string_lossy().into_owned();
+        let from = crate::profile_folders::real(real).into_iter();
+        first.extend(from.map(|from| Mapping {
+            from: from.to_string_lossy().into_owned(),
+            to: to.clone(),
+            file: false,
+        }));
+    }
     crate::profile_folders::write(plugin, profile, first, &path)?;
     steps.done("write the lists beside it");
     log::info!("{}: {name} made in {steps}", setup.dir.display());

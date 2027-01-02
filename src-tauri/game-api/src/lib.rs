@@ -850,6 +850,9 @@ pub struct Making {
     /// Files in the user's own folders that the game gets otherwise for this run (its list of mods): each by a path as
     /// [`ProfileFolders`] has them, with what is in it. The user's own files stay as they are.
     pub outside: Vec<(&'static str, Vec<u8>)>,
+    /// Folders the game looks for in the user's own, that it is to find in its own folder, where the mods have them: each by
+    /// a path as [`ProfileFolders`] has them, with the game path.
+    pub folders: Vec<(String, String)>,
     /// Lines the mods want in the game's settings files: put in at a launch, where they aren't yet.
     pub settings: Vec<Setting>,
 }

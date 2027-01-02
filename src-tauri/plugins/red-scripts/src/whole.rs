@@ -3,10 +3,10 @@
 //! one's lines are used; what the other adds there goes in all the same: its functions, variables and classes. A list of
 //! names (`enum`) is put together name by name, as most mods add theirs at its end.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
-use crate::functions::{blocks, code_lines, functions, head_of, parameters, Block};
+use crate::functions::{blocks, code_lines, functions, head_of, parameters, Block, Key};
 use crate::merge::{matches, plain};
 
 /// Something with a name in a script, and its lines.
@@ -143,6 +143,47 @@ pub fn lacks_some(copy: &str, installed: &str) -> bool {
         || !keys(&installed.variables).is_subset(&keys(&copy.variables))
 }
 
+/// The functions and the classes' variables that `text` has.
+pub fn named(text: &str) -> BTreeSet<Key> {
+    let parts = Parts::of(text);
+    parts.functions.iter().chain(&parts.variables).map(|one| (one.of.clone(), one.name.clone())).collect()
+}
+
+/// Those of the [`named`] in `text` that can't be there a second time in another script: functions outside of classes, and what a
+/// class hands on to those that extend it and to its states: its variables, and its functions that are `final`.
+pub fn only_once(text: &str) -> BTreeSet<Key> {
+    let parts = Parts::of(text);
+    let is_final = |one: &Named| {
+        let head = head_of(&parts.lines[one.lines.clone()].join("\n"));
+        head.split_whitespace().any(|word| word == "final")
+    };
+    let functions = parts.functions.iter().filter(|one| one.of.is_empty() || is_final(one));
+    functions.chain(&parts.variables).map(|one| (one.of.clone(), one.name.clone())).collect()
+}
+
+/// `made` without the `gone` of its [`named`], and without the value such a variable starts with where the mod's `copy` gives it none.
+pub fn without(made: &str, gone: &BTreeSet<Key>, copy: &str) -> String {
+    let (mut there, copy) = (Parts::of(made), Parts::of(copy));
+    let is_gone = |one: &Named| gone.contains(&(one.of.clone(), one.name.clone()));
+    let variables: Vec<(usize, String)> =
+        there.variables.iter().filter(|one| is_gone(one)).map(|one| (one.lines.start, one.name.clone())).collect();
+    let mut lines: BTreeSet<usize> = BTreeSet::new();
+    for (at, name) in variables {
+        match with_names(&there.lines[at], |other| other != name) {
+            Some(rest) => there.lines[at] = rest,
+            None => drop(lines.insert(at)),
+        }
+    }
+    let values = keys(&copy.values);
+    lines.extend(
+        there.values.iter().filter(|one| is_gone(one) && !values.contains(&one.key())).map(|one| one.lines.start),
+    );
+    let functions = there.functions.iter().filter(|one| is_gone(one));
+    lines.extend(functions.flat_map(|one| one.lines.clone()));
+    let stay = there.lines.into_iter().enumerate().filter(|(at, _)| !lines.contains(at));
+    text(&stay.map(|(_, line)| line).collect::<Vec<_>>())
+}
+
 /// The script `made` with each class and list once, the longest one; what that one lacks is added after. None: it is so, as far as the
 /// scripts it was made of (`from`) are.
 fn blocks_once<'a, I: Iterator<Item = &'a Parts>>(made: &Parts, from: impl Fn() -> I) -> Option<String> {
@@ -201,7 +242,7 @@ fn once<'a, I: Iterator<Item = &'a Parts>>(made: &str, from: impl Fn() -> I, ins
 }
 
 /// The types of a function's parameters.
-fn types(function: &str) -> Vec<String> {
+pub fn types(function: &str) -> Vec<String> {
     parameters(&head_of(function)).into_iter().map(|(_, of)| of).collect()
 }
 

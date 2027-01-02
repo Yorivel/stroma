@@ -2,6 +2,7 @@
 //! what a file can't say is here:
 //!
 //! - [`scripts`]: the scripts several mods change, made into one package;
+//! - [`packages`]: the mods that go into the player's documents;
 //! - [`dzip`]: the packed files its scripts are in.
 
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use stroma_game_api::described::{Described, Own};
 use stroma_game_api::{io, Making, ModFile, Progress, Result};
 
 pub mod dzip;
+pub mod packages;
 pub mod scripts;
 
 /// The game's file.
@@ -23,6 +25,9 @@ pub fn plugin() -> std::result::Result<Described, String> {
     Ok(Described::read(FILE)?.with(Own {
         make: Some(make),
         place: Some(place),
+        variants: Some(packages::variants),
+        whole: Some(packages::is_whole),
+        order: Some(packages::ORDER),
         shares: Some(scripts::is_merged),
         ordered: Some(scripts::is_merged),
         merges_scripts: true,
@@ -32,18 +37,20 @@ pub fn plugin() -> std::result::Result<Described, String> {
     }))
 }
 
-/// What the game gets that no mod has: the merged scripts.
+/// What the game gets that no mod has: the merged scripts, and its list of packages.
 fn make(game: &Path, files: &[ModFile], _: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
+    packages::make(files, &mut making);
     scripts::make(game, files, progress, &mut making)?;
     Ok(making)
 }
 
-/// Puts a mod's unpacked scripts where Stroma looks for them, by their paths in the game's package. Beside a package of its own
+/// Puts a mod's packages into their folder, and its unpacked scripts where Stroma looks for them, by their paths in the game's package. Beside a package of its own
 /// they stay: they are what it was made from.
 fn place(root: &Path) -> Result<()> {
     /// The folders in the package.
     const TOPS: [&str; 3] = ["core", "engine", "game"];
+    packages::settle(root)?;
     if root.join(scripts::PACKAGE).is_file() {
         return Ok(());
     }
@@ -76,7 +83,7 @@ fn place(root: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use stroma_game_api::GamePlugin;
+    use stroma_game_api::{GamePlugin, PartsKind};
 
     use super::*;
 
@@ -114,6 +121,64 @@ mod tests {
             [r"CookedPC\base_scripts.dzip", r"CookedPC\globals\gui\hud.swf"]
         );
         assert_eq!(laid_out(&["D3D9.dll", "dgVoodoo.conf"]), [r"bin\D3D9.dll", r"bin\dgVoodoo.conf"]);
+    }
+
+    #[test]
+    fn packages_for_the_documents_go_into_their_folder() {
+        let mod_ = [r"slow_mo\config.ini", r"slow_mo\pack0.dzip", r"slow_mo\scripts.dzip"];
+        assert_eq!(laid_out(&mod_), mod_.map(|file| format!(r"UserContent\{file}")));
+        // (scripts to choose from stay beside it, and so do those for another mod)
+        assert_eq!(
+            laid_out(&[r"fov\more\scripts_90.dzip", r"fov\Pack0.dzip"]),
+            [r"UserContent\fov\Pack0.dzip", r"UserContent\fov\more\scripts_90.dzip"]
+        );
+        let optional = [r"CookedPC\base_scripts.dzip", r"Optional\25_fov\scripts.dzip"];
+        assert_eq!(laid_out(&optional), optional);
+        assert_eq!(
+            laid_out(&[r"Documents\Witcher 2\UserContent\a\scripts.dzip", r"CookedPC\z_a.dzip"]),
+            [r"CookedPC\z_a.dzip", r"UserContent\a\scripts.dzip"]
+        );
+        assert_eq!(
+            laid_out(&[r"Game Folder\CookedPC\z.dzip", r"User Folder\Documents\Witcher 2\UserContent\a\pack0.dzip"]),
+            [r"CookedPC\z.dzip", r"UserContent\a\pack0.dzip"]
+        );
+    }
+
+    #[test]
+    fn a_package_without_a_folder_gets_one() {
+        assert_eq!(
+            laid_out(&["scripts.dzip", "es_user.w2strings", "cook.hash"]),
+            ["cook.hash", "es_user.w2strings", "scripts.dzip"]
+                .map(|file| format!(r"UserContent\package_0000000000000000\{file}"))
+        );
+        // (the game's own, changed)
+        assert_eq!(
+            laid_out(&["base_scripts.dzip", "pack0.dzip"]),
+            [r"CookedPC\base_scripts.dzip", r"CookedPC\pack0.dzip"]
+        );
+    }
+
+    #[test]
+    fn of_packages_that_change_one_script_each_in_its_way_one_is_chosen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let packed = |text: &str| {
+            let entry = dzip::Entry { name: r"game\a.ws".to_owned(), time: 1, content: text.into() };
+            dzip::write(&[entry]).unwrap()
+        };
+        let put = |name: &str, text: &str| {
+            let dir = tmp.path().join("UserContent").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("scripts.dzip"), packed(text)).unwrap();
+            std::fs::write(dir.join("config.ini"), format!("[Configuration]\nDescription=Is {text}")).unwrap();
+        };
+        put("a", "1");
+        put("b", "1");
+        assert_eq!(plugin().unwrap().prepare(tmp.path()).unwrap().parts, None, "they say the same");
+        put("b", "2");
+        let parts = plugin().unwrap().prepare(tmp.path()).unwrap().parts.unwrap();
+        let said: Vec<_> = parts.list.iter().map(|part| (&*part.folder, part.description.as_deref())).collect();
+        assert_eq!((parts.kind, said), (PartsKind::Variants, vec![("a", Some("Is 1")), ("b", Some("Is 2"))]));
+        assert!(tmp.path().join(r"b\UserContent\b\scripts.dzip").is_file());
     }
 
     #[test]

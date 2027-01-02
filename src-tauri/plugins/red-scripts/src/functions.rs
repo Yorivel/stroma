@@ -307,6 +307,24 @@ pub fn comments(text: &str) -> Vec<Range<usize>> {
     all
 }
 
+/// The names that `text` uses: all its words but for those in comments and the functions' own names where they are written.
+/// Names in quotes count, as functions are also called by those (`AddTimer('Blink', 1)`).
+pub fn used(text: &str) -> HashSet<String> {
+    let (mut all, mut before, mut at) = (HashSet::new(), "", 0);
+    let silent = comments(text);
+    for part in silent.iter().map(|one| one.start..one.end).chain(std::iter::once(text.len()..text.len())) {
+        let code = text.get(at..part.start).unwrap_or_default();
+        for word in code.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty()) {
+            if !["function", "event"].contains(&before) {
+                all.insert(word.to_owned());
+            }
+            before = word;
+        }
+        at = part.end;
+    }
+    all
+}
+
 /// The names of the functions that `text` calls.
 pub fn called(text: &str) -> HashSet<String> {
     let mut code = Code::default();
@@ -441,6 +459,15 @@ mod tests {
     use super::*;
 
     const SCRIPT: &str = "import class CThing\n{\n\timport final function Own( a : int );\n\tvar member : int; // function No()\n\n\t/* event\n\t{ */\n\tpublic function One( a, b : int, optional c : bool ) : bool\n\t{\n\t\tvar d, e : array< int >;\n\t\tvar f : int; f = a ? 1 : 2;\n\t\tif( x ) { Say( \"}\" ); }\n\t}\n}\nstate Two in CThing\n{\n\tevent OnOne() { y = '{'; }\n}\n";
+
+    #[test]
+    fn what_a_script_uses_is_told_from_what_it_has() {
+        let text = "function A() // B\n{\n\tC(); /* D */ AddTimer('E', 1);\n}\nevent F() {}\n";
+        let used = used(text);
+        for (name, is_used) in [("A", false), ("B", false), ("C", true), ("D", false), ("E", true), ("F", false)] {
+            assert_eq!(used.contains(name), is_used, "{name}");
+        }
+    }
 
     #[test]
     fn functions_are_found_with_their_classes() {
