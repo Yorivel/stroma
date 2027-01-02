@@ -149,6 +149,25 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_breaks_off_leaves_no_half_save() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, form) = (tmp.path(), SaveForm::Files(&[".ess", ".skse"]));
+        let own = [("1.ess", "one"), ("2.ess", "two"), ("2.skse", "t")];
+        let Some(game) = game(dir, Some(form), &[], &own) else { return };
+        let (profile, saves) = (dir.join("P"), dir.join("Saves"));
+        // (as on a full drive: one of the files of a save can't be copied)
+        let held =
+            std::fs::OpenOptions::new().read(true).share_mode(0).open(profile.join("Saves\\Saves\\2.skse")).unwrap();
+        assert!(copy(&game, &profile, &dir.join("Aside")).is_err());
+        assert!(!saves.join("2.ess").exists() && !saves.join("2.skse").exists() && !saves.join(ADDING).exists());
+        drop(held);
+        copy(&game, &profile, &dir.join("Aside")).unwrap();
+        let names = std::fs::read_dir(&saves).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        assert_eq!(names.collect::<std::collections::BTreeSet<_>>().len(), 3, "each once");
+    }
+
+    #[test]
     fn what_goes_aside_replaces_nothing_there() {
         let tmp = tempfile::tempdir().unwrap();
         let (own, shared) = ([("list.dat", "mine")], [("list.dat", "theirs")]);

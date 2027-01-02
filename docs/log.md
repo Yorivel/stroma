@@ -33,6 +33,12 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Waits for the user:** the issues with `needs-user` (#44 and #156: things to see on the real screen; #10: Nexus Mods' answer); publishing the Nexus page (still a draft); a GitBook space on `main`; five pictures that need the real
   screen (`docs/GUIDE-MEDIA.md`).
 
+## 2027-01-02, the last open points of #127, #129, #132, #141 and #145
+
+- Saves copied to the game (#127): a copy that breaks off in the middle of a save leaves nothing of it, and the next try brings each save once. A test in the code, with a file that can't be read; a drive that really is full goes the same way (`Stroma.adding`, CODE-INSPECTED).
+- Possible updates (#145): TESTED hidden with made-up updates and the download held back: for a mod on Auto Update, **It's an Update** fetches the file by itself, once; **It's a Different File** doesn't.
+- The five issues are closed. What only a person at the PC can see is listed in #174: a screen reader, Windows' color picker. NOT tried, and no issue of its own: a power cut or a USB drive pulled out while mods are moved (#132; the process was killed 51 times and a virtual drive pulled out instead), Steam Cloud after saves were copied (#127), a real pair of files Nexus Mods doesn't link (#145).
+
 ## 2027-01-02, a card open while a game starts (#129)
 
 - Fixed: the lock for a running game came up under an open dialog, but had the keyboard, so Enter could press an Unlock nobody saw. A card over the whole window (`OnboardingCard`) now puts the dialogs that are open below it (`coverDialogs`, `lib/focus.ts`) and brings them back as they were; one that opens later lies over it, as before.
