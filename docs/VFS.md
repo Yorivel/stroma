@@ -229,7 +229,7 @@ imports.
   (the exe and the DLLs in the game's folder) in place of the system's. Loading alone isn't enough: ReShade as
   `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
   the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
-  A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so, unless the two
+  A DLL that is really in the game's folder is loaded already, whether the exe asks for it or another DLL does (The Witcher 3's `dxgi.dll`), so a mod's in its place isn't used and the log says so, unless the two
   are the same build. The start asks about it once before (`games/taken_places.rs`, #160).
 - **The game's own copy of a system DLL stays unused, as without Stroma** (#168): The Witcher 3's folder has old copies of
   `Wldap32.dll` and `normaliz.dll`, but Windows takes these two from System32 whatever lies beside the exe (its known DLLs). `Proxies`

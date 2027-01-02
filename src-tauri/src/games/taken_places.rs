@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use stroma_game_api::{GamePlugin, ModFile, Start};
 use stroma_vfs::image;
+use stroma_vfs::launch::Machine;
 
 /// A mod's DLL that isn't used.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub(super) struct Taken {
 /// Those among `files` for the game installed in `folder` (none for a game whose folder gets the mods' files themselves). What
 /// can't be read is left out: the session's log says it once the game runs.
 pub(super) fn find(plugin: &dyn GamePlugin, folder: &Path, files: &[ModFile]) -> Vec<Taken> {
-    let system = system();
+    let system = system(&folder.join(plugin.game().exe));
     let ours = plugin.folder_dll().map(|dll| dll.path);
     if ours.is_none() && matches!(plugin.start(), Start::Store) {
         return Vec::new();
@@ -71,12 +72,13 @@ fn find_for(
 /// The DLLs Windows loads for `exe` before any of the game's code runs, in lower case: those it asks for, those they ask for, and so
 /// on. The Witcher 3 gets `dxgi.dll` through a DLL beside its exe.
 pub fn asked_at_start(exe: &Path) -> HashSet<String> {
-    asked_by(exe, system().as_deref(), &crate::desktop::known_dlls())
+    asked_by(exe, system(exe).as_deref(), &crate::desktop::known_dlls())
 }
 
-/// Where Windows has its DLLs.
-fn system() -> Option<PathBuf> {
-    std::env::var_os("SystemRoot").map(|windows| Path::new(&windows).join("System32"))
+/// Where Windows has the DLLs for programs of `exe`'s kind.
+fn system(exe: &Path) -> Option<PathBuf> {
+    let name = if matches!(Machine::of_exe(exe), Ok(Machine::X86)) { "SysWOW64" } else { "System32" };
+    std::env::var_os("SystemRoot").map(|windows| Path::new(&windows).join(name))
 }
 
 /// [`asked_at_start`], each DLL looked for as Windows does: beside the exe, then in `system`, but one of its `known` ones only there.
