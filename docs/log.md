@@ -85,6 +85,8 @@ or mod lists, private paths or unreleased matters of others in it.
 - **Was wrong here:** that a mod's own package (`.dzip`, 114 mods on Nexus Mods have one) needs a switch in the game's settings. TESTED hidden: the game opens every package in `CookedPC`, whether `User.ini` names it, names none or has no `[Dlc]` at all;
   only `=0` there keeps one out. One installed through Stroma is opened too. Nothing to build.
 - Mods made for the documents, tried in `CookedPC`: TESTED in the game, a field-of-view mod's scripts, unpacked, are merged and its wider view is there; its package is opened. The code puts an archive's top `pack0.dzip` at `CookedPC\pack0.dzip` (seen in a test), one in a folder of its own stays unused and the mod is marked.
+- Which package wins when several have the same file: OBSERVED once each, a loose file goes before all of them, and a package named `aaa` lost to others while one named `zzz` was used (its broken file ended the game). INFERRED: the last name wins, so the mod list doesn't decide there. To be settled with a whole file before the
+  packages are named.
 - A compilation beside mods it already contains: TESTED outside the game with three real pairs (one compilation with three of its mods, in both orders, and two smaller ones): the scripts come out exactly as the compilation's alone, without a clash. Where its copy of a mod is
   another version, the differing lines show as a conflict already. So a notice about it, which Stroma could give, would change nothing for the player: recommended to leave out.
 
